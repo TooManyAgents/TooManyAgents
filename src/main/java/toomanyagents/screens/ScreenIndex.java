@@ -128,7 +128,7 @@ final class ScreenIndex extends SavedData {
         var existing = entries.get(id);
         // The index also reserves names for unloaded entities.
         String name = existing != null ? existing.screen.name() : availableName(record.name(), screen.getUUID());
-        var content = existing == null ? content(record.id()) : existing.screen;
+        var content = existing == null ? Screen.BLANK : existing.screen;
         screen.setRecord(new Screen(id, name, content.url(), content.openedBy()));
         // Holders aren't saved, so a screen loaded again shows its lease from here.
         var lease = lease(screen.record().id());
@@ -269,7 +269,7 @@ final class ScreenIndex extends SavedData {
         var file = world.resolve("screens.json");
         if (file.equals(contentFile)) return;
         var saved = LocalState.read(file);
-        contents = saved.has("screens") ? saved.getAsJsonObject("screens") : new JsonObject();
+        contents = saved.get("screens") instanceof JsonObject screens ? screens : new JsonObject();
         contentFile = file;
         loadingContents = true;
         try {
@@ -289,27 +289,31 @@ final class ScreenIndex extends SavedData {
     }
 
     private Screen content(String id) {
-        if (id.isBlank() || !contents.has(id)) return Screen.BLANK;
-        var saved = contents.getAsJsonObject(id);
-        return new Screen(id, "", saved.get("url").getAsString(), saved.get("openedBy").getAsString());
+        if (!(contents.get(id) instanceof JsonObject saved)) return Screen.BLANK;
+        return new Screen(id, "", text(saved, "url"), text(saved, "openedBy"));
     }
 
+    private static String text(JsonObject row, String key) {
+        return row.get(key) != null && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
+    }
+
+    /** Only placed screens keep a page. */
     private void saveContents() {
         if (contentFile == null || loadingContents) return;
-        var next = contents.deepCopy();
+        var next = new JsonObject();
         for (var entry : entries.values()) {
             var screen = entry.screen;
-            if (screen.url().isEmpty()) { next.remove(screen.id()); continue; }
+            if (screen.url().isEmpty()) continue;
             var row = new JsonObject();
             row.addProperty("url", screen.url());
             row.addProperty("openedBy", screen.openedBy());
             next.add(screen.id(), row);
         }
         if (next.equals(contents)) return;
+        contents = next;
         var data = new JsonObject();
         data.add("screens", next);
-        LocalState.write(contentFile, data);
-        contents = next;
+        LocalState.writeLater(contentFile, data);
     }
 
     private void publish(MinecraftServer server) {
@@ -353,7 +357,7 @@ final class ScreenIndex extends SavedData {
         for (var entry : entries.values()) {
             var row = new CompoundTag();
             row.putUUID("entity", entry.entity);
-            Screen.SAVED_CODEC.encodeStart(NbtOps.INSTANCE, entry.screen).ifSuccess(value -> row.put("screen", value));
+            Screen.CODEC.encodeStart(NbtOps.INSTANCE, entry.screen).ifSuccess(value -> row.put("screen", value));
             row.putString("dimension", entry.dimension);
             row.put("pos", NbtUtils.writeBlockPos(entry.pos));
             row.putString("facing", entry.facing);
@@ -370,7 +374,7 @@ final class ScreenIndex extends SavedData {
         var index = new ScreenIndex();
         for (var item : tag.getList("screens", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
-            var screen = Screen.SAVED_CODEC.parse(NbtOps.INSTANCE, row.get("screen")).result().orElse(null);
+            var screen = Screen.CODEC.parse(NbtOps.INSTANCE, row.get("screen")).result().orElse(null);
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (screen == null || pos == null || !row.hasUUID("entity")) continue;
             UUID entity = row.getUUID("entity");

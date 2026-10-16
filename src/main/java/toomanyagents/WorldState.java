@@ -24,7 +24,6 @@ final class WorldState {
         return snapshot();
     }
 
-    String copiedFrom() { return JsonState.text(data,"copiedFrom"); }
     boolean needsDecision() { return needsDecision; }
 
     private WorldState(MinecraftServer server) throws IOException {
@@ -70,8 +69,7 @@ final class WorldState {
                 : Files.exists(Path.of(previousPath));
             if (originalExists) throw new IllegalArgumentException("The original world still exists. Choose a separate copy.");
         } else if (choice.equals("copy")) {
-            String previousWorld = id(), newWorld = UUID.randomUUID().toString();
-            data = JsonState.object("id",newWorld,"copiedFrom",previousWorld);
+            data = JsonState.object("id",UUID.randomUUID().toString());
             projects = new JsonObject();
         } else throw new IllegalArgumentException("Choose move or copy for this relocated world.");
         register(); needsDecision = false;

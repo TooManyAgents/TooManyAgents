@@ -65,11 +65,9 @@ public final class ScreenInput {
     private static final StringBuilder fieldText = new StringBuilder();
     static final int MAX_NAME = 32;
 
-    /** The screen whose menu is open, the hotbar slot it opened with, and until when a reset waits for its second click. */
+    /** The screen whose menu is open, and the hotbar slot it opened with. */
     private static ScreenView menu;
     private static int menuSlot;
-    private static long confirmUntil;
-    private static final long CONFIRM_NANOS = 3_000_000_000L;
 
     private ScreenInput() {}
 
@@ -124,7 +122,6 @@ public final class ScreenInput {
     }
 
     static boolean menuOpen(ScreenView view) { return menu == view; }
-    static boolean confirmingReset() { return menu != null && System.nanoTime() < confirmUntil; }
 
     /** The menu row the crosshair is on, or null. */
     static ScreenView.Action menuHovered(ScreenView view) {
@@ -460,12 +457,10 @@ public final class ScreenInput {
         clicked = null;
         menu = view;
         menuSlot = Minecraft.getInstance().player.getInventory().selected;
-        confirmUntil = 0;
     }
 
     private static void closeMenu() {
         menu = null;
-        confirmUntil = 0;
     }
 
     /** Opening a GUI, holding an item, changing slot or walking away closes the menu. */
@@ -484,14 +479,7 @@ public final class ScreenInput {
             }
             case PICKUP -> {
                 closeMenu();
-                Screens.pickUp(view, false);
-            }
-            case RESET -> {
-                // Reset forgets the screen's id, name and page, so it asks twice.
-                if (System.nanoTime() < confirmUntil) {
-                    closeMenu();
-                    Screens.pickUp(view, true);
-                } else confirmUntil = System.nanoTime() + CONFIRM_NANOS;
+                Screens.pickUp(view);
             }
         }
     }

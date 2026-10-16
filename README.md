@@ -83,13 +83,16 @@ agents share `~/.too-many-agents/workspaces/<world-id>/`. Moving or renaming the
 save keeps that workspace and its conversations. Agents with **No project** use
 BB's Personal project; other projects keep their existing folders.
 
-A separate world copy starts with an empty workspace and blank screen contents.
-Stations and project blocks keep their configuration but need local project connections.
-Bodies without matching local agent records are removed, including their inventory;
-BB disconnection does not remove bodies. All screen URLs are local, including web URLs.
-Picking up and replacing a screen in the same world preserves its page locally.
-World backups do not include workspace files, local connections or BB conversations.
-Guarded development clients keep isolated local data inside their game directory.
+A separate world copy starts with an empty workspace and blank screen contents, and
+its inherited bodies are removed with their inventory. Stations and project blocks keep
+their configuration but need local project connections. Bodies with no agent records on
+this computer, such as in a shared world, stay frozen until you confirm removing them and
+their inventory. BB disconnection never removes bodies or project connections.
+All screen URLs are local, including web URLs. Screen items carry nothing; picking up a
+screen clears its page. An unreadable local file is renamed `<file>.unreadable-<time>`
+beside the original and read as empty. World backups do not include workspace files,
+local connections or BB conversations. Guarded development clients keep isolated local
+data inside their game directory.
 
 Access comes from the agent's project. **This world** agents have physical tools
 and no station or confinement. Agents in other BB projects do coding work and

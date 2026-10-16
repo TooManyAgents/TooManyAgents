@@ -3,7 +3,6 @@ package toomanyagents.screens;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import com.mojang.serialization.JsonOps;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -163,7 +162,7 @@ public final class ScreenDiagnostics {
                 for (var action : ScreenView.Action.values()) {
                     var center = view.menuCenter(action);
                     var row = new JsonObject();
-                    row.addProperty("action", switch (action) { case OFF -> "turn_off"; case PICKUP -> "pick_up"; case RESET -> "reset"; });
+                    row.addProperty("action", switch (action) { case OFF -> "turn_off"; case PICKUP -> "pick_up"; });
                     row.addProperty("label", action.label);
                     row.addProperty("x", center.x);
                     row.addProperty("y", center.y);
@@ -207,7 +206,6 @@ public final class ScreenDiagnostics {
         menu.addProperty("entity", open == null ? "" : open.screen.getUUID().toString());
         var hovered = open == null ? null : ScreenInput.menuHovered(open);
         menu.addProperty("hovered", hovered == null ? -1 : hovered.ordinal());
-        menu.addProperty("confirmingReset", ScreenInput.confirmingReset());
         result.add("menu", menu);
         // The server's index, as last published from its own thread.
         var server = mc.getSingleplayerServer();
@@ -219,7 +217,7 @@ public final class ScreenDiagnostics {
             var inventory = mc.player.getInventory();
             for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
                 var stack = inventory.getItem(slot);
-                if (!(stack.getItem() instanceof ScreenItem)) continue;
+                if (!stack.is(Screens.ITEM.get())) continue;
                 var item = describe(stack);
                 item.addProperty("slot", slot);
                 items.add(item);
@@ -229,7 +227,7 @@ public final class ScreenDiagnostics {
         // Screen items lying in the world, e.g. one just popped off a wall. age is client ticks since it appeared.
         var dropped = new JsonArray();
         if (mc.level != null) for (var entity : mc.level.entitiesForRendering()) {
-            if (!(entity instanceof ItemEntity lying) || !(lying.getItem().getItem() instanceof ScreenItem)) continue;
+            if (!(entity instanceof ItemEntity lying) || !lying.getItem().is(Screens.ITEM.get())) continue;
             var item = describe(lying.getItem());
             item.addProperty("entity", lying.getUUID().toString());
             item.addProperty("x", lying.getX());
@@ -256,16 +254,12 @@ public final class ScreenDiagnostics {
         return json;
     }
 
-    /** A screen item: what it saves, exactly as stored, and its tooltip as the player sees it. */
+    /** A screen item: its count, any data components, and its tooltip as the player sees it. */
     private static JsonObject describe(ItemStack stack) {
         var mc = Minecraft.getInstance();
         var item = new JsonObject();
         item.addProperty("count", stack.getCount());
-        item.add("saved", stack.has(Screens.RECORD.get())
-            ? Screen.SAVED_CODEC.encodeStart(JsonOps.INSTANCE, stack.get(Screens.RECORD.get())).result().orElse(JsonNull.INSTANCE) : JsonNull.INSTANCE);
-        var record = ScreenItem.record(stack);
-        item.addProperty("name", record.name());
-        item.addProperty("url", record.url());
+        item.addProperty("components", stack.getComponentsPatch().isEmpty() ? 0 : stack.getComponentsPatch().size());
         var tooltip = new JsonArray();
         for (var line : stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, TooltipFlag.Default.NORMAL)) tooltip.add(line.getString());
         item.add("tooltip", tooltip);

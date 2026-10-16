@@ -14,8 +14,7 @@ import net.minecraft.util.ExtraCodecs;
 
 /**
  * A station's portable settings and its resolved local projectId. Items omit id and agentId; saves omit projectId.
- * Blank execution fields
- * and body inherit BB's and the game's defaults. radius and height are always in range here; configure() rejects
+ * Blank execution fields and body inherit BB's and the game's defaults. radius and height are always in range here; configure() rejects
  * out-of-range requests instead of clamping them.
  */
 public record Station(String id, String name, String projectId, String projectRef, String providerId, String model, String reasoningLevel,

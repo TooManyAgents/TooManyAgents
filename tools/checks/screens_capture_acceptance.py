@@ -160,14 +160,12 @@ def main():
     assert page()['keys'] == page_keys, 'Menu keys reached the page'
     row = native.screen_row(screen_id)
     width, height = map(int, row['pixels'].split('x'))
-    reset = next(r for r in row['menuRows'] if r['action'] == 'reset')
+    pickup = next(r for r in row['menuRows'] if r['action'] == 'pick_up')
     # This fixture faces north: page x increases toward negative world x.
     center_x, center_y, _ = map(float, row['pageCenter'].split(','))
-    move_to(width / 2 + (center_x - reset['x']) / row['pageWidth'] * width,
-            height / 2 + (center_y - reset['y']) / row['pageHeight'] * height)
-    assert ui('screens')['menu']['hovered'] == 2
-    click(0)
-    assert ui('screens')['menu']['confirmingReset']
+    move_to(width / 2 + (center_x - pickup['x']) / row['pageWidth'] * width,
+            height / 2 + (center_y - pickup['y']) / row['pageHeight'] * height)
+    assert ui('screens')['menu']['hovered'] == 1
     move_to(20, 20)
     click(0)  # Dismiss without passing the click through to the page.
     assert ui('screens')['menu']['screen'] == ''

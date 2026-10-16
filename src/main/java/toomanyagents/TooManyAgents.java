@@ -312,10 +312,11 @@ public final class TooManyAgents {
             if (agents != null) agents.worldClosed(current.id());
             serverSnapshot = null;
         }
+        LocalState.flush();
     }
 
     private void serverTick(ServerTickEvent.Post event) {
-        if (game != null && !event.getServer().isDedicatedServer()) game.tick(event.getServer(), agents == null ? null : agents::retainedBodies,
+        if (game != null && !event.getServer().isDedicatedServer()) game.tick(event.getServer(), agents == null ? null : agents::bodyRecords,
             agents == null ? Map::of : agents::agentStates,
             (id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); });
         if (DevelopmentWorld.ENABLED) DevelopmentChecks.tick(event.getServer());

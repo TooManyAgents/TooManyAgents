@@ -216,41 +216,44 @@ public final class StationIndex extends SavedData {
             if (entry.station.occupied() && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
-    /** Blank, or a project from the connected BB. Never a world project. */
+    /** Blank, or a project from the connected BB. Never a world project. Bindings only change while BB is connected. */
     String requireProject(String projectId) {
         loadAttachments();
         if (attachmentFile == null) throw new IllegalArgumentException("Resolve this world's location before attaching a project.");
-        if (projectId.isEmpty()) return projectId;
-        if (!instanceId.isEmpty() && projects.containsKey(projectId)) return projectId;
-        throw new IllegalArgumentException(projects.isEmpty() || instanceId.isEmpty()
-            ? "BB is not connected, so the project can't be checked."
-            : "Choose one of BB's projects. A world's own project can't be used here.");
+        if (instanceId.isEmpty()) throw new IllegalArgumentException("BB is not connected, so the project can't be changed.");
+        if (projectId.isEmpty() || projects.containsKey(projectId)) return projectId;
+        throw new IllegalArgumentException("Choose one of BB's projects. A world's own project can't be used here.");
     }
 
     String color(String projectId) { return projects.getOrDefault(projectId, ""); }
 
-    /** A shared portable reference lets station items copy a project without carrying a BB ID. */
+    /** A portable reference lets station items copy a project without carrying a BB ID. Each project has one. */
     String attach(String projectId) {
         requireProject(projectId);
         if (projectId.isEmpty()) return "";
+        for (var entry : attachments.entrySet())
+            if (bound(entry.getValue(), projectId)) return entry.getKey();
         String reference = UUID.randomUUID().toString();
         var binding = new JsonObject();
         binding.addProperty("instanceId", instanceId);
         binding.addProperty("projectId", projectId);
         attachments.add(reference, binding);
-        LocalState.write(attachmentFile, attachments);
+        LocalState.writeLater(attachmentFile, attachments);
         return reference;
+    }
+
+    /** Whether a saved binding names this project in the connected BB. */
+    private boolean bound(com.google.gson.JsonElement binding, String projectId) {
+        return binding instanceof JsonObject row && instanceId.equals(text(row, "instanceId")) && projectId.equals(text(row, "projectId"));
     }
 
     Station resolve(Station station) { return station.withProject(project(station.projectRef())); }
 
     String project(String reference) {
         loadAttachments();
-        if (attachmentFile == null || instanceId.isEmpty() || !attachments.has(reference)) return "";
-        if (!attachments.get(reference).isJsonObject()) return "";
-        var binding = attachments.getAsJsonObject(reference);
+        if (attachmentFile == null || instanceId.isEmpty() || !(attachments.get(reference) instanceof JsonObject binding)) return "";
         String project = text(binding, "projectId");
-        return instanceId.equals(text(binding, "instanceId")) && projects.containsKey(project) ? project : "";
+        return bound(binding, project) && projects.containsKey(project) ? project : "";
     }
 
     private boolean loadAttachments() {
@@ -258,8 +261,8 @@ public final class StationIndex extends SavedData {
         var directory = LocalState.world(server);
         Path file = directory == null ? null : directory.resolve("stations.json");
         if (java.util.Objects.equals(file, attachmentFile)) return false;
-        attachmentFile = file;
         attachments = file == null ? new JsonObject() : LocalState.read(file);
+        attachmentFile = file;
         return true;
     }
 
@@ -291,11 +294,9 @@ public final class StationIndex extends SavedData {
     public void projectRemoved(MinecraftServer server, String projectId) {
         loadAttachments();
         if (projectId.isEmpty() || instanceId.isEmpty() || attachmentFile == null) return;
-        var removed = attachments.entrySet().stream().filter(entry -> entry.getValue().isJsonObject()
-            && instanceId.equals(text(entry.getValue().getAsJsonObject(), "instanceId"))
-            && projectId.equals(text(entry.getValue().getAsJsonObject(), "projectId"))).map(Map.Entry::getKey).toList();
+        var removed = attachments.entrySet().stream().filter(entry -> bound(entry.getValue(), projectId)).map(Map.Entry::getKey).toList();
         removed.forEach(attachments::remove);
-        if (!removed.isEmpty()) LocalState.write(attachmentFile, attachments);
+        if (!removed.isEmpty()) LocalState.writeLater(attachmentFile, attachments);
         var allowed = new java.util.HashMap<>(projects);
         allowed.remove(projectId);
         projects = Map.copyOf(allowed);

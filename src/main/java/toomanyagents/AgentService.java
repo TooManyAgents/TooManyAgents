@@ -79,9 +79,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 if(!currentSession(session) || !attachment.equals(connectionId) || !BbSetup.get().isCurrent(instance)) return;
                 projectRows(array(state,"projects")); connected=true; error="";
-
             }
-
         } catch(Exception failure) {
             synchronized(this) { if(currentSession(session)) { connected=false; error=message(failure); } }
         }
@@ -141,11 +139,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
         records=LocalState.world(worldId).resolve("agents.json");
-        if(!Files.notExists(records)) {
-            var saved=LocalState.read(records);
+        var saved=LocalState.read(records);
+        // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
+        if(saved.size()>0) try {
             if(!text(saved,"worldId").equals(worldId) || !(saved.get("agents") instanceof JsonArray))
-                throw new IllegalStateException("Local agent records are invalid; world bodies have been preserved.");
+                throw new IllegalStateException("Local agent records belong to another world or have no agents.");
             for(var value:array(saved,"agents")) loadAgent(value.getAsJsonObject(),worldId);
+        } catch(RuntimeException invalid) {
+            agents.clear();
+            LocalState.setAside(records,invalid);
         }
         loadedSession=session; loadedWorldId=worldId;
         for(var agent:agents.values()) {
@@ -239,11 +241,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private boolean currentAgent(Agent agent,String session) { return currentSession(session) && agents.get(agent.id)==agent; }
     private void requireCurrent(Agent agent,String session) { if(!currentAgent(agent,session)) throw new IllegalStateException("world_session_changed"); }
     synchronized String findByBody(UUID body) { return currentSession(loadedSession) ? agents.values().stream().filter(a -> a.body!=null && a.body.entityUuid().equals(body.toString()) && game.belongsToCurrentWorld(a.body)).map(a -> a.id).findFirst().orElse(null) : null; }
-    /** Null until this world's records load; an empty registry then really means no bodies belong here. */
-    synchronized Set<String> retainedBodies() {
+    /** Null until this world's records load. BB connectivity is irrelevant: only local records own bodies. */
+    synchronized GameAccess.BodyRecords bodyRecords() {
         if(!currentSession(loadedSession)) return null;
-        // BB connectivity is irrelevant: only the successfully loaded local records own bodies.
-        return agents.values().stream().filter(a -> !a.removed && !a.deleted).map(a -> a.id).collect(Collectors.toSet());
+        var retained=agents.values().stream().filter(a -> !a.removed && !a.deleted).map(a -> a.id).collect(Collectors.toSet());
+        return new GameAccess.BodyRecords(retained,Set.copyOf(agents.keySet()));
     }
 
     /** A loaded, tagged body observed by the owning server thread; never a replacement or recovery. */
@@ -350,7 +352,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public synchronized JsonObject projects() { return object("projects",projectRows,"world",worldView()); }
     @Override public CompletableFuture<JsonObject> projectCommand(JsonObject request) { return guarded(() -> {
         String operation=text(request,"operation");
-        if(operation.equals("world-resolve")) return game.worldCommand(request.deepCopy(),worldSession.get());
+        if(operation.equals("world-resolve") || operation.equals("world-remove-unowned")) return game.worldCommand(request.deepCopy(),worldSession.get());
         CompletableFuture<JsonElement> response;
         if(operation.equals("remove")) {
             JsonObject removal; String session=loadedSession, project=text(request,"projectId");

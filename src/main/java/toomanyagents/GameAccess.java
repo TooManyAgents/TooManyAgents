@@ -77,6 +77,9 @@ final class GameAccess {
     private final BooleanSupplier paused;
     private volatile PublishedWorld publishedWorld;
     private volatile JsonObject worldInfo = new JsonObject();
+    /** Loaded bodies without local records, and the world session in which the user chose to remove them. */
+    private volatile int unownedBodies;
+    private String removeUnownedSession;
     private final Map<Body, AgentActions> actions = new HashMap<>();
     /** Agent id -> when its latest physical work began, for this world session. */
     private final Map<String, Long> behaviorHolds = new HashMap<>();
@@ -362,7 +365,11 @@ final class GameAccess {
     }
 
     /** World identity published by the server thread, safe for UI and HTTP readers. */
-    JsonObject worldInfo() { return worldInfo.deepCopy(); }
+    JsonObject worldInfo() {
+        var info = worldInfo.deepCopy();
+        info.addProperty("unownedBodies", unownedBodies);
+        return info;
+    }
 
     /** Read after a completed world edit, without waiting for the next tick's published snapshot. */
     CompletableFuture<JsonObject> worldMetadata(String expectedSession, long expiresAt) {
@@ -485,6 +492,7 @@ final class GameAccess {
             try { result = switch (operation) {
                 case "world-resolve" -> state.resolve(JsonState.text(request,"choice"));
                 case "world-project" -> state.project(JsonState.text(request,"bbInstanceId"),JsonState.text(request,"projectId"));
+                case "world-remove-unowned" -> { removeUnownedSession = worldSession.get(); yield new JsonObject(); }
                 default -> throw new IllegalArgumentException("Unknown world operation.");
             };
             } catch (java.io.IOException failure) { throw new IllegalStateException("Could not save world data.",failure); }
@@ -662,6 +670,7 @@ final class GameAccess {
     void stopped(MinecraftServer current) {
         publishedWorld = null;
         worldInfo = new JsonObject();
+        unownedBodies = 0;
         List<ToolScope> scopes;
         synchronized (queueLock) { scopes = List.copyOf(toolScopes); }
         scopes.forEach(scope -> scope.close("world_closed"));
@@ -1217,7 +1226,10 @@ final class GameAccess {
     }
 
     /** Called every ServerTick.Post. No references to live entities escape this method. */
-    void tick(MinecraftServer current, Supplier<Set<String>> registry, Supplier<Map<String, AgentState>> states,
+    /** Agents with local records, and those whose bodies should still exist. */
+    record BodyRecords(Set<String> retained, Set<String> known) {}
+
+    void tick(MinecraftServer current, Supplier<BodyRecords> registry, Supplier<Map<String, AgentState>> states,
               BiConsumer<String, Body> observed) {
         if (server.get() != current || worldSession.get() == null) return;
         agentStates = states.get();
@@ -1226,15 +1238,16 @@ final class GameAccess {
         worldInfo = worldSnapshot(current);
         publishedWorld = new PublishedWorld(world(current), worldSession.get());
         drainActionStops();
-        Set<String> retainedAgents = registry == null ? null : registry.get();
+        var records = registry == null ? null : registry.get();
         var stations = StationIndex.get(current);
         stationCatalog(current);
-        if (retainedAgents != null) stations.releaseOrphans(current, retainedAgents);
+        if (records != null) stations.releaseOrphans(current, records.retained());
         if (!Objects.equals(cleanupSession,worldSession.get()) || failedBodyCleanup == null) {
             cleanupSession = worldSession.get();
             failedBodyCleanup = new HashSet<>();
         }
         var seen = new HashSet<Body>();
+        int unowned = 0;
         String world = world(current);
         var locations = AgentLocations.get(current);
         var chunks = RemoteChunks.get(current);
@@ -1263,12 +1276,20 @@ final class GameAccess {
             }
             for (var mob : bodies) {
                 if (!mob.isAlive() || mob.isRemoved()) continue;
-                if (world.startsWith("unresolved:") || retainedAgents == null) { mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
+                if (world.startsWith("unresolved:") || records == null) { mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
                 var saved = mob.getPersistentData();
-                if (!saved.getString("too_many_agents_world").equals(world)
-                        || !retainedAgents.contains(saved.getString("too_many_agents_agent"))) {
+                String agent = saved.getString("too_many_agents_agent");
+                // Without a local record, a body waits for the user's confirmation before it is removed.
+                boolean copied = !saved.getString("too_many_agents_world").equals(world), known = records.known().contains(agent);
+                if (!copied && !known && !Objects.equals(removeUnownedSession, worldSession.get())) {
+                    unowned++;
+                    mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO);
+                    continue;
+                }
+                if (copied || !records.retained().contains(agent)) {
                     if (!failedBodyCleanup.contains(mob.getUUID())) {
-                        try { removeBody(mob,current,false); }
+                        // Records removed a known body while it was unloaded; it keeps its items like any removal.
+                        try { removeBody(mob,current,known && !copied); }
                         catch (RuntimeException | LinkageError failure) {
                             failedBodyCleanup.add(mob.getUUID());
                             LOG.warn("Could not clean up orphaned agent body {}; not automatically retrying",mob.getStringUUID(),failure);
@@ -1310,6 +1331,7 @@ final class GameAccess {
                 }
             }
         }
+        unownedBodies = unowned;
         var unloaded = actions.keySet().stream().filter(ref -> !seen.contains(ref)).toList();
         for (var ref : unloaded) {
             var controller = actions.remove(ref);

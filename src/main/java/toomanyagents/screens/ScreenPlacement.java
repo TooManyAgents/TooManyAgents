@@ -75,7 +75,7 @@ final class ScreenPlacement {
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {
         var mc = Minecraft.getInstance();
         if (!event.isUseItem() || event.getHand() != InteractionHand.MAIN_HAND || mc.player == null || mc.level == null) return;
-        if (!(mc.player.getMainHandItem().getItem() instanceof ScreenItem)) return;
+        if (!(mc.player.getMainHandItem().is(Screens.ITEM.get()))) return;
         if (corner == null) {
             if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
             event.setCanceled(true);
@@ -100,7 +100,7 @@ final class ScreenPlacement {
         if (corner == null) return;
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level != corner.level || mc.screen != null || mc.player.getInventory().selected != corner.slot
-            || !(mc.player.getMainHandItem().getItem() instanceof ScreenItem)) {
+            || !(mc.player.getMainHandItem().is(Screens.ITEM.get()))) {
             cancel();
             return;
         }
@@ -186,9 +186,9 @@ final class ScreenPlacement {
             return;
         }
         var stack = player.getMainHandItem();
-        if (!(stack.getItem() instanceof ScreenItem) || !player.mayUseItemAt(pos, facing, stack)) return;
+        if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return;
         var level = player.serverLevel();
-        var screen = new ScreenEntity(level, pos, facing, up, width, height, ScreenItem.record(stack));
+        var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
         if (!screen.survives()) return;
         screen.playPlacementSound();
         level.gameEvent(player, GameEvent.ENTITY_PLACE, screen.position());

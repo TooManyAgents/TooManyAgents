@@ -197,7 +197,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     if (own) {
       if (world.worldProjectId !== own.id) await worlds.callback(live, "world.project", { projectId: own.id });
       worlds.worldProjects.set(live.worldId, own.id);
-
     }
     const rows = [
       { ...(own ?? { id: "minecraft", sources: [] }), name: "This world", kind: "world" },

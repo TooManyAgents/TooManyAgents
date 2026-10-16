@@ -51,8 +51,14 @@ def row(snapshot, pos):
 
 def local_binding(game, reference):
     world = game.request('/v1/agents/projects')['world']['id']
-    bindings = json.loads((GAME / 'too-many-agents/local/worlds' / world / 'stations.json').read_text())
-    return bindings[reference]
+    path = GAME / 'too-many-agents/local/worlds' / world / 'stations.json'
+    # Bindings are written off the game thread.
+    deadline = time.monotonic() + 3
+    while True:
+        bindings = json.loads(path.read_text()) if path.exists() else {}
+        if reference in bindings or time.monotonic() > deadline:
+            return bindings[reference]
+        time.sleep(.1)
 
 
 def block_project(game, pos):
@@ -160,11 +166,17 @@ def foundation(game):
     assert project_read['blockEntity']['projectRef']
     assert project_read['blockEntity']['id']
     assert block_project(game, project) == project_id
+    reference = project_read['blockEntity']['projectRef']
+    game.station('configure_project', pos=project, projectId=project_id)
+    assert game.station('read', pos=project)['blockEntity']['projectRef'] == reference
+    world = game.request('/v1/agents/projects')['world']['id']
+    bindings = json.loads((GAME / 'too-many-agents/local/worlds' / world / 'stations.json').read_text())
+    assert sum(binding['projectId'] == project_id for binding in bindings.values()) == 1, bindings
     game.command('gamemode survival @s')
     dropped = game.station('break', pos=project)
     plain = [item for item in dropped['dropped'] if item['item'] == 'too_many_agents:project_block']
     assert plain and all(project_id not in json.dumps(item) for item in plain)
-    passed('project block saves portable identity/reference without BB IDs and drops a stateless item')
+    passed('project block saves portable identity/reference without BB IDs, reuses one binding per project and drops a stateless item')
 
     game.command('setblock 228 -60 224 air')
     assert not any(item['id'] == copy['id'] for item in game.station('read')['index']['stations'])

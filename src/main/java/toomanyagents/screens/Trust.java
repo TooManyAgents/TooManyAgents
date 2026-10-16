@@ -32,7 +32,7 @@ final class Trust {
         worlds.forEach(list::add);
         var data = new JsonObject();
         data.add("trustedWorlds", list);
-        LocalState.write(FILE, data);
+        LocalState.writeLater(FILE, data);
     }
 
     /** Checked every frame, so the answer is kept until the world or the list changes. */

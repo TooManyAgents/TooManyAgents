@@ -216,7 +216,6 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         var actions = ScreenView.Action.values();
         rect(buffers, m, x0, view.menuTop, x0 + width, view.pageHeight, z, MENU);
         var hovered = ScreenInput.menuHovered(view);
-        boolean confirming = ScreenInput.confirmingReset();
         // One text size for every row, narrowed so the longest label and its icon fit. Icons are drawn in the font's
         // own pixels, ICON wide with a gap after.
         int longest = 0;
@@ -225,13 +224,11 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         for (var action : actions) {
             double top = view.menuTop + action.ordinal() * row, textY = top + (row - size) / 2;
             if (action == hovered) rect(buffers, m, x0, top, x0 + width, top + row, z - 0.001, FIELD);
-            boolean warn = action == ScreenView.Action.RESET && confirming;
-            int color = warn ? WARN : TEXT;
             // Glyphs' capitals span font pixels 1 to 8, so the icon sits on the same rows.
-            icon(buffers, m, ICONS[action.ordinal()], x0 + pad, textY + pixel, pixel, color, z - 0.002);
-            String label = warn ? "Click again to reset" : action.label;
+            icon(buffers, m, ICONS[action.ordinal()], x0 + pad, textY + pixel, pixel, TEXT, z - 0.002);
+            String label = action.label;
             double labelX = x0 + pad + (ICON + 4) * pixel;
-            text(pose, buffers, font.plainSubstrByWidth(label, (int) ((x0 + width - pad - labelX) / pixel)), labelX, textY, size, color, false, z - 0.002);
+            text(pose, buffers, font.plainSubstrByWidth(label, (int) ((x0 + width - pad - labelX) / pixel)), labelX, textY, size, TEXT, false, z - 0.002);
         }
     }
 
@@ -278,7 +275,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
          ".........",
          "........."}};
 
-    /** The menu's icons as pixel art, in the menu's row order: power, an arrow rising out of a tray, a circular arrow. */
+    /** The menu's icons as pixel art, in the menu's row order: power and an arrow rising out of a tray. */
     private static final int ICON = 7;
     private static final String[][] ICONS = {
         {"...#...",
@@ -294,14 +291,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
          "...#...",
          "#..#..#",
          "#.....#",
-         "#######"},
-        {".####.#",
-         "#....##",
-         "#...###",
-         "#......",
-         "#.....#",
-         ".#...#.",
-         "..###.."}};
+         "#######"}};
 
     private static void icon(MultiBufferSource buffers, Matrix4f m, String[] mask, double x, double y, double pixel, int color, double z) {
         for (int j = 0; j < mask.length; j++)

@@ -144,13 +144,9 @@ public final class ScreenEntity extends HangingEntity {
         return !(source.getEntity() instanceof Player) && super.hurt(source, amount);
     }
 
-    /**
-     * Server: the screen pops off as an item carrying a local page reference, or blank when reset.
-     * Removing it closes its page, fails waiting calls and ends its lease.
-     */
-    void pickUp(boolean reset) {
-        if (reset) setRecord(new Screen(record().id(), record().name(), "", ""));
-        var stack = reset ? new ItemStack(Screens.ITEM.get()) : ScreenItem.stack(record());
+    /** Server: the screen pops off as a blank item. Removing it closes its page, fails waiting calls and ends its lease. */
+    void pickUp() {
+        var stack = new ItemStack(Screens.ITEM.get());
         var out = Vec3.atLowerCornerOf(direction.getNormal());
         var at = getBoundingBox().getCenter().add(out.scale(0.3));
         var item = new ItemEntity(level(), at.x, at.y, at.z, stack, out.x * 0.12, 0.1, out.z * 0.12);
@@ -165,13 +161,13 @@ public final class ScreenEntity extends HangingEntity {
         playSound(SoundEvents.COPPER_BREAK, 1, 1);
         if (breaker instanceof Player player && player.hasInfiniteMaterials()) return;
         // A ceiling drop must start below the remaining support blocks.
-        spawnAtLocation(ScreenItem.stack(record()), direction == Direction.DOWN ? -0.3F : 0);
+        spawnAtLocation(new ItemStack(Screens.ITEM.get()), direction == Direction.DOWN ? -0.3F : 0);
     }
 
     @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
 
     @Override public void addAdditionalSaveData(CompoundTag tag) {
-        Screen.SAVED_CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
+        Screen.CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
         tag.putString("face", direction.getName());
         tag.putString("up", up().getName());
         tag.putInt("width", width());
@@ -180,7 +176,7 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
-        Screen.SAVED_CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
+        Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
         entityData.set(WIDTH, Math.clamp(tag.getInt("width"), 1, MAX_SIZE));
         entityData.set(HEIGHT, Math.clamp(tag.getInt("height"), 1, MAX_SIZE));
         direction = Direction.byName(tag.getString("face"));

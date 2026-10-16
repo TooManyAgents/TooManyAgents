@@ -8,7 +8,6 @@ import java.util.UUID;
 import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.EntityType;
@@ -29,14 +28,12 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class Screens {
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("too_many_agents");
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, "too_many_agents");
-    private static final DeferredRegister.DataComponents COMPONENTS = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, "too_many_agents");
 
-    public static final DeferredItem<ScreenItem> ITEM = ITEMS.register("screen", () -> new ScreenItem(new Item.Properties()));
+    /** A screen in an inventory carries nothing: each placement starts blank, with a fresh id and name. */
+    public static final DeferredItem<Item> ITEM = ITEMS.registerSimpleItem("screen");
     public static final DeferredHolder<EntityType<?>, EntityType<ScreenEntity>> ENTITY = ENTITIES.register("screen",
         () -> EntityType.Builder.<ScreenEntity>of(ScreenEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
             .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE).build("too_many_agents:screen"));
-    static final DeferredHolder<DataComponentType<?>, DataComponentType<Screen>> RECORD = COMPONENTS.registerComponentType("screen",
-        builder -> builder.persistent(Screen.SAVED_CODEC).networkSynchronized(Screen.STREAM_CODEC));
 
     /** Screens farther than this keep their last frame. */
     static final double LIVE_DISTANCE = 32;
@@ -52,7 +49,6 @@ public final class Screens {
     public static void register(IEventBus modBus) {
         ITEMS.register(modBus);
         ENTITIES.register(modBus);
-        COMPONENTS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(ITEM);
         });
@@ -159,10 +155,10 @@ public final class Screens {
     }
 
     /**
-     * Takes a screen down as an item, with a local page reference (not its name) or blank when reset. The server checks the player can
-     * still reach it, and a screen already taken can't be taken again.
+     * Takes a screen down as a blank item. The server checks the player can still reach it, and a screen already taken
+     * can't be taken again.
      */
-    static void pickUp(ScreenView view, boolean reset) {
+    static void pickUp(ScreenView view) {
         var mc = Minecraft.getInstance();
         MinecraftServer server = mc.getSingleplayerServer();
         if (server == null || mc.level == null || mc.player == null) return;
@@ -177,7 +173,7 @@ public final class Screens {
             if (!(level.getEntity(id) instanceof ScreenEntity screen) || screen.isRemoved()) return;
             double reach = ScreenInput.REACH + 1;
             if (screen.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
-            screen.pickUp(reset);
+            screen.pickUp();
         });
     }
 

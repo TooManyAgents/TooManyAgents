@@ -75,7 +75,7 @@ public final class StationScreen extends SettingsFormScreen {
         stepper(left + nameWidth + gap * 2 + stepper, y, draft.get("height").getAsInt(), 1, 99, 1, v -> { draft.addProperty("height", v); rebuildForm(); }, enabled);
         next(y);
 
-        if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean())
+        if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean() && AgentModels.bbConnected(access))
             note("Project unavailable. Choose a project at this station to reconnect it.");
 
         behaviorRow(AgentModels.object(draft, "behaviors"), (state, behavior) -> {

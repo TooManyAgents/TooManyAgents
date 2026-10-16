@@ -151,6 +151,9 @@ final class AgentModels {
         return object.has(key) && object.get(key).isJsonObject() ? object.getAsJsonObject(key) : new JsonObject();
     }
 
+    /** BB lists projects only while connected, and then always includes the world's own. */
+    static boolean bbConnected(AgentUiAccess access) { return !array(access.projects(), "projects").isEmpty(); }
+
     static JsonArray array(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonArray() ? object.getAsJsonArray(key) : new JsonArray();
     }

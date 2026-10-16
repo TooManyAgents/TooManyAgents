@@ -80,6 +80,7 @@ public final class ClientControls {
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         var speech = new toomanyagents.ui.SpeechBubbles(() -> service.get());
         new toomanyagents.ui.OverheadAgentCards(() -> service.get(), speech);
+        new toomanyagents.ui.UnownedBodiesPrompt(service);
         new AgentNotifications(service, id -> Minecraft.getInstance().isWindowActive()
             && (Minecraft.getInstance().screen instanceof AgentChatScreen chat && chat.agentId().equals(id)
                 || inventoryAgents.viewing(id)));
@@ -619,7 +620,7 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
+        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof AgentSettingsScreen || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentApprovalScreen || screen instanceof AgentQueueScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;

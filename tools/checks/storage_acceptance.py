@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """One-off storage ownership check on a disposable guarded development world."""
+import argparse
 import json
 import shutil
 import subprocess
@@ -25,6 +26,10 @@ def wait(check, label, timeout=45):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--provider', default='codex')
+    parser.add_argument('--model', required=True)
+    args = parser.parse_args()
     game = GameClient(GAME)
     original = game.require_fixture()
     request = game.request
@@ -50,6 +55,10 @@ def main():
         wait(lambda: request('/v1/state')['state'] == 'world', 'Open guarded world')
         wait(lambda: request('/v1/agents/projects')['world'].get('directory') == str(path), 'Publish world')
 
+    def choose(label):
+        button = next(w for w in ui('widgets')['widgets'] if w['label'] == label)
+        ui('click', x=button['x'] + button['width'] / 2, y=button['y'] + button['height'] / 2)
+
     def resolve(choice):
         request('/v1/agents/projects', {'operation': 'world-resolve', 'choice': choice})
         return wait(lambda: (w if not (w := request('/v1/agents/projects')['world']).get('needsDecision') else None), 'Resolve world')
@@ -68,7 +77,7 @@ def main():
     native.place((169.5, -57.5), (166.5, -55.5))
     screen = native.wait_for(lambda s: bool(s['screens']))['screens'][0]['id']
     agent = request('/v1/agents/spawn', {'name': 'Storage identity', 'projectId': 'minecraft',
-        'providerId': 'codex', 'model': 'gpt-6-luna', 'reasoningLevel': 'low', 'mode': 'creative',
+        'providerId': args.provider, 'model': args.model, 'reasoningLevel': 'low', 'mode': 'creative',
         'initialTask': 'Reply STORAGE_READY. Do not use tools.'})
     agent = agent_ready(agent['id'])
     agent_id, body_id, thread_id = agent['id'], agent['body']['entityUuid'], agent['threadId']
@@ -126,6 +135,7 @@ def main():
     assert not any(e['type'] == 'minecraft:item' and e['name'] == 'Diamond'
         for e in request('/v1/state')['server']['entities']), 'Copied body dropped its inventory'
     assert not any(s['url'] or s.get('openedBy') for s in ui('screens')['index']['screens'])
+    assert request('/v1/agents/projects')['world']['unownedBodies'] == 0, 'A chosen copy must not ask again'
     copy_workspace = local / 'workspaces' / copy_id
     wait(lambda: copy_workspace.exists(), 'Copy workspace')
     assert not list(copy_workspace.iterdir()), 'Copy workspace must start empty'
@@ -145,15 +155,36 @@ def main():
     leave()
     records.write_text('{broken json')
     open_world(base)
-    time.sleep(6)
+    unowned = lambda count: request('/v1/agents/projects')['world'].get('unownedBodies') == count
+    wait(lambda: unowned(1), 'Body without readable records waits for confirmation')
+    aside = next(records.parent.glob('agents.json.unreadable-*'))
+    assert aside.read_text() == '{broken json', 'Unreadable bytes must be set aside unchanged'
     assert not request('/v1/agents'), 'Unparsed registry must not publish partial agents'
-    assert any(e.get('uuid') == body_id for e in request('/v1/state')['server']['entities']), 'Read error removed the body'
-    assert records.read_text() == '{broken json', 'Unreadable data was overwritten'
+    wait(lambda: ui('widgets')['screen'] == 'Prompt', 'Confirmation prompt')
+    choose('Not now')
+    time.sleep(3)
+    assert any(e.get('uuid') == body_id for e in request('/v1/state')['server']['entities']), 'Declining removed the body'
     leave()
     records.write_text(json.dumps(saved_records, indent=2))
+    aside.unlink()
     open_world(base)
     agent_ready(agent_id)
-    print('PASS: corrupt local registry preserves bodies and bytes; restoring records reconnects', flush=True)
+    assert unowned(0)
+    print('PASS: unreadable records are set aside; the body stays frozen until confirmed; restoring records reconnects', flush=True)
+
+    # Last, since it ends the fixture agent: confirming removes bodies without records, without dropping items.
+    leave()
+    (evidence / 'agents.json').write_text(records.read_text())
+    records.unlink()
+    open_world(base)
+    wait(lambda: unowned(1), 'Body without records waits for confirmation')
+    wait(lambda: ui('widgets')['screen'] == 'Prompt', 'Confirmation prompt')
+    choose('Remove')
+    wait(lambda: not any(e.get('uuid') == body_id for e in request('/v1/state')['server']['entities']), 'Confirmed body removed')
+    assert unowned(0)
+    assert not any(e['type'] == 'minecraft:item' and e['name'] == 'Diamond'
+        for e in request('/v1/state')['server']['entities']), 'Removed body dropped its inventory'
+    print('PASS: one confirmation removes bodies without local records', flush=True)
     (evidence / 'result.json').write_text(json.dumps({'passed': True, 'originalWorld': world_id, 'copyWorld': copy_id,
         'thread': thread_id, 'environment': environment_id, 'workspace': str(workspace)}, indent=2))
 
