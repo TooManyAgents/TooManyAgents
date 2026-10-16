@@ -90,7 +90,9 @@ this computer, such as in a shared world, stay frozen until you confirm removing
 their inventory. BB disconnection never removes bodies or project connections.
 All screen URLs are local, including web URLs. Screen items carry nothing; picking up a
 screen clears its page. An unreadable local file is renamed `<file>.unreadable-<time>`
-beside the original and read as empty. World backups do not include workspace files,
+beside the original and read as empty. An unreadable world-location record is kept in
+place and blocks reconnecting as the original until repaired; opening a separate copy
+is still available. World backups do not include workspace files,
 local connections or BB conversations. Guarded development clients keep isolated local
 data inside their game directory.
 

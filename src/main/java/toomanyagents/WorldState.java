@@ -13,7 +13,7 @@ final class WorldState {
     private final Path folder, file;
     private JsonObject data, projects;
     private String previousPath = "";
-    private boolean needsDecision;
+    private boolean needsDecision, locationUnreadable;
 
     JsonObject project(String instanceId,String projectId) throws IOException {
         if (needsDecision) throw new IllegalStateException("Resolve the relocated world before creating its project.");
@@ -33,8 +33,21 @@ final class WorldState {
             : JsonState.object("id",UUID.randomUUID().toString());
         UUID.fromString(id());
         projects = LocalState.read(LocalState.world(id()).resolve("projects.json"));
-        previousPath = JsonState.text(LocalState.read(LocalState.world(id()).resolve("location.json")), "directory");
-        if (!previousPath.isBlank() && !previousPath.equals(folder.toString())) {
+        var location = LocalState.world(id()).resolve("location.json");
+        if (!Files.notExists(location)) {
+            // This record protects ownership. Never treat corrupt data as a first visit to this computer.
+            try {
+                var saved = JsonParser.parseString(Files.readString(location)).getAsJsonObject();
+                var directory = saved.get("directory");
+                if (directory == null || !directory.isJsonPrimitive() || !directory.getAsJsonPrimitive().isString()
+                    || directory.getAsString().isBlank() || !Path.of(directory.getAsString()).isAbsolute())
+                    throw new IllegalArgumentException("Invalid saved world directory");
+                previousPath = directory.getAsString();
+            } catch (IOException | RuntimeException failure) {
+                locationUnreadable = true;
+            }
+        }
+        if (locationUnreadable || !previousPath.isBlank() && !previousPath.equals(folder.toString())) {
             // A different path might be a moved original or a separate copy. Never guess conversation ownership.
             needsDecision = true;
         } else register();
@@ -53,6 +66,7 @@ final class WorldState {
         result.addProperty("directory",folder.toString());
         result.addProperty("name",folder.getFileName().toString());
         result.addProperty("needsDecision",needsDecision);
+        result.addProperty("locationUnreadable",locationUnreadable);
         result.addProperty("previousDirectory",previousPath);
         return result;
     }
@@ -63,6 +77,7 @@ final class WorldState {
     JsonObject resolve(String choice) throws IOException {
         if (!needsDecision) return snapshot();
         if (choice.equals("move")) {
+            if (locationUnreadable) throw new IllegalArgumentException("Restore the local location.json record and reopen the world before reconnecting it as the original. You can still open it as a separate copy.");
             Path previousMarker = Path.of(previousPath).resolve("too-many-agents/world.json");
             boolean originalExists = Files.exists(previousMarker)
                 ? id().equals(JsonState.text(JsonParser.parseString(Files.readString(previousMarker)).getAsJsonObject(),"id"))
@@ -72,7 +87,7 @@ final class WorldState {
             data = JsonState.object("id",UUID.randomUUID().toString());
             projects = new JsonObject();
         } else throw new IllegalArgumentException("Choose move or copy for this relocated world.");
-        register(); needsDecision = false;
+        register(); needsDecision = false; locationUnreadable = false;
         return snapshot();
     }
 }

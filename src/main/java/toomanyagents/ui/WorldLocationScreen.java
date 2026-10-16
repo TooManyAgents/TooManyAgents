@@ -20,8 +20,11 @@ public final class WorldLocationScreen extends SettingsFormScreen {
     @Override protected void init() {
         begin();section("World location changed");
         if(needed(access)) {
-            note("Is this the original world in a new location, or a separate copy?");
-            action("Original save","Moved original",()->resolve("move"),!busy);
+            var world=AgentModels.object(access.projects(),"world");
+            boolean unreadable=world.has("locationUnreadable")&&world.get("locationUnreadable").getAsBoolean();
+            note(unreadable ? "The local location record is unreadable. Restore it and reopen this world to reconnect the original, or open a separate copy."
+                : "Is this the original world in a new location, or a separate copy?");
+            action("Original save","Moved original",()->resolve("move"),!busy&&!unreadable);
             action("Copied save","Separate copy",()->resolve("copy"),!busy);
             note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
         } else note("This world's location is resolved.");
