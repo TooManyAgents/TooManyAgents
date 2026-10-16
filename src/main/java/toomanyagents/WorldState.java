@@ -11,18 +11,9 @@ import net.minecraft.world.level.storage.LevelResource;
 final class WorldState {
     private static final Map<MinecraftServer,WorldState> OPEN = new WeakHashMap<>();
     private final Path folder, file;
-    private JsonObject data, projects;
+    private JsonObject data;
     private String previousPath = "";
     private boolean needsDecision, locationUnreadable;
-
-    JsonObject project(String instanceId,String projectId) throws IOException {
-        if (needsDecision) throw new IllegalStateException("Resolve the relocated world before creating its project.");
-        if (instanceId.isBlank()) throw new IllegalArgumentException("A BB instance is required.");
-        var path = LocalState.world(id()).resolve("projects.json");
-        projects.addProperty(instanceId, projectId);
-        LocalState.write(path, projects);
-        return snapshot();
-    }
 
     boolean needsDecision() { return needsDecision; }
 
@@ -32,7 +23,6 @@ final class WorldState {
         data = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonObject()
             : JsonState.object("id",UUID.randomUUID().toString());
         UUID.fromString(id());
-        projects = LocalState.read(LocalState.world(id()).resolve("projects.json"));
         var location = LocalState.world(id()).resolve("location.json");
         if (!Files.notExists(location)) {
             // This record protects ownership. Never treat corrupt data as a first visit to this computer.
@@ -62,7 +52,6 @@ final class WorldState {
     String activeId() { return needsDecision ? "unresolved:" + folder : id(); }
     JsonObject snapshot() {
         var result = data.deepCopy();
-        result.add("bbProjects", needsDecision ? new JsonObject() : projects.deepCopy());
         result.addProperty("directory",folder.toString());
         result.addProperty("name",folder.getFileName().toString());
         result.addProperty("needsDecision",needsDecision);
@@ -85,7 +74,6 @@ final class WorldState {
             if (originalExists) throw new IllegalArgumentException("The original world still exists. Choose a separate copy.");
         } else if (choice.equals("copy")) {
             data = JsonState.object("id",UUID.randomUUID().toString());
-            projects = new JsonObject();
         } else throw new IllegalArgumentException("Choose move or copy for this relocated world.");
         register(); needsDecision = false; locationUnreadable = false;
         return snapshot();

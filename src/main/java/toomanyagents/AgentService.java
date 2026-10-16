@@ -30,6 +30,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private final Set<String> localScreenScopes = new HashSet<>();
 
     private JsonArray projectRows = new JsonArray();
+    /** This world's project in the connected BB. BB's project list is the record; it is found by its workspace folder. */
+    private volatile String worldProjectId = "";
     private Path records;
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
     private boolean connected, closed;
@@ -71,7 +73,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             }
             instance=BbSetup.get().connection().instanceId();
             synchronized(this) {
-                if(!instance.equals(connectedInstance)) { closeScopes(null,"bb_changed"); projectRows(new JsonArray()); connected=false; connectedInstance=instance; }
+                if(!instance.equals(connectedInstance)) { closeScopes(null,"bb_changed"); projectRows(new JsonArray()); connected=false; connectedInstance=instance; worldProjectId=""; }
             }
             bb.call(object("op","session.attach","connectionId",attachment,"bbInstanceId",instance,"protocol",3,"worldId",worldId,"worldSessionId",session,"callbackUrl",callbackUrl,"callbackToken",callbackToken)).join();
             synchronized(this) { if(!currentSession(session) || !attachment.equals(connectionId)) return; }
@@ -136,7 +138,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
 
     private void loadWorld(JsonObject world,String session) throws Exception {
         closeScopes(null,"world_session_changed");
-        agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; projectRows(new JsonArray());
+        agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
         records=LocalState.world(worldId).resolve("agents.json");
         var saved=LocalState.read(records);
@@ -203,14 +205,19 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             return rpc(op,request);
         });
     }
-    private void projectRows(JsonArray rows) { projectRows=rows; game.stationProjects(rows.isEmpty() ? "" : connectedInstance,rows); }
+    private void projectRows(JsonArray rows) {
+        projectRows=rows;
+        for(var row:rows) if(text(row.getAsJsonObject(),"kind").equals("world") && !text(row.getAsJsonObject(),"id").equals("minecraft"))
+            worldProjectId=text(row.getAsJsonObject(),"id");
+        game.stationProjects(rows.isEmpty() ? "" : connectedInstance,rows);
+    }
     /** Whether a project is this world's own project in the selected BB. */
     private boolean worldProject(String projectId) {
         return !projectId.isBlank() && projectId.equals(text(worldView(),"worldProjectId"));
     }
-    /** This world's project in the agent's own BB, or "" until that BB has mapped one. */
+    /** This world's project in the agent's own BB, or "" until that BB is connected and has one. */
     private String ownWorldProject(Agent agent) {
-        return agent.bbInstanceId.isBlank() ? "" : text(obj(game.worldInfo(),"bbProjects"),agent.bbInstanceId);
+        return !agent.bbInstanceId.isBlank() && agent.bbInstanceId.equals(connectedInstance) ? worldProjectId : "";
     }
     /** World agents, in their world's own project, have Minecraft access; project agents never do. */
     private boolean minecraftAccess(Agent agent) {
@@ -228,8 +235,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
     private JsonObject worldView() { return worldView(game.worldInfo(),BbSetup.get().selectedInstance()); }
-    private static JsonObject worldView(JsonObject world,String instance) {
-        world.addProperty("worldProjectId",text(obj(world,"bbProjects"),instance));
+    private JsonObject worldView(JsonObject world,String instance) {
+        world.addProperty("worldProjectId",instance.equals(connectedInstance) ? worldProjectId : "");
         return world;
     }
     private synchronized Agent require(String id) {
@@ -721,8 +728,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     Path path=LocalState.root().resolve("workspaces").resolve(loadedWorldId);
                     return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
-                case "world.project": return game.worldCommand(object("operation","world-project","bbInstanceId",instance,"projectId",text(request,"projectId")),session)
-                    .thenApply(done -> new JsonObject());
+                case "world.project": {
+                    synchronized(this) { if(instance.equals(connectedInstance)) worldProjectId=text(request,"projectId"); }
+                    return CompletableFuture.completedFuture(new JsonObject());
+                }
                 case "communication": {
                     var sender=agents.get(text(request,"senderAgentId"));
                     var recipient=agents.get(text(request,"recipientAgentId"));

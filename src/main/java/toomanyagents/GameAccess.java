@@ -491,7 +491,6 @@ final class GameAccess {
             String operation = JsonState.text(request,"operation");
             try { result = switch (operation) {
                 case "world-resolve" -> state.resolve(JsonState.text(request,"choice"));
-                case "world-project" -> state.project(JsonState.text(request,"bbInstanceId"),JsonState.text(request,"projectId"));
                 case "world-remove-unowned" -> { removeUnownedSession = worldSession.get(); yield new JsonObject(); }
                 default -> throw new IllegalArgumentException("Unknown world operation.");
             };
