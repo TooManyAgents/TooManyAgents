@@ -14,7 +14,7 @@ from screen_web_fixture import fixture_url
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--agent', required=True)
+    parser.add_argument('--agent', required=True, help='Agent using this checkout environment, which contains the picker fixture')
     parser.add_argument('--screen', required=True, help='North-facing fixture screen')
     args = parser.parse_args()
     agent, screen = args.agent, args.screen
@@ -120,10 +120,14 @@ def main():
     native.ui('dev_key', key=257)
     wait_picker(native.ROOT)
     control('back')
+    wait_picker(native.ROOT.parent)
+    native.screen_control(screen, 'back')
+    wait_picker(native.ROOT)
+    native.screen_control(screen, 'back')
     wait_picker(Path.home())
     native.screen_control(screen, 'forward')
     wait_picker(native.ROOT)
-    print('PASS: Independent native picker, screenshot, path completion, Back/Forward and CDP refusal', flush=True)
+    print('PASS: Independent native picker, screenshot, path completion, Parent, Back/Forward and CDP refusal', flush=True)
 
     navigate(chooser)
     names = [item['name'] for item in row()['picker']['rows']]
@@ -149,10 +153,10 @@ def main():
         and not item['loading'] and 'nested.txt' in item['url'] for item in s['screens']), timeout=30)
     native.screen_control(screen, 'back')
     wait_picker(chooser / 'a-folder')
-    control('back')
+    native.screen_control(screen, 'back')
     wait_picker(chooser)
     # Back is history: this returns to the previously typed project, not chooser.parent.
-    control('back')
+    native.screen_control(screen, 'back')
     wait_picker(native.ROOT)
     native.screen_control(screen, 'forward')
     wait_picker(chooser)
