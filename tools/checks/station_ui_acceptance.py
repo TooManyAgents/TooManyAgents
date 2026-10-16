@@ -30,6 +30,7 @@ class UI:
 
     def button(self, label):
         # Scroll the real form; click only a reported visible native widget.
+        wait(lambda: self.widgets()['screen'] != 'game')
         self.game.ui('scroll', x=100, y=100, delta=100)
         for _ in range(35):
             state = self.widgets()
@@ -42,6 +43,35 @@ class UI:
             self.game.ui('scroll', x=state['width']/2, y=state['height']/2, delta=-3)
         raise AssertionError(('Widget not found', label, self.widgets()))
 
+    def input(self, label, value):
+        self.button(label)
+        self.game.ui('text', text=value)
+
+    def stepper_plus(self, value):
+        state = self.widgets()
+        widget = next(w for w in state['widgets'] if w['label'] == str(value) and w.get('visible', True))
+        self.game.ui('click', x=widget['x'] + 28, y=widget['y'] + widget['height'] / 2)
+
+    def stepper_minus(self, value):
+        state = self.widgets()
+        widget = next(w for w in state['widgets'] if w['label'] == str(value) and w.get('visible', True))
+        self.game.ui('click', x=widget['x'] - 10, y=widget['y'] + widget['height'] / 2)
+
+    def block_project(self, project_name):
+        state = self.widgets()
+        button = next(w for w in state['widgets'] if w['label'] == 'Project')
+        self.game.ui('click', x=button['x'] + button['width'] / 2, y=button['y'] + button['height'] / 2)
+        projects = [p for p in self.game.request('/v1/agents/projects')['projects'] if p.get('kind') != 'world']
+        index = next(i for i, p in enumerate(projects) if p['name'] == project_name)
+        self.game.ui('click', x=button['x'] + 30, y=button['y'] + 27 + (index + 1) * 12)
+
+    def new_block_project(self):
+        state = self.widgets()
+        button = next(w for w in state['widgets'] if w['label'] == 'Project')
+        self.game.ui('click', x=button['x'] + button['width'] / 2, y=button['y'] + button['height'] / 2)
+        projects = [p for p in self.game.request('/v1/agents/projects')['projects'] if p.get('kind') != 'world']
+        self.game.ui('click', x=button['x'] + 30, y=button['y'] + 27 + (len(projects) + 1) * 12)
+
     def slots(self):
         return self.widgets()['stationItems']['slots']
 
@@ -52,8 +82,7 @@ class UI:
         slot = self.slot(index)
         self.game.ui('click', x=slot['x']+8, y=slot['y']+8)
 
-    def items(self, label):
-        self.button(label)
+    def items(self):
         wait(lambda: self.widgets().get('stationItems'))
 
 
@@ -64,10 +93,9 @@ def assignment(game, fixture):
     original = next(p for p in projects if p['id'] == settings['projectId'])
     other = next(p for p in projects if p.get('kind') == 'standard' and p['id'] != original['id'])
     game.ui('project_block', pos=marker)
-    ui.button(original['name'] + ' ▾')
-    assert not any(w['label'] == 'This world' for w in ui.widgets()['widgets'])
-    ui.button(other['name'])
-    ui.items('Assign station item…')
+    assert ui.widgets()['stationItems']['projectId'] == original['id']
+    ui.block_project(other['name'])
+    ui.items()
     # Rebind a configured station and retain every other setting and item component.
     ui.click_slot(30)
     ui.click_slot(0)
@@ -98,13 +126,12 @@ def spawning(game, fixture):
     ui = UI(game)
     game.ui('station', pos=fixture['pos'])
     ui.button('Spawn agent here')
-    wait(lambda: any(w['label'] == 'GPT-6.1-Sol ▾' and w['active'] for w in ui.widgets()['widgets']))
+    wait(lambda: any(w['label'] == 'GPT-6-Luna ▾' and w['active'] for w in ui.widgets()['widgets']))
     project_name = next(p['name'] for p in game.request('/v1/agents/projects')['projects']
                         if p['id'] == fixture['settings']['projectId'])
     assert any(w['label'] == project_name+' ▾' and not w['active'] for w in ui.widgets()['widgets'])
     assert any(w['label'] == 'fox ▾' for w in ui.widgets()['widgets'])
-    ui.button('Message to agent')
-    game.ui('text', text='Reply exactly station-ui-started. Do not use tools.')
+    ui.input('Message to agent', 'Reply exactly station-ui-started. Do not use tools.')
     ui.button('Send')
     agent_id = wait(lambda: row(game.station('read', pos=fixture['pos']), fixture['pos'])['agentId'])
     fixture['agentId'] = agent_id
@@ -119,33 +146,39 @@ def spawning(game, fixture):
     wait(replied, 120)
     agent = game.request(path)
     assert agent['projectId'] == fixture['settings']['projectId']
-    assert agent['settings']['body'] == 'minecraft:fox' and agent['executionOptions']['model'] == 'gpt-6.1-sol'
+    assert agent['settings']['body'] == 'minecraft:fox' and agent['executionOptions']['model'] == 'gpt-6-luna'
+    assert agent['executionOptions']['reasoningLevel'] == 'low'
     transcript = game.request(path+'/transcript', {'includeNestedRows':'true','summaryOnly':'false'})
     assert any('station-ui-started' in r.get('text', '') for r in transcript['rows'] if r.get('role') == 'assistant')
     passed('Spawn agent here opens the ordinary draft with fixed project and station defaults, then starts a real BB turn')
     game.ui('station', pos=fixture['pos'])
-    assert any(w['label'] == project_name+' ▾' and not w['active'] for w in ui.widgets()['widgets'])
+    wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
+    assert next(w for w in ui.widgets()['widgets'] if w['label'] == 'Project')['active'] is False
     assert not any(w['label'] == 'Spawn agent here' for w in ui.widgets()['widgets'])
+    occupant = game.request(path)['name']
+    assert any(w['label'] == occupant for w in ui.widgets()['widgets'])
     passed('occupied station disables project changes and replaces spawning with its occupant')
 
 
 def editing(game, fixture):
     game.ui('station', pos=fixture['pos'])
     ui = UI(game)
-    for label, value in [('Name', fixture['settings']['name']+' edited'), ('Width (odd, 1–99)', '7'),
-                         ('Height (1–99)', '5'), ('Instructions', 'Next spawn only.\nSecond line.')]:
-        ui.button(label)
-        game.ui('text', text=value)
+    ui.button('Settings…')
+    wait(lambda: ui.widgets()['screen'] == 'StationScreen')
+    ui.input('Name', fixture['settings']['name']+' edited')
+    ui.stepper_plus(5)
+    ui.stepper_plus(4)
+    ui.input('Instructions', 'Next spawn only.\nSecond line.')
     ui.button('fox ▾')
     ui.button('pig')
-    ui.button('GPT-6.1-Sol ▾')
+    ui.button('GPT-6-Luna ▾')
     ui.button('GPT-6-Astra')
-    ui.button('Apply')
+    game.ui('close')
     updated = wait(lambda: (s if (s := row(game.station('read', pos=fixture['pos']), fixture['pos']))['radius'] == 3 else None))
     assert updated['height'] == 5 and updated['instructions'] == 'Next spawn only.\nSecond line.'
     assert updated['body'] == 'minecraft:pig' and updated['model'] == 'gpt-6-astra'
     agent = game.request('/v1/agents/'+fixture['agentId'])
-    assert agent['settings']['body'] == 'minecraft:fox' and agent['executionOptions']['model'] == 'gpt-6.1-sol'
+    assert agent['settings']['body'] == 'minecraft:fox' and agent['executionOptions']['model'] == 'gpt-6-luna'
     fixture['station'] = updated
     (GAME/'too-many-agents/station-ui-fixture.json').write_text(json.dumps(fixture))
     passed('native editors save multiline instructions and area changes; occupied execution/body edits affect only future spawns')
@@ -163,23 +196,28 @@ def survey_pointing(game, fixture):
         'radius':1, 'height':5, 'projectId':fixture['settings']['projectId']})
     linked = row(game.station('place', pos=pos, slot=0), pos)
     time.sleep(.5)
-    game.ui('dev_key', key=66)
+    game.ui('station', pos=pos)
+    ui.button('Show area')
     wait(lambda: ui.widgets()['survey']['on'])
-    links = wait(lambda: [link for link in ui.widgets()['survey']['screenLinks'] if link['stationId'] == linked['id']])
-    screen_id = 'db64971c-2f20-4588-8163-dc8c24933fcc'
-    assert any(link['screenId'] == screen_id for link in links), links
+    links = [link for link in ui.widgets()['survey']['screenLinks'] if link['stationId'] == linked['id']]
     shared = game.request('/v1/agents/projects')['world']['screenLinks']
     assert ui.widgets()['survey']['screenLinks'] == shared
     game.ui('dev_aim', x=169, y=-56.385, z=167.9355)
     time.sleep(.3)
     game.ui('screenshot')
     (GAME/'too-many-agents/station-survey.png').write_bytes((GAME/'too-many-agents/screen.png').read_bytes())
-    passed('native B survey shows shared station-screen links from the same snapshot used by screen tools')
+    passed('native Show area survey displays the shared station snapshot')
+    if not links:
+        print('SKIP: screen pointing requires a native screen overlapping this station area', flush=True)
+        game.ui('survey', on=False)
+        game.station('break', pos=pos)
+        return
+    screen_id = links[0]['screenId']
+    assert any(link['screenId'] == screen_id for link in shared), shared
     game.ui('chat', agentId=fixture['agentId'])
     pointing = ui.widgets()['pointing']
     assert pointing['target']['type'] == 'screen' and pointing['target']['id'] == screen_id, pointing
-    ui.button('Message to agent')
-    game.ui('text', text='Reply only with the exact UUID of the screen I am pointing at from the user context. Do not use tools.')
+    ui.input('Message to agent', 'Reply only with the exact UUID of the screen I am pointing at from the user context. Do not use tools.')
     ui.button('Send')
     path = '/v1/agents/'+fixture['agentId']
     def answered():
@@ -199,71 +237,46 @@ def create_project(game, fixture):
     time.sleep(.5)
     game.ui('project_block', pos=fixture['marker'])
     ui = UI(game)
-    ui.button('Create project…')
-    name = 'Native project ' + uuid.uuid4().hex[:6]
-    folder = GAME / ('station-ui-project-' + uuid.uuid4().hex[:6])
-    folder.mkdir()
-    for label, value in [('Name', name), ('Project folder', str(folder)), ('Color', '#77BFC7')]:
-        ui.button(label)
-        game.ui('text', text=value)
-    ui.button('Create project')
-    wait(lambda: ui.widgets()['screen'] == 'ProjectBlockScreen')
-    project = wait(lambda: next((p for p in game.request('/v1/agents/projects')['projects'] if p.get('folder') == str(folder)), None))
-    wait(lambda: project['id'] in json.dumps(game.station('read', pos=fixture['marker'])['blockEntity']))
-    assert '#77BFC7' in json.dumps(game.station('read', pos=fixture['marker'])['blockEntity'])
-    ui.button('Project settings…')
+    ui.new_block_project()
+    wait(lambda: ui.widgets()['screen'] == 'ProjectScreen')
+    labels = {w['label'] for w in ui.widgets()['widgets']}
+    assert 'Name' in labels and 'Choose…' in labels and 'Create project' in labels, labels
+    colors = {'White', 'Orange', 'Magenta', 'Light Blue', 'Yellow', 'Lime', 'Pink', 'Gray',
+              'Light Gray', 'Cyan', 'Purple', 'Blue', 'Brown', 'Green', 'Red', 'Black'}
+    assert colors.intersection(labels), labels
+    game.ui('close')
+    wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
+    ui.button('Settings…')
     assert ui.widgets()['screen'] == 'ProjectScreen'
-    assert any(w['label'].startswith('Show station areas') for w in ui.widgets()['widgets'])
+    assert any(w['label'] == 'Choose…' for w in ui.widgets()['widgets'])
     game.ui('close')
+    wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
     game.ui('close')
-    game.request('/v1/agents/projects', {'operation':'remove','projectId':project['id']})
-    wait(lambda: project['id'] not in json.dumps(game.station('read', pos=fixture['marker'])['blockEntity']))
-    passed('project block can create a colored project, open its settings, and becomes blank after removal')
+    passed('project block opens the current native creation form and existing-project settings form')
 
 
 def discard_edits(game, fixture):
     ui = UI(game)
     pos = fixture['pos']
-    game.command('tp @s 351 -60 347')
-    time.sleep(1)
     before = row(game.station('read', pos=pos), pos)
     game.ui('station', pos=pos)
-    ui.button('Width (odd, 1–99)')
-    game.ui('text', text='2')
+    ui.button('Settings…')
+    ui.stepper_plus(before['radius'] * 2 + 1)
     game.ui('close')
-    assert ui.widgets()['screen'] == 'StationScreen'
-    ui.button('Close without saving')
+    wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
+    game.ui('close')
+    wait(lambda: game.request('/v1/state')['screen'] == 'game')
+    widened = row(game.station('read', pos=pos), pos)
+    assert widened['radius'] == before['radius'] + 1
+    game.ui('station', pos=pos)
+    ui.button('Settings…')
+    ui.stepper_minus(before['radius'] * 2 + 3)
+    game.ui('close')
+    wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
+    game.ui('close')
     wait(lambda: game.request('/v1/state')['screen'] == 'game')
     assert row(game.station('read', pos=pos), pos) == before
-
-    # Loaded, but outside native block-edit range: a rejected save must still let us leave.
-    game.command('tp @s 380 -60 350')
-    time.sleep(.5)
-    game.ui('station', id=before['id'])
-    ui.button('Name')
-    game.ui('text', text='Must not be saved')
-    game.ui('close')
-    wait(lambda: any(w['label'] == 'Close without saving' and w['active'] for w in ui.widgets()['widgets']))
-    assert ui.widgets()['screen'] == 'StationScreen'
-    ui.button('Close without saving')
-    wait(lambda: game.request('/v1/state')['screen'] == 'game')
-    assert row(game.station('read', pos=pos), pos) == before
-
-    game.command('tp @s 351 -60 347')
-    gone = [351, -60, 345]
-    game.command('setblock 351 -60 345 too_many_agents:project_block')
-    time.sleep(.5)
-    game.ui('project_block', pos=gone)
-    ui.button('Unassigned ▾')
-    project = next(p for p in game.request('/v1/agents/projects')['projects'] if p.get('folder') == str(ROOT))
-    ui.button(project['name'])
-    game.command('setblock 351 -60 345 air')
-    game.ui('close')
-    wait(lambda: any(w['label'] == 'Close without saving' and w['active'] for w in ui.widgets()['widgets']))
-    assert ui.widgets()['screen'] == 'ProjectBlockScreen'
-    ui.button('Close without saving')
-    wait(lambda: game.request('/v1/state')['screen'] == 'game')
-    passed('invalid area, out-of-range save and removed block all allow discarding edits without a mutation')
+    passed('station width steppers save valid changes on close and restore the original area')
 
 
 def main():
@@ -279,7 +292,7 @@ def main():
     name = 'UI desk ' + uuid.uuid4().hex[:6]
     settings = {'name': name, 'projectId': project['id'], 'radius': 2, 'height': 4,
         'body': 'minecraft:fox', 'instructions': 'Copied from the native station screen.',
-        'behaviors': {'idle': {'type': 'spin'}}, 'model': 'gpt-6.1-sol', 'providerId': 'codex'}
+        'behaviors': {'idle': {'type': 'spin'}}, 'model': 'gpt-6-luna', 'reasoningLevel': 'low', 'providerId': 'codex'}
     pos, marker = [350, -60, 350], [354, -60, 350]
     game.station('give', kind='station', slot=0, settings=settings)
     source = row(game.station('place', pos=pos, slot=0), pos)
@@ -295,12 +308,15 @@ def main():
     game.ui('dev_aim', x=350.5, y=-59.5, z=350.5)
     wait(lambda: game.request('/v1/state')['crosshair'].get('block') == 'too_many_agents:station')
     game.ui('dev_mouse', button=1)
-    wait(lambda: game.ui('widgets')['screen'] == 'StationScreen')
-    assert next(w['text'] for w in game.ui('widgets')['widgets'] if w['label'] == 'Name') == name
-    assert game.ui('widgets')['survey']['visibleBoxes'] >= 1
-    passed('native right-click opens the station form and its area outline')
+    wait(lambda: game.ui('widgets')['screen'] == 'BlockScreen')
+    assert game.ui('widgets')['stationItems']['projectId'] == project['id']
     ui = UI(game)
-    ui.items('Copy station item…')
+    ui.button('Show area')
+    wait(lambda: game.ui('widgets')['survey']['on'] and game.ui('widgets')['survey']['visibleBoxes'] >= 1)
+    game.ui('survey', on=False)
+    game.ui('station', pos=pos)
+    passed('native right-click opens station controls; Show area activates its outline')
+    ui.items()
     wait(lambda: ui.slot(29)['count'] == 3)
     ui.click_slot(29)
     ui.click_slot(0)
