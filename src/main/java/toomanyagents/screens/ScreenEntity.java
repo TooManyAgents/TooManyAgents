@@ -145,10 +145,11 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     /**
-     * Server: the screen is taken down and pops off its surface as an item, saving its page but not its name, or
-     * blank when reset. Removing it closes its page, fails waiting calls and ends its lease.
+     * Server: the screen pops off as an item carrying a local page reference, or blank when reset.
+     * Removing it closes its page, fails waiting calls and ends its lease.
      */
     void pickUp(boolean reset) {
+        if (reset) setRecord(new Screen(record().id(), record().name(), "", ""));
         var stack = reset ? new ItemStack(Screens.ITEM.get()) : ScreenItem.stack(record());
         var out = Vec3.atLowerCornerOf(direction.getNormal());
         var at = getBoundingBox().getCenter().add(out.scale(0.3));
@@ -170,7 +171,7 @@ public final class ScreenEntity extends HangingEntity {
     @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
 
     @Override public void addAdditionalSaveData(CompoundTag tag) {
-        Screen.CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
+        Screen.SAVED_CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
         tag.putString("face", direction.getName());
         tag.putString("up", up().getName());
         tag.putInt("width", width());
@@ -179,10 +180,10 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
-        Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
+        Screen.SAVED_CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
         entityData.set(WIDTH, Math.clamp(tag.getInt("width"), 1, MAX_SIZE));
         entityData.set(HEIGHT, Math.clamp(tag.getInt("height"), 1, MAX_SIZE));
-        direction = tag.contains("face") ? Direction.byName(tag.getString("face")) : Direction.from2DDataValue(tag.getByte("facing"));
+        direction = Direction.byName(tag.getString("face"));
         if (direction == null) direction = Direction.NORTH;
         var up = Direction.byName(tag.getString("up"));
         if (up == null || up.getAxis() == direction.getAxis()) up = direction.getAxis().isHorizontal() ? Direction.UP : Direction.NORTH;

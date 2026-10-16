@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { ApiError, describe, object, string, type Session, type SpawnOptions } from "./protocol.js";
 
-/** BB project/workspace choices for a world. The save owns only its project ID and folder. */
+/** BB project/workspace choices; the game stores computer-local world project bindings. */
 // Minecraft dye names. "No project" is always white and the world's own project black.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
 
@@ -83,7 +83,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
       // A project created before a lost mapping response can be found by its owned folder.
       const existing = (await bb.sdk.projects.list()).find((project) =>
-        project.id === world.legacyWorldProjectId ||
         project.sources.some((source) => source.path === path && source.hostId === primaryHostId),
       );
       let project = existing;
@@ -194,19 +193,11 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const folder = object(await worlds.callback(live, "world.workspace", {}));
     const path = string(folder.path, "workspace path");
     const own = projects.find((project) => project.id === world.worldProjectId)
-      ?? projects.find((project) => project.id === world.legacyWorldProjectId)
       ?? projects.find((project) => project.sources.some((source) => source.path === path));
     if (own) {
       if (world.worldProjectId !== own.id) await worlds.callback(live, "world.project", { projectId: own.id });
       worlds.worldProjects.set(live.worldId, own.id);
-      const source = own.sources.find((row) => row.isDefault);
-      if (source && source.path !== path)
-        await bb.sdk.projects.sources.update({
-          projectId: own.id,
-          sourceId: source.id,
-          type: "local_path",
-          path,
-        });
+
     }
     const rows = [
       { ...(own ?? { id: "minecraft", sources: [] }), name: "This world", kind: "world" },
@@ -214,9 +205,9 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         (project) =>
           project !== own &&
           project.kind !== "personal" &&
-          // World projects own this save-relative folder, even after a rename or move.
+          // Other worlds have their own durable workspace alongside this one.
           !project.sources.some((source) =>
-            /[\\/]too-many-agents[\\/]workspace[\\/]?$/.test(source.path),
+            /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/]workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(source.path),
           ),
       ),
       ...projects

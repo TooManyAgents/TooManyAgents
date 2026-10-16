@@ -88,8 +88,8 @@ public final class StationItemMenu extends AbstractContainerMenu {
         input.set(Stations.STATION_DATA.get(),station.settings());
         return input;
     }
-    public static ItemStack project(ItemStack input, String projectId) {
+    public static ItemStack project(ItemStack input, ProjectBlockEntity project) {
         var settings=input.getOrDefault(Stations.STATION_DATA.get(),Station.BLANK);
-        return copy(input,settings.withProject(projectId));
+        return copy(input,settings.withProject(project.projectId()).withProjectRef(project.projectRef()));
     }
 }

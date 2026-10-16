@@ -30,7 +30,7 @@ public final class StationScreen extends SettingsFormScreen {
     private final Map<String, String> terminalFolders = new HashMap<>();
     // Set by a station block, which reopens its own container instead of returning to a parent screen.
     private Runnable back;
-    private static final String[] FIELDS = {"name", "projectId", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body"};
+    private static final String[] FIELDS = {"name", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body"};
 
     public StationScreen(AgentUiAccess access, Screen parent, JsonObject station) {
         super(Component.literal("Station settings"));
@@ -74,6 +74,9 @@ public final class StationScreen extends SettingsFormScreen {
         stepper(left + nameWidth + gap, y, radius * 2 + 1, 1, 99, 2, v -> { draft.addProperty("radius", (v - 1) / 2); rebuildForm(); }, enabled);
         stepper(left + nameWidth + gap * 2 + stepper, y, draft.get("height").getAsInt(), 1, 99, 1, v -> { draft.addProperty("height", v); rebuildForm(); }, enabled);
         next(y);
+
+        if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean())
+            note("Project unavailable. Choose a project at this station to reconnect it.");
 
         behaviorRow(AgentModels.object(draft, "behaviors"), (state, behavior) -> {
             var all = AgentModels.object(draft, "behaviors").deepCopy(); all.add(state, behavior); draft.add("behaviors", all); rebuildForm();

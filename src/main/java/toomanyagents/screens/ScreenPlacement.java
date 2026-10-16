@@ -181,6 +181,10 @@ final class ScreenPlacement {
         if (System.nanoTime() > deadline || !server.isRunning()) return;
         var player = server.getPlayerList().getPlayer(playerId);
         if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return;
+        if (toomanyagents.LocalState.world(server) == null) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal("Choose whether this world was moved or copied before placing screens."), false);
+            return;
+        }
         var stack = player.getMainHandItem();
         if (!(stack.getItem() instanceof ScreenItem) || !player.mayUseItemAt(pos, facing, stack)) return;
         var level = player.serverLevel();

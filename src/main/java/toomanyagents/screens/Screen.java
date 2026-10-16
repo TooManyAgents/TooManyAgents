@@ -7,9 +7,8 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 /**
- * What a screen is. Placed, it has all of this; an item keeps only the url, and a name if it was made with one. An
- * empty url means the screen is idle and has no browser. id is the entity UUID; openedBy is the thread that last
- * opened the page.
+ * A live screen record. URLs and their opening thread are local to this computer; saved world records contain
+ * only identity and name. An empty URL means the screen is idle and has no browser.
  */
 public record Screen(String id, String name, String url, String openedBy) {
     static final Screen BLANK = new Screen("", "", "", "");
@@ -20,6 +19,11 @@ public record Screen(String id, String name, String url, String openedBy) {
         Codec.STRING.optionalFieldOf("url", "").forGetter(Screen::url),
         Codec.STRING.optionalFieldOf("openedBy", "").forGetter(Screen::openedBy)
     ).apply(instance, Screen::new));
+
+    static final Codec<Screen> SAVED_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        Codec.STRING.optionalFieldOf("id", "").forGetter(Screen::id),
+        Codec.STRING.optionalFieldOf("name", "").forGetter(Screen::name)
+    ).apply(instance, (id, name) -> new Screen(id, name, "", "")));
 
     static final StreamCodec<ByteBuf, Screen> STREAM_CODEC = StreamCodec.composite(
         ByteBufCodecs.STRING_UTF8, Screen::id,

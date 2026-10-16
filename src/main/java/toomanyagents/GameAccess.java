@@ -82,7 +82,8 @@ final class GameAccess {
     private final Map<String, Long> behaviorHolds = new HashMap<>();
     private Map<String, AgentState> agentStates = Map.of();
     /** Projects stations may name, with their colors, published by AgentService from BB's list. */
-    private volatile Map<String, String> stationProjects = Map.of();
+    private record StationCatalog(String instanceId, Map<String, String> colors) {}
+    private volatile StationCatalog stationCatalog = new StationCatalog("", Map.of());
     private final ConcurrentHashMap<Body, JsonObject> bodySnapshots = new ConcurrentHashMap<>();
     private String actionSession;
     private ScriptScoreboard scriptScoreboard;
@@ -391,23 +392,18 @@ final class GameAccess {
     }
 
     /** BB's projects, as AgentService last synced them. Stations and project blocks may name any but a world project. */
-    void stationProjects(JsonArray rows) {
+    void stationProjects(String instanceId, JsonArray rows) {
         var colors = new HashMap<String, String>();
         for (var value : rows) {
             var row = value.getAsJsonObject();
             if (!JsonState.text(row, "kind").equals("world")) colors.put(JsonState.text(row, "id"), ProjectColor.of(row));
         }
-        stationProjects = Map.copyOf(colors);
+        stationCatalog = new StationCatalog(instanceId, Map.copyOf(colors));
     }
 
-    /** One BB's complete project listing, from a successful sync. Stations remember it to notice deletions. */
-    CompletableFuture<Void> projectCatalog(String instanceId, JsonArray rows, String expectedSession) {
-        var ids = new HashSet<String>();
-        for (var value : rows) {
-            var row = value.getAsJsonObject();
-            if (!JsonState.text(row, "kind").equals("world")) ids.add(JsonState.text(row, "id"));
-        }
-        return schedule(expectedSession, current -> { StationIndex.get(current).catalog(current, instanceId, ids); return null; });
+    private void stationCatalog(MinecraftServer server) {
+        var catalog = stationCatalog;
+        StationIndex.get(server).catalog(server, catalog.instanceId(), catalog.colors());
     }
 
     /** Frees the agent's station, if any. Archiving, deleting and removing a body all end its occupancy. */
@@ -448,7 +444,7 @@ final class GameAccess {
             String operation=JsonState.text(request,"operation");
             if (operation.equals("save")) {
                 // A just-created project can reach this action before the next server tick publishes its allowlist.
-                StationIndex.get(current).projects(stationProjects);
+                stationCatalog(current);
                 var fields=request.getAsJsonObject("fields");
                 if (station!=null) station.configure(fields);
                 else project.setProject(JsonState.text(fields,"projectId"));
@@ -464,15 +460,15 @@ final class GameAccess {
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
                         return new toomanyagents.stations.StationItemMenu(station!=null?toomanyagents.stations.Stations.ITEM_MENU.get():toomanyagents.stations.Stations.PROJECT_MENU.get(),id,inventory,valid,stack -> station!=null
                             ? toomanyagents.stations.StationItemMenu.copy(stack,station.station())
-                            : project.projectId().isBlank()?net.minecraft.world.item.ItemStack.EMPTY
-                            : toomanyagents.stations.StationItemMenu.project(stack,project.projectId()));
+                            : project.projectRef().isBlank()?net.minecraft.world.item.ItemStack.EMPTY
+                            : toomanyagents.stations.StationItemMenu.project(stack,project));
                     }
                     @Override public boolean shouldTriggerClientSideContainerClosingOnOpen() { return false; }
                 });
             } else throw error("Unknown block UI operation.");
             worldInfo=worldSnapshot(current);
             if (station!=null) return station.station().json();
-            var result=new JsonObject();result.addProperty("projectId",project.projectId());return result;
+            return project.json();
         });
     }
 
@@ -492,12 +488,6 @@ final class GameAccess {
                 default -> throw new IllegalArgumentException("Unknown world operation.");
             };
             } catch (java.io.IOException failure) { throw new IllegalStateException("Could not save world data.",failure); }
-            if (operation.equals("world-resolve") && JsonState.text(request,"choice").equals("copy")) {
-                for (var level : current.getAllLevels()) for (var entity : level.getAllEntities()) {
-                    var saved = entity.getPersistentData();
-                    if (saved.getString("too_many_agents_world").equals(state.copiedFrom())) saved.putString("too_many_agents_world",state.id());
-                }
-            }
             worldInfo = worldSnapshot(current);
             publishedWorld = new PublishedWorld(state.activeId(),worldSession.get());
             return result;
@@ -511,10 +501,7 @@ final class GameAccess {
     }
 
     private boolean worldMatches(String saved, String current) {
-        if (Objects.equals(saved,current)) return true;
-        if (current.startsWith("unresolved:")) return false;
-        var aliases = worldInfo.getAsJsonArray("paths");
-        return aliases != null && aliases.contains(new com.google.gson.JsonPrimitive(saved));
+        return Objects.equals(saved,current);
     }
 
     boolean belongsToCurrentWorld(Body body) {
@@ -718,7 +705,7 @@ final class GameAccess {
                 case "save" -> { current.saveEverything(false,true,true); yield new JsonObject(); }
                 case "station" -> {
                     // Match native edits when a project arrives before the next server tick.
-                    StationIndex.get(current).projects(stationProjects);
+                    stationCatalog(current);
                     yield toomanyagents.stations.StationDevelopment.run(human, request);
                 }
                 default -> throw error("unknown_development_action");
@@ -751,7 +738,12 @@ final class GameAccess {
         });
     }
 
-    CompletableFuture<Body> spawn(String name, String entityType, String agentId, String expectedSession, long expiresAt) {
+    static final class SpawnRejected extends IllegalStateException {
+        SpawnRejected() { super("spawn_rejected"); }
+    }
+
+    CompletableFuture<Body> spawn(String name, String entityType, String agentId, String expectedSession, long expiresAt,
+                                  java.util.function.Consumer<Body> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current);
             var mob = createBody(player.serverLevel(), player, lookedAt(player), name, entityType, agentId);
@@ -760,13 +752,15 @@ final class GameAccess {
             mob.moveTo(mob.getX(), mob.getY(), mob.getZ(), yaw, 0);
             mob.setYHeadRot(yaw);
             mob.setYBodyRot(yaw);
-            if (!player.serverLevel().addFreshEntity(mob)) throw error("spawn_rejected");
-            return new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+            var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+            remember.accept(ref);
+            if (!player.serverLevel().addFreshEntity(mob)) throw new SpawnRejected();
+            return ref;
         });
     }
 
     CompletableFuture<Body> spawnNear(String name, String entityType, String agentId, Body parent,
-                                      String expectedSession, ToolScope callerScope, long expiresAt) {
+                                      String expectedSession, ToolScope callerScope, long expiresAt, java.util.function.Consumer<Body> remember) {
         return prepareBody(parent, expectedSession, callerScope, expiresAt, 16).thenCompose(ready -> schedule(expectedSession, expiresAt, current -> {
             synchronized (queueLock) {
                 if (callerScope != null) {
@@ -781,8 +775,10 @@ final class GameAccess {
             synchronized (queueLock) {
                 if (callerScope != null && callerScope.closed != null) throw error(callerScope.closed);
             }
-            if (!((ServerLevel) anchor.level()).addFreshEntity(mob)) throw error("spawn_rejected");
-            return new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+            var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+            remember.accept(ref);
+            if (!((ServerLevel) anchor.level()).addFreshEntity(mob)) throw new SpawnRejected();
+            return ref;
         }));
     }
 
@@ -792,7 +788,7 @@ final class GameAccess {
      * then the given fallback.
      */
     CompletableFuture<Body> spawnAtStation(String name, String entityType, String fallbackType, String agentId, String projectId,
-                                           String stationId, String expectedSession, ToolScope callerScope, long expiresAt) {
+                                           String stationId, String expectedSession, ToolScope callerScope, long expiresAt, java.util.function.Consumer<Body> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var entry = StationIndex.get(current).find(stationId);
             if (entry == null) throw error("Unknown station: " + stationId);
@@ -815,8 +811,10 @@ final class GameAccess {
                 String type = !entityType.isBlank() ? entityType : !entry.station().body().isBlank() ? entry.station().body() : fallbackType;
                 // Search outward from standing on the station block, inside its area.
                 var mob = createBody(level, null, entry.pos().above(), name, type, agentId);
-                if (!level.addFreshEntity(mob)) throw error("spawn_rejected");
-                return new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+                var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+                remember.accept(ref);
+                if (!level.addFreshEntity(mob)) throw new SpawnRejected();
+                return ref;
             } catch (RuntimeException failure) {
                 index.release(current, agentId);
                 throw failure;
@@ -1230,7 +1228,7 @@ final class GameAccess {
         drainActionStops();
         Set<String> retainedAgents = registry == null ? null : registry.get();
         var stations = StationIndex.get(current);
-        stations.projects(stationProjects);
+        stationCatalog(current);
         if (retainedAgents != null) stations.releaseOrphans(current, retainedAgents);
         if (!Objects.equals(cleanupSession,worldSession.get()) || failedBodyCleanup == null) {
             cleanupSession = worldSession.get();
@@ -1265,24 +1263,12 @@ final class GameAccess {
             }
             for (var mob : bodies) {
                 if (!mob.isAlive() || mob.isRemoved()) continue;
-                if (world.startsWith("unresolved:")) { mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
+                if (world.startsWith("unresolved:") || retainedAgents == null) { mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
                 var saved = mob.getPersistentData();
-                if (!saved.getString("too_many_agents_world").equals(world)) {
-                    if (!WorldState.get(current).copiedFrom().isBlank() && saved.getString("too_many_agents_world").equals(WorldState.get(current).copiedFrom())) {
-                        saved.putString("too_many_agents_world",world);
-                    } else {
-                    // A copied body must not run its original world's agent controls.
-                    saved.putString("too_many_agents_unassigned_agent",saved.getString("too_many_agents_agent"));
-                    saved.remove("too_many_agents_agent");
-                    mob.setNoAi(true); mob.setInvulnerable(false); mob.setDeltaMovement(Vec3.ZERO);
-                    mob.setCustomName(mob.getName().copy().append(" (unassigned)"));
-                    continue;
-                    }
-                }
-                // Once records are loaded, remove bodies no longer retained by this world.
-                if (retainedAgents != null && !retainedAgents.contains(saved.getString("too_many_agents_agent"))) {
+                if (!saved.getString("too_many_agents_world").equals(world)
+                        || !retainedAgents.contains(saved.getString("too_many_agents_agent"))) {
                     if (!failedBodyCleanup.contains(mob.getUUID())) {
-                        try { removeBody(mob,current); }
+                        try { removeBody(mob,current,false); }
                         catch (RuntimeException | LinkageError failure) {
                             failedBodyCleanup.add(mob.getUUID());
                             LOG.warn("Could not clean up orphaned agent body {}; not automatically retrying",mob.getStringUUID(),failure);
@@ -1596,7 +1582,9 @@ final class GameAccess {
         }));
     }
 
-    private void removeBody(Mob mob, MinecraftServer current) {
+    private void removeBody(Mob mob, MinecraftServer current) { removeBody(mob,current,true); }
+
+    private void removeBody(Mob mob, MinecraftServer current, boolean dropItems) {
         var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
         var controller = actions(ref, mob);
         mob.getPersistentData().putBoolean("too_many_agents_removing", true);
@@ -1604,7 +1592,7 @@ final class GameAccess {
         actions.remove(ref);
         bodySnapshots.remove(ref);
         controller.close("agent_removed");
-        dropInventory(mob, controller.hands);
+        if (dropItems) dropInventory(mob, controller.hands);
         AgentLocations.get(current).remove(mob.getUUID());
         RemoteChunks.get(current).release("body:" + mob.getStringUUID());
         mob.discard();

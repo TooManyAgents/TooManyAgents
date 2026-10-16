@@ -49,6 +49,17 @@ def row(snapshot, pos):
     return next(station for station in snapshot['index']['stations'] if station['pos'] == pos)
 
 
+def local_binding(game, reference):
+    world = game.request('/v1/agents/projects')['world']['id']
+    bindings = json.loads((GAME / 'too-many-agents/local/worlds' / world / 'stations.json').read_text())
+    return bindings[reference]
+
+
+def block_project(game, pos):
+    block = game.station('read', pos=pos)['blockEntity']
+    return local_binding(game, block['projectRef'])['projectId']
+
+
 def passed(message):
     print('PASS: ' + message, flush=True)
 
@@ -145,12 +156,15 @@ def foundation(game):
     assert game.station('place', pos=project, slot=0)['block'] == 'too_many_agents:project_block'
     game.station('configure_project', pos=project, projectId=project_id, color='#77BFC7')
     project_read = game.station('read', pos=project)
-    assert project_id in json.dumps(project_read['blockEntity'])
+    assert project_id not in json.dumps(project_read['blockEntity'])
+    assert project_read['blockEntity']['projectRef']
+    assert project_read['blockEntity']['id']
+    assert block_project(game, project) == project_id
     game.command('gamemode survival @s')
     dropped = game.station('break', pos=project)
     plain = [item for item in dropped['dropped'] if item['item'] == 'too_many_agents:project_block']
     assert plain and all(project_id not in json.dumps(item) for item in plain)
-    passed('project block saves its binding and drops a stateless item')
+    passed('project block saves portable identity/reference without BB IDs and drops a stateless item')
 
     game.command('setblock 228 -60 224 air')
     assert not any(item['id'] == copy['id'] for item in game.station('read')['index']['stations'])

@@ -38,7 +38,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private static Block opening;
     private final Block block;
     private String projectId;
-    private boolean busy, choosing;
+    private boolean busy, choosing, projectMissing;
     private int scroll;
 
     /** Asks the server to open the block's container; the screen appears when it does. A project block has no station id. */
@@ -65,9 +65,26 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var entity = block == null ? null : Minecraft.getInstance().level.getBlockEntity(block.pos());
         projectId = entity instanceof ProjectBlockEntity project ? project.projectId()
             : entity instanceof StationBlockEntity station ? station.station().projectId() : "";
+        projectMissing = entity instanceof ProjectBlockEntity project ? project.projectMissing()
+            : entity instanceof StationBlockEntity station && !station.station().projectRef().isBlank() && projectId.isBlank();
         imageWidth = 176; imageHeight = station() ? 205 : 182;
         titleLabelX = 8; titleLabelY = 6; inventoryLabelX = 8; inventoryLabelY = imageHeight - 94;
     }
+    @Override protected void containerTick() {
+        super.containerTick();
+        if (busy || block == null || minecraft.level == null) return;
+        var entity = minecraft.level.getBlockEntity(block.pos());
+        String currentProject = entity instanceof ProjectBlockEntity project ? project.projectId()
+            : entity instanceof StationBlockEntity station ? station.station().projectId() : "";
+        boolean missing = entity instanceof ProjectBlockEntity project ? project.projectMissing()
+            : entity instanceof StationBlockEntity station && !station.station().projectRef().isBlank() && currentProject.isBlank();
+        if (!projectId.equals(currentProject) || projectMissing != missing) {
+            projectId = currentProject; projectMissing = missing;
+            choosing = false;
+            rebuildWidgets();
+        }
+    }
+
     private boolean station() { return block != null && block.station(); }
     /** The station's published row, with its occupant and saved settings. */
     private JsonObject stationRow() {
@@ -86,6 +103,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         return choices;
     }
     private Choice current() {
+        if (projectMissing) return new Choice("", "Project unavailable", "");
         for (var choice : choices()) if (choice.id().equals(projectId)) return choice;
         return new Choice(projectId, projectId.isBlank() ? "Unassigned" : "Unknown project", "");
     }
@@ -106,8 +124,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                 if (active) chevron(g, getX() + getWidth() - 12, y + 2, color);
             }
         });
-        project.active = ready && agent.isBlank();
-        if (!agent.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
+        project.active = ready && (agent.isBlank() || projectId.isBlank());
+        if (projectMissing) project.setTooltip(Tooltip.create(Component.literal("Choose a project to reconnect this block. Its settings are kept.")));
+        else if (!agent.isBlank() && !projectId.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
         int y = topPos + 40;
         if (station()) {
             if (agent.isBlank()) {
@@ -184,13 +203,16 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     private void choose(String id) {
         choosing = false;
-        if (id.equals(projectId)) return;
+        if (id.equals(projectId) && !projectMissing) return;
         busy = true; rebuildWidgets();
         var fields = new JsonObject(); fields.addProperty("projectId", id);
         // The open container's result follows the block's project, so the slot updates in place.
         action(block, "save", fields).whenComplete((result, error) -> minecraft.execute(() -> {
             busy = false;
-            if (error == null) projectId = AgentModels.text(result, "projectId");
+            if (error == null) {
+                projectId = AgentModels.text(result, "projectId");
+                projectMissing = result.has("projectMissing") && result.get("projectMissing").getAsBoolean();
+            }
             else minecraft.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
             if (minecraft.screen == this) rebuildWidgets();
         }));
@@ -280,7 +302,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             slots.add(row);
         }
         result.add("slots", slots); result.addProperty("carriedCount", menu.getCarried().getCount());
-        result.addProperty("projectId", projectId); result.addProperty("choosing", choosing);
+        result.addProperty("projectId", projectId); result.addProperty("projectMissing", projectMissing); result.addProperty("choosing", choosing);
         return result;
     }
 }

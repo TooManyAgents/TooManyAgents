@@ -13,16 +13,17 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.ExtraCodecs;
 
 /**
- * What a station is. Placed, it has all of this; an item keeps everything but id and agentId. Blank execution fields
+ * A station's portable settings and its resolved local projectId. Items omit id and agentId; saves omit projectId.
+ * Blank execution fields
  * and body inherit BB's and the game's defaults. radius and height are always in range here; configure() rejects
  * out-of-range requests instead of clamping them.
  */
-public record Station(String id, String name, String projectId, String providerId, String model, String reasoningLevel,
+public record Station(String id, String name, String projectId, String projectRef, String providerId, String model, String reasoningLevel,
     String serviceTier, String permissionMode, String instructions, JsonObject behaviors, int radius, int height,
     String body, String agentId) {
     public static final int MAX_NAME = 32, MAX_RADIUS = 49, MAX_HEIGHT = 99, MAX_INSTRUCTIONS = 64_000;
     private static final int MAX_FIELD = 200;
-    static final Station BLANK = new Station("", "", "", "", "", "", "", "", "", new JsonObject(), 1, 3, "", "");
+    static final Station BLANK = new Station("", "", "", "", "", "", "", "", "", "", new JsonObject(), 1, 3, "", "");
 
     public Station {
         behaviors = behaviors == null ? new JsonObject() : behaviors.deepCopy();
@@ -40,7 +41,7 @@ public record Station(String id, String name, String projectId, String providerI
     static final Codec<Station> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Codec.STRING.optionalFieldOf("id", "").forGetter(Station::id),
         Codec.STRING.optionalFieldOf("name", "").forGetter(Station::name),
-        Codec.STRING.optionalFieldOf("projectId", "").forGetter(Station::projectId),
+        Codec.STRING.optionalFieldOf("projectRef", "").forGetter(Station::projectRef),
         Codec.STRING.optionalFieldOf("providerId", "").forGetter(Station::providerId),
         Codec.STRING.optionalFieldOf("model", "").forGetter(Station::model),
         Codec.STRING.optionalFieldOf("reasoningLevel", "").forGetter(Station::reasoningLevel),
@@ -52,25 +53,37 @@ public record Station(String id, String name, String projectId, String providerI
         Codec.INT.optionalFieldOf("height", BLANK.height).forGetter(Station::height),
         Codec.STRING.optionalFieldOf("body", "").forGetter(Station::body),
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
-    ).apply(instance, Station::new));
+    ).apply(instance, (id, name, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+            behaviors, radius, height, body, agentId) -> new Station(id, name, "", projectRef, providerId, model,
+                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, agentId)));
 
-    static final StreamCodec<ByteBuf, Station> STREAM_CODEC = ByteBufCodecs.fromCodec(CODEC);
+    // Project IDs are synchronized for native UI, but never saved in world or item data.
+    private static final Codec<Station> NETWORK_CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        CODEC.fieldOf("settings").forGetter(station -> station),
+        Codec.STRING.optionalFieldOf("projectId", "").forGetter(Station::projectId)
+    ).apply(instance, Station::withProject));
+    static final StreamCodec<ByteBuf, Station> STREAM_CODEC = ByteBufCodecs.fromCodec(NETWORK_CODEC);
 
     /** What an item carries: never an id or an occupant. */
     Station settings() { return withIdentity("", ""); }
 
     Station withIdentity(String id, String agentId) {
-        return new Station(id, name, projectId, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
     Station withProject(String projectId) {
-        return new Station(id, name, projectId, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+            behaviors, radius, height, body, agentId);
+    }
+
+    Station withProjectRef(String projectRef) {
+        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
     Station withName(String name) {
-        return new Station(id, name, projectId, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
@@ -84,7 +97,7 @@ public record Station(String id, String name, String projectId, String providerI
         for (var key : request.keySet())
             if (!SETTINGS.contains(key)) throw new IllegalArgumentException("Unknown station setting: " + key + ".");
         String projectId = text(request, "projectId", this.projectId, MAX_FIELD);
-        if (occupied() && !projectId.equals(this.projectId))
+        if (occupied() && !this.projectId.isEmpty() && !projectId.equals(this.projectId))
             throw new IllegalArgumentException("An occupied station's project can't change.");
         var behaviors = request.has("behaviors") ? validBehaviors(request.get("behaviors")) : this.behaviors;
         String body = text(request, "body", this.body, MAX_FIELD);
@@ -93,7 +106,7 @@ public record Station(String id, String name, String projectId, String providerI
             if (type == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type))
                 throw new IllegalArgumentException("Unknown body type: " + body + ".");
         }
-        return new Station(id, request.has("name") ? validName(text(request, "name", "", MAX_FIELD)) : name, projectId,
+        return new Station(id, request.has("name") ? validName(text(request, "name", "", MAX_FIELD)) : name, projectId, projectRef,
             text(request, "providerId", providerId, MAX_FIELD), text(request, "model", model, MAX_FIELD),
             text(request, "reasoningLevel", reasoningLevel, MAX_FIELD), text(request, "serviceTier", serviceTier, MAX_FIELD),
             text(request, "permissionMode", permissionMode, MAX_FIELD),
@@ -160,6 +173,8 @@ public record Station(String id, String name, String projectId, String providerI
         result.addProperty("id", id);
         result.addProperty("name", name);
         result.addProperty("projectId", projectId);
+        result.addProperty("projectRef", projectRef);
+        result.addProperty("projectMissing", !projectRef.isEmpty() && projectId.isEmpty());
         result.addProperty("providerId", providerId);
         result.addProperty("model", model);
         result.addProperty("reasoningLevel", reasoningLevel);

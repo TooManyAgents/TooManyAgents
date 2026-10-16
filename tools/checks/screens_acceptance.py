@@ -160,9 +160,9 @@ def foundation():
         ui('dev_key', key=256)
     print('PASS: Bare hands cannot break the panel', flush=True)
 
-    # A saved item supplies content; placement supplies a new identity.
+    # A named item supplies its name; placement supplies a new identity.
     command('item replace entity @s weapon.mainhand with too_many_agents:screen'
-            '[too_many_agents:screen={name:"Acceptance copy",url:""}]')
+            '[too_many_agents:screen={name:"Acceptance copy"}]')
     command('tp @s 164 -60 164')
     place((164.5, -57.5), (161.5, -55.5))
     screens = fixture_screens(wait_for(lambda state: len(fixture_screens(state)) == 2))
@@ -392,7 +392,7 @@ def menu_actions():
     ui('dev_key', key=257)
     wait_for(lambda state: any(row['id'] == screen_id and row.get('painted') and row['url'] == url for row in state['screens']))
     saved = {key: screen_row(screen_id)[key] for key in ('name', 'url')}
-    carried = {'name': '', 'url': saved['url']}
+    carried = {'name': '', 'url': '', 'saved': {'id': screen_id}}
     command('gamemode survival @s')
     command('tp @s 172 -60 164')
     menu_action(screen_id, 'pick_up')
@@ -418,7 +418,7 @@ def menu_actions():
     assert restored['name'] and restored['name'] != saved['name'] and restored['url'] == saved['url']
     screen_id = restored['id']
     assert not state['items'], 'Survival placement must consume the returned item'
-    print('PASS: Pickup saves only URL; replacing it creates a fresh name and ID without agent attribution', flush=True)
+    print('PASS: Pickup saves an opaque local reference; replacement restores the page with a fresh name and ID', flush=True)
 
     command('gamemode creative @s')
     command('tp @s 172 -60 164')
@@ -451,7 +451,7 @@ def unique_names():
     for x in (158, 159):
         before = {row['id'] for row in ui('screens')['screens']}
         command('item replace entity @s weapon.mainhand with too_many_agents:screen'
-                '[too_many_agents:screen={name:"Identity board",url:""}]')
+                '[too_many_agents:screen={name:"Identity board"}]')
         place((x + .5, -59.5), (x + .5, -59.5))
         state = wait_for(lambda state: any(row['id'] not in before for row in state['screens']))
         ids.append(next(row['id'] for row in state['screens'] if row['id'] not in before))
@@ -478,7 +478,7 @@ def unique_names():
     command('tp @s 6 -60 4')
     before = {row['id'] for row in ui('screens')['screens']}
     command('item replace entity @s weapon.mainhand with too_many_agents:screen'
-            '[too_many_agents:screen={name:"Identity renamed",url:""}]')
+            '[too_many_agents:screen={name:"Identity renamed"}]')
     place((6.5, -57.5, 8), (6.5, -57.5, 8))
     placed = next(row for row in ui('screens')['screens'] if row['id'] not in before)
     assert placed['name'] == 'Identity renamed-2'
@@ -509,36 +509,40 @@ def saved_items_and_crafting():
         command('tp @s 172 -60 164')
         before = {row['id'] for row in ui('screens')['screens']}
         command('item replace entity @s weapon.mainhand with too_many_agents:screen'
-                f'[too_many_agents:screen={{name:{json.dumps(name)},url:{json.dumps(url)}}}]')
+                f'[too_many_agents:screen={{name:{json.dumps(name)}}}]')
         place((x + .5, -59.5), (x + .5, -59.5))
         state = wait_for(lambda state: any(row['id'] not in before for row in state['screens']))
         screen_id = next(row['id'] for row in state['screens'] if row['id'] not in before)
         ids.append(screen_id)
-        # Different placed names must not prevent picked-up items with the same URL from stacking.
-        command('tp @s 172 -60 162')
         command('item replace entity @s weapon.mainhand with air')
+        screen_control(screen_id, 'address')
+        ui('dev_char', text=url)
+        ui('dev_key', key=257)
+        wait_for(lambda state: any(row['id'] == screen_id and row['url'] == url for row in state['screens']))
+        command('tp @s 172 -60 162')
         menu_action(screen_id, 'pick_up')
         wait_for(lambda state: all(row['id'] != screen_id for row in state['screens']))
     assert len(set(ids)) == 4
     state = ui('screens')
     assert not state['items'], 'All four items must drop into the world first'
     for drop in state['droppedItems']:
-        if not drop['name'] and drop['url'] in {url for _, url in pages}:
+        if (drop.get('saved') or {}).get('id') in ids:
             command(f'tp @s {drop["x"]} -60 {drop["z"]}')
             time.sleep(.3)
     state = wait_for(lambda state: sum(item['count'] for item in state['items']) == 4)
-    actual = {(item['name'], item['url']): item['count'] for item in state['items']}
-    assert actual == {('', pages[0][1]): 3, ('', pages[2][1]): 1}, actual
+    assert {item['saved']['id'] for item in state['items']} == set(ids), state['items']
     for item in state['items']:
-        assert item['saved'] == {'url': item['url']}, item
-        assert item['tooltip'] == ['Screen', item['url']], item
-    print('PASS: Picked-up screens stack by URL regardless of old names, with no ID/provenance', flush=True)
-    print('PASS: Saved-item tooltip shows only URL', flush=True)
+        assert item['count'] == 1 and not item['name'] and not item['url'], item
+        assert item['saved'] == {'id': item['saved']['id']}, item
+        assert item['tooltip'] == ['Screen', 'Saved page on this computer'], item
+    print('PASS: Picked-up items contain distinct local references with no URL, name or opening thread', flush=True)
+    print('PASS: Saved-item tooltip identifies the page as local', flush=True)
 
     # A real two-by-two crafting interaction: one saved item in, one component-free item out.
     command('gamemode survival @s')
     command('clear @s')
-    command('give @s too_many_agents:screen[too_many_agents:screen={name:"Craft test",url:"about:blank"}] 2')
+    command('give @s too_many_agents:screen'
+            f'[too_many_agents:screen={{name:"Craft test",id:{json.dumps(ids[0])}}}] 2')
     ui('list')
     widgets = ui('widgets')
     assert widgets['screen'] == 'InventoryScreen', widgets
@@ -556,7 +560,7 @@ def saved_items_and_crafting():
     plain = next(item for item in state['items'] if not item['name'])
     saved = next(item for item in state['items'] if item['name'] == 'Craft test')
     assert plain['count'] == 1 and plain.get('saved') is None and plain['url'] == '' and plain['tooltip'] == ['Screen'], plain
-    assert saved['count'] == 1 and saved['url'] == 'about:blank', saved
+    assert saved['count'] == 1 and not saved['url'] and saved['saved'] == {'name': 'Craft test', 'id': ids[0]}, saved
     ui('dev_key', key=256)
     print('PASS: Native crafting consumes one saved screen and produces exactly one plain component-free screen', flush=True)
     command('gamemode creative @s')
@@ -673,7 +677,7 @@ input{position:absolute;left:15%;top:40%;width:70%;height:20%;box-sizing:border-
         command('item replace entity @s weapon.mainhand with air')
         command(f'setblock {x} {y - 1 if face == "up" else y + 1} {z} air')
         state = wait_for(lambda state: all(row['id'] != sid for row in state['index']['screens']))
-        state = wait_for(lambda state: any(row['entity'] not in old_drops and row['url'] == url
+        state = wait_for(lambda state: any(row['entity'] not in old_drops and row.get('saved') == {'id': sid} and not row['url']
             and (face != 'down' or row['y'] < -55.25) for row in state['droppedItems']))
         print(f'PASS: {face}-facing overlap, missing support and occupied cells rejected; support loss drops the saved page', flush=True)
     command('kill @e[type=minecraft:item,x=195,y=-61,z=195,dx=12,dy=8,dz=12]')

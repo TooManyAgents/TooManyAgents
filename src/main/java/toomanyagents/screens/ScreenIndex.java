@@ -2,6 +2,7 @@ package toomanyagents.screens;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -20,6 +21,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import toomanyagents.LocalState;
 
 /**
  * Every placed screen, including unloaded chunks. Entity UUIDs identify screens; names are unique across the world.
@@ -32,6 +34,9 @@ final class ScreenIndex extends SavedData {
     record Entry(UUID entity, Screen screen, String dimension, BlockPos pos, String facing, String up, int width, int height) {}
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    private Path contentFile;
+    private JsonObject contents = new JsonObject();
+    private boolean loadingContents;
     private static final String[] ADJECTIVES = {"slim", "quiet", "bright", "swift", "gentle", "calm", "bold", "clever",
         "little", "merry", "nimble", "patient", "silver", "golden", "snowy", "sunny"};
     private static final String[] ANIMALS = {"dolphin", "otter", "fox", "owl", "heron", "badger", "robin", "panda",
@@ -67,6 +72,7 @@ final class ScreenIndex extends SavedData {
 
     static ScreenIndex get(MinecraftServer server) {
         var index = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, ScreenIndex::load), FILE);
+        index.loadContents(server);
         if (published == null || published.server != server) index.publish(server);
         return index;
     }
@@ -105,6 +111,7 @@ final class ScreenIndex extends SavedData {
 
     /** The index owns navigation even while the entity is unloaded. */
     void edit(MinecraftServer server, String id, java.util.function.UnaryOperator<Screen> change) {
+        if (contentFile == null) throw new ScreenTools.ScreenError("unavailable", "Choose whether this world was moved or copied before changing its screens.");
         var entry = entries.get(id);
         if (entry == null) throw new ScreenTools.ScreenError("not_found", "The screen was removed.");
         var record = change.apply(entry.screen);
@@ -119,10 +126,10 @@ final class ScreenIndex extends SavedData {
         var record = screen.record();
         String id = screen.getUUID().toString();
         var existing = entries.get(id);
-        // The index also reserves names for unloaded entities, including names normalized from older saves.
+        // The index also reserves names for unloaded entities.
         String name = existing != null ? existing.screen.name() : availableName(record.name(), screen.getUUID());
-        screen.setRecord(new Screen(id, name, existing == null ? record.url() : existing.screen.url(),
-            existing == null ? record.openedBy() : existing.screen.openedBy()));
+        var content = existing == null ? content(record.id()) : existing.screen;
+        screen.setRecord(new Screen(id, name, content.url(), content.openedBy()));
         // Holders aren't saved, so a screen loaded again shows its lease from here.
         var lease = lease(screen.record().id());
         var entry = entries.get(screen.record().id());
@@ -149,7 +156,7 @@ final class ScreenIndex extends SavedData {
         return entries.values().stream().anyMatch(entry -> !entry.screen.id().equals(id) && entry.screen.name().equalsIgnoreCase(name));
     }
 
-    /** Named items and older saves keep their name when possible. Blank items get a readable pair; collisions get a suffix. */
+    /** Named items keep their name when possible. Blank items get a readable pair; collisions get a suffix. */
     private String availableName(String preferred, UUID entity) {
         String base;
         try { base = validName(preferred); }
@@ -250,8 +257,59 @@ final class ScreenIndex extends SavedData {
     }
 
     private void changed(MinecraftServer server) {
+        saveContents();
         setDirty();
         publish(server);
+    }
+
+    /** The save owns geometry; this computer owns everything a screen opens. */
+    private void loadContents(MinecraftServer server) {
+        var world = LocalState.world(server);
+        if (world == null) return;
+        var file = world.resolve("screens.json");
+        if (file.equals(contentFile)) return;
+        var saved = LocalState.read(file);
+        contents = saved.has("screens") ? saved.getAsJsonObject("screens") : new JsonObject();
+        contentFile = file;
+        loadingContents = true;
+        try {
+            entries.replaceAll((id, entry) -> {
+                var content = content(id);
+                var screen = new Screen(id, entry.screen.name(), content.url(), content.openedBy());
+                return new Entry(entry.entity, screen, entry.dimension, entry.pos, entry.facing, entry.up, entry.width, entry.height);
+            });
+            for (var entry : java.util.List.copyOf(entries.values())) {
+                var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
+                if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setRecord(entry.screen);
+            }
+        } finally {
+            loadingContents = false;
+        }
+        publish(server);
+    }
+
+    private Screen content(String id) {
+        if (id.isBlank() || !contents.has(id)) return Screen.BLANK;
+        var saved = contents.getAsJsonObject(id);
+        return new Screen(id, "", saved.get("url").getAsString(), saved.get("openedBy").getAsString());
+    }
+
+    private void saveContents() {
+        if (contentFile == null || loadingContents) return;
+        var next = contents.deepCopy();
+        for (var entry : entries.values()) {
+            var screen = entry.screen;
+            if (screen.url().isEmpty()) { next.remove(screen.id()); continue; }
+            var row = new JsonObject();
+            row.addProperty("url", screen.url());
+            row.addProperty("openedBy", screen.openedBy());
+            next.add(screen.id(), row);
+        }
+        if (next.equals(contents)) return;
+        var data = new JsonObject();
+        data.add("screens", next);
+        LocalState.write(contentFile, data);
+        contents = next;
     }
 
     private void publish(MinecraftServer server) {
@@ -295,7 +353,7 @@ final class ScreenIndex extends SavedData {
         for (var entry : entries.values()) {
             var row = new CompoundTag();
             row.putUUID("entity", entry.entity);
-            Screen.CODEC.encodeStart(NbtOps.INSTANCE, entry.screen).ifSuccess(value -> row.put("screen", value));
+            Screen.SAVED_CODEC.encodeStart(NbtOps.INSTANCE, entry.screen).ifSuccess(value -> row.put("screen", value));
             row.putString("dimension", entry.dimension);
             row.put("pos", NbtUtils.writeBlockPos(entry.pos));
             row.putString("facing", entry.facing);
@@ -312,14 +370,14 @@ final class ScreenIndex extends SavedData {
         var index = new ScreenIndex();
         for (var item : tag.getList("screens", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
-            var screen = Screen.CODEC.parse(NbtOps.INSTANCE, row.get("screen")).result().orElse(null);
+            var screen = Screen.SAVED_CODEC.parse(NbtOps.INSTANCE, row.get("screen")).result().orElse(null);
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (screen == null || pos == null || !row.hasUUID("entity")) continue;
             UUID entity = row.getUUID("entity");
-            var normalized = new Screen(entity.toString(), index.availableName(screen.name(), entity), screen.url(), screen.openedBy());
+            var normalized = new Screen(entity.toString(), index.availableName(screen.name(), entity), "", "");
             if (!normalized.equals(screen)) index.setDirty();
             index.entries.put(normalized.id(), new Entry(entity, normalized, row.getString("dimension"), pos,
-                row.getString("facing"), row.contains("up") ? row.getString("up") : "up", row.getInt("width"), row.getInt("height")));
+                row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height")));
         }
         return index;
     }

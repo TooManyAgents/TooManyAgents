@@ -79,15 +79,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 if(!currentSession(session) || !attachment.equals(connectionId) || !BbSetup.get().isCurrent(instance)) return;
                 projectRows(array(state,"projects")); connected=true; error="";
-                game.projectCatalog(instance,projectRows,session);
-                // Old drafts have no conversation metadata. Their existing project can
-                // identify the BB that owns their saved execution choices.
-                var projects=new HashSet<String>();
-                for(var row:projectRows) projects.add(text(row.getAsJsonObject(),"id"));
-                boolean adopted=false;
-                for(var agent:agents.values()) if(agent.bbInstanceId.isBlank() && agent.threadId.isBlank() && agent.startNonce.isBlank()
-                    && !agent.deleted && projects.contains(agent.projectId)) { agent.bbInstanceId=instance; adopted=true; }
-                if(adopted) save();
+
             }
 
         } catch(Exception failure) {
@@ -148,10 +140,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(null,"world_session_changed");
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
-        records=Path.of(text(world,"directory")).resolve("too-many-agents/bb-bodies.json");
-        if(Files.exists(records)) {
-            var saved=JsonParser.parseString(Files.readString(records)).getAsJsonObject();
-            if(!text(saved,"worldId").equals(worldId)) throw new IllegalStateException("Saved bodies belong to a different world identity.");
+        records=LocalState.world(worldId).resolve("agents.json");
+        if(!Files.notExists(records)) {
+            var saved=LocalState.read(records);
+            if(!text(saved,"worldId").equals(worldId) || !(saved.get("agents") instanceof JsonArray))
+                throw new IllegalStateException("Local agent records are invalid; world bodies have been preserved.");
             for(var value:array(saved,"agents")) loadAgent(value.getAsJsonObject(),worldId);
         }
         loadedSession=session; loadedWorldId=worldId;
@@ -188,8 +181,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             "bbInstanceId",agent.bbInstanceId,"localArchive",agent.localArchive,
             "startNonce",agent.startNonce,"spawn",agent.spawn,"archived",agent.archived,"bodyRemoved",agent.removed,"bodyLost",agent.lost));
         var data=object("worldId",loadedWorldId,"agents",rows); var file=records;
-        return CompletableFuture.runAsync(() -> { try { JsonState.write(file,data); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
+        return CompletableFuture.runAsync(() -> LocalState.write(file,data),disk);
     }
+
     private synchronized CompletableFuture<JsonElement> rpc(String op,JsonObject arguments) {
         var request=arguments.deepCopy(); request.addProperty("op",op);
         request.addProperty("worldId",loadedWorldId); request.addProperty("worldSessionId",loadedSession);
@@ -208,7 +202,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             return rpc(op,request);
         });
     }
-    private void projectRows(JsonArray rows) { projectRows=rows; game.stationProjects(rows); }
+    private void projectRows(JsonArray rows) { projectRows=rows; game.stationProjects(rows.isEmpty() ? "" : connectedInstance,rows); }
     /** Whether a project is this world's own project in the selected BB. */
     private boolean worldProject(String projectId) {
         return !projectId.isBlank() && projectId.equals(text(worldView(),"worldProjectId"));
@@ -234,7 +228,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
     private JsonObject worldView() { return worldView(game.worldInfo(),BbSetup.get().selectedInstance()); }
     private static JsonObject worldView(JsonObject world,String instance) {
-        world.addProperty("legacyWorldProjectId",text(world,"worldProjectId"));
         world.addProperty("worldProjectId",text(obj(world,"bbProjects"),instance));
         return world;
     }
@@ -249,7 +242,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** Null until this world's records load; an empty registry then really means no bodies belong here. */
     synchronized Set<String> retainedBodies() {
         if(!currentSession(loadedSession)) return null;
-        // Connection failures never remove bodies or their saved bindings.
+        // BB connectivity is irrelevant: only the successfully loaded local records own bodies.
         return agents.values().stream().filter(a -> !a.removed && !a.deleted).map(a -> a.id).collect(Collectors.toSet());
     }
 
@@ -429,18 +422,35 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String name=text(settings,"name"), body=text(settings,"body");
         var agent=new Agent(); agent.id=id; agent.name=name; agent.projectId=projectId; agent.bbInstanceId=text(request,"bbInstanceId");
         agent.settings=settings; agent.spawn=obj(request,"draft").deepCopy();
-        var spawned=!stationId.isBlank()
-            ? game.spawnAtStation(name,body,StarterAgents.body(),id,projectId,stationId,session,scope,expiresAt)
-            : caller==null ? game.spawn(name,body.isBlank()?StarterAgents.body():body,id,session,expiresAt)
-            : game.spawnNear(name,body.isBlank()?StarterAgents.body():body,id,caller.body,session,scope,expiresAt);
-        return spawned.thenCompose(created -> {
-            agent.body=created;
+        java.util.function.Consumer<GameAccess.Body> remember = created -> {
             synchronized(this) {
-                if(!Objects.equals(session,loadedSession) || !Objects.equals(session,worldSession.get())) return failed("world_session_changed");
+                if(!currentSession(session)) throw new StaleSessionException();
+                agent.body=created;
                 agents.put(id,agent);
             }
-            // Save at once: a later failure must never leave a created body anonymous.
-            return save().thenCompose(saved -> game.updateSettings(created,session,settings));
+            // The world must never contain an agent whose local ownership was not saved first.
+            try { save().join(); }
+            catch (RuntimeException failure) {
+                synchronized(this) { agents.remove(id,agent); }
+                throw failure;
+            }
+        };
+        var spawned=!stationId.isBlank()
+            ? game.spawnAtStation(name,body,StarterAgents.body(),id,projectId,stationId,session,scope,expiresAt,remember)
+            : caller==null ? game.spawn(name,body.isBlank()?StarterAgents.body():body,id,session,expiresAt,remember)
+            : game.spawnNear(name,body.isBlank()?StarterAgents.body():body,id,caller.body,session,scope,expiresAt,remember);
+        return spawned.exceptionallyCompose(failure -> {
+            Throwable cause=failure;
+            while(cause instanceof CompletionException && cause.getCause()!=null) cause=cause.getCause();
+            if(cause instanceof GameAccess.SpawnRejected) {
+                synchronized(this) {
+                    if(currentAgent(agent,session)) { agents.remove(id); return save().thenCompose(done -> CompletableFuture.failedFuture(failure)); }
+                }
+            }
+            return CompletableFuture.failedFuture(failure);
+        }).thenCompose(created -> {
+            synchronized(this) { requireCurrent(agent,session); }
+            return game.updateSettings(created,session,settings);
         }).thenCompose(updated -> {
             synchronized(this) { requireCurrent(agent,session); agent.body=updated; adopt(agent,game.settings(updated)); }
             return save().thenApply(done -> agent);
@@ -449,11 +459,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private CompletableFuture<Void> bind(String id,String threadId,String nonce,String session,String instance) {
         var agent=agents.get(id);
         if(!currentSession(session) || agent==null || !agent.bbInstanceId.isBlank() && !agent.bbInstanceId.equals(instance)) return CompletableFuture.completedFuture(null);
-        // Reconnect has checked this thread's BB metadata against the world and agent.
-        // This safely identifies records written before BB ownership was recorded.
-        if(agent.bbInstanceId.isBlank() && !threadId.isBlank() && agent.threadId.equals(threadId)) {
-            agent.bbInstanceId=instance; return save();
-        }
         if(!currentSession(session) || agent==null || !agent.threadId.isBlank() || nonce.isBlank() || !agent.startNonce.equals(nonce)) return CompletableFuture.completedFuture(null);
         agent.bbInstanceId=instance; agent.threadId=threadId; agent.startNonce=""; agent.spawn=new JsonObject();
         return save();
@@ -712,19 +717,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return applyBodyState(agent,text(request,"state"),flag(request,"running"),session).thenApply(done -> new JsonObject());
                 }
                 case "world.workspace": {
-                    Path path=Path.of(text(game.worldInfo(),"directory")).resolve("too-many-agents/workspace");
+                    Path path=LocalState.root().resolve("workspaces").resolve(loadedWorldId);
                     return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
-                case "world.project": return game.worldCommand(object("operation","world-project","bbInstanceId",instance,"projectId",text(request,"projectId")),session).thenCompose(done -> {
-                    synchronized(this) {
-                        if(!text(game.worldInfo(),"copiedFrom").isBlank()) for(var agent:agents.values()) {
-                            if(!agent.projectId.equals("minecraft")) continue;
-                            agent.projectId=text(request,"projectId");
-                            agent.spawn.addProperty("projectId",agent.projectId);
-                        }
-                    }
-                    return save().thenApply(saved -> new JsonObject());
-                });
+                case "world.project": return game.worldCommand(object("operation","world-project","bbInstanceId",instance,"projectId",text(request,"projectId")),session)
+                    .thenApply(done -> new JsonObject());
                 case "communication": {
                     var sender=agents.get(text(request,"senderAgentId"));
                     var recipient=agents.get(text(request,"recipientAgentId"));

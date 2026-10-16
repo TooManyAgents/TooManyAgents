@@ -31,8 +31,10 @@ public final class StationBlockEntity extends BlockEntity {
      */
     public Station configure(JsonObject request) {
         var updated = station.configure(request);
-        if (!updated.projectId().equals(station.projectId())) index().requireProject(updated.projectId());
         if (request.has("name")) updated = updated.withName(index().requireName(updated.name(), station.id()));
+        if (request.has("projectId") && (!updated.projectId().equals(station.projectId())
+            || updated.projectId().isEmpty() && !station.projectRef().isEmpty()))
+            updated = updated.withProjectRef(index().attach(updated.projectId()));
         if (!updated.equals(station)) {
             adopt(updated);
             index().update(this);
@@ -62,7 +64,8 @@ public final class StationBlockEntity extends BlockEntity {
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK);
+        station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK)
+            .withProject(tag.getString("projectId"));
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
@@ -82,7 +85,11 @@ public final class StationBlockEntity extends BlockEntity {
 
     @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); }
 
-    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveCustomOnly(registries); }
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        var tag = saveCustomOnly(registries);
+        tag.putString("projectId", station.projectId());
+        return tag;
+    }
 
     @Override public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 }

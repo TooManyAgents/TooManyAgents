@@ -34,7 +34,7 @@ public final class StationDevelopment {
                 int slot = hotbar(request);
                 var stack = switch (text(request, "kind")) {
                     case "station" -> request.has("settings")
-                        ? StationItem.stack(Station.BLANK.configure(request.getAsJsonObject("settings"))) : new ItemStack(Stations.STATION_ITEM.get());
+                        ? configuredItem(player, request.getAsJsonObject("settings")) : new ItemStack(Stations.STATION_ITEM.get());
                     case "project" -> new ItemStack(Stations.PROJECT_ITEM.get());
                     default -> throw new IllegalArgumentException("kind must be station or project");
                 };
@@ -59,6 +59,12 @@ public final class StationDevelopment {
         }
         read(player, pos, result);
         return result;
+    }
+
+    private static ItemStack configuredItem(ServerPlayer player, JsonObject settings) {
+        var station = Station.BLANK.configure(settings);
+        if (!station.projectId().isEmpty()) station = station.withProjectRef(StationIndex.get(player.serverLevel().getServer()).attach(station.projectId()));
+        return StationItem.stack(station);
     }
 
     private static void read(ServerPlayer player, BlockPos pos, JsonObject result) {

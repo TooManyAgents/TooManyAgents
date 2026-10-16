@@ -262,7 +262,7 @@ public final class ScreenDiagnostics {
         var item = new JsonObject();
         item.addProperty("count", stack.getCount());
         item.add("saved", stack.has(Screens.RECORD.get())
-            ? Screen.CODEC.encodeStart(JsonOps.INSTANCE, stack.get(Screens.RECORD.get())).result().orElse(JsonNull.INSTANCE) : JsonNull.INSTANCE);
+            ? Screen.SAVED_CODEC.encodeStart(JsonOps.INSTANCE, stack.get(Screens.RECORD.get())).result().orElse(JsonNull.INSTANCE) : JsonNull.INSTANCE);
         var record = ScreenItem.record(stack);
         item.addProperty("name", record.name());
         item.addProperty("url", record.url());

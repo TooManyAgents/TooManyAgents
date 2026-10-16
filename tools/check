@@ -11,6 +11,7 @@ from game_client import GameClient, game_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS = {
+    'storage': ('storage_acceptance.py', 'Local ownership, durable workspace, save move/copy and unreadable-record safety'),
     'transport': ('smoke.py', 'Local HTTP, authentication and world-session boundaries'),
     'agents': ('bb-smoke.py', 'Real provider turns and physical tools; requires --model'),
     'lifecycle': ('bb-lifecycle-smoke.py', 'Threads, bodies, plugin reload and persistence; requires --model'),

@@ -8,30 +8,31 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 
 /**
- * A screen in an inventory. A screen taken down with its page saved carries only its URL, so placing it gets a fresh
- * name as well as a fresh id; ids belong only to placed screens.
+ * A screen in an inventory. A saved page is an opaque reference into this world's computer-local content.
+ * Placing the item gives the screen a fresh entity id and name.
  */
 public final class ScreenItem extends Item {
     ScreenItem(Properties properties) {
         super(properties);
     }
 
-    /** An item saving a screen's page, never its name. Same page, same stack. */
+    /** The page stays local. The item carries only its old screen id, never the address or its opener. */
     static ItemStack stack(Screen record) {
         var stack = new ItemStack(Screens.ITEM.get());
-        var saved = new Screen("", "", record.url(), "");
+        var saved = record.url().isEmpty() ? Screen.BLANK : new Screen(record.id(), "", "", "");
         if (!saved.equals(Screen.BLANK)) stack.set(Screens.RECORD.get(), saved);
         return stack;
     }
 
-    /** What a placement from this item starts with: never an id or who opened its page. A name only comes from an item made with one. */
+    /** The old id resolves only in the current world's local content. Named items can also supply a name. */
     static Screen record(ItemStack stack) { return saved(stack.getOrDefault(Screens.RECORD.get(), Screen.BLANK)); }
 
-    private static Screen saved(Screen record) { return new Screen("", record.name(), record.url(), ""); }
+    private static Screen saved(Screen record) { return new Screen(record.id(), record.name(), "", ""); }
 
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
         var record = record(stack);
-        String line = record.name().isEmpty() ? record.url() : record.url().isEmpty() ? record.name() : record.name() + " - " + record.url();
+        String line = record.name();
+        if (!record.id().isEmpty()) line += (line.isEmpty() ? "" : " - ") + "Saved page on this computer";
         if (!line.isEmpty()) lines.add(Component.literal(line).withStyle(ChatFormatting.GRAY));
     }
 }

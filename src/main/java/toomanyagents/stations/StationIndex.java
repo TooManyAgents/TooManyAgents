@@ -2,10 +2,9 @@ package toomanyagents.stations;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -18,7 +17,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NbtUtils;
-import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -26,6 +24,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
+import toomanyagents.LocalState;
 
 /**
  * Every placed station, including unloaded chunks, so listing, names and occupancy work anywhere. Occupancy can change
@@ -60,12 +59,12 @@ public final class StationIndex extends SavedData {
     }
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
-    /** Removed BB projects. Blocks that still name one, loaded later, become blank. Project ids are never reused. */
-    private final Set<String> removedProjects = new HashSet<>();
-    /** Projects a station or project block may name now, with their colors: BB's projects except world projects. */
+    /** Portable project references resolve only through this computer's BB attachments. */
+    private JsonObject attachments = new JsonObject();
+    private Path attachmentFile;
+    private MinecraftServer server;
+    private String instanceId = "";
     private Map<String, String> projects = Map.of();
-    /** The project ids each BB instance last listed, so a project deleted in BB, even while the game was closed, is noticed. */
-    private final Map<String, Set<String>> catalogs = new HashMap<>();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private boolean orphansReleased;
@@ -75,6 +74,8 @@ public final class StationIndex extends SavedData {
 
     public static StationIndex get(MinecraftServer server) {
         var index = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, StationIndex::load), FILE);
+        index.server = server;
+        if (index.loadAttachments()) index.refreshBindings();
         if (published == null || published.server != server) index.publish(server);
         return index;
     }
@@ -102,7 +103,7 @@ public final class StationIndex extends SavedData {
     void added(StationBlockEntity block) {
         residentStationBlocks.add(block);
         var station = block.station();
-        if (removedProjects.contains(station.projectId())) station = station.withProject("");
+        station = resolve(station);
         String dimension = block.dimension();
         var existing = station.id().isEmpty() ? null : entries.get(station.id());
         Station normalized;
@@ -215,68 +216,105 @@ public final class StationIndex extends SavedData {
             if (entry.station.occupied() && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
-    /** The projects stations and project blocks may name, from BB's project list. Empty while BB is disconnected. */
-    public void projects(Map<String, String> colors) {
-        var allowed = new java.util.HashMap<>(colors);
-        allowed.keySet().removeAll(removedProjects);
-        if (allowed.equals(projects)) return;
-        projects = Map.copyOf(allowed);
-        for (var block : java.util.List.copyOf(loadedProjectBlocks)) if (!block.isRemoved()) recolor(block);
-    }
-
-    /** A project block takes its project's current BB color, once BB has listed it. */
-    private void recolor(ProjectBlockEntity block) {
-        if (projects.containsKey(block.projectId())) block.recolor(color(block.projectId()));
-    }
-
-    /** Blank, or a project a station or project block may name. Never a world project. */
+    /** Blank, or a project from the connected BB. Never a world project. */
     String requireProject(String projectId) {
-        if (projectId.isEmpty() || projects.containsKey(projectId)) return projectId;
-        throw new IllegalArgumentException(projects.isEmpty() ? "BB is not connected, so the project can't be checked."
+        loadAttachments();
+        if (attachmentFile == null) throw new IllegalArgumentException("Resolve this world's location before attaching a project.");
+        if (projectId.isEmpty()) return projectId;
+        if (!instanceId.isEmpty() && projects.containsKey(projectId)) return projectId;
+        throw new IllegalArgumentException(projects.isEmpty() || instanceId.isEmpty()
+            ? "BB is not connected, so the project can't be checked."
             : "Choose one of BB's projects. A world's own project can't be used here.");
     }
 
     String color(String projectId) { return projects.getOrDefault(projectId, ""); }
 
-    /**
-     * A BB project was removed. Its stations stay, with no project; its project blocks become blank, now or when
-     * they next load.
-     */
+    /** A shared portable reference lets station items copy a project without carrying a BB ID. */
+    String attach(String projectId) {
+        requireProject(projectId);
+        if (projectId.isEmpty()) return "";
+        String reference = UUID.randomUUID().toString();
+        var binding = new JsonObject();
+        binding.addProperty("instanceId", instanceId);
+        binding.addProperty("projectId", projectId);
+        attachments.add(reference, binding);
+        LocalState.write(attachmentFile, attachments);
+        return reference;
+    }
+
+    Station resolve(Station station) { return station.withProject(project(station.projectRef())); }
+
+    String project(String reference) {
+        loadAttachments();
+        if (attachmentFile == null || instanceId.isEmpty() || !attachments.has(reference)) return "";
+        if (!attachments.get(reference).isJsonObject()) return "";
+        var binding = attachments.getAsJsonObject(reference);
+        String project = text(binding, "projectId");
+        return instanceId.equals(text(binding, "instanceId")) && projects.containsKey(project) ? project : "";
+    }
+
+    private boolean loadAttachments() {
+        if (server == null) return false;
+        var directory = LocalState.world(server);
+        Path file = directory == null ? null : directory.resolve("stations.json");
+        if (java.util.Objects.equals(file, attachmentFile)) return false;
+        attachmentFile = file;
+        attachments = file == null ? new JsonObject() : LocalState.read(file);
+        return true;
+    }
+
+    private static String text(JsonObject object, String key) {
+        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
+    }
+
+    private void refreshBindings() {
+        if (server == null) return;
+        boolean changed = false;
+        for (var entry : java.util.List.copyOf(entries.values())) {
+            var station = resolve(entry.station);
+            if (station.projectId().equals(entry.station.projectId())) continue;
+            entries.put(station.id(), new Entry(station, entry.dimension, entry.pos));
+            for (var block : residentStationBlocks)
+                if (!block.isRemoved() && block.station().id().equals(station.id())) block.adopt(station);
+            changed = true;
+        }
+        for (var block : java.util.List.copyOf(loadedProjectBlocks)) if (!block.isRemoved()) resolve(block);
+        if (changed) publish(server);
+    }
+
+    void resolve(ProjectBlockEntity block) {
+        String projectId = project(block.projectRef());
+        block.binding(projectId, projects.containsKey(projectId) ? color(projectId) : block.color());
+    }
+
+    /** Removal detaches local bindings; the station and project block keep all their portable settings. */
     public void projectRemoved(MinecraftServer server, String projectId) {
-        if (projectId.isEmpty() || !removedProjects.add(projectId)) return;
+        loadAttachments();
+        if (projectId.isEmpty() || instanceId.isEmpty() || attachmentFile == null) return;
+        var removed = attachments.entrySet().stream().filter(entry -> entry.getValue().isJsonObject()
+            && instanceId.equals(text(entry.getValue().getAsJsonObject(), "instanceId"))
+            && projectId.equals(text(entry.getValue().getAsJsonObject(), "projectId"))).map(Map.Entry::getKey).toList();
+        removed.forEach(attachments::remove);
+        if (!removed.isEmpty()) LocalState.write(attachmentFile, attachments);
         var allowed = new java.util.HashMap<>(projects);
         allowed.remove(projectId);
         projects = Map.copyOf(allowed);
-        for (var entry : java.util.List.copyOf(entries.values())) {
-            if (!entry.station.projectId().equals(projectId)) continue;
-            var updated = new Entry(entry.station.withProject(""), entry.dimension, entry.pos);
-            entries.put(entry.station.id(), updated);
-            var level = level(server, entry);
-            if (level != null && level.isLoaded(entry.pos) && level.getBlockEntity(entry.pos) instanceof StationBlockEntity block
-                && block.station().id().equals(entry.station.id())) block.adopt(updated.station);
-        }
-        for (var block : java.util.List.copyOf(loadedProjectBlocks))
-            if (!block.isRemoved() && block.projectId().equals(projectId)) block.clear();
-        changed(server);
+        refreshBindings();
     }
 
-    /**
-     * A BB instance's complete project list, from a successful sync. A project that instance listed before and no
-     * longer does was deleted. Only the same instance's listings are compared; disconnects never reach here.
-     */
-    public void catalog(MinecraftServer server, String instanceId, Set<String> projectIds) {
-        if (instanceId.isEmpty()) return;
-        var previous = catalogs.put(instanceId, Set.copyOf(projectIds));
-        if (projectIds.equals(previous)) return;
-        if (previous != null) for (var id : previous) if (!projectIds.contains(id)) projectRemoved(server, id);
-        setDirty();
+    /** Publish BB identity and its projects together, so IDs never resolve against another BB's listing. */
+    public void catalog(MinecraftServer server, String instanceId, Map<String, String> colors) {
+        boolean reloaded = loadAttachments();
+        if (!reloaded && this.instanceId.equals(instanceId) && projects.equals(colors)) return;
+        this.instanceId = instanceId;
+        projects = Map.copyOf(colors);
+        refreshBindings();
     }
 
-    /** A project block joined the level. One naming a removed project becomes blank. */
     void projectBlockLoaded(ProjectBlockEntity block) {
         loadedProjectBlocks.add(block);
-        if (removedProjects.contains(block.projectId())) block.clear();
-        else recolor(block);
+        block.identify();
+        resolve(block);
     }
 
     void projectBlockUnloaded(ProjectBlockEntity block) { loadedProjectBlocks.remove(block); }
@@ -337,16 +375,6 @@ public final class StationIndex extends SavedData {
             list.add(row);
         }
         tag.put("stations", list);
-        var removed = new ListTag();
-        removedProjects.forEach(id -> removed.add(StringTag.valueOf(id)));
-        tag.put("removedProjects", removed);
-        var catalogs = new CompoundTag();
-        this.catalogs.forEach((instance, ids) -> {
-            var listed = new ListTag();
-            ids.forEach(id -> listed.add(StringTag.valueOf(id)));
-            catalogs.put(instance, listed);
-        });
-        tag.put("catalogs", catalogs);
         return tag;
     }
 
@@ -358,13 +386,6 @@ public final class StationIndex extends SavedData {
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (station == null || pos == null || station.id().isEmpty()) continue;
             index.entries.put(station.id(), new Entry(station, row.getString("dimension"), pos));
-        }
-        for (var id : tag.getList("removedProjects", Tag.TAG_STRING)) index.removedProjects.add(id.getAsString());
-        var catalogs = tag.getCompound("catalogs");
-        for (var instance : catalogs.getAllKeys()) {
-            var ids = new HashSet<String>();
-            for (var id : catalogs.getList(instance, Tag.TAG_STRING)) ids.add(id.getAsString());
-            index.catalogs.put(instance, Set.copyOf(ids));
         }
         return index;
     }

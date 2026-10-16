@@ -36,7 +36,7 @@ public final class Screens {
         () -> EntityType.Builder.<ScreenEntity>of(ScreenEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
             .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE).build("too_many_agents:screen"));
     static final DeferredHolder<DataComponentType<?>, DataComponentType<Screen>> RECORD = COMPONENTS.registerComponentType("screen",
-        builder -> builder.persistent(Screen.CODEC).networkSynchronized(Screen.STREAM_CODEC));
+        builder -> builder.persistent(Screen.SAVED_CODEC).networkSynchronized(Screen.STREAM_CODEC));
 
     /** Screens farther than this keep their last frame. */
     static final double LIVE_DISTANCE = 32;
@@ -159,7 +159,7 @@ public final class Screens {
     }
 
     /**
-     * Takes a screen down as an item, with its page (not its name) or blank when reset. The server checks the player can
+     * Takes a screen down as an item, with a local page reference (not its name) or blank when reset. The server checks the player can
      * still reach it, and a screen already taken can't be taken again.
      */
     static void pickUp(ScreenView view, boolean reset) {

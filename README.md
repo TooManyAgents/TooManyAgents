@@ -71,18 +71,25 @@ with its token; never share it.
 
 Create a body in Minecraft and choose a native BB project, provider and model.
 Each body belongs to its world's stable ID, one BB instance and one BB thread.
-Conversations, queued messages and provider settings live in BB. Minecraft saves
-agents, their BB ownership and thread links, body settings, inventories, stations
-and project blocks with the world. Only the selected BB is connected. Switching
-BB leaves the other instance's agents disconnected; switching back reconnects them.
+Conversations, queued messages and provider settings live in BB. World saves contain
+physical objects: screens, stations, project blocks and body entities. Computer-local
+agent records, conversation/project links and screen contents live under
+`~/.too-many-agents/worlds/<world-id>/`. Only the selected BB is connected.
+Switching BB leaves the other instance's agents disconnected; switching back reconnects them.
 
 New agents belong to **This world** unless you choose another project. Each world
 gets a BB project ("Too Many Agents: <save name>") the first time it is used, and its
-agents share one folder inside the save, `too-many-agents/workspace/`, so their
-files travel with the world. Agents with **No project** use BB's Personal project.
+agents share `~/.too-many-agents/workspaces/<world-id>/`. Moving or renaming the
+save keeps that workspace and its conversations. Agents with **No project** use
+BB's Personal project; other projects keep their existing folders.
 
-A separate world copy keeps its bodies and workspace files; its agents start new
-conversations in the copy's own project.
+A separate world copy starts with an empty workspace and blank screen contents.
+Stations and project blocks keep their configuration but need local project connections.
+Bodies without matching local agent records are removed, including their inventory;
+BB disconnection does not remove bodies. All screen URLs are local, including web URLs.
+Picking up and replacing a screen in the same world preserves its page locally.
+World backups do not include workspace files, local connections or BB conversations.
+Guarded development clients keep isolated local data inside their game directory.
 
 Access comes from the agent's project. **This world** agents have physical tools
 and no station or confinement. Agents in other BB projects do coding work and

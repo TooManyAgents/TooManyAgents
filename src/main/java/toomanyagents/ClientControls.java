@@ -378,8 +378,10 @@ public final class ClientControls {
                     }
                     case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit" -> {
                         var server = client.getSingleplayerServer();
-                        if (!DevelopmentWorld.ENABLED || server == null || !server.getWorldPath(LevelResource.ROOT)
-                            .toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME)) {
+                        String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
+                            .toAbsolutePath().normalize().getFileName().toString();
+                        if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
+                            || action.equals("dev_leave") && developmentWorld.equals(DevelopmentWorld.OTHER_NAME))) {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {

@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from stations_acceptance import Game, GAME, ROOT, passed, row
+from stations_acceptance import Game, GAME, ROOT, passed, row, local_binding, block_project
 
 
 def wait(check, timeout=10):
@@ -63,20 +63,24 @@ class UI:
         plus = next(w for w in state['widgets'] if w['label'] == '+' and w['x'] == amount['x'] + 28)
         return plus['active']
 
-    def block_project(self, project_name):
+    def block_choice(self, index):
         state = self.widgets()
         button = next(w for w in state['widgets'] if w['label'] == 'Project')
         self.game.ui('click', x=button['x'] + button['width'] / 2, y=button['y'] + button['height'] / 2)
         projects = [p for p in self.game.request('/v1/agents/projects')['projects'] if p.get('kind') != 'world']
-        index = next(i for i, p in enumerate(projects) if p['name'] == project_name)
-        self.game.ui('click', x=button['x'] + 30, y=button['y'] + 27 + (index + 1) * 12)
+        visible = max(3, min(len(projects) + 2, (state['height'] - button['y'] - 24) // 12))
+        offset = max(0, index - visible + 1)
+        for _ in range(offset):
+            self.game.ui('scroll', x=button['x'] + 30, y=button['y'] + 27, delta=-1)
+        self.game.ui('click', x=button['x'] + 30, y=button['y'] + 27 + (index - offset) * 12)
+
+    def block_project(self, project_name):
+        projects = [p for p in self.game.request('/v1/agents/projects')['projects'] if p.get('kind') != 'world']
+        self.block_choice(1 + next(i for i, p in enumerate(projects) if p['name'] == project_name))
 
     def new_block_project(self):
-        state = self.widgets()
-        button = next(w for w in state['widgets'] if w['label'] == 'Project')
-        self.game.ui('click', x=button['x'] + button['width'] / 2, y=button['y'] + button['height'] / 2)
         projects = [p for p in self.game.request('/v1/agents/projects')['projects'] if p.get('kind') != 'world']
-        self.game.ui('click', x=button['x'] + 30, y=button['y'] + 27 + (len(projects) + 1) * 12)
+        self.block_choice(len(projects) + 1)
 
     def slots(self):
         return self.widgets()['stationItems']['slots']
@@ -121,10 +125,12 @@ def assignment(game, fixture):
     inventory = game.station('read', pos=marker)['inventory']
     stations = [s for s in inventory if s['item'] == 'too_many_agents:station']
     assert sum(s['count'] for s in stations) == 3, stations
-    assert all(s['components']['too_many_agents:station']['projectId'] == other['id'] for s in stations), stations
+    assert all(local_binding(game, s['components']['too_many_agents:station']['projectRef'])['projectId'] == other['id'] for s in stations), stations
+    assert all(other['id'] not in json.dumps(s['components']) for s in stations), stations
     assert all('Input marker' in json.dumps(s['components']) for s in stations), stations
     assert sum(s['count'] for s in stations if settings['name'] in json.dumps(s['components'])) == 1
-    assert other['id'] in json.dumps(game.station('read', pos=marker)['blockEntity'])
+    assert block_project(game, marker) == other['id']
+    assert other['id'] not in json.dumps(game.station('read', pos=marker)['blockEntity'])
     passed('project form changes its binding; native slot rebinds configured and blank stations with exact shift-click item conservation')
 
 
@@ -323,12 +329,12 @@ def project_form_and_edit(game, fixture):
     game.ui('project_block', pos=fixture['marker'])
     wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
     ui.block_project(project['name'])
-    wait(lambda: game.station('read', pos=fixture['marker'])['blockEntity']['projectId'] == project_id)
+    wait(lambda: block_project(game, fixture['marker']) == project_id)
     game.ui('close')
     wait(lambda: ui.widgets()['screen'] == 'game')
     game.ui('project_block', pos=fixture['marker'])
     wait(lambda: ui.widgets()['screen'] == 'BlockScreen')
-    assert game.station('read', pos=fixture['marker'])['blockEntity']['projectId'] == project_id
+    assert block_project(game, fixture['marker']) == project_id
     ui.button('Settings…')
     wait(lambda: ui.widgets()['screen'] == 'ProjectScreen')
     assert any(w['label'] == 'Choose…' for w in ui.widgets()['widgets'])
@@ -351,7 +357,8 @@ def project_form_and_edit(game, fixture):
     updated = wait(lambda: next((p for p in game.request('/v1/agents/projects')['projects']
         if p['id'] == project_id and p['name'] == edited_name and p['color'] == 'pink'), None))
     assert updated['id'] == project_id
-    assert project_id in json.dumps(game.station('read', pos=fixture['marker'])['blockEntity'])
+    assert block_project(game, fixture['marker']) == project_id
+    assert project_id not in json.dumps(game.station('read', pos=fixture['marker'])['blockEntity'])
     game.station('configure_project', pos=fixture['marker'], projectId=fixture['settings']['projectId'])
     game.request('/v1/agents/projects', {'operation':'remove', 'projectId':project_id})
     game.ui('close')
@@ -421,7 +428,7 @@ def main():
     game.command('gamemode survival @s')
     # Let the native placement/teleport packets reach the client before its right-click.
     time.sleep(.5)
-    game.ui('dev_aim', x=350.5, y=-59.5, z=350.5)
+    game.ui('dev_aim', x=pos[0] + .5, y=pos[1] + .5, z=pos[2] + .5)
     wait(lambda: game.request('/v1/state')['crosshair'].get('block') == 'too_many_agents:station')
     game.ui('dev_mouse', button=1)
     wait(lambda: game.ui('widgets')['screen'] == 'BlockScreen')

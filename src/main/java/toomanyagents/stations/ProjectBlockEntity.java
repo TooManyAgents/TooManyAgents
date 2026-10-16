@@ -1,5 +1,7 @@
 package toomanyagents.stations;
 
+import com.google.gson.JsonObject;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -13,34 +15,53 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import toomanyagents.ProjectColor;
 
-/** A placed project block: one BB project, and its color for the tint. Blank until a project is chosen. */
+/** A portable project marker. The BB project binding belongs to this computer. */
 public final class ProjectBlockEntity extends BlockEntity {
-    private String projectId = "", color = "";
+    private String id = "", projectRef = "", projectId = "", color = "";
 
     public ProjectBlockEntity(BlockPos pos, BlockState state) {
         super(Stations.PROJECT_ENTITY.get(), pos, state);
     }
 
+    public String id() { return id; }
+    public String projectRef() { return projectRef; }
     public String projectId() { return projectId; }
+    public boolean projectMissing() { return !projectRef.isEmpty() && projectId.isEmpty(); }
+    public JsonObject json() {
+        var result = new JsonObject();
+        result.addProperty("id", id);
+        result.addProperty("projectRef", projectRef);
+        result.addProperty("projectId", projectId);
+        result.addProperty("projectMissing", projectMissing());
+        result.addProperty("color", color);
+        return result;
+    }
     public String color() { return color; }
 
     /** Server: sets one of BB's projects, never a world project, or clears it with a blank id. The tint is its color. */
     public void setProject(String projectId) {
         var index = StationIndex.get(level.getServer());
-        projectId = index.requireProject(projectId.strip());
-        set(projectId, index.color(projectId));
+        projectId = projectId.strip();
+        projectRef = index.attach(projectId);
+        binding(projectId, index.color(projectId));
+        changed();
     }
 
-    void clear() { set("", ""); }
-
-    /** BB changed this project's color. */
-    void recolor(String color) {
-        if (!ProjectColor.valid(color) ? !this.color.isEmpty() : !color.equals(this.color)) set(projectId, color);
+    void identify() {
+        if (!id.isEmpty()) return;
+        id = UUID.randomUUID().toString();
+        setChanged();
     }
 
-    private void set(String projectId, String color) {
+    void binding(String projectId, String color) {
+        color = ProjectColor.valid(color) ? color : "";
+        if (this.projectId.equals(projectId) && this.color.equals(color)) return;
         this.projectId = projectId;
-        this.color = ProjectColor.valid(color) ? color : "";
+        this.color = color;
+        changed();
+    }
+
+    private void changed() {
         setChanged();
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
@@ -57,17 +78,24 @@ public final class ProjectBlockEntity extends BlockEntity {
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        id = tag.getString("id");
+        projectRef = tag.getString("projectRef");
         projectId = tag.getString("projectId");
         color = tag.getString("color");
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
-        tag.putString("projectId", projectId);
+        tag.putString("id", id);
+        tag.putString("projectRef", projectRef);
         tag.putString("color", color);
     }
 
-    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) { return saveCustomOnly(registries); }
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        var tag = saveCustomOnly(registries);
+        tag.putString("projectId", projectId);
+        return tag;
+    }
 
     @Override public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 

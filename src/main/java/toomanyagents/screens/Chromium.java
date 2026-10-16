@@ -47,9 +47,7 @@ import org.slf4j.Logger;
 final class Chromium {
     private static final Logger LOG = LogUtils.getLogger();
     private static final Path HOME = Path.of(System.getProperty("user.home"), ".too-many-agents");
-    private static final Path PROFILE = System.getProperty("too_many_agents.devClient", "").isBlank()
-        ? HOME.resolve("browser-profile")
-        : net.neoforged.fml.loading.FMLPaths.GAMEDIR.get().resolve("too-many-agents/browser-profile").toAbsolutePath();
+    private static final Path PROFILE = toomanyagents.LocalState.root().resolve("browser-profile");
     private static final boolean MANAGED = !System.getProperty("too_many_agents.devClient", "").isBlank();
     static final int FPS = 60;
 

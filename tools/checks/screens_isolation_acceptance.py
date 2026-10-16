@@ -73,7 +73,7 @@ def main():
     success(agent, 'screen_open', screen=screen, kind='url', target=web + '?injected=1')
     native.wait_for(lambda s: any(r['id'] == screen and r['title'] == marker for r in s['screens']))
     web_id = next(r['browserId'] for r in native.ui('screens')['browserViews'] if r['screen'] == screen)
-    opened = success(agent, 'screen_open', screen=screen, kind='file', target=str(native.ROOT))
+    opened = success(agent, 'screen_open', screen=screen, kind='file', target='.')
     builtin = opened['url']
     assert builtin.startswith('tma://files/'), opened
     wait_url(builtin)

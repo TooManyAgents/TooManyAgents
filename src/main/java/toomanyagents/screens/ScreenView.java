@@ -47,7 +47,7 @@ final class ScreenView implements ScreenBrowser.View {
     enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, MENU }
     /** The ⋯ menu's rows, top to bottom. It opens upward from the bar. */
     enum Action {
-        OFF("Turn off (clear page)"), PICKUP("Pick up (save page)"), RESET("Reset and pick up");
+        OFF("Turn off (clear page)"), PICKUP("Pick up (keep page locally)"), RESET("Reset and pick up");
 
         final String label;
         Action(String label) { this.label = label; }
