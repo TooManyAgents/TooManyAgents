@@ -7,9 +7,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.server.MinecraftServer;
@@ -24,7 +25,12 @@ public final class LocalState {
         thread.setDaemon(true);
         return thread;
     });
-    private static final Map<Path, JsonObject> PENDING = new ConcurrentHashMap<>();
+    private static final Map<Path, Pending> PENDING = new HashMap<>();
+
+    private static final class Pending {
+        JsonObject data;
+        final CompletableFuture<Void> done = new CompletableFuture<>();
+    }
 
     private LocalState() {}
 
@@ -46,6 +52,7 @@ public final class LocalState {
 
     /** A missing file is empty. An unreadable one is set aside, never overwritten, and also reads as empty. */
     public static JsonObject read(Path file) {
+        flush();
         String text;
         try { text = Files.readString(file); }
         catch (NoSuchFileException missing) { return new JsonObject(); }
@@ -70,17 +77,38 @@ public final class LocalState {
         catch (Exception failure) { throw new IllegalStateException("Could not save local state: " + file, failure); }
     }
 
-    /** Writes off the game thread. Only the latest data for each file is written. */
-    public static void writeLater(Path file, JsonObject data) {
-        if (PENDING.put(file, data.deepCopy()) != null) return;
+    /** All local files are written in order on one thread. Only the latest data for each file is written. */
+    public static CompletableFuture<Void> writeLater(Path file, JsonObject data) {
+        Pending pending;
+        synchronized (PENDING) {
+            pending = PENDING.get(file);
+            if (pending != null) {
+                pending.data = data.deepCopy();
+                return pending.done;
+            }
+            pending = new Pending();
+            pending.data = data.deepCopy();
+            PENDING.put(file, pending);
+        }
+        var queued = pending;
         WRITER.execute(() -> {
-            var latest = PENDING.remove(file);
-            try { JsonState.write(file, latest); }
-            catch (Exception failure) { LOG.warn("Could not save local state {}", file, failure); }
+            JsonObject latest;
+            synchronized (PENDING) {
+                PENDING.remove(file);
+                latest = queued.data;
+            }
+            try {
+                JsonState.write(file, latest);
+                queued.done.complete(null);
+            } catch (Exception failure) {
+                LOG.warn("Could not save local state {}", file, failure);
+                queued.done.completeExceptionally(new IllegalStateException("Could not save local state: " + file, failure));
+            }
         });
+        return pending.done;
     }
 
-    /** Waits for earlier writeLater calls, so a closing world's data reaches disk. */
+    /** Waits for earlier writeLater calls, so a closing world's data reaches disk and reads see the latest data. */
     public static void flush() {
         try { WRITER.submit(() -> {}).get(); }
         catch (Exception failure) { LOG.warn("Could not finish saving local state", failure); }

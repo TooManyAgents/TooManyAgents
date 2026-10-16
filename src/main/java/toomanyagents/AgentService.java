@@ -182,8 +182,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             "projectId",agent.projectId,"threadId",agent.threadId,"suspendedBody",agent.suspendedBody,"deleted",agent.deleted,
             "bbInstanceId",agent.bbInstanceId,"localArchive",agent.localArchive,
             "startNonce",agent.startNonce,"spawn",agent.spawn,"archived",agent.archived,"bodyRemoved",agent.removed,"bodyLost",agent.lost));
-        var data=object("worldId",loadedWorldId,"agents",rows); var file=records;
-        return CompletableFuture.runAsync(() -> LocalState.write(file,data),disk);
+        return LocalState.writeLater(records,object("worldId",loadedWorldId,"agents",rows));
     }
 
     private synchronized CompletableFuture<JsonElement> rpc(String op,JsonObject arguments) {
