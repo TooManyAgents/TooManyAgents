@@ -607,6 +607,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if (!text(station.getAsJsonObject(), "id").equals(stationId)) continue;
             var agent = agents.get(text(station.getAsJsonObject(), "agentId"));
             if (agent != null && !agent.deleted && !agent.archived && !agent.removed) return environment(agent.threadId);
+            String projectId = text(station.getAsJsonObject(), "projectId");
+            for (var row : projectRows) {
+                var project = row.getAsJsonObject();
+                if (projectId.isBlank() || !text(project, "id").equals(projectId)) continue;
+                for (var folder : array(project, "folders")) {
+                    var local = folder.getAsJsonObject();
+                    if (flag(local, "local")) return CompletableFuture.completedFuture(text(local, "path"));
+                }
+            }
         }
         return null;
     }

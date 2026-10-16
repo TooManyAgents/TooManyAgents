@@ -307,7 +307,7 @@ public final class ScreenTools {
     private static volatile java.util.function.Function<String, CompletableFuture<String>> screenFolders = screen -> null;
     public static void screenFolders(java.util.function.Function<String, CompletableFuture<String>> resolver) { screenFolders = resolver; }
 
-    /** A player's initial location follows the workstation agent when available; otherwise it is home. */
+    /** Start in the workstation agent's environment, its empty station's project, or home. */
     static CompletableFuture<Path> startFolder(String screen) {
         Path home = Path.of(System.getProperty("user.home"));
         var request = screenFolders.apply(screen);
