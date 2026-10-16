@@ -82,7 +82,7 @@ export function terminalScreens(bb: BbPluginApi) {
       const started = { ...live() };
       if (data.agentId !== undefined && !agent)
         throw new ApiError("agent_missing", "A Minecraft agent is required");
-      const session = await bb.sdk.terminals.get({ terminalId: string(data.terminalId, "terminalId") });
+      let session = await bb.sdk.terminals.get({ terminalId: string(data.terminalId, "terminalId") });
       if (session.hostId !== await localHost())
         throw new ApiError("terminal_not_local", "Screens can only show terminals on the computer running Minecraft.");
       if (agent) {
@@ -93,6 +93,9 @@ export function terminalScreens(bb: BbPluginApi) {
         if (!environmentId || terminalEnvironment !== environmentId)
           throw new ApiError("terminal_not_in_environment", "That terminal isn't in this agent's environment.");
       }
+      // A player's own shell that ended only because BB restarted comes back as a fresh shell in the same folder.
+      else if (session.status === "exited" && session.closeReason === "daemon-disconnect" && !session.threadId && !session.environmentId)
+        session = await bb.sdk.terminals.restart({ terminalId: session.id });
       grant(live, started, session.id);
       return session;
     },
@@ -124,6 +127,15 @@ export function terminalScreens(bb: BbPluginApi) {
       if (!BASE64.test(dataBase64) || Buffer.byteLength(dataBase64, "base64") > MAX_INPUT_BYTES)
         throw new ApiError("invalid_request", `dataBase64 must be base64 of at most ${MAX_INPUT_BYTES} bytes`);
       return bb.sdk.terminals.input({ terminalId, dataBase64 });
+    },
+
+    /** Where a local terminal started, for labeling its screen. Read-only: it grants nothing and never restarts a shell. */
+    async describe(data: ObjectValue) {
+      noAgent(data);
+      const session = await bb.sdk.terminals.get({ terminalId: string(data.terminalId, "terminalId") });
+      if (session.hostId !== await localHost())
+        throw new ApiError("terminal_not_local", "That terminal isn't on this computer.");
+      return { cwd: session.initialCwd, title: session.title, status: session.status };
     },
 
     async resize(live: () => Session, data: ObjectValue) {

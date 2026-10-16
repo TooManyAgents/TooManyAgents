@@ -4,24 +4,54 @@ import type { MinecraftWorlds } from "./minecraft.js";
 import { ApiError, describe, object, string, type Session, type SpawnOptions } from "./protocol.js";
 
 /** BB project/workspace choices for a world. The save owns only its project ID and folder. */
+// Minecraft dye names. "No project" is always white and the world's own project black.
+const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
+
 export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const creating = new Map<string, Promise<string>>();
 
   function color(value: unknown): string | undefined {
     if (value === undefined) return undefined;
-    if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value))
-      throw new ApiError("invalid_project_color", "Enter a color as #RRGGBB");
-    return value.toUpperCase();
+    if (typeof value !== "string" || !DYES.includes(value))
+      throw new ApiError("invalid_project_color", `Choose one of ${DYES.join(", ")}`);
+    return value;
   }
 
-  async function configure(live: Session, projectId: string, name: unknown, value: unknown) {
+  // A project without a color takes a dye no other project uses, when one is left.
+  function unused(taken: Set<string>) {
+    const free = DYES.filter((dye) => !taken.has(dye));
+    const pool = free.length ? free : DYES;
+    return pool[Math.floor(Math.random() * pool.length)]!;
+  }
+
+  async function configure(live: Session, projectId: string, name: unknown, value: unknown, folders: unknown) {
     const selectedColor = color(value);
     const id = projectId === "minecraft" ? await ensureWorldProject(live) : projectId;
     const project = name === undefined
       ? await bb.sdk.projects.get({ projectId: id })
       : await bb.sdk.projects.update({ projectId: id, name: string(name, "name") });
     if (selectedColor !== undefined) await bb.storage.kv.set(`project-color:${id}`, selectedColor);
+    if (folders !== undefined) await moveFolders(id, project.sources, folders);
     return project;
+  }
+
+  // BB keeps one folder per computer for each project. A row without an id is this computer's first folder.
+  async function moveFolders(projectId: string, sources: { id: string; path: string }[], value: unknown) {
+    if (!Array.isArray(value)) throw new ApiError("invalid_request", "folders must be a list");
+    for (const row of value) {
+      const folder = object(row, "folder");
+      const path = string(folder.path, "folder path").trim();
+      if (folder.id === undefined) {
+        const { primaryHostId } = await bb.sdk.system.config();
+        if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+        await bb.sdk.projects.sources.add({ projectId, type: "local_path", hostId: primaryHostId, path });
+        continue;
+      }
+      const id = string(folder.id, "folder id");
+      const source = sources.find((source) => source.id === id);
+      if (!source) throw new ApiError("folder_missing", "That folder was removed in BB");
+      if (source.path !== path) await bb.sdk.projects.sources.update({ projectId, sourceId: id, type: "local_path", path });
+    }
   }
 
   async function create(name: string, folder: string, value: unknown) {
@@ -178,7 +208,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
           path,
         });
     }
-    return Promise.all([
+    const rows = [
       { ...(own ?? { id: "minecraft", sources: [] }), name: "This world", kind: "world" },
       ...projects.filter(
         (project) =>
@@ -192,17 +222,38 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       ...projects
         .filter((project) => project.kind === "personal")
         .map((project) => ({ ...project, name: "No project" })),
-    ].map(async (project) => ({
+    ];
+    const colors = new Map<string, string>();
+    for (const project of rows) {
+      const stored = await bb.storage.kv.get<string>(`project-color:${project.id}`);
+      if (project.kind === "world") colors.set(project.id, "black");
+      else if (project.kind === "personal") colors.set(project.id, "white");
+      else if (stored && DYES.includes(stored)) colors.set(project.id, stored);
+    }
+    for (const project of rows) {
+      if (colors.has(project.id)) continue;
+      const dye = unused(new Set(colors.values()));
+      await bb.storage.kv.set(`project-color:${project.id}`, dye);
+      colors.set(project.id, dye);
+    }
+    const { primaryHostId } = await bb.sdk.system.config();
+    const hosts = new Map((await bb.sdk.hosts.list()).map((host) => [host.id, host.name]));
+    return rows.map((project) => ({
       id: project.id,
+      url: project.id === "minecraft" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
       name: project.name,
       kind: project.kind,
-      color: await bb.storage.kv.get<string>(`project-color:${project.id}`) ?? "",
+      color: colors.get(project.id)!,
       folders: project.sources.map((source) => ({
-        label: "Folder",
+        id: source.id,
         path: source.path,
+        primary: source.isDefault,
+        // Only this computer's folder can be chosen here; other machines' checkouts are BB's to change.
+        local: source.hostId === primaryHostId,
+        machine: hosts.get(source.hostId) ?? "Other computer",
       })),
       folder: (project.sources.find((row) => row.isDefault) ?? project.sources[0])?.path ?? "",
-    })));
+    }));
   }
 
   bb.onDispose(() => creating.clear());

@@ -19,6 +19,8 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> projectCreationOptions(String projectId);
     CompletableFuture<JsonObject> projectCommand(JsonObject request);
     CompletableFuture<JsonObject> blockAction(JsonObject request);
+    /** A local terminal's starting folder, {@code cwd}. */
+    CompletableFuture<JsonObject> terminalFolder(String terminalId);
     CompletableFuture<String> spawn(JsonObject settings);
     JsonArray list();
     JsonArray worldAgents();

@@ -305,7 +305,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var row:ownsConnection(agent)?projectRows:new JsonArray()) {
             var project=row.getAsJsonObject();
             if(agent.projectId.equals(text(project,"id"))) {
-                state.addProperty("projectColor",ProjectColor.of(project));
+                if(!text(project,"kind").equals("world"))state.addProperty("projectColor",ProjectColor.of(project));
                 state.addProperty("projectName",text(project,"name"));
                 break;
             }
@@ -375,8 +375,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             // BB owns deletion. Do not hold the body lock while contacting it.
             response=rpc("project.remove",removal).thenCompose(done -> game.projectRemoved(project,session).thenApply(cleared -> done));
         } else response=rpc("project."+operation,request);
-        if(operation.equals("create")) return response.thenApplyAsync(done -> {
-            // Publish the new project before a block screen tries to bind it. sync reports its own errors;
+        if(operation.equals("create")||operation.equals("configure")) return response.thenApplyAsync(done -> {
+            // Publish the new or renamed project before a block screen shows it or tries to bind it. sync reports its own errors;
             // a catalog failure must not turn a completed creation into an invitation to create it again.
             sync();
             return done.getAsJsonObject();
@@ -493,9 +493,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(done -> { synchronized(this) { requireCurrent(a,session); a.lost=false; } return save(); });
     }); }
     CompletableFuture<Void> sendMention(String id,String message,JsonObject pointing) { return send(id,object("text",message,"pointing",pointing,"delivery","steer-if-active")); }
-    @Override public CompletableFuture<Void> send(String id,JsonObject message) {
-        return agentRpc("agent.message",id,object("message",message)).thenApply(done -> null);
-    }
+    @Override public CompletableFuture<Void> send(String id,JsonObject message) { return guarded(() -> {
+        // Only world agents act in Minecraft, so a project agent never gets the player's view.
+        var sent=message;
+        if(sent.has("pointing") && !minecraftAccess(require(id))) { sent=sent.deepCopy(); sent.remove("pointing"); }
+        return agentRpc("agent.message",id,object("message",sent)).thenApply(done -> null);
+    }); }
     @Override public CompletableFuture<Void> steerQueued(String id,String messageId) { return agentRpc("agent.queue.steer",id,object("messageId",messageId)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelQueued(String id,String messageId) { return agentRpc("agent.queue.cancel",id,object("messageId",messageId)).thenApply(done -> null); }
     @Override public CompletableFuture<JsonObject> transcript(String id,JsonObject query) { return agentRpc("timeline",id,object("query",query)).thenApply(JsonElement::getAsJsonObject); }
@@ -607,10 +610,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         return null;
     }
+    @Override public CompletableFuture<JsonObject> terminalFolder(String terminalId) {
+        var result = terminal("terminal.describe", object("terminalId", terminalId), "");
+        return result == null ? failed("BB is not connected.") : result;
+    }
     /** Terminal transport is called only by the native screen adapter; agent access is a read-only lookup. */
     synchronized CompletableFuture<JsonObject> terminal(String op, JsonObject args, String owner) {
         if (!connected) return null;
-        if (!Set.of("terminal.create", "terminal.access", "terminal.output", "terminal.input", "terminal.resize").contains(op))
+        if (!Set.of("terminal.create", "terminal.access", "terminal.output", "terminal.input", "terminal.resize", "terminal.describe").contains(op))
             return failed("Unknown terminal operation.");
         if (owner.isEmpty()) return rpc(op, args).thenApply(JsonElement::getAsJsonObject);
         if (!op.equals("terminal.access")) return failed("Agents cannot drive terminal sessions.");

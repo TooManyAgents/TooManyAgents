@@ -121,7 +121,7 @@ export function registerGameApi(
       case "project.create":
         return projects.create(string(data.name, "name"), string(data.folder, "folder"), data.color);
       case "project.configure":
-        return projects.configure(live(), string(data.projectId, "projectId"), data.name, data.color);
+        return projects.configure(live(), string(data.projectId, "projectId"), data.name, data.color, data.folders);
       case "project.remove":
         return bb.sdk.projects.delete({
           projectId: string(data.projectId, "projectId"),
@@ -174,6 +174,8 @@ export function registerGameApi(
         return terminals.input(live, data);
       case "terminal.resize":
         return terminals.resize(live, data);
+      case "terminal.describe":
+        return terminals.describe(data);
       case "agent.archive":
         return agents.archive(live(), requireAgent(), data.archived === true);
       case "timeline":

@@ -611,9 +611,10 @@ public final class InventoryAgentSidebar extends Screen {
                     drawChevron(g, 13, rowTop + 9, !collapsed.contains(entry.projectId), 0x9B9B9B);
                     int labelX = 35;
                     var project = projects.get(entry.projectId);
-                    int projectColor = ProjectColor.rgb(project == null ? ProjectColor.forId(entry.projectId) : ProjectColor.of(project));
-                    g.fill(25, rowTop + 9, 30, rowTop + 14, 0xFF000000 | projectColor);
-                    if (project != null && text(project, "kind").equals("world")) {
+                    boolean world = project != null && text(project, "kind").equals("world");
+                    // The world's own black is never shown; its grass block marks it instead.
+                    if (!world) g.fill(25, rowTop + 9, 30, rowTop + 14, 0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)));
+                    if (world) {
                         g.renderItem(new ItemStack(Items.GRASS_BLOCK), labelX, rowTop + 4);
                         labelX += 20;
                     }

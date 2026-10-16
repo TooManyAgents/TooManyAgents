@@ -382,6 +382,7 @@ final class GameAccess {
             var row = new JsonObject();
             row.addProperty("screenId", link.screenId());
             row.addProperty("screenName", link.screenName());
+            row.addProperty("url", link.url() == null ? "" : link.url());
             row.addProperty("stationId", link.stationId());
             links.add(row);
         }
@@ -452,17 +453,16 @@ final class GameAccess {
                 if (station!=null) station.configure(fields);
                 else project.setProject(JsonState.text(fields,"projectId"));
             } else if (operation.equals("items")) {
-                if (project!=null && project.projectId().isBlank()) throw error("Choose a project first.");
                 java.util.function.BooleanSupplier valid=()->session.equals(worldSession.get()) && viewer.isAlive()
                     && viewer.level()==level && level.getBlockEntity(pos)==block
                     && viewer.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos))<=64;
                 viewer.openMenu(new net.minecraft.world.MenuProvider() {
                     @Override public net.minecraft.network.chat.Component getDisplayName() {
-                        return net.minecraft.network.chat.Component.literal(station!=null?"Copy station settings":"Assign station project");
+                        return net.minecraft.network.chat.Component.literal(station==null?"Project":station.station().name().isBlank()?"Station":station.station().name());
                     }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
-                        return new toomanyagents.stations.StationItemMenu(id,inventory,valid,stack -> station!=null
+                        return new toomanyagents.stations.StationItemMenu(station!=null?toomanyagents.stations.Stations.ITEM_MENU.get():toomanyagents.stations.Stations.PROJECT_MENU.get(),id,inventory,valid,stack -> station!=null
                             ? toomanyagents.stations.StationItemMenu.copy(stack,station.station())
                             : project.projectId().isBlank()?net.minecraft.world.item.ItemStack.EMPTY
                             : toomanyagents.stations.StationItemMenu.project(stack,project.projectId()));

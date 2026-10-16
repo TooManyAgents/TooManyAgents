@@ -412,6 +412,12 @@ public final class AgentChatScreen extends Screen {
     }
     public boolean draft() { return agentId.isBlank(); }
 
+    // Only world agents act in Minecraft, so only they get what the player was looking at. A draft keeps it in case its project changes.
+    private JsonObject context() {
+        boolean world = draft() ? worldDraft() : state.has("minecraftAccess") && state.get("minecraftAccess").getAsBoolean();
+        return world ? pointing : null;
+    }
+
     private boolean worldDraft() {
         return draft() && AgentModels.worldProject(access.projects(), AgentModels.text(creationSettings, "projectId"));
     }
@@ -1201,7 +1207,7 @@ public final class AgentChatScreen extends Screen {
         String message = draft;
         var attachments = List.copyOf(images());
         String model = models.model, effort = models.effort, tier = models.serviceTier;
-        JsonObject captured = pointing == null ? null : pointing.deepCopy();
+        JsonObject captured = context() == null ? null : context().deepCopy();
         sending = true;
         feedback = draft() ? "Creating agent…" : working() ? "Queuing…" : "Sending…";
         closePicker();
@@ -1546,7 +1552,7 @@ public final class AgentChatScreen extends Screen {
 
     private void rebuildTranscript() {
         if(font==null)return;
-        String key=loadedSequence+":"+queryVersion+":"+contentWidth+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+pointing+":"+composerFeedback()+":"+requestKey+":"+respondingRequests+":"+requestErrors;
+        String key=loadedSequence+":"+queryVersion+":"+contentWidth+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+context()+":"+composerFeedback()+":"+requestKey+":"+respondingRequests+":"+requestErrors;
         if(key.equals(transcriptKey))return;
         if(selectingText)return;
         var previousLines=new ArrayList<>(lines);
@@ -1870,7 +1876,7 @@ public final class AgentChatScreen extends Screen {
         var queued=AgentModels.queuedMessages(state);
         queueRows=Math.min(queued.size(),Math.max(1,Math.min(4,(height-240)/22)));
         queueOffset=Math.clamp(queueOffset,0,Math.max(0,queued.size()-queueRows));
-        int attachmentCount = images().size() + (pointing == null ? 0 : 1);
+        int attachmentCount = images().size() + (context() == null ? 0 : 1);
         int attachmentHeight = attachmentCount == 0 ? 0 : 22;
         int feedbackHeight = composerFeedback().isBlank() ? 0 : 18;
         int optionsHeight = creationOptionsHeight();
@@ -1893,7 +1899,7 @@ public final class AgentChatScreen extends Screen {
         }
         int chipX = left;
         int chipWidth = attachmentCount == 0 ? 0 : Math.min(96, contentWidth / attachmentCount);
-        if (pointing != null) {
+        if (context() != null) {
             attachmentControl("Context", pointingLabel(),
                 chipX, composer.getY() - 26 - optionsHeight, chipWidth - 4, 0x5589BFA3, () -> {
                     pointing = null; rebuildTranscript(); refreshButtons();
@@ -2192,7 +2198,7 @@ public final class AgentChatScreen extends Screen {
         }
         String message = composerFeedback();
         if (!message.isBlank()) {
-            int messageY = composer.getY() - creationOptionsHeight() - (pointing != null || !images().isEmpty() ? 22 : 0) - 16;
+            int messageY = composer.getY() - creationOptionsHeight() - (context() != null || !images().isEmpty() ? 22 : 0) - 16;
             graphics.drawString(font, font.plainSubstrByWidth(message, contentWidth), left, messageY, 0xBBD5BB);
             if (font.width(message) > contentWidth && mouseY >= messageY - 2 && mouseY < messageY + 12 && mouseX >= left && mouseX < left + contentWidth)
                 renderTooltip(graphics, font.split(Component.literal(message), contentWidth - 24), mouseX, mouseY);
@@ -2417,7 +2423,7 @@ public final class AgentChatScreen extends Screen {
         return super.keyPressed(key, scanCode, modifiers);
     }
 
-    public JsonObject pointingContext() { return pointing == null ? null : pointing.deepCopy(); }
+    public JsonObject pointingContext() { return context() == null ? null : context().deepCopy(); }
 
     public void capturePointing(JsonObject context) {
         pointing = context != null

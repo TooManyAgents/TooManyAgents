@@ -22,7 +22,6 @@ public final class AgentSettingsScreen extends SettingsFormScreen {
     private boolean busy, bodiesRequested;
     private final List<String> bodies = new ArrayList<>();
     private String projectId="";
-    private static final String[][] STATES={{"working","While working"},{"wants_you","Wants you"},{"idle","When idle"}};
 
     public AgentSettingsScreen(AgentUiAccess access,Screen parent,JsonObject settings,Function<JsonObject,CompletableFuture<Void>> apply) {
         this(access,parent,settings,apply,null);
@@ -83,32 +82,46 @@ public final class AgentSettingsScreen extends SettingsFormScreen {
         }
         begin();
         boolean enabled=editable(), world=AgentModels.worldProject(access.projects(), projectId);
-        section("Identity");
-        input("Name",value("name"),80,v->draft.addProperty("name",v),enabled);
+        int y=columns(3,"Name","Title","Body");
+        field(0,y,"Name",value("name"),v->draft.addProperty("name",v),enabled);
         // What the agent is working on, like a chat title; it also names a new worktree.
-        input("Title",value("title"),80,v->draft.addProperty("title",v),enabled).setHint(Component.literal("From the first message"));
+        field(1,y,"Title",value("title"),v->draft.addProperty("title",v),enabled).setHint(Component.literal("From the first message"));
         var bodyChoices = new ArrayList<Choice>();
         if (!bodies.contains(value("body"))) bodyChoices.add(new Choice(value("body"), bodyLabel(value("body"))));
         for (String body : bodies) bodyChoices.add(new Choice(body, bodyLabel(body)));
-        choice("Body", value("body"), bodyChoices, v -> change("body", v), enabled);
-        section("In the world");
+        dropdown(column(3,2),columnWidth(3),y,value("body"),bodyChoices,v->change("body",v),enabled);
+        next(y);
         String station=stationName();
-        if(!station.isBlank())action("Station","At "+station,()->closeThen(()->minecraft.setScreen(new StationScreen(access,parent,
-            StationScreen.find(access,AgentModels.text(agentId==null?draft:agent(),"stationId"))))),enabled);
-        if(world) choice("Behavior",value("behavior").isBlank()?"stand":value("behavior"),
-            options("stand","Stand","wander","Wander","follow","Follow me"),v->change("behavior",v),enabled);
-        else if(!station.isBlank()) for(String[] state:STATES) value(state[1],"Set by "+station);
-        else behaviorRows(enabled);
-        if(world)choice("Game mode",value("mode").isBlank()?"survival":value("mode"),java.util.Arrays.stream(BodySettings.Mode.values()).map(m -> new Choice(m.id,m.label)).toList(),v->change("mode",v),enabled);
+        if(world){
+            y=columns(3,"Behavior","Game mode");
+            dropdown(column(3,0),columnWidth(3),y,value("behavior").isBlank()?"stand":value("behavior"),
+                options("stand","Stand","wander","Wander","follow","Follow me"),v->change("behavior",v),enabled);
+            dropdown(column(3,1),columnWidth(3),y,value("mode").isBlank()?"survival":value("mode"),
+                java.util.Arrays.stream(BodySettings.Mode.values()).map(m -> new Choice(m.id,m.label)).toList(),v->change("mode",v),enabled);
+            next(y);
+        } else if(!station.isBlank()){
+            y=columns(3,"Station");
+            var open=net.minecraft.client.gui.components.Button.builder(Component.literal(station),b->closeThen(()->minecraft.setScreen(new StationScreen(access,parent,
+                StationScreen.find(access,AgentModels.text(agentId==null?draft:agent(),"stationId")))))).bounds(column(3,0),0,columnWidth(3),20).build();
+            open.active=enabled;place(open,y);
+            label(column(3,1),columnWidth(3)*2+GAP,y+6,"Its behaviors are set by the station.",0xA0A0A0);
+            next(y);
+        } else behaviorRow(draft.get("behaviors") instanceof JsonObject all?all:new JsonObject(),this::setBehavior,enabled);
         if(agentId==null){
-            section("Access");
             var permissionChoices = new ArrayList<Choice>();
             permissionChoices.add(new Choice("", "BB default"));
             for (String mode : AgentModels.permissionModes(AgentModels.provider(draft)))
                 permissionChoices.add(new Choice(mode, AgentModels.permissionLabel(mode)));
-            choice("Approvals", value("permissionMode"), permissionChoices, v -> change("permissionMode", v), enabled && permissionChoices.size()>1);
+            y=columns(3,"Approvals");
+            dropdown(column(3,0),columnWidth(3),y,value("permissionMode"),permissionChoices,v->change("permissionMode",v),enabled&&permissionChoices.size()>1);
+            next(y);
         }
         done();
+    }
+    private net.minecraft.client.gui.components.EditBox field(int column,int offset,String label,String value,java.util.function.Consumer<String> change,boolean enabled){
+        var field=new net.minecraft.client.gui.components.EditBox(font,column(3,column),0,columnWidth(3),20,Component.literal(label));
+        field.setMaxLength(80);field.setValue(value);field.moveCursorToStart(false);field.setResponder(change);field.setEditable(enabled);
+        return place(field,offset);
     }
     private String stationName(){
         String id=AgentModels.text(agentId==null?draft:agent(),"stationId");
@@ -117,24 +130,12 @@ public final class AgentSettingsScreen extends SettingsFormScreen {
             if(AgentModels.text(item.getAsJsonObject(),"id").equals(id))return AgentModels.text(item.getAsJsonObject(),"name");
         return "";
     }
-    private void behaviorRows(boolean enabled){
-        for(String[] state:STATES){
-            var behavior=behavior(state[0]);String type=AgentModels.text(behavior,"type");
-            String kind=type.isBlank()?"stand":type.equals("look")?"look-player":type;
-            choice(state[1],kind,options("stand","Stand","wander","Wander","follow","Follow me","jump","Jump","spin","Spin","look-player","Look at me"),v->setBehavior(state[0],v),enabled);
-        }
-    }
-    private JsonObject behavior(String state){
-        var all=draft.get("behaviors");
-        return all!=null&&all.isJsonObject()&&all.getAsJsonObject().get(state) instanceof JsonObject b?b:new JsonObject();
-    }
-    private void setBehavior(String state,String kind){
+    // Standing is no behavior.
+    private void setBehavior(String state,JsonObject behavior){
         if(!draft.has("behaviors")||!draft.get("behaviors").isJsonObject())draft.add("behaviors",new JsonObject());
         var all=draft.getAsJsonObject("behaviors");
-        if(kind.equals("stand")){all.remove(state);rebuildForm();return;}
-        var behavior=new JsonObject();behavior.addProperty("type",kind.equals("look-player")?"look":kind);
-        if(kind.equals("look-player"))behavior.addProperty("target","player");
-        all.add(state,behavior);rebuildForm();
+        if(AgentModels.text(behavior,"type").equals("stand"))all.remove(state);else all.add(state,behavior);
+        rebuildForm();
     }
     private void apply(){
         if(!valid()){feedback="Enter a name and choose a body.";cancelClose();return;}

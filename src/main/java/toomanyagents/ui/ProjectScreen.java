@@ -8,36 +8,54 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.DyeItem;
+import net.minecraft.world.item.ItemStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
-/** One project's folders and place in the world; with no project id it creates one. */
+/** One project's name, color and folders; with no project id it creates one. */
 public final class ProjectScreen extends SettingsFormScreen {
+    /** A project's folder on one machine; BB keeps one per machine. Only this computer's can be chosen here. */
+    private static final class Folder {
+        final String id,machine; final boolean local; String path;
+        Folder(String id,String path,boolean local,String machine){this.id=id;this.path=path;this.local=local;this.machine=machine;}
+    }
     private final AgentUiAccess access;
     private final Screen parent;
     private JsonObject data;
-    private String projectId,name="",directory="",color="",saved="";
-    private boolean busy,choosing,confirmRemove;
-    private final Map<EditBox,JsonObject> distances=new LinkedHashMap<>();
-    private Button surveyButton;
+    private String projectId,name="",color="",saved="";
+    private final List<Folder> folders=new ArrayList<>();
+    private boolean busy,choosing;
     private Consumer<String> created;
+    // Set by a project block, which reopens its own container instead of returning to a parent screen.
+    private Runnable back;
 
     public static ProjectScreen create(AgentUiAccess access,Screen parent){return new ProjectScreen(access,parent,"");}
     public static ProjectScreen create(AgentUiAccess access,Screen parent,Consumer<String> created){var screen=create(access,parent);screen.created=created;return screen;}
     public static ProjectScreen edit(AgentUiAccess access,Screen parent,String projectId){
         for(var item:array(access.projects(),"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId)&&text(item.getAsJsonObject(),"kind").equals("world"))throw new IllegalArgumentException("World projects have no settings.");
         return new ProjectScreen(access,parent,projectId);}
+    ProjectScreen returningTo(Runnable back){this.back=back;return this;}
     private ProjectScreen(AgentUiAccess access,Screen parent,String projectId){
         super(Component.literal(projectId.isBlank()?"New project":"Project settings"));
         this.access=access;this.parent=parent;this.projectId=projectId;data=access.projects();
         var p=project();name=text(p,"name");
-        directory=text(p,"folder");
-        color=projectId.isBlank()?ProjectColor.forId(UUID.randomUUID().toString()):ProjectColor.of(p);
+        color=projectId.isBlank()?unusedColor():ProjectColor.of(p);
+        for(var item:array(p,"folders")){var f=item.getAsJsonObject();
+            folders.add(new Folder(text(f,"id"),text(f,"path"),f.has("local")&&f.get("local").getAsBoolean(),text(f,"machine")));}
+        // This computer's folder leads; a project without one can choose it here.
+        folders.sort(Comparator.comparing(f->!f.local));
+        if(folders.stream().noneMatch(f->f.local))folders.add(0,new Folder(null,"",true,""));
         saved=fields();
     }
-    private String fields(){return name.strip()+"\n"+directory.strip()+"\n"+color;}
+    private String fields(){
+        var text=new StringBuilder(name.strip()+"\n"+color);
+        for(var f:folders)text.append("\n").append(f.id).append("=").append(f.path.strip());
+        return text.toString();
+    }
     private static JsonArray array(JsonObject o,String key){return AgentModels.array(o,key);}
     private static String text(JsonObject o,String key){return AgentModels.text(o,key);}
     private static JsonObject request(String operation){var o=new JsonObject();o.addProperty("operation",operation);return o;}
@@ -46,140 +64,117 @@ public final class ProjectScreen extends SettingsFormScreen {
         for(var item:array(data,"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId))return item.getAsJsonObject();
         return new JsonObject();
     }
-    // The world's own project keeps its managed folder.
     @Override protected String heading(){return projectId.isBlank()?"New project":name.isBlank()?"Project settings":name;}
     public String projectId(){return projectId;}
+    // "No project" keeps BB's managed name and folder.
     private boolean automatic(){return Set.of("personal","world").contains(text(project(),"kind"));}
+    private boolean deciding(){return world().has("needsDecision")&&world().get("needsDecision").getAsBoolean();}
 
     @Override protected void init(){
-        distances.clear();surveyButton=null;
         begin();
-        var world=world();
-        if(world.has("needsDecision")&&world.get("needsDecision").getAsBoolean()){
+        if(deciding()){
             section("World location changed");note("Is this the original world in a new location, or a separate copy?");
             action("Original save","Moved original",()->resolve("move"),!busy);
             action("Copied save","Separate copy",()->resolve("copy"),!busy);
             note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
             done();return;
         }
-        boolean creating=projectId.isBlank();
-        section("Project");
+        boolean creating=projectId.isBlank(),editable=!busy&&!automatic();
         if(automatic())value("Name",name);
         else {var nameField=input("Name",name,80,v->name=v,!busy);if(creating)setInitialFocus(nameField);}
         colorRow(!busy);
-        if(creating)folderRow("Project folder",directory,4096,"/absolute/path",v->directory=v);
-        else {
-            for(var item:array(project(),"folders")) {
-                var source=item.getAsJsonObject();
-                value(text(source,"label"),text(source,"path"));
-            }
-            placeRows(world);
-            if(!automatic()){rowY+=12;action("",confirmRemove?"Confirm removal":"Remove project",this::remove,!busy);}
-        }
-        if(creating)submit("Create project",this::save,!busy);else done();
+        for(var folder:folders)folderRow(folder,editable);
+        String url=text(project(),"url");
+        if(creating)submit("Create project",this::save,!busy);
+        else if(!url.isBlank())done("Show in BB",()->net.minecraft.Util.getPlatform().openUri(url),true);
+        else done();
     }
     private void colorRow(boolean enabled){
-        var palette=List.of("#F2627D","#E6AC62","#E1D48B","#91C99B","#77BFC7","#80A5E0","#B99ADC","#D1D1D1");
-        int y=row("Color"), step=Math.min(24,(controlWidth-60)/palette.size()), size=step-4;
-        for(int i=0;i<palette.size();i++){
-            String hex=palette.get(i);
-            var swatch=new Button(controlX+i*step,0,size,20,Component.literal(hex),b->{color=hex;rebuildForm();},n->n.get()){
+        var dyes=ProjectColor.CHOICES;
+        int y=row("Color"), step=Math.min(20,controlWidth/dyes.size());
+        for(int i=0;i<dyes.size();i++){
+            var dye=dyes.get(i);String name=dye.getSerializedName();
+            var icon=new ItemStack(DyeItem.byColor(dye));
+            var swatch=new Button(controlX+i*step,0,step,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
                 @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta){
-                    boolean chosen=color.equalsIgnoreCase(hex);
-                    if(chosen||isHoveredOrFocused())g.fill(getX(),getY(),getX()+getWidth(),getY()+20,chosen?0xFFFFFFFF:0xFF777777);
-                    g.fill(getX()+2,getY()+2,getX()+getWidth()-2,getY()+18,0xFF000000|ProjectColor.rgb(hex));
+                    int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
+                    // The chosen dye sits in an inventory slot; hovering highlights like a slot.
+                    if(color.equals(name))Panel.slot(g,x0,y0);
+                    g.renderItem(icon,x0,y0);
+                    if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
                 }
             };
+            swatch.setTooltip(Tooltip.create(swatch.getMessage()));
             swatch.active=enabled;place(swatch,y);
         }
-        int x=controlX+palette.size()*step+2;
-        var field=new EditBox(font,x,0,Math.min(64,controlX+controlWidth-x),20,Component.literal("Color"));
-        field.setMaxLength(7);field.setValue(color);field.setEditable(enabled);field.setTextColor(ProjectColor.rgb(color));
-        field.setResponder(v->{color=v;field.setTextColor(ProjectColor.valid(v)?ProjectColor.rgb(v):0xE0E0E0);});
-        place(field,y);
     }
-    private void folderRow(String label,String value,int limit,String hint,Consumer<String> change){
-        int y=row(label);
-        var field=new EditBox(font,controlX,0,controlWidth-66,20,Component.literal(label));
-        field.setMaxLength(limit);field.setValue(value);field.setResponder(change);field.setEditable(!busy);field.setHint(Component.literal(hint));
-        place(field,y);
-        var choose=Button.builder(Component.literal("Choose…"),b->chooseFolder()).bounds(controlX+controlWidth-60,0,60,20).build();
-        choose.active=!busy&&!choosing;place(choose,y);
+    // A new project takes a dye no other project uses, when one is left.
+    private String unusedColor(){
+        var used=new HashSet<String>();for(var item:array(data,"projects"))used.add(text(item.getAsJsonObject(),"color"));
+        var free=ProjectColor.CHOICES.stream().map(DyeColor::getSerializedName).filter(c->!used.contains(c)).toList();
+        var pool=free.isEmpty()?ProjectColor.CHOICES.stream().map(DyeColor::getSerializedName).toList():free;
+        return pool.get(new Random().nextInt(pool.size()));
     }
+    // Folders are read-only text; this computer's is changed with the native picker, other machines' in BB.
+    private void folderRow(Folder folder,boolean enabled){
+        String note=folder.local?"":"Checkout on "+folder.machine+". Change it in BB.";
+        int y=row(folder.local?"Folder":folder.machine,note), width=controlWidth-68;
+        String shown=folder.path.isBlank()?"None":home(folder.path);
+        if(font.width(shown)>width)shown="…"+font.plainSubstrByWidth(shown,width-font.width("…"),true);
+        var path=new net.minecraft.client.gui.components.StringWidget(controlX,0,width,20,Component.literal(shown),font).alignLeft();
+        path.setColor(folder.local&&!folder.path.isBlank()?0xE0E0E0:0x808080);
+        String detail=folder.path.isBlank()?note:note.isBlank()?folder.path:folder.path+"\n"+note;
+        if(!detail.isBlank())path.setTooltip(Tooltip.create(Component.literal(detail)));
+        place(path,y);
+        var choose=Button.builder(Component.literal("Choose…"),b->chooseFolder(folder)).bounds(controlX+controlWidth-60,0,60,20).build();
+        choose.active=folder.local&&enabled&&!choosing;
+        if(!note.isBlank())choose.setTooltip(Tooltip.create(Component.literal(note)));
+        place(choose,y);
+    }
+    // Home folders read as ~ on any machine; the tooltip keeps the full path.
+    static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}
     // The native dialog blocks until closed, so it runs off the render thread.
-    private void chooseFolder(){
+    private void chooseFolder(Folder row){
         choosing=true;rebuildForm();
-        String start=!directory.isBlank()?directory:System.getProperty("user.home");
+        String start=row.path.isBlank()?System.getProperty("user.home"):row.path;
         CompletableFuture.supplyAsync(()->TinyFileDialogs.tinyfd_selectFolderDialog("Project folder",start+"/"))
             .whenComplete((path,error)->net.minecraft.client.Minecraft.getInstance().execute(()->{
                 choosing=false;
                 String folder=path==null?"":path.replaceAll("/+$","");
-                if(!folder.isBlank())directory=folder;
+                if(!folder.isBlank())row.path=folder;
                 defaultName();
                 rebuildForm();
             }));
     }
     private void defaultName(){
-        if(!name.isBlank()||directory.isBlank())return;
-        try{var leaf=Path.of(directory.strip()).getFileName();if(leaf!=null)name=leaf.toString();}catch(Exception ignored){}
-    }
-    private void placeRows(JsonObject world){
-        section("In-world");
-        row("Stations");
-        boolean any=false;
-        for(var item:array(world,"stations")){
-            var station=item.getAsJsonObject();if(!text(station,"projectId").equals(projectId))continue;
-            distances.put(value("  "+text(station,"name"),distance(station)),station);any=true;
-        }
-        if(!any)note("No stations yet");
-        rowY+=8;
-        surveyButton=place(Button.builder(Component.literal(surveyCaption()),b->SurveyMode.start())
-            .bounds(left,0,contentWidth,20).build(),rowY);
-        surveyButton.active=!busy&&minecraft.level!=null;rowY+=24;
-    }
-    private static String surveyCaption(){return "Show station areas";}
-    private String distance(JsonObject box){
-        if(minecraft.player==null||minecraft.level==null)return "Not in world";
-        String dimension=text(box,"dimension");
-        if(!dimension.equals(minecraft.level.dimension().location().toString()))
-            return "In "+dimension.substring(dimension.indexOf(':')+1).replace('_',' ');
-        var min=array(box,"min");var max=array(box,"max");var at=minecraft.player.position();
-        double dx=Math.max(0,Math.max(min.get(0).getAsDouble()-at.x,at.x-max.get(0).getAsDouble()-1));
-        double dy=Math.max(0,Math.max(min.get(1).getAsDouble()-at.y,at.y-max.get(1).getAsDouble()-1));
-        double dz=Math.max(0,Math.max(min.get(2).getAsDouble()-at.z,at.z-max.get(2).getAsDouble()-1));
-        long blocks=Math.round(Math.sqrt(dx*dx+dy*dy+dz*dz));
-        return blocks+" block"+(blocks==1?"":"s")+" away";
-    }
-    @Override public void render(GuiGraphics g,int x,int y,float delta){
-        distances.forEach((field,box)->{String next=distance(box);if(!field.getValue().equals(next))field.setValue(next);});
-        if(surveyButton!=null)surveyButton.setMessage(Component.literal(surveyCaption()));
-        super.render(g,x,y,delta);
+        String primary=folders.isEmpty()?"":folders.get(0).path.strip();
+        if(!name.isBlank()||primary.isBlank())return;
+        try{var leaf=Path.of(primary).getFileName();if(leaf!=null)name=leaf.toString();}catch(Exception ignored){}
     }
     private void save(){
-        if(projectId.isBlank())defaultName();
-        if(name.isBlank()||projectId.isBlank()&&directory.isBlank()){feedback="Enter a name and primary folder.";cancelClose();return;}
-        if(!ProjectColor.valid(color)){feedback="Enter a color as #RRGGBB.";cancelClose();return;}
-        var req=request(projectId.isBlank()?"create":"configure");req.addProperty("projectId",projectId);
+        boolean creating=projectId.isBlank();
+        if(creating)defaultName();
+        if(name.isBlank()||creating&&folders.get(0).path.isBlank()){feedback="Enter a name and choose a folder.";cancelClose();return;}
+        var req=request(creating?"create":"configure");req.addProperty("projectId",projectId);
         if(!automatic())req.addProperty("name",name.strip());
         req.addProperty("color",color);
-        if(projectId.isBlank())req.addProperty("folder",directory.strip());
-        boolean creating=projectId.isBlank();
-        // A new project stays open so its place can be set up next.
+        if(creating)req.addProperty("folder",folders.get(0).path.strip());
+        else if(!automatic()){
+            var rows=new JsonArray();
+            // Only this computer's folder is sent; a new one is added.
+            for(var f:folders)if(f.local&&!f.path.isBlank()){var row=new JsonObject();if(f.id!=null)row.addProperty("id",f.id);row.addProperty("path",f.path.strip());rows.add(row);}
+            req.add("folders",rows);
+        }
         run(req,r->{
-            if(!creating){leave(parent);return;}
+            if(!creating){saved=fields();leave();return;}
             String id=r.has("projectId")?text(r,"projectId"):text(r,"id");
             // Creation is complete even if the caller's follow-up (such as binding a block) fails.
             projectId=id;saved=fields();
             if(created!=null){var callback=created;created=null;callback.accept(id);return;}
-            if(!docked()){minecraft.setScreen(edit(access,parent,id));return;}
-            projectId=id;saved=fields();
+            if(!docked()){minecraft.setScreen(edit(access,parent,id).returningTo(back));return;}
         });
     }
-    // Removes the registration only; folders stay on disk.
-    private void remove(){
-        if(!confirmRemove){confirmRemove=true;rebuildForm();return;}
-        var req=request("remove");req.addProperty("projectId",projectId);run(req,r->leave(parent));
-    }
+    private void leave(){if(back!=null&&!docked())back.run();else leave(parent);}
     private void resolve(String choice){var req=request("world-resolve");req.addProperty("choice",choice);run(req,r->{});}
     private void run(JsonObject req,Consumer<JsonObject> done){
         busy=true;feedback="Working…";rebuildForm();
@@ -193,7 +188,7 @@ public final class ProjectScreen extends SettingsFormScreen {
     // Edits save on the way out; leaving a new project unsubmitted discards it.
     @Override public void onClose(){
         if(busy)return;
-        if(projectId.isBlank()||world().has("needsDecision")&&world().get("needsDecision").getAsBoolean()||fields().equals(saved))leave(parent);
+        if(projectId.isBlank()||deciding()||fields().equals(saved))leave();
         else save();
     }
 }

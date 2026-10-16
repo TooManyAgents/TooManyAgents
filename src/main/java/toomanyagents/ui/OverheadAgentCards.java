@@ -110,7 +110,6 @@ public final class OverheadAgentCards {
 
     static Header header(JsonObject agent) {
         String color = AgentModels.text(agent, "projectColor");
-        if (!ProjectColor.valid(color)) color = ProjectColor.forId(AgentModels.text(agent, "projectId"));
         return new Header(AgentModels.text(agent, "name").replace('\n', ' '),
             ProviderIcon.textureFor(AgentModels.text(agent, "providerId")), ProjectColor.rgb(color));
     }

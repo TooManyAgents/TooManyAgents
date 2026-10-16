@@ -118,7 +118,7 @@ public final class SurveyMode {
             var project = item.getAsJsonObject();
             if (AgentModels.text(project, "id").equals(projectId)) return ProjectColor.rgb(ProjectColor.of(project));
         }
-        return ProjectColor.rgb(ProjectColor.forId(projectId));
+        return ProjectColor.rgb("");
     }
 
     private List<Box> visible() {

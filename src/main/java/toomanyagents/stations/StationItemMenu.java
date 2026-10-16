@@ -8,6 +8,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -21,17 +22,21 @@ public final class StationItemMenu extends AbstractContainerMenu {
     };
     private final SimpleContainer output = new SimpleContainer(1);
 
-    public StationItemMenu(int id, Inventory inventory) { this(id, inventory, () -> true, stack -> ItemStack.EMPTY); }
+    /** The client's copy; the server's result arrives as slot updates. */
+    public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory) { this(type, id, inventory, () -> true, stack -> ItemStack.EMPTY); }
 
-    public StationItemMenu(int id, Inventory inventory, BooleanSupplier valid, UnaryOperator<ItemStack> convert) {
-        super(Stations.ITEM_MENU.get(), id);
+    /** Both blocks' containers are vanilla's width; a station has one more row of buttons above the slots. */
+    public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory, BooleanSupplier valid, UnaryOperator<ItemStack> convert) {
+        super(type, id);
+        int below = type == Stations.ITEM_MENU.get() ? 23 : 0;
+        int inX = 62, outX = 114, slotY = 68 + below, invX = 8, invY = 100 + below;
         this.valid = valid;
         this.convert = convert;
         server = !inventory.player.level().isClientSide;
-        addSlot(new Slot(input, 0, 44, 34) {
+        addSlot(new Slot(input, 0, inX, slotY) {
             @Override public boolean mayPlace(ItemStack stack) { return stack.is(Stations.STATION_ITEM.get()); }
         });
-        addSlot(new Slot(output, 0, 116, 34) {
+        addSlot(new Slot(output, 0, outX, slotY) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return stillValid(player) && !input.isEmpty(); }
             @Override public void onTake(Player player, ItemStack stack) {
@@ -41,8 +46,8 @@ public final class StationItemMenu extends AbstractContainerMenu {
             }
         });
         for (int row=0; row<3; row++) for (int col=0; col<9; col++)
-            addSlot(new Slot(inventory, 9+row*9+col, 8+col*18, 84+row*18));
-        for (int col=0; col<9; col++) addSlot(new Slot(inventory, col, 8+col*18, 142));
+            addSlot(new Slot(inventory, 9+row*9+col, invX+col*18, invY+row*18));
+        for (int col=0; col<9; col++) addSlot(new Slot(inventory, col, invX+col*18, invY+58));
     }
 
     private void refreshResult() {

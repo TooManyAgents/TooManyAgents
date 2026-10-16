@@ -473,6 +473,8 @@ final class ScreenView implements ScreenBrowser.View {
         request.whenComplete((session, failure) -> onRender(() -> {
             if (granting != request) return;
             granting = null;
+            // A saved terminal that has ended, or that BB no longer has, leaves the screen at its start menu.
+            if (!takeover && (failure != null || session.has("status") && "exited".equals(session.get("status").getAsString()))) { powerOff(); return; }
             if (failure != null) { fileError = TerminalPages.message(failure); return; }
             String id = session.get("id").getAsString();
             showGranted(TerminalPages.url(id), new Grant(null, owner.isEmpty() ? Provenance.HUMAN : Provenance.AGENT, "", owner, id), takeover);

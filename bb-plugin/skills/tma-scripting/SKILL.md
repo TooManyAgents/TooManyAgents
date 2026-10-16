@@ -300,8 +300,8 @@ World-agent `--mode` accepts `survival`, `creative`, or `creative_commands`
 Creative modes allow Creative physical actions. A child cannot gain physical
 abilities its caller lacks.
 
-Project colors are configured in Minecraft’s project settings and persisted in BB,
-shared across worlds. Agents have no individual color setting.
+Project colors are Minecraft dye names (such as `light_blue`), configured in
+Minecraft’s project settings and persisted in BB, shared across worlds. Agents have no individual color setting.
 
 
 Agents in **This world** get physical tools; other project agents get screens only.

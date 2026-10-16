@@ -552,7 +552,7 @@ public final class ScreenTools {
     }
 
     /** A screen linked to a station. */
-    public record Link(String screenId, String screenName, String stationId) {}
+    public record Link(String screenId, String screenName, String url, String stationId) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */
     public static List<Link> links(MinecraftServer server) {
@@ -560,7 +560,7 @@ public final class ScreenTools {
         var links = new ArrayList<Link>();
         for (var entry : ScreenIndex.get(server).entries()) {
             var station = linked(entry, stations);
-            if (station != null) links.add(new Link(entry.screen().id(), entry.screen().name(), station.station().id()));
+            if (station != null) links.add(new Link(entry.screen().id(), entry.screen().name(), entry.screen().url(), station.station().id()));
         }
         return links;
     }

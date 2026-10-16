@@ -73,6 +73,7 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::interact);
         NeoForge.EVENT_BUS.addListener(this::interactBlock);
         NeoForge.EVENT_BUS.addListener(this::frame);
+        NeoForge.EVENT_BUS.addListener(this::stationTooltip);
         NeoForge.EVENT_BUS.addListener(DevelopmentClient::pauseMenu);
         toomanyagents.ui.ScreenScale.register();
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id);
@@ -82,6 +83,20 @@ public final class ClientControls {
         new AgentNotifications(service, id -> Minecraft.getInstance().isWindowActive()
             && (Minecraft.getInstance().screen instanceof AgentChatScreen chat && chat.agentId().equals(id)
                 || inventoryAgents.viewing(id)));
+    }
+
+    /** A station item stores its project id; show that project's current name and color. */
+    private void stationTooltip(net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) {
+        var station = event.getItemStack().get(toomanyagents.stations.Stations.STATION_DATA.get());
+        if (station == null || station.projectId().isEmpty()) return;
+        var agents = service.get();
+        if (agents != null) for (var item : agents.projects().getAsJsonArray("projects")) {
+            var project = item.getAsJsonObject();
+            if (!project.get("id").getAsString().equals(station.projectId())) continue;
+            event.getToolTip().add(Component.literal(project.get("name").getAsString()).withColor(ProjectColor.rgb(ProjectColor.of(project))));
+            return;
+        }
+        event.getToolTip().add(Component.literal("Unknown project").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
@@ -172,12 +187,10 @@ public final class ClientControls {
         var client=Minecraft.getInstance();var agents=service.get();
         var block=client.level.getBlockEntity(pos);
         String dimension=client.level.dimension().location().toString();
-        if(block instanceof toomanyagents.stations.StationBlockEntity station) {
-            var row=station.station().json();row.addProperty("dimension",dimension);
-            var xyz=new JsonArray();xyz.add(pos.getX());xyz.add(pos.getY());xyz.add(pos.getZ());row.add("pos",xyz);
-            client.setScreen(new toomanyagents.ui.StationScreen(agents,null,row));
-        } else if(block instanceof toomanyagents.stations.ProjectBlockEntity project)
-            client.setScreen(new toomanyagents.ui.ProjectBlockScreen(agents,null,pos,dimension,project.projectId()));
+        if(block instanceof toomanyagents.stations.StationBlockEntity station)
+            toomanyagents.ui.BlockScreen.open(agents,pos,dimension,station.station().id());
+        else if(block instanceof toomanyagents.stations.ProjectBlockEntity)
+            toomanyagents.ui.BlockScreen.open(agents,pos,dimension,"");
         else throw new IllegalArgumentException("No station or project block at that position.");
     }
 
@@ -418,6 +431,11 @@ public final class ClientControls {
                             input.addProperty("rightCommand", GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_SUPER) == GLFW.GLFW_PRESS);
                             input.addProperty("narrator", client.options.narrator().get().toString());
                             input.addProperty("inKeyDispatch", KeyboardModifiers.CURRENT.get() != null);
+                            double[] cursorX = new double[1], cursorY = new double[1];
+                            GLFW.glfwGetCursorPos(window, cursorX, cursorY);
+                            input.addProperty("cursorX", cursorX[0]); input.addProperty("cursorY", cursorY[0]);
+                            input.addProperty("mouseGrabbed", client.mouseHandler.isMouseGrabbed());
+                            input.addProperty("handlerX", client.mouseHandler.xpos()); input.addProperty("handlerY", client.mouseHandler.ypos());
                             result.complete(input);
                             return;
                         }
@@ -434,7 +452,7 @@ public final class ClientControls {
                             client.getWindow().setWindowed(width, height);
                         }
                         else if (action.equals("dev_inventory_click")) {
-                            if (!(client.screen instanceof AgentInventoryScreen || client.screen instanceof toomanyagents.ui.StationItemScreen))
+                            if (!(client.screen instanceof AgentInventoryScreen || client.screen instanceof toomanyagents.ui.BlockScreen))
                                 throw new IllegalStateException("Open an agent or station item inventory first");
                             var menu=client.player.containerMenu;
                             int slot = request.get("slot").getAsInt();
@@ -599,7 +617,7 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.ProjectBlockScreen || screen instanceof toomanyagents.ui.StationItemScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
+        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof AgentSettingsScreen || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentApprovalScreen || screen instanceof AgentQueueScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
@@ -621,7 +639,7 @@ public final class ClientControls {
         reply.add("survey", survey.diagnostics());
         if (screen instanceof ChatScreen) reply.add("mentions", mentions.diagnostics(screen));
         if (screen instanceof AgentChatScreen chat) reply.add("pointing", chat.pointingContext());
-        if (screen instanceof toomanyagents.ui.StationItemScreen items) reply.add("stationItems",items.diagnostics());
+        if (screen instanceof toomanyagents.ui.BlockScreen block) reply.add("stationItems",block.diagnostics());
         if (screen instanceof AgentInventoryScreen inventory) reply.add("inventory", inventory.inventoryState());
         if (screen instanceof AgentApprovalScreen approval) reply.add("approval", approval.diagnostics());
         if (screen instanceof TooManyAgentsSettingsScreen || screen instanceof toomanyagents.ui.AgentWorkspaceScreen) reply.add("bbSetup", JsonState.object("state", BbSetup.get().view()).get("state"));

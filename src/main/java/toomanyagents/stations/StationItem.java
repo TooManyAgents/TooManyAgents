@@ -21,12 +21,12 @@ public final class StationItem extends BlockItem {
         return stack;
     }
 
+    /** The project line is added on the client, which knows project names. */
     @Override public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
         var station = stack.get(Stations.STATION_DATA.get());
         if (station == null) return;
         int width = 2 * station.radius() + 1;
         String area = width + "×" + width + ", " + station.height() + " high";
         lines.add(Component.literal(station.name().isEmpty() ? area : station.name() + " - " + area).withStyle(ChatFormatting.GRAY));
-        if (!station.projectId().isEmpty()) lines.add(Component.literal(station.projectId()).withStyle(ChatFormatting.DARK_GRAY));
     }
 }

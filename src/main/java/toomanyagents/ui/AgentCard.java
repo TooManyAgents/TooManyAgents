@@ -34,7 +34,6 @@ final class AgentCard {
         var environment = AgentModels.object(agent, "environment");
         var context = context(agent, width);
         String color = AgentModels.text(agent, "projectColor");
-        if (!ProjectColor.valid(color)) color = ProjectColor.forId(AgentModels.text(agent, "projectId"));
         ink.text(context.project(), x, y + CONTEXT_Y, 0xFF000000 | ProjectColor.rgb(color), DETAIL);
         float branchX = x + context.gitX() * DETAIL;
         if (flag(environment, "isWorktree")) {
