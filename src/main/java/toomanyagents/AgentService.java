@@ -81,7 +81,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 projectRows(array(state,"projects")); connected=true; error="";
             }
         } catch(Exception failure) {
-            synchronized(this) { if(currentSession(session)) { connected=false; error=message(failure); } }
+            synchronized(this) { if(currentSession(session)) { connected=false; projectRows(new JsonArray()); error=message(failure); } }
         }
     }
 
@@ -831,7 +831,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         connected=false; connectedInstance=""; projectRows(new JsonArray());
     }
     synchronized void worldClosed(String session) {
-        closeScopes(null,"world_session_changed"); connected=false;
+        closeScopes(null,"world_session_changed"); connected=false; projectRows(new JsonArray());
         if(session.equals(loadedSession)) {
             loadedSession=null;
             bb.call(object("op","session.detach","connectionId",connectionId,"worldId",loadedWorldId,"worldSessionId",session)).exceptionally(failure -> null);
