@@ -224,7 +224,7 @@ def spawning(game):
     assert not any(p.get('folder') == str(folder) for p in projects['projects']), \
         'An earlier fixture project remains; inspect it before rerunning mutations.'
     project = game.request('/v1/agents/projects', {'operation': 'create',
-        'name': 'Stations acceptance', 'folder': str(folder), 'color': '#77BFC7'})
+        'name': 'Stations acceptance', 'folder': str(folder), 'color': 'light_blue'})
     project_id = project['id']
     saved['projectId'] = project_id
     MANIFEST.write_text(json.dumps(saved, indent=2) + '\n')
