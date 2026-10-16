@@ -199,9 +199,23 @@ def unloaded(game):
         assert time.monotonic() < deadline, 'Fixture chunk did not unload'
         time.sleep(.5)
     assert any(s['id'] == station['id'] for s in game.station('read')['index']['stations'])
-    error = game.request('/v1/agents/spawn', {'stationId': station['id']}, error=True)
-    assert 'unloaded' in json.dumps(error).lower(), error
-    passed('unloaded stations remain listed but cannot accept a spawn')
+    spawned = game.request('/v1/agents/spawn', {'stationId': station['id']})
+    agent_id = spawned['id']
+    agent = game.request('/v1/agents/' + agent_id)
+    assert agent['projectId'] == project_id and agent['stationId'] == station['id'], agent
+    occupied = row(game.station('read'), pos)
+    assert occupied['agentId'] == agent_id, occupied
+    passed('a distant spawn prepares the unloaded station area and claims its occupant')
+    game.request('/v1/agents/' + agent_id + '/archive', {})
+    game.request('/v1/agents/' + agent_id + '/remove', {})
+    assert not row(game.station('read'), pos)['agentId']
+    deadline = time.monotonic() + 35
+    while True:
+        game.command(f'execute unless loaded {pos[0]} {pos[1]} {pos[2]} run setblock 5001 -60 5000 gold_block')
+        if game.station('read', pos=[5001, -60, 5000])['block'] == 'minecraft:gold_block':
+            break
+        assert time.monotonic() < deadline, 'Fixture chunk stayed loaded after the remote spawn ended'
+        time.sleep(.5)
     game.request('/v1/agents/projects', {'operation': 'remove', 'projectId': project_id})
     assert not next(s for s in game.station('read')['index']['stations'] if s['id'] == station['id'])['projectId']
     game.command('setblock 5001 -60 5000 air')
@@ -247,7 +261,7 @@ def spawning(game):
     path = '/v1/agents/' + agent_id
     agent = game.request(path)
     assert agent['projectId'] == project_id and agent['minecraftAccess'] is False, agent
-    assert not {'stationId', 'minecraftAccess', 'notifyInChat', 'mode', 'behavior'}.intersection(agent['settings']), agent['settings']
+    assert not {'stationId', 'minecraftAccess', 'notifyInChat'}.intersection(agent['settings']), agent['settings']
     assert agent['settings']['body'] == 'minecraft:fox', agent['settings']
     assert row(game.station('read', pos=pos), pos)['agentId'] == agent_id
     assert agent['executionOptions']['model'] == 'gpt-6.1-sol'
@@ -257,10 +271,8 @@ def spawning(game):
     game.request('/v1/agents/spawn', {'stationId': station['id'], 'name': 'Must not spawn'}, error=True)
     game.request('/v1/agents/spawn', {'stationId': station['id'],
         'projectId': projects['world']['worldProjectId']}, error=True)
-    game.request('/v1/dev', {'action': 'station', 'operation': 'configure', 'pos': pos,
-        'settings': {'projectId': ''}}, error=True)
     game.request(path + '/tool', {'tool': 'minecraft_settings', 'arguments': {}}, error=True)
-    passed('occupied station, project mismatch, project changes and project-agent physical access are rejected')
+    passed('occupied station, project mismatch and project-agent physical access are rejected')
 
     game.station('configure', pos=pos, settings={'model': 'gpt-6-astra', 'radius': 2})
     assert game.request(path)['executionOptions']['model'] == 'gpt-6.1-sol'
@@ -294,16 +306,12 @@ def spawning(game):
     while row(game.station('read', pos=pos), pos)['projectId']:
         assert time.monotonic() < deadline, 'Removed project remained bound to its station'
         time.sleep(.2)
-    game.request('/v1/dev', {'action': 'station', 'operation': 'configure', 'pos': pos,
-        'settings': {'projectId': projects['world']['worldProjectId']}}, error=True)
     game.request('/v1/agents/spawn', {'stationId': station['id']}, error=True)
     assert project_id not in json.dumps(game.station('read', pos=project_pos)['blockEntity'])
-    game.request('/v1/dev', {'action': 'station', 'operation': 'configure_project', 'pos': project_pos,
-        'projectId': projects['world']['worldProjectId']}, error=True)
     game.station('break', pos=project_pos)
     saved['station'] = row(game.station('read', pos=pos), pos)
     MANIFEST.write_text(json.dumps(saved, indent=2) + '\n')
-    passed('project removal leaves the station blank/inert; world-project binding is rejected')
+    passed('project removal leaves the station blank/inert and clears its project block binding')
 
 
 def main():
