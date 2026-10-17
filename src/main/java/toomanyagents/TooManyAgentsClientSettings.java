@@ -16,9 +16,9 @@ public final class TooManyAgentsClientSettings {
     private boolean notificationSound;
     private volatile boolean showAgentCommunication = true;
     private volatile int agentWorkingDistance = 48;
-    // Agent screen GUI scale; 0 follows the game.
-    private int screenScale;
     private boolean sidebarCollapsed;
+    private boolean agentFaces = true;
+    private boolean sortByStatus;
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
@@ -32,8 +32,9 @@ public final class TooManyAgentsClientSettings {
             var json = JsonParser.parseReader(reader).getAsJsonObject();
             if (json.has("notificationSound")) notificationSound = json.get("notificationSound").getAsBoolean();
             if (json.has("showAgentCommunication")) showAgentCommunication = json.get("showAgentCommunication").getAsBoolean();
-            if (json.has("screenScale")) screenScale = Math.max(0, json.get("screenScale").getAsInt());
             if (json.has("sidebarCollapsed")) sidebarCollapsed = json.get("sidebarCollapsed").getAsBoolean();
+            if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
+            if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
@@ -45,10 +46,13 @@ public final class TooManyAgentsClientSettings {
     public void setAgentWorkingDistance(int blocks) { agentWorkingDistance = Math.clamp(blocks, 16, 96); save(); }
     public boolean showAgentCommunication() { return showAgentCommunication; }
     public void setShowAgentCommunication(boolean enabled) { showAgentCommunication = enabled; save(); }
-    public int screenScale() { return screenScale; }
-    public void setScreenScale(int scale) { screenScale = scale; save(); }
     public boolean sidebarCollapsed() { return sidebarCollapsed; }
     public void setSidebarCollapsed(boolean collapsed) { sidebarCollapsed = collapsed; save(); }
+    public boolean agentFaces() { return agentFaces; }
+    public void setAgentFaces(boolean shown) { agentFaces = shown; save(); }
+    /** The sidebar and the face strip sort by status instead of project. */
+    public boolean sortByStatus() { return sortByStatus; }
+    public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
     public String error() { return error; }
     public void setNotificationSound(boolean enabled) { notificationSound = enabled; save(); }
 
@@ -57,8 +61,9 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("notificationSound", notificationSound);
         result.addProperty("agentWorkingDistance", agentWorkingDistance);
         result.addProperty("showAgentCommunication", showAgentCommunication);
-        result.addProperty("screenScale", screenScale);
         result.addProperty("sidebarCollapsed", sidebarCollapsed);
+        result.addProperty("agentFaces", agentFaces);
+        result.addProperty("sortByStatus", sortByStatus);
         result.addProperty("error", error);
         return result;
     }
@@ -70,8 +75,9 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("notificationSound", notificationSound);
             json.addProperty("agentWorkingDistance", agentWorkingDistance);
             json.addProperty("showAgentCommunication", showAgentCommunication);
-            json.addProperty("screenScale", screenScale);
             json.addProperty("sidebarCollapsed", sidebarCollapsed);
+            json.addProperty("agentFaces", agentFaces);
+            json.addProperty("sortByStatus", sortByStatus);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n");
             try {

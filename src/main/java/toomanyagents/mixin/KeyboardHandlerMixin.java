@@ -6,11 +6,13 @@ import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import toomanyagents.KeyboardModifiers;
+import toomanyagents.ui.AgentQuickCard;
 
 @Mixin(KeyboardHandler.class)
 abstract class KeyboardHandlerMixin {
     @WrapMethod(method = "keyPress")
     private void dispatchWithModifiers(long window, int key, int scanCode, int action, int modifiers, Operation<Void> original) {
+        if (AgentQuickCard.keyPress(window, key, scanCode, action, modifiers)) return;
         if (!Minecraft.ON_OSX) {
             original.call(window, key, scanCode, action, modifiers);
             return;

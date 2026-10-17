@@ -35,4 +35,4 @@ Things that have tripped up past sessions; they depend on the harness, so treat 
 
 - If the client log stops at `Backend library: LWJGL` and `connection.json` never appears, the shell probably can't open a window (seen under Claude Code's macOS sandbox). Launching outside the sandbox fixed it. Access-transformer changes regenerate Minecraft artifacts in the system temp directory, which can fail the same way.
 - `ui hover` places Minecraft's own cursor, so tooltips and hover states show up in `ui screenshot` without moving the desktop pointer.
-- `ui widgets`, `ui click`, `ui hover`, and `ui scroll` use the open screen's own coordinates, which differ from the screenshot's `guiWidth` when the agent screen GUI scale is set.
+- `ui widgets`, `ui click`, `ui hover`, and `ui scroll` use the open screen's own coordinates.

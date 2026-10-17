@@ -42,4 +42,7 @@ public interface AgentUiAccess {
     CompletableFuture<Void> remove(String agentId, boolean archiveThread);
     CompletableFuture<Void> archiveConversation(String agentId, boolean archived);
     CompletableFuture<Void> respond(String agentId, String requestId, JsonObject resolution);
+    /** Answers a plugin's form, such as a Codex question. */
+    CompletableFuture<Void> submitForm(String agentId, String requestId, JsonObject value);
+    CompletableFuture<Void> cancelForm(String agentId, String requestId);
 }

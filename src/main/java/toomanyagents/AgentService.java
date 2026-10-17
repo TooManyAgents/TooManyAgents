@@ -306,7 +306,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var row:ownsConnection(agent)?projectRows:new JsonArray()) {
             var project=row.getAsJsonObject();
             if(agent.projectId.equals(text(project,"id"))) {
-                if(!text(project,"kind").equals("world"))state.addProperty("projectColor",ProjectColor.of(project));
+                state.addProperty("projectColor",ProjectColor.of(project));
                 state.addProperty("projectName",text(project,"name"));
                 break;
             }
@@ -531,6 +531,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     @Override public CompletableFuture<JsonObject> timelineTurnSummaryDetails(String id,JsonObject query) { return agentRpc("timeline.summary",id,object("query",query)).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<Void> respond(String id,String requestId,JsonObject resolution) { return agentRpc("interaction.resolve",id,object("interactionId",requestId,"resolution",resolution)).thenApply(done -> null); }
+    @Override public CompletableFuture<Void> submitForm(String id,String requestId,JsonObject value) { return agentRpc("interaction.respond",id,object("interactionId",requestId,"value",value)).thenApply(done -> null); }
+    @Override public CompletableFuture<Void> cancelForm(String id,String requestId) { return agentRpc("interaction.cancel",id,object("interactionId",requestId)).thenApply(done -> null); }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
         var agent=require(id);
         closeScopes(id,"interrupted");

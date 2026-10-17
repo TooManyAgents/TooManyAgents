@@ -215,12 +215,9 @@ public final class InventoryAgents {
         int leftSpace = Math.max(0, leftEdge - margin * 2);
         int rightSpace = Math.max(0, screen.width - rightEdge - margin * 2);
         int availableHeight = Math.max(1, screen.height - margin * 2);
-        int ownScale = TooManyAgentsClientSettings.get().screenScale();
-        float preferred = ownScale == 0 ? 1 : (float)(client.getWindow().calculateScale(ownScale, client.isEnforceUnicode()) / client.getWindow().getGuiScale());
-        float scale = Math.min(preferred, Math.min(rightSpace / 380F, availableHeight / 400F));
-        scale = Math.max(.1F, scale);
+        float scale = crisp(Math.min(rightSpace / 380F, availableHeight / 400F));
         boolean collapsed = TooManyAgentsClientSettings.get().sidebarCollapsed();
-        float sidebarScale = Math.min(scale, Math.max(.1F, leftSpace / 180F));
+        float sidebarScale = Math.min(scale, crisp(leftSpace / 180F));
         left = layout(left, sidebar, margin, margin,
             collapsed ? Math.max(12, Math.round(28 * sidebarScale)) : Math.min(leftSpace, Math.round(InventoryAgentSidebar.DEFAULT_WIDTH * scale)),
             collapsed ? Math.max(12, Math.round(32 * sidebarScale)) : availableHeight, sidebarScale);
@@ -233,6 +230,17 @@ public final class InventoryAgents {
             Math.min(rightSpace, Math.round(540 * scale)), availableHeight, scale);
         layoutSettings(rightEdge + margin + chatWidth, beside ? settingsWidth : 0);
         return true;
+    }
+
+    /**
+     * Panels draw one step below the game's GUI scale, since they hold more text than the HUD, but not below 2 screen
+     * pixels, where text gets hard to read. They shrink further only when they don't fit, landing on whole screen pixels
+     * so text stays sharp: at GUI scale 4 they draw at 3, 2 or 1.
+     */
+    private static float crisp(float fit) {
+        int gui = (int) Minecraft.getInstance().getWindow().getGuiScale();
+        int preferred = Math.max(Math.min(gui, 2), gui - 1);
+        return Math.max(1, Math.min(preferred, Math.round(gui * fit))) / (float) gui;
     }
 
     private boolean settingsOpen() { return form == null && chat != null && chat.settingsPanel() != null; }
@@ -269,13 +277,10 @@ public final class InventoryAgents {
     }
 
     private void prepareStandalone(Screen screen) {
-        var client = Minecraft.getInstance();
-        int ownScale = TooManyAgentsClientSettings.get().screenScale();
-        float preferred = ownScale == 0 ? 1 : (float)(client.getWindow().calculateScale(ownScale, client.isEnforceUnicode()) / client.getWindow().getGuiScale());
         boolean collapsed = TooManyAgentsClientSettings.get().sidebarCollapsed();
         int height = Math.max(1, screen.height - 16);
         int availableWidth = screen.width - 16;
-        float scale = Math.max(.1F, Math.min(preferred, Math.min(availableWidth / (collapsed ? 580F : 812F), height / 400F)));
+        float scale = crisp(Math.min(availableWidth / (collapsed ? 580F : 812F), height / 400F));
         int gap = Math.round(12 * scale);
         int sidebarWidth = collapsed ? Math.max(12, Math.round(28 * scale)) : Math.round(InventoryAgentSidebar.DEFAULT_WIDTH * scale);
         int totalWidth = Math.min(availableWidth, Math.round((collapsed ? 824 : 1056) * scale));

@@ -1,6 +1,5 @@
 package toomanyagents.ui;
 
-import java.util.ArrayList;
 import java.nio.file.Path;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -49,12 +48,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         toggle("Agent messages in chat", settings.showAgentCommunication(), v -> { settings.setShowAgentCommunication(v); rebuildForm(); }, true)
             .setTooltip(Tooltip.create(Component.literal("Show short summaries of delivered agent messages. Full messages stay in their conversations. This does not change who can communicate.")));
         section("Display");
-        var scales = new ArrayList<Choice>();
-        scales.add(new Choice("0", "Same as game"));
-        for (int scale = 1; scale <= ScreenScale.max(); scale++) scales.add(new Choice(String.valueOf(scale), String.valueOf(scale)));
-        choice("Agent screen scale", String.valueOf(Math.min(settings.screenScale(), ScreenScale.max())), scales,
-            v -> { settings.setScreenScale(Integer.parseInt(v)); rebuildForm(); }, true)
-            .setTooltip(Tooltip.create(Component.literal("GUI scale for the agent sidebar, chat and settings. Agent inventories use the game's scale.")));
+        toggle("Agent faces", settings.agentFaces(), v -> { settings.setAgentFaces(v); rebuildForm(); }, true)
+            .setTooltip(Tooltip.create(Component.literal("Show this world's agents along the left edge while you play. The border shows each agent's project and status.")));
         section("World agents");
         var distance = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(),
                 (settings.agentWorkingDistance() / 16.0 - 1) / 5) {

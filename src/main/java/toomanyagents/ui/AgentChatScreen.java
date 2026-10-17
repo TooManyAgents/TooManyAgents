@@ -1659,11 +1659,11 @@ public final class AgentChatScreen extends Screen {
                 paragraph(AgentInteractions.approvalDetails(pending),0xEEEEEE,0,0);
                 for(var value:AgentModels.array(payload,"availableDecisions")) {
                     String decision=value.getAsString();
-                    var button=Button.builder(Component.literal(AgentInteractions.decisionLabel(decision)),unused->respondInline(id,AgentInteractions.approvalResolution(pending,decision)))
+                    var button=Button.builder(Component.literal(AgentInteractions.decisionLabel(decision)),unused->respondInline(pending,AgentInteractions.approvalResolution(pending,decision)))
                         .bounds(left+8,0,contentWidth-24,20).build();
                     button.active=!busy&&activeAgent()&&(backendAvailable()||developmentInteractions);inlineWidget(button,24);
                 }
-            } else if(AgentModels.text(payload,"kind").equals("user_question")) {
+            } else if(!AgentInteractions.questions(pending).isEmpty()) {
                 inlineQuestions(pending, busy);
             } else {
                 paragraph(AgentModels.text(payload,"title"),0xEEEEEE,0,0);
@@ -1677,11 +1677,11 @@ public final class AgentChatScreen extends Screen {
 
     private void inlineQuestions(JsonObject pending, boolean busy) {
         String id = AgentModels.text(pending, "id");
-        var questions = AgentModels.array(AgentModels.object(pending, "payload"), "questions");
+        var questions = AgentInteractions.questions(pending);
         var answers = questionDrafts.computeIfAbsent(id, unused -> new java.util.HashMap<>());
         boolean editable = !busy && activeAgent() && (backendAvailable() || developmentInteractions);
         var submit = Button.builder(Component.literal(questions.size() == 1 ? "Submit answer" : "Submit answers"),
-            unused -> respondInline(id, questionResolution(pending)))
+            unused -> respondInline(pending, questionResolution(pending)))
             .bounds(left + contentWidth - 120, 0, 104, 20).build();
         for (var value : questions) {
             var question = value.getAsJsonObject();
@@ -1729,7 +1729,7 @@ public final class AgentChatScreen extends Screen {
                         answer.field = new EditBox(font, left + 8, 0, contentWidth - 24, 20, Component.literal("Your answer")) {
                             @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
                                 if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                                    if (active) respondInline(id, questionResolution(pending));
+                                    if (active) respondInline(pending, questionResolution(pending));
                                     return true;
                                 }
                                 return super.keyPressed(key, scanCode, modifiers);
@@ -1759,7 +1759,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     private JsonObject questionResolution(JsonObject pending) {
-        var questions = AgentModels.array(AgentModels.object(pending, "payload"), "questions");
+        var questions = AgentInteractions.questions(pending);
         var drafts = questionDrafts.getOrDefault(AgentModels.text(pending, "id"), java.util.Map.of());
         var answers = new JsonObject();
         for (var value : questions) {
@@ -1780,10 +1780,7 @@ public final class AgentChatScreen extends Screen {
             answers.add(id, answer);
         }
         if (answers.isEmpty()) return new JsonObject();
-        var result = new JsonObject();
-        result.addProperty("kind", "user_answer");
-        result.add("answers", answers);
-        return result;
+        return AgentInteractions.questionAnswer(pending, answers);
     }
 
     private void questionChoice(String label, String description, java.util.function.BooleanSupplier selected,
@@ -1832,7 +1829,8 @@ public final class AgentChatScreen extends Screen {
             lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
     }
 
-    private void respondInline(String id, JsonObject resolution) {
+    private void respondInline(JsonObject pending, JsonObject resolution) {
+        String id = AgentModels.text(pending, "id");
         if (resolution.isEmpty() || !activeAgent() || !(backendAvailable() || developmentInteractions) || !respondingRequests.add(id)) return;
         requestErrors.remove(id);
         // Disable every choice immediately, before the next render can rebuild the card.
@@ -1844,7 +1842,7 @@ public final class AgentChatScreen extends Screen {
                 developmentResolution.addProperty("interactionId", id);
                 developmentResolution.add("resolution", resolution.deepCopy());
                 operation = developmentResponse = new CompletableFuture<>();
-            } else operation = access.respond(agentId, id, resolution);
+            } else operation = AgentInteractions.respond(access, agentId, pending, resolution);
         }
         catch (RuntimeException failure) { inlineResponseCompleted(id, failure); return; }
         operation.whenComplete((unused, failure) -> executeUi(() -> inlineResponseCompleted(id, failure)));

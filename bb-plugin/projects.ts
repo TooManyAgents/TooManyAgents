@@ -216,7 +216,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const colors = new Map<string, string>();
     for (const project of rows) {
       const stored = await bb.storage.kv.get<string>(`project-color:${project.id}`);
-      if (project.kind === "world") colors.set(project.id, "black");
+      if (project.kind === "world") colors.set(project.id, "light_gray");
       else if (project.kind === "personal") colors.set(project.id, "white");
       else if (stored && DYES.includes(stored)) colors.set(project.id, stored);
     }

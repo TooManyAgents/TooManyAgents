@@ -75,11 +75,15 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::frame);
         NeoForge.EVENT_BUS.addListener(this::stationTooltip);
         NeoForge.EVENT_BUS.addListener(DevelopmentClient::pauseMenu);
-        toomanyagents.ui.ScreenScale.register();
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id);
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         var speech = new toomanyagents.ui.SpeechBubbles(() -> service.get());
         new toomanyagents.ui.OverheadAgentCards(() -> service.get(), speech);
+        var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
+        new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, chatKey, id -> {
+            selectedAgent = id;
+            inventoryAgents.openStandalone(id, capturePointing());
+        });
         new toomanyagents.ui.UnownedBodiesPrompt(service);
         new AgentNotifications(service, id -> Minecraft.getInstance().isWindowActive()
             && (Minecraft.getInstance().screen instanceof AgentChatScreen chat && chat.agentId().equals(id)
@@ -362,6 +366,7 @@ public final class ClientControls {
                         DevelopmentWorld.open(next);
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
+                    case "quick_card" -> { result.complete(toomanyagents.ui.AgentQuickCard.currentDiagnostics()); return; }
                     case "vanilla_chat" -> client.setScreen(new ChatScreen(""));
                     case "mod_settings" -> client.setScreen(TooManyAgentsSettingsScreen.open(null));
                     case "archive_view" -> client.setScreen(new toomanyagents.ui.ArchiveScreen(agents, null));
@@ -469,8 +474,12 @@ public final class ClientControls {
                             long window = client.getWindow().getWindow();
                             int modifiers = request.has("modifiers") ? request.get("modifiers").getAsInt() : 0;
                             String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
-                            if (!phase.equals("release")) client.keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_PRESS, modifiers);
-                            if (!phase.equals("press")) client.keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_RELEASE, modifiers);
+                            // "repeat" is what a held key sends while it stays down.
+                            if (phase.equals("repeat")) client.keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_REPEAT, modifiers);
+                            else {
+                                if (!phase.equals("release")) client.keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_PRESS, modifiers);
+                                if (!phase.equals("press")) client.keyboardHandler.keyPress(window, key, 0, GLFW.GLFW_RELEASE, modifiers);
+                            }
                         }
                         else if (action.equals("dev_command") || action.equals("dev_aim") || action.equals("dev_mouse") || action.equals("dev_mouse_move") || action.equals("dev_scroll") || action.equals("dev_char")) {
                             result.complete(toomanyagents.screens.ScreenDiagnostics.develop(action, request));
@@ -547,12 +556,10 @@ public final class ClientControls {
                         if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
                             throw new IllegalArgumentException("Click coordinates must be inside the GUI-scaled screen bounds");
                         }
-                        // Events carry game GUI coordinates; ScreenScale converts them back for scaled screens.
-                        float factor = toomanyagents.ui.ScreenScale.factor(screen);
-                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x * factor, y * factor, button);
+                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x, y, button);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.mouseClicked(x, y, button);
-                        var released = new ScreenEvent.MouseButtonReleased.Pre(screen, x * factor, y * factor, button);
+                        var released = new ScreenEvent.MouseButtonReleased.Pre(screen, x, y, button);
                         NeoForge.EVENT_BUS.post(released);
                         if (!released.isCanceled()) screen.mouseReleased(x, y, button);
                     }
@@ -563,9 +570,8 @@ public final class ClientControls {
                         }
                         var window = Minecraft.getInstance().getWindow();
                         var mouse = Minecraft.getInstance().mouseHandler;
-                        float factor = toomanyagents.ui.ScreenScale.factor(screen);
-                        mouse.xpos = x * factor * window.getScreenWidth() / window.getGuiScaledWidth();
-                        mouse.ypos = y * factor * window.getScreenHeight() / window.getGuiScaledHeight();
+                        mouse.xpos = x * window.getScreenWidth() / window.getGuiScaledWidth();
+                        mouse.ypos = y * window.getScreenHeight() / window.getGuiScaledHeight();
                     }
                     case "text" -> {
                         var inputScreen = inventoryAgents.inputScreen(screen);
@@ -600,8 +606,7 @@ public final class ClientControls {
                         double delta = request.get("delta").getAsDouble();
                         double horizontal = request.has("horizontal") ? request.get("horizontal").getAsDouble() : 0;
                         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(delta) || !Double.isFinite(horizontal)) throw new IllegalArgumentException("Invalid scroll");
-                        float factor = toomanyagents.ui.ScreenScale.factor(screen);
-                        var before = new ScreenEvent.MouseScrolled.Pre(screen, x * factor, y * factor, horizontal, delta);
+                        var before = new ScreenEvent.MouseScrolled.Pre(screen, x, y, horizontal, delta);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.mouseScrolled(x,y,horizontal,delta);
                     }

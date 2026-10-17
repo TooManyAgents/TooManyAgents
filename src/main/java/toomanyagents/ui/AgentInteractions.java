@@ -1,11 +1,61 @@
 package toomanyagents.ui;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
 
 /** Native BB interaction and queued-message text for Minecraft widgets. */
 final class AgentInteractions {
     private AgentInteractions() {}
+
+    /** A pending question's normalized questions; empty for anything else. */
+    static JsonArray questions(JsonObject interaction) {
+        var payload = AgentModels.object(interaction, "payload");
+        if (AgentModels.text(payload, "kind").equals("user_question")) return AgentModels.array(payload, "questions");
+        var questions = new JsonArray();
+        if (!codexQuestion(interaction)) return questions;
+        // Codex asks through BB's own form. Its ids mirror BB's: question-N, option-N, one choice, free text allowed.
+        var asked = AgentModels.array(AgentModels.object(payload, "data"), "questions");
+        for (int i = 0; i < asked.size(); i++) {
+            var source = asked.get(i).getAsJsonObject();
+            var options = new JsonArray();
+            var labels = AgentModels.array(source, "options");
+            for (int j = 0; j < labels.size(); j++) {
+                var option = new JsonObject();
+                option.addProperty("value", "option-" + (j + 1));
+                option.addProperty("label", labels.get(j).getAsString());
+                options.add(option);
+            }
+            var question = new JsonObject();
+            question.addProperty("id", "question-" + (i + 1));
+            question.addProperty("prompt", AgentModels.text(source, "title"));
+            question.addProperty("multiSelect", false);
+            question.addProperty("allowFreeText", true);
+            question.add("options", options);
+            questions.add(question);
+        }
+        return questions;
+    }
+
+    /** A question's answers in the shape its interaction takes: BB's resolution, or the value for Codex's form. */
+    static JsonObject questionAnswer(JsonObject interaction, JsonObject answers) {
+        var answer = new JsonObject();
+        if (!codexQuestion(interaction)) answer.addProperty("kind", "user_answer");
+        answer.add("answers", answers);
+        return answer;
+    }
+
+    /** Sends a resolution, or submits Codex's form. */
+    static CompletableFuture<Void> respond(AgentUiAccess access, String agentId, JsonObject interaction, JsonObject answer) {
+        String id = AgentModels.text(interaction, "id");
+        return codexQuestion(interaction) ? access.submitForm(agentId, id, answer) : access.respond(agentId, id, answer);
+    }
+
+    private static boolean codexQuestion(JsonObject interaction) {
+        var origin = AgentModels.object(interaction, "origin");
+        return AgentModels.text(origin, "pluginId").equals("provider-codex") && AgentModels.text(origin, "rendererId").equals("async-question");
+    }
 
     static String decisionLabel(String decision) {
         return switch (decision) {
@@ -49,6 +99,29 @@ final class AgentInteractions {
         String reason = AgentModels.text(payload, "reason");
         if (!reason.isBlank()) parts.add(reason);
         return parts.isEmpty() ? AgentModels.text(subject, "kind") : String.join("\n\n", parts);
+    }
+
+    /** What an approval is for, in a line or two: the reason, then the command, tool, files or permissions. */
+    static String approvalSummary(JsonObject interaction) {
+        var payload = AgentModels.object(interaction, "payload");
+        var subject = AgentModels.object(payload, "subject");
+        String what = switch (AgentModels.text(subject, "kind")) {
+            case "command" -> unwrapShell(AgentModels.text(subject, "command"));
+            case "file_change" -> "Edit files" + (AgentModels.text(subject, "writeScope").isBlank() ? "" : " in " + AgentModels.text(subject, "writeScope"));
+            case "permission_grant" -> permissionsText(AgentModels.object(subject, "permissions"));
+            case "plan" -> "Approve the plan";
+            case "tool_use" -> AgentModels.text(AgentModels.object(subject, "presentation"), "title").isBlank()
+                ? AgentModels.text(subject, "tool") : AgentModels.text(AgentModels.object(subject, "presentation"), "title");
+            default -> approvalDetails(interaction);
+        };
+        String reason = AgentModels.text(payload, "reason");
+        return reason.isBlank() ? what : reason + "\n" + what;
+    }
+
+    /** {@code /bin/zsh -lc 'curl example.com'} as {@code curl example.com}. */
+    private static String unwrapShell(String command) {
+        var match = java.util.regex.Pattern.compile("^\\S*/(?:ba|z)?sh -l?c '(.*)'$", java.util.regex.Pattern.DOTALL).matcher(command);
+        return match.matches() ? match.group(1).replace("'\\''", "'") : command;
     }
 
     /** BB permission grants as plain lines, e.g. "Network access" or "Write: /path". */

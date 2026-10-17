@@ -1,0 +1,193 @@
+package toomanyagents.ui;
+
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.common.NeoForge;
+import toomanyagents.ProjectColor;
+import toomanyagents.TooManyAgentsClientSettings;
+
+/**
+ * This world's agents as faces on the HUD, in the game's own GUI scale. The border is the project color:
+ * circling while working, and the face hops when it wants you.
+ * Hidden while a screen is open, where the sidebar takes over. The quick card shows it even when it's turned off.
+ */
+public final class AgentAvatars {
+    // The column starts near where the sidebar's list begins and grows down, stopping short of chat and the hotbar.
+    private static final int CELL = 18, GAP = 2, GROUP_GAP = 5, EDGE = 4, TOP = 28, BOTTOM = 52;
+    private static final int PERIMETER = 4 * (CELL - 1);
+    private final Supplier<? extends AgentUiAccess> access;
+    private final AgentPortraits portraits = new AgentPortraits();
+    private List<Face> faces = List.of();
+    // Faces shown last frame win ties, so a cut-off strip doesn't reshuffle while nothing changes.
+    private Set<String> shown = Set.of();
+    private int ticks;
+    // Set by the quick card: the agent it's about, whether to outline it, and whether to number the faces.
+    private String focus;
+    private boolean outline, numbered;
+    // Last frame's layout, for the quick card to anchor to.
+    private final Map<String, Integer> centers = new HashMap<>();
+    private List<String> visibleIds = List.of();
+
+    private record Face(String id, String group, String body, String activity, int color) {}
+
+    public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
+        this.access = access;
+        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerBelow(VanillaGuiLayers.CHAT,
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> render(graphics)));
+        NeoForge.EVENT_BUS.addListener(this::tick);
+    }
+
+    private void tick(ClientTickEvent.Post event) {
+        var current = access.get();
+        if (Minecraft.getInstance().level == null || current == null) { faces = List.of(); ticks = 0; return; }
+        if (ticks++ % 10 != 0) return;
+        var projects = new HashMap<String, JsonObject>();
+        for (var value : AgentModels.array(current.projects(), "projects"))
+            projects.put(AgentModels.text(value.getAsJsonObject(), "id"), value.getAsJsonObject());
+        var agents = new ArrayList<JsonObject>();
+        for (var value : current.worldAgents()) agents.add(value.getAsJsonObject());
+        // The sidebar's order, so a face sits where its row does.
+        var next = new ArrayList<Face>();
+        for (var group : AgentOrder.groups(agents, projects, TooManyAgentsClientSettings.get().sortByStatus()))
+            for (var member : group.members()) {
+                var agent = member.agent();
+                next.add(new Face(AgentModels.text(agent, "id"), group.key(), AgentModels.text(agent, "bodyType"),
+                    AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor"))));
+            }
+        faces = List.copyOf(next);
+    }
+
+    void quick(String focus, boolean outline, boolean numbered) {
+        this.focus = focus;
+        this.outline = outline;
+        this.numbered = numbered;
+    }
+
+    /** Every agent in strip order, including those folded into "+N". */
+    List<String> order() { return faces.stream().map(Face::id).toList(); }
+
+    /** The faces drawn last frame, top to bottom. */
+    List<String> visible() { return visibleIds; }
+
+    /** The vertical middle of an agent's face last frame, or -1 if it wasn't drawn. */
+    int center(String id) { return centers.getOrDefault(id, -1); }
+
+    /** Where a bubble beside the faces starts, leaving room for the numbers and the bubble's tail. */
+    static int right() { return EDGE + CELL + 18; }
+
+    static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof QuickReplyScreen; }
+
+    private void render(GuiGraphics graphics) {
+        var client = Minecraft.getInstance();
+        centers.clear();
+        visibleIds = List.of();
+        boolean quick = focus != null || numbered;
+        if (faces.isEmpty() || client.options.hideGui || client.player == null || !visibleOver(client.screen)
+            || !quick && !TooManyAgentsClientSettings.get().agentFaces()) return;
+        int available = graphics.guiHeight() - TOP - BOTTOM;
+        var visible = choose(available);
+        shown = new HashSet<>(visible.stream().map(Face::id).toList());
+        visibleIds = visible.stream().map(Face::id).toList();
+        int hidden = faces.size() - visible.size(), y = TOP;
+        if (visible.isEmpty() && available < CELL) return;
+        long now = System.currentTimeMillis();
+        String group = null;
+        for (int i = 0; i < visible.size(); i++) {
+            var face = visible.get(i);
+            if (group != null && !group.equals(face.group)) y += GROUP_GAP - GAP;
+            group = face.group;
+            face(graphics, face, EDGE, y, now);
+            centers.put(face.id, y + CELL / 2);
+            if (outline && face.id.equals(focus)) {
+                graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
+                graphics.fill(EDGE - 2, y + CELL + 1, EDGE + CELL + 2, y + CELL + 2, 0xFFFFFFFF);
+                graphics.fill(EDGE - 2, y - 1, EDGE - 1, y + CELL + 1, 0xFFFFFFFF);
+                graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
+            }
+            if (numbered && i < 9) graphics.drawString(client.font, String.valueOf(i + 1), EDGE + CELL + 4, y + 5, 0xFFFFFFFF, true);
+            y += CELL + GAP;
+        }
+        if (hidden > 0) {
+            outline(graphics, EDGE, y, 0x66FFFFFF);
+            String more = "+" + hidden;
+            graphics.drawString(client.font, more, EDGE + (CELL - client.font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
+        }
+    }
+
+    /** As many faces as fit: those that want you, then working, then idle; within each, the ones already shown. */
+    private List<Face> choose(int available) {
+        var index = new HashMap<String, Integer>();
+        for (int i = 0; i < faces.size(); i++) index.put(faces.get(i).id, i);
+        var ranked = new ArrayList<>(faces);
+        // The quick card's agent always shows, so the card has a face to point at.
+        ranked.sort(Comparator.comparingInt((Face face) -> face.id.equals(focus) ? -1 : switch (face.activity) { case "wants_you" -> 0; case "working" -> 1; default -> 2; })
+            .thenComparing(face -> !shown.contains(face.id))
+            .thenComparingInt(face -> index.get(face.id)));
+        for (int count = ranked.size(); count > 0; count--) {
+            var picked = new ArrayList<>(ranked.subList(0, count));
+            picked.sort(Comparator.comparingInt(face -> index.get(face.id)));
+            if (length(picked, count < ranked.size()) <= available) return picked;
+        }
+        return List.of();
+    }
+
+    private static int length(List<Face> faces, boolean overflow) {
+        int cells = faces.size() + (overflow ? 1 : 0);
+        if (cells == 0) return 0;
+        int groups = 0;
+        String group = null;
+        for (var face : faces) if (!face.group.equals(group)) { groups++; group = face.group; }
+        return cells * CELL + (cells - 1) * GAP + Math.max(0, groups - 1) * (GROUP_GAP - GAP);
+    }
+
+    private void face(GuiGraphics graphics, Face face, int x, int y, long now) {
+        int rgb = face.color & 0xFFFFFF;
+        if (face.activity.equals("wants_you")) {
+            // A two-pixel hop, then a rest.
+            long phase = now % 900;
+            if (phase < 300) y -= (int) Math.round(2 * Math.sin(Math.PI * phase / 300));
+        }
+        if (face.activity.equals("working")) {
+            int head = (int) (now / 40 % PERIMETER);
+            for (int i = 0; i < PERIMETER; i++) {
+                int behind = Math.floorMod(head - i, PERIMETER);
+                int alpha = behind < 10 ? 255 - behind * 20 : 64;
+                int[] point = perimeter(i);
+                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
+            }
+        } else {
+            outline(graphics, x, y, 0xFF000000 | rgb);
+        }
+        portraits.render(graphics, face.body, x + 1, y + 1, CELL - 2);
+    }
+
+    /** Clockwise from the top-left corner around the cell's one-pixel border. */
+    private static int[] perimeter(int i) {
+        int side = CELL - 1;
+        if (i < side) return new int[] {i, 0};
+        if (i < 2 * side) return new int[] {side, i - side};
+        if (i < 3 * side) return new int[] {side - (i - 2 * side), side};
+        return new int[] {0, side - (i - 3 * side)};
+    }
+
+    private static void outline(GuiGraphics graphics, int x, int y, int color) {
+        graphics.fill(x, y, x + CELL, y + 1, color);
+        graphics.fill(x, y + CELL - 1, x + CELL, y + CELL, color);
+        graphics.fill(x, y + 1, x + 1, y + CELL - 1, color);
+        graphics.fill(x + CELL - 1, y + 1, x + CELL, y + CELL - 1, color);
+    }
+}

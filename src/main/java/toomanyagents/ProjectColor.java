@@ -4,14 +4,14 @@ import java.util.List;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.item.DyeColor;
 
-/** Project colors are Minecraft dye names. "No project" is white and the world's own project is black; BB picks the rest. */
+/** Project colors are Minecraft dye names. "No project" is white and the world's own project is light gray; BB picks the rest. */
 public final class ProjectColor {
     private ProjectColor() {}
     public static final List<DyeColor> CHOICES = List.of(DyeColor.RED, DyeColor.ORANGE, DyeColor.YELLOW, DyeColor.LIME, DyeColor.GREEN,
         DyeColor.CYAN, DyeColor.LIGHT_BLUE, DyeColor.BLUE, DyeColor.PURPLE, DyeColor.MAGENTA, DyeColor.PINK);
     private static DyeColor dye(String name) {
         var dye = DyeColor.byName(name == null ? "" : name, null);
-        return dye != null && (dye == DyeColor.WHITE || dye == DyeColor.BLACK || CHOICES.contains(dye)) ? dye : null;
+        return dye != null && (dye == DyeColor.WHITE || dye == DyeColor.LIGHT_GRAY || CHOICES.contains(dye)) ? dye : null;
     }
     public static boolean valid(String name) { return dye(name) != null; }
     /** Dye colors lightened a little so they read on the game's dark UI. */

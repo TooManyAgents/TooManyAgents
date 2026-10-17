@@ -2,7 +2,6 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +37,16 @@ public final class InventoryAgentSidebar extends Screen {
         "..#.#.#..",
         ".#.###.#.",
         "#.......#");
+    private static final List<String> SORT_ICON = List.of(
+        "#########",
+        ".........",
+        "#######..",
+        ".........",
+        "#####....",
+        ".........",
+        "###......",
+        ".........",
+        "#........");
     private final AgentUiAccess access;
     private final Screen parent;
     private final Consumer<String> select;
@@ -214,30 +223,36 @@ public final class InventoryAgentSidebar extends Screen {
         for (Entry entry : entries) {
             var row = addRenderableWidget(new SidebarButton(entry, width));
             rows.add(row);
-            if (entry.agent == null) {
+            if (entry.project) {
                 row.add = addRenderableWidget(new ProjectActionButton(row, false));
                 row.edit = addRenderableWidget(new ProjectActionButton(row, true));
             }
         }
         int footerY = height - 33;
-        int footerWidth = (width - 54) / 2;
+        int footerWidth = (width - 80) / 2;
         addRenderableWidget(footer(10, footerY, footerWidth, "Settings…", openSettings));
         usageButton = addRenderableWidget(footer(16 + footerWidth, footerY, footerWidth, "Usage", () -> {
             setProviderMenu(false);
             usagePopup.toggle();
         }));
+        var sort = addRenderableWidget(new Button(width - 58, footerY, 22, 22, Component.literal("Sort"), button -> {
+            var settings = TooManyAgentsClientSettings.get();
+            settings.setSortByStatus(!settings.sortByStatus());
+            button.setTooltip(Tooltip.create(Component.literal(sortTooltip())));
+            refresh();
+        }, message -> message.get()) {
+            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
+                if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF363636);
+                icon(g, SORT_ICON, getX() + 7, getY() + 7);
+            }
+        });
+        sort.setTooltip(Tooltip.create(Component.literal(sortTooltip())));
         var bugReport = addRenderableWidget(new Button(width - 32, footerY, 22, 22,
             Component.literal("Report a bug"), button -> net.minecraft.Util.getPlatform().openUri(
                 java.net.URI.create("https://github.com/else-am/too-many-agents/issues")), message -> message.get()) {
             @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
                 if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF363636);
-                int x = getX() + 7, y = getY() + 7;
-                for (int row = 0; row < BUG_ICON.size(); row++) {
-                    for (int col = 0; col < BUG_ICON.get(row).length(); col++) {
-                        if (BUG_ICON.get(row).charAt(col) == '#')
-                            g.fill(x + col, y + row, x + col + 1, y + row + 1, 0xFFFFFFFF);
-                    }
-                }
+                icon(g, BUG_ICON, getX() + 7, getY() + 7);
             }
         });
         bugReport.setTooltip(Tooltip.create(Component.literal("report a bug")));
@@ -313,14 +328,14 @@ public final class InventoryAgentSidebar extends Screen {
         };
     }
 
-    private String parent(JsonObject agent) {
-        String parentThread = text(agent, "parentThreadId");
-        if (parentThread.isBlank()) return "";
-        for (var row : access.list()) {
-            var candidate = row.getAsJsonObject();
-            if (text(candidate, "threadId").equals(parentThread)) return text(candidate, "id");
-        }
-        return "";
+    private static String sortTooltip() {
+        return TooManyAgentsClientSettings.get().sortByStatus() ? "sorted by status - click to sort by project" : "sorted by project - click to sort by status";
+    }
+
+    private static void icon(GuiGraphics g, List<String> pattern, int x, int y) {
+        for (int row = 0; row < pattern.size(); row++)
+            for (int col = 0; col < pattern.get(row).length(); col++)
+                if (pattern.get(row).charAt(col) == '#') g.fill(x + col, y + row, x + col + 1, y + row + 1, 0xFFFFFFFF);
     }
 
     @Override public void tick() { refresh(); }
@@ -347,43 +362,18 @@ public final class InventoryAgentSidebar extends Screen {
             if (flag(agent, "conversationArchived") || !flag(agent, "currentWorld") || Set.of("removed","archived").contains(text(agent, "lifecycle"))) continue;
             visible.put(text(agent, "id"), agent);
         }
-        var groups = new LinkedHashMap<String, List<JsonObject>>();
-        for (var agent : visible.values()) {
-            var root = agent;
-            var ancestors = new HashSet<String>();
-            while (visible.containsKey(parent(root)) && ancestors.add(text(root, "id")))
-                root = visible.get(parent(root));
-            String projectId = text(root, "projectId");
-            if (projectId.isBlank()) projectId = "proj_personal";
-            groups.computeIfAbsent(projectId, key -> new ArrayList<>()).add(agent);
-        }
-        for (var project : projects.values()) {
-            if (text(project, "kind").equals("world"))
-                groups.computeIfAbsent(text(project, "id"), key -> new ArrayList<>());
-        }
-        var projectIds = new ArrayList<>(groups.keySet());
-        // This world's project first and no project last, around BB's projects.
-        projectIds.sort(Comparator.comparing((String id) -> text(projects.getOrDefault(id, new JsonObject()), "kind").equals("world") ? 0 : text(projects.getOrDefault(id, new JsonObject()), "kind").equals("personal") ? 2 : 1)
-            .thenComparing(id -> projectName(id, groups.get(id)), String.CASE_INSENSITIVE_ORDER));
         var next = new ArrayList<Entry>();
         var nextStructure = new StringBuilder();
-        for (String id : projectIds) {
-            var agents = groups.get(id);
-            if (revealSelected && agents.stream().anyMatch(agent -> text(agent, "id").equals(selected))) collapsed.remove(id);
-            next.add(new Entry(id, projectName(id, agents), null, 0));
-            nextStructure.append("group:").append(id).append(';');
-            if (collapsed.contains(id)) continue;
-            var members = new HashSet<String>();
-            var children = new LinkedHashMap<String, List<JsonObject>>();
-            for (var agent : agents) {
-                members.add(text(agent, "id"));
-                children.computeIfAbsent(parent(agent), key -> new ArrayList<>()).add(agent);
+        for (var group : AgentOrder.groups(List.copyOf(visible.values()), projects, TooManyAgentsClientSettings.get().sortByStatus())) {
+            String key = group.key();
+            if (revealSelected && group.members().stream().anyMatch(member -> text(member.agent(), "id").equals(selected))) collapsed.remove(key);
+            next.add(new Entry(key, group.title(), group.project(), null, 0));
+            nextStructure.append("group:").append(key).append(';');
+            if (collapsed.contains(key)) continue;
+            for (var member : group.members()) {
+                next.add(new Entry(key, "", false, member.agent(), member.depth()));
+                nextStructure.append("agent:").append(text(member.agent(), "id")).append(':').append(member.depth()).append(';');
             }
-            var added = new HashSet<String>();
-            for (var agent : agents) if (!members.contains(parent(agent)))
-                appendFamily(id, agent, 0, children, added, next, nextStructure);
-            // Keep every agent reachable even if an incomplete snapshot has a broken parent link.
-            for (var agent : agents) appendFamily(id, agent, 0, children, added, next, nextStructure);
         }
         entries = next;
         String signature = nextStructure.toString();
@@ -394,22 +384,6 @@ public final class InventoryAgentSidebar extends Screen {
             for (int i = 0; i < rows.size(); i++) rows.get(i).entry = entries.get(i);
         }
         layout();
-    }
-
-    private void appendFamily(String projectId, JsonObject agent, int depth, Map<String, List<JsonObject>> children,
-                              Set<String> added, List<Entry> next, StringBuilder signature) {
-        String id = text(agent, "id");
-        if (!added.add(id)) return;
-        next.add(new Entry(projectId, "", agent, depth));
-        signature.append("agent:").append(id).append(':').append(depth).append(';');
-        for (var child : children.getOrDefault(id, List.of()))
-            appendFamily(projectId, child, depth + 1, children, added, next, signature);
-    }
-
-    private String projectName(String id, List<JsonObject> agents) {
-        String name = projects.containsKey(id) ? text(projects.get(id), "name")
-            : agents.isEmpty() ? "" : text(agents.getFirst(), "projectName");
-        return name.isBlank() ? (id.isBlank() || id.equals("proj_personal") ? "No project" : "Disconnected project") : name;
     }
 
     private String projectTooltip(Entry entry) {
@@ -574,7 +548,8 @@ public final class InventoryAgentSidebar extends Screen {
         return super.keyPressed(key, scanCode, modifiers);
     }
 
-    private record Entry(String projectId, String name, JsonObject agent, int depth) {
+    /** A group header (no agent) or an agent row; groups are keyed by project id, or by status when sorted that way. */
+    private record Entry(String projectId, String name, boolean project, JsonObject agent, int depth) {
         int height() { return agent == null ? 24 : ROW_HEIGHT; }
     }
 
@@ -609,11 +584,11 @@ public final class InventoryAgentSidebar extends Screen {
                 if (entry.agent == null) {
                     if (isHoveredOrFocused()) g.fill(getX(), rowTop + 2, getX() + getWidth(), rowTop + 22, 0xFF2D2D2D);
                     drawChevron(g, 13, rowTop + 9, !collapsed.contains(entry.projectId), 0x9B9B9B);
-                    int labelX = 35;
+                    int labelX = entry.project ? 35 : 25;
                     var project = projects.get(entry.projectId);
                     boolean world = project != null && text(project, "kind").equals("world");
-                    // The world's own black is never shown; its grass block marks it instead.
-                    if (!world) g.fill(25, rowTop + 9, 30, rowTop + 14, 0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)));
+                    // The world's own color is never shown here; its grass block marks it instead.
+                    if (entry.project && !world) g.fill(25, rowTop + 9, 30, rowTop + 14, 0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)));
                     if (world) {
                         g.renderItem(new ItemStack(Items.GRASS_BLOCK), labelX, rowTop + 4);
                         labelX += 20;
