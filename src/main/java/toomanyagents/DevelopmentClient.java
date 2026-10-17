@@ -162,6 +162,7 @@ public final class DevelopmentClient {
         var mc = Minecraft.getInstance();
         if (mc.level != null && !mc.hasSingleplayerServer())
             throw new IllegalStateException("Development reload supports singleplayer worlds only");
+        DevelopmentWindow.save();
         var server = mc.getSingleplayerServer();
         if (server != null) {
             String name = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
@@ -184,6 +185,7 @@ public final class DevelopmentClient {
 
     static void tick(AgentService agents, InventoryAgents panels) {
         if (!enabled()) return;
+        DevelopmentWindow.restore();
         var mc = Minecraft.getInstance();
         if (reloadButton != null) {
             if (mc.screen instanceof PauseScreen && mc.screen.children().contains(reloadButton)) updateReloadButton();
