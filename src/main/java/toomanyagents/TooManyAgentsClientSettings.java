@@ -19,6 +19,7 @@ public final class TooManyAgentsClientSettings {
     private boolean sidebarCollapsed;
     private boolean agentFaces = true;
     private boolean sortByStatus;
+    private String spawnProject = "";
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
@@ -35,6 +36,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("sidebarCollapsed")) sidebarCollapsed = json.get("sidebarCollapsed").getAsBoolean();
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
+            if (json.has("spawnProject")) spawnProject = json.get("spawnProject").getAsString();
             if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
@@ -53,6 +55,9 @@ public final class TooManyAgentsClientSettings {
     /** The sidebar and the face strip sort by status instead of project. */
     public boolean sortByStatus() { return sortByStatus; }
     public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
+    /** The project of the last agent spawned with the quick key + right-click, where the next one starts. */
+    public String spawnProject() { return spawnProject; }
+    public void setSpawnProject(String projectId) { spawnProject = projectId; save(); }
     public String error() { return error; }
     public void setNotificationSound(boolean enabled) { notificationSound = enabled; save(); }
 
@@ -64,6 +69,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("sidebarCollapsed", sidebarCollapsed);
         result.addProperty("agentFaces", agentFaces);
         result.addProperty("sortByStatus", sortByStatus);
+        result.addProperty("spawnProject", spawnProject);
         result.addProperty("error", error);
         return result;
     }
@@ -78,6 +84,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("sidebarCollapsed", sidebarCollapsed);
             json.addProperty("agentFaces", agentFaces);
             json.addProperty("sortByStatus", sortByStatus);
+            json.addProperty("spawnProject", spawnProject);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n");
             try {

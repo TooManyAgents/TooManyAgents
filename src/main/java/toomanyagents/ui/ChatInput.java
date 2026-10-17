@@ -23,10 +23,17 @@ final class ChatInput extends MultiLineEditBox {
     private double clickedX, clickedY;
     private int clicks, unitStart, unitEnd;
 
+    private boolean bare;
+
     ChatInput(Font font, int x, int y, int width) {
         super(font, x, y, width, 20, Component.literal("Message your agent…"), Component.literal("Message to agent"));
         setCharacterLimit(32768);
     }
+
+    /** Text only, for a screen that draws its own field. */
+    ChatInput bare() { bare = true; return this; }
+
+    @Override protected void renderBackground(GuiGraphics graphics) { if (!bare) super.renderBackground(graphics); }
 
     void insertText(String text) {
         if (!active) return;

@@ -31,8 +31,9 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Answer agents without leaving the game. Tap the quick key for the agent that most needs you, or hold it
- * and press a number or scroll. The card sits beside the agent's face as a speech bubble and takes only the
- * keys it uses, so you can keep walking. A one-line pill pops out when an agent starts wanting you.
+ * and press a number or scroll; hold it and right-click a block to spawn an agent there. The card sits beside
+ * the agent's face as a speech bubble and takes only the keys it uses, so you can keep walking. A one-line pill
+ * pops out when an agent starts wanting you.
  */
 public final class AgentQuickCard {
     private static final int WIDTH = 200, PAD_X = 5, PAD_Y = 4, LINE = 10, BODY_LINES = 6, MARGIN = 6;
@@ -46,7 +47,7 @@ public final class AgentQuickCard {
     private final KeyMapping chatKey;
     private final Consumer<String> openChat;
     private final KeyMapping key = new KeyMapping("Quick card", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "Too Many Agents");
+        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_GRAVE_ACCENT, "Too Many Agents");
 
     // The quick key: a tap, or held while choosing with numbers or the scroll wheel.
     private boolean held, other;
@@ -87,6 +88,7 @@ public final class AgentQuickCard {
             ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_quick_card"), (graphics, tick) -> render(graphics)));
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::scroll);
+        NeoForge.EVENT_BUS.addListener(this::use);
     }
 
     /** Called before Minecraft handles a key; true keeps the key from the game. */
@@ -115,7 +117,7 @@ public final class AgentQuickCard {
         }
         if (action == GLFW.GLFW_RELEASE) return false;
         int slot = hotbarSlot(client, code, scanCode);
-        // Other keys, like walking, pass through while Alt is down; only a number makes it more than a tap.
+        // Other keys, like walking, pass through while the quick key is down; only a number makes it more than a tap.
         if (held) {
             if (slot < 0) return false;
             other = true;
@@ -134,6 +136,7 @@ public final class AgentQuickCard {
             client.tell(() -> openChat.accept(id));
             return true;
         }
+        if (code == GLFW.GLFW_KEY_R && finished(access.get().snapshot(open))) { markRead(); return true; }
         if (busy || result != null) return code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER || slot >= 0;
         var choices = choices(access.get().snapshot(open));
         if (client.options.keyChat.matches(code, scanCode)) { compose(false); return true; }
@@ -158,26 +161,38 @@ public final class AgentQuickCard {
 
     private void scroll(InputEvent.MouseScrollingEvent event) {
         var client = Minecraft.getInstance();
-        if (client.screen != null || client.level == null || !held && open == null) return;
+        // Without the quick key the wheel stays the hotbar's, even with a card open.
+        if (client.screen != null || client.level == null || !held) return;
         event.setCanceled(true);
         int direction = event.getScrollDeltaY() > 0 ? -1 : 1;
-        if (held) {
-            other = true;
-            String from = choosing != null ? choosing : open != null ? open : first();
-            choosing = from == null ? null : choosing == null && open == null ? from : step(from, direction);
-        } else show(step(open, direction));
+        other = true;
+        String from = choosing != null ? choosing : open != null ? open : first();
+        choosing = from == null ? null : choosing == null && open == null ? from : step(from, direction);
+    }
+
+    /** The quick key + right-click a block spawns an agent there instead of using the held item. */
+    private void use(InputEvent.InteractionKeyMappingTriggered event) {
+        var client = Minecraft.getInstance();
+        var current = access.get();
+        if (!held || !event.isUseItem() || client.screen != null || current == null) return;
+        event.setCanceled(true);
+        event.setSwingHand(false);
+        other = true;
+        choosing = null;
+        close();
+        SpawnScreen.open(current);
     }
 
     // --- navigation
 
-    /** Opens the agent that most needs you; the rest open with Alt and a number, or Alt and scroll. */
+    /** Opens the agent that most needs you; the rest open with the quick key and a number, or the quick key and scroll. */
     private void tap() {
         if (open != null) { close(); return; }
         var waiting = waiting();
         if (!waiting.isEmpty()) show(waiting.getFirst());
     }
 
-    /** Where Alt and scroll starts: the agent that most needs you, else the top of the strip. */
+    /** Where the quick key and scroll starts: the agent that most needs you, else the top of the strip. */
     private String first() {
         var waiting = waiting();
         if (!waiting.isEmpty()) return waiting.getFirst();
@@ -226,13 +241,21 @@ public final class AgentQuickCard {
         open = null;
     }
 
-    /** Leaving a finished agent's card means you've read its reply. */
+    /** Clears a finished agent from what wants you, then moves on to the next one, if any. */
+    private void markRead() {
+        String id = open;
+        access.get().markRead(id, 0);
+        var rest = waiting().stream().filter(other -> !other.equals(id)).toList();
+        if (rest.isEmpty()) close(); else show(rest.getFirst());
+    }
+
+    /** Finished with a reply you haven't read, rather than blocked on you. */
+    private static boolean finished(JsonObject agent) {
+        return AgentModels.text(agent, "activity").equals("wants_you") && !AgentOrder.blocked(agent);
+    }
+
+    /** A glance isn't reading: a finished reply stays unread until you answer it or open the full chat. */
     private void leave() {
-        var current = access.get();
-        if (open != null && current != null) {
-            var agent = current.snapshot(open);
-            if (AgentModels.text(agent, "activity").equals("wants_you") && !AgentOrder.blocked(agent)) current.markRead(open, 0);
-        }
         highlight = 0;
         failure = null;
         result = null;
@@ -445,7 +468,7 @@ public final class AgentQuickCard {
         // A free-text answer types into its own row; a message gets a row below the choices.
         boolean messageRow = composing && !pendingFreeText(choices);
         String status = busy ? "Sending…" : result != null ? result : failure;
-        var footer = font.split(Component.literal(footer(choices)), inner);
+        var footer = font.split(Component.literal(footer(choices, agent)), inner);
         int height = PAD_Y + LINE + 2 + body.size() * LINE + rows.stream().mapToInt(lines -> lines.size() * LINE + 1).sum()
             + (rows.isEmpty() ? 0 : 3) + (messageRow ? 16 : 0) + (status != null ? LINE + 2 : 0) + 4 + footer.size() * LINE + PAD_Y;
         int center = avatars.center(open);
@@ -511,12 +534,13 @@ public final class AgentQuickCard {
         };
     }
 
-    private String footer(List<Choice> choices) {
+    private String footer(List<Choice> choices, JsonObject agent) {
         var client = Minecraft.getInstance();
         if (client.screen instanceof QuickReplyScreen) return "Enter send - Esc back";
         String talk = client.options.keyChat.getTranslatedKeyMessage().getString();
         String chat = chatKey.getTranslatedKeyMessage().getString();
-        return talk + (choices.isEmpty() ? " reply" : " say something else") + " - " + chat + " chat - Tab next - Esc close";
+        return talk + (choices.isEmpty() ? " reply" : " say something else") + " - " + chat + " chat"
+            + (finished(agent) ? " - R mark read" : "") + " - Tab next - Esc close";
     }
 
     /** The mod's speech bubble: a text background, a white border without corners, and a stepped tail pointing left. */
@@ -558,6 +582,9 @@ public final class AgentQuickCard {
         }
         return result;
     }
+
+    /** While the quick key is held in game, the access a right-click would spawn with. */
+    static AgentUiAccess spawnAccess() { return instance != null && instance.held ? instance.access.get() : null; }
 
     public static JsonObject currentDiagnostics() { return instance == null ? new JsonObject() : instance.diagnostics(); }
 }
