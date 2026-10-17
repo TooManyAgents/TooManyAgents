@@ -132,6 +132,14 @@ def foundation(game):
     assert row(game.station('read', pos=duplicate), duplicate) == copy
     passed('duplicate carried names receive suffixes; invalid edits fail without changing the station')
 
+    blank = [230, -60, 224]
+    game.command('kill @e[type=minecraft:item,x=218,y=-61,z=218,dx=16,dy=8,dz=16]')
+    game.station('give', kind='station', slot=0)
+    assert row(game.station('place', pos=blank, slot=0), blank)['name']
+    drops = [item for item in game.station('break', pos=blank)['dropped'] if item['item'] == 'too_many_agents:station']
+    assert drops and all(item['components'] == {} for item in drops), drops
+    passed('a default station drops blank, without its generated name')
+
     game.station('occupy', pos=pos, agentId=str(uuid.uuid4()))
     for mode in ('survival', 'creative'):
         game.command('gamemode ' + mode + ' @s')

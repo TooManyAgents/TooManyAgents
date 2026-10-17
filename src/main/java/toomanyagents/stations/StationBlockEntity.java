@@ -79,8 +79,9 @@ public final class StationBlockEntity extends BlockEntity {
         if (settings != null) station = settings.withIdentity(station.id(), station.agentId());
     }
 
+    // An otherwise default station drops blank, so it stacks with fresh ones and gets a new name when placed.
     @Override protected void collectImplicitComponents(DataComponentMap.Builder components) {
-        components.set(Stations.STATION_DATA.get(), station.settings());
+        if (!station.settings().withName("").equals(Station.BLANK)) components.set(Stations.STATION_DATA.get(), station.settings());
     }
 
     @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); }
