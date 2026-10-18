@@ -63,14 +63,7 @@ public final class InventoryAgentSidebar extends Screen {
     private int scroll, contentHeight;
     private long projectsReadMs, hoverStartedNs;
     private String hoveredAgent = "";
-    private Button providerButton, usageButton;
-    private final List<Button> providerChoices = new ArrayList<>();
-    private boolean providerMenu;
-    private JsonObject catalog = new JsonObject();
-    private JsonObject backendConfig = new JsonObject();
-    private boolean catalogRequested, catalogLoaded, providerLoading, providerSaving;
-    private long providerRequest;
-    private String providerError = "";
+    private Button usageButton;
     private ProviderUsagePopup usagePopup;
 
     /** editProject receives a project id, or "" to create one. */
@@ -107,42 +100,6 @@ public final class InventoryAgentSidebar extends Screen {
         if (usagePopup == null) usagePopup = new ProviderUsagePopup(access);
         rebuild();
         refresh();
-        loadProviders(false);
-    }
-
-    private void loadProviders(boolean refresh) {
-        if (providerLoading || providerSaving || catalogRequested && !refresh) return;
-        catalogRequested = true;
-        providerLoading = true;
-        providerError = "";
-        long request = ++providerRequest;
-        var requestWorld = minecraft.level;
-        updateProviderButton();
-        // This sidebar is embedded, so Screen.screenExecutor would discard the result.
-        var providers = catalogLoaded ? java.util.concurrent.CompletableFuture.completedFuture(catalog) : access.catalog();
-        providers.thenCombine(access.backendConfig(), (providerCatalog, config) -> {
-            var result = new JsonObject();
-            result.add("catalog", providerCatalog);
-            result.add("config", config);
-            return result;
-        }).whenComplete((result, failure) -> minecraft.execute(() -> {
-            if (request != providerRequest) return;
-            providerLoading = false;
-            if (minecraft.level != requestWorld || minecraft.screen != parent) { catalogRequested = false; return; }
-            if (failure != null) {
-                catalogRequested = false;
-                catalogLoaded = false;
-                setProviderMenu(false);
-                reportProviderError("Could not load BB provider defaults: " + AgentModels.error(failure) + ". Click to retry.");
-                return;
-            }
-            boolean wasOpen = providerMenu;
-            catalog = result.getAsJsonObject("catalog");
-            catalogLoaded = true;
-            backendConfig = result.getAsJsonObject("config");
-            rebuild();
-            setProviderMenu(wasOpen);
-        }));
     }
 
     private int listBottom() { return height - 47; }
@@ -152,8 +109,6 @@ public final class InventoryAgentSidebar extends Screen {
     private void rebuild() {
         clearWidgets();
         rows.clear();
-        providerChoices.clear();
-        providerMenu = false;
         var toggle = addRenderableWidget(new Button(7, 7, 18, 18,
             Component.literal(sidebarCollapsed() ? "Expand sidebar" : "Collapse sidebar"), button ->
                 TooManyAgentsClientSettings.get().setSidebarCollapsed(!sidebarCollapsed()), message -> message.get()) {
@@ -171,54 +126,14 @@ public final class InventoryAgentSidebar extends Screen {
         });
         toggle.setTooltip(net.minecraft.client.gui.components.Tooltip.create(toggle.getMessage()));
         if (sidebarCollapsed()) return;
-        providerButton = addRenderableWidget(new Button(32, 7, 24, 20, Component.literal(providerName(defaultProvider())),
-            button -> {
-                boolean open = !providerMenu;
-                setProviderMenu(open);
-                if (open) loadProviders(true);
-                usagePopup.close();
-            }, message -> message.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                g.blitSprite(ResourceLocation.withDefaultNamespace(isHoveredOrFocused() ? "widget/button_highlighted" : "widget/button"), getX(), getY(), getWidth(), getHeight());
-                String provider = defaultProvider();
-                if (provider.isBlank()) g.drawString(font, "BB", getX() + (getWidth() - font.width("BB")) / 2, getY() + 6, 0xFFFFFFFF, false);
-                else ProviderIcon.render(g, provider, getX() + (getWidth() - ProviderIcon.SIZE) / 2, getY() + 6);
-            }
-        });
-        updateProviderButton();
         needsWorldDecision=WorldLocationScreen.needed(access);
         if(needsWorldDecision)addRenderableWidget(Button.builder(Component.literal("Resolve world location"),button->resolveWorld.run())
-            .bounds(62,7,width-69,20).build());
+            .bounds(32,7,width-39,20).build());
         else {
         addRenderableWidget(Button.builder(Component.literal("+ Project"), button ->
-            editProject.accept("")).bounds(62, 7, (width - 79) / 2, 20).build());
+            editProject.accept("")).bounds(32, 7, (width - 45) / 2, 20).build());
         addRenderableWidget(Button.builder(Component.literal("+ Thread"), button -> startAgent(""))
-            .bounds(68 + (width - 79) / 2, 7, (width - 79) / 2, 20).build());
-        }
-        int longest=0;
-        for(var item:AgentModels.array(catalog,"providers"))longest=Math.max(longest,font.width(AgentModels.text(item.getAsJsonObject(),"displayName")));
-        int choiceWidth = Math.min(width - 43, longest + font.width("✓ ") + ProviderIcon.SIZE + 24);
-        var providerIds = new ArrayList<String>();
-        for (var item : AgentModels.array(catalog,"providers")) {
-            var info=item.getAsJsonObject();
-            if(!info.has("available")||!info.get("available").getAsBoolean())continue;
-            providerIds.add(AgentModels.text(info,"id"));
-        }
-        for (String provider : providerIds) {
-            var choice = new Button(36, 33 + providerChoices.size() * 24, choiceWidth - 8, 22,
-                Component.literal(providerName(provider)), button -> saveDefaultProvider(provider), message -> message.get()) {
-                @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                    if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF454545);
-                    int x = getX() + 6, y = getY() + 6;
-                    if (provider.equals(defaultProvider())) g.drawString(font, "✓", x, y, 0xFFFFFFFF);
-                    x += font.width("✓ ");
-                    x += ProviderIcon.render(g, provider, x, y) + 4;
-                    g.drawString(font, getMessage(), x, y, 0xFFFFFFFF);
-                }
-            };
-            choice.visible = false;
-            choice.active = !providerLoading && !providerSaving;
-            providerChoices.add(addWidget(choice));
+            .bounds(38 + (width - 45) / 2, 7, (width - 45) / 2, 20).build());
         }
         for (Entry entry : entries) {
             var row = addRenderableWidget(new SidebarButton(entry, width));
@@ -231,10 +146,7 @@ public final class InventoryAgentSidebar extends Screen {
         int footerY = height - 33;
         int footerWidth = (width - 80) / 2;
         addRenderableWidget(footer(10, footerY, footerWidth, "Settings…", openSettings));
-        usageButton = addRenderableWidget(footer(16 + footerWidth, footerY, footerWidth, "Usage", () -> {
-            setProviderMenu(false);
-            usagePopup.toggle();
-        }));
+        usageButton = addRenderableWidget(footer(16 + footerWidth, footerY, footerWidth, "Usage", usagePopup::toggle));
         var sort = addRenderableWidget(new Button(width - 58, footerY, 22, 22, Component.literal("Sort"), button -> {
             var settings = TooManyAgentsClientSettings.get();
             settings.setSortByStatus(!settings.sortByStatus());
@@ -259,61 +171,7 @@ public final class InventoryAgentSidebar extends Screen {
         layout();
     }
 
-    static String defaultProvider(JsonObject config) {
-        return text(AgentModels.object(config, "generalSettings"), "defaultProviderId");
-    }
-
-    private String defaultProvider() { return defaultProvider(backendConfig); }
-
-    void reportProviderError(String message) {
-        providerError = message;
-        updateProviderButton();
-    }
-
-    private void updateProviderButton() {
-        if (providerButton == null) return;
-        providerButton.setMessage(Component.literal(providerName(defaultProvider())));
-        String tooltip = !providerError.isBlank() ? providerError : providerSaving ? "Saving BB default provider…"
-            : providerLoading ? "Loading BB provider defaults…" : "BB default provider for new chats";
-        providerButton.setTooltip(Tooltip.create(Component.literal(tooltip)));
-        for (var choice : providerChoices) choice.active = !providerLoading && !providerSaving;
-    }
-
-    private void saveDefaultProvider(String provider) {
-        if (providerLoading || providerSaving) return;
-        providerSaving = true;
-        providerError = "";
-        long request = ++providerRequest;
-        var requestWorld = minecraft.level;
-        setProviderMenu(false);
-        updateProviderButton();
-        access.setDefaultProvider(provider).whenComplete((config, failure) -> minecraft.execute(() -> {
-            if (request != providerRequest) return;
-            providerSaving = false;
-            if (minecraft.level != requestWorld || minecraft.screen != parent) { catalogRequested = false; return; }
-            if (failure != null) {
-                reportProviderError("Could not save BB default provider: " + AgentModels.error(failure) + ". Click to retry.");
-                return;
-            }
-            backendConfig = config;
-            updateProviderButton();
-        }));
-    }
-    private String providerName(String provider) {
-        if (provider.isBlank()) return "Choose default provider";
-        for(var item:AgentModels.array(catalog,"providers")) {
-            var info=item.getAsJsonObject();
-            if(AgentModels.text(info,"id").equals(provider))return AgentModels.text(info,"displayName");
-        }
-        return provider;
-    }
-    public boolean pickerOpen() { return providerMenu || usagePopup != null && usagePopup.visible(); }
-    private void setProviderMenu(boolean open) {
-        boolean restoreFocus = providerMenu && !open && getFocused() != null;
-        providerMenu = open;
-        for (var choice : providerChoices) choice.visible = open;
-        if (restoreFocus) setFocused(providerButton);
-    }
+    public boolean pickerOpen() { return usagePopup != null && usagePopup.visible(); }
 
     private void startAgent(String projectId) {
         newAgent.accept(projectId);
@@ -343,7 +201,6 @@ public final class InventoryAgentSidebar extends Screen {
     private void refresh() {
         if (sidebarCollapsed()) return;
         if(needsWorldDecision!=WorldLocationScreen.needed(access))rebuild();
-        for (var choice : providerChoices) choice.visible = providerMenu;
         long now = System.currentTimeMillis();
         if (now - projectsReadMs >= 1_000) {
             projectsReadMs = now;
@@ -430,7 +287,6 @@ public final class InventoryAgentSidebar extends Screen {
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (sidebarCollapsed()) return false;
         if (usagePopup.scroll(x, y, vertical)) return true;
-        if (providerMenu) return true;
         if (y >= LIST_TOP && y < listBottom() && vertical != 0) {
             hoveredAgent = "";
             scroll -= (int)Math.round(ROW_HEIGHT * vertical);
@@ -509,41 +365,26 @@ public final class InventoryAgentSidebar extends Screen {
             hoveredAgent = hoverKey;
             hoverStartedNs = now;
         }
-        if (!providerMenu && !usagePopup.visible() && !hoverText.isBlank() && now - hoverStartedNs >= 500_000_000L) {
+        if (!usagePopup.visible() && !hoverText.isBlank() && now - hoverStartedNs >= 500_000_000L) {
             g.renderTooltip(font, font.split(Component.literal(hoverText), Math.min(220, width - 16)),
                 (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                     Math.max(6, Math.min(x + 10, width - tooltipWidth - 6)),
                     Math.max(6, Math.min(y + 10, height - tooltipHeight - 6))), mouseX, mouseY);
         }
-        if (providerMenu && !providerChoices.isEmpty()) {
-            int menuWidth = providerChoices.getFirst().getWidth() + 8;
-            int menuHeight = providerChoices.size() * 24 + 8;
-            g.pose().pushPose();
-            g.pose().translate(0, 0, 300);
-            g.fill(32, 29, 32 + menuWidth, 29 + menuHeight, 0xFF202020);
-            g.renderOutline(32, 29, menuWidth, menuHeight, 0xFF777777);
-            for (var choice : providerChoices) choice.render(g, mouseX, mouseY, partialTick);
-            g.pose().popPose();
-        } else if (!usagePopup.visible()) widgetTooltip(g, tooltip, mouseX, mouseY);
-        usagePopup.render(g, font, width, height, mouseX, mouseY, !providerMenu && usageButton.isMouseOver(mouseX, mouseY));
+        if (!usagePopup.visible()) widgetTooltip(g, tooltip, mouseX, mouseY);
+        usagePopup.render(g, font, width, height, mouseX, mouseY, usageButton.isMouseOver(mouseX, mouseY));
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (sidebarCollapsed()) return super.mouseClicked(x, y, button);
-        if (providerMenu) {
-            for (var choice : providerChoices) if (choice.mouseClicked(x, y, button)) return true;
-            if (!providerChoices.isEmpty() && x >= 32 && x < 40 + providerChoices.getFirst().getWidth()
-                    && y >= 29 && y < 37 + providerChoices.size() * 24) return true;
-            if (!providerButton.isMouseOver(x, y)) setProviderMenu(false);
-        }
         if (usagePopup.contains(x, y)) return true;
         if (!usageButton.isMouseOver(x, y)) usagePopup.close();
         return super.mouseClicked(x, y, button);
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && (providerMenu || usagePopup.visible())) {
-            setProviderMenu(false); usagePopup.close(); return true;
+        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && usagePopup.visible()) {
+            usagePopup.close(); return true;
         }
         return super.keyPressed(key, scanCode, modifiers);
     }

@@ -93,15 +93,6 @@ export function registerGameApi(
         });
       case "system.config":
         return bb.sdk.system.config();
-      case "system.defaultProvider.set": {
-        if (data.providerId !== null) string(data.providerId, "providerId");
-        const config = await bb.sdk.system.config();
-        await bb.sdk.system.updateGeneralSettings({
-          ...config.generalSettings,
-          defaultProviderId: data.providerId as string | null,
-        });
-        return bb.sdk.system.config();
-      }
       case "project.executionOptions": {
         const world = await projects.metadata(live());
         const id =

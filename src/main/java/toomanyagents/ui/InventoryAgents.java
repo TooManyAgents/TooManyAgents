@@ -372,11 +372,13 @@ public final class InventoryAgents {
             if (request != newAgentRequest || client.level != requestWorld || client.screen != requestScreen
                     || world != requestWorld || parent != requestScreen || access.get() != requestAccess) return;
             if (failure != null) {
-                sidebar.reportProviderError("Could not load BB defaults for a new chat: " + AgentModels.error(failure));
+                net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client.getToasts(),
+                    net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+                    net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(AgentModels.error(failure)));
                 return;
             }
             String provider = AgentModels.text(AgentModels.object(config, "draftDefaults"), "providerId");
-            if (provider.isBlank()) provider = InventoryAgentSidebar.defaultProvider(config);
+            if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId");
             openDraft(draftProject, provider, requestAccess);
         }));
     }

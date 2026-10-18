@@ -65,6 +65,23 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         };
         place(distance, row("Render distance"))
             .setTooltip(Tooltip.create(Component.literal("How far world agents can see and keep active while working. Higher values use more resources.")));
+        section("New agents");
+        note("World agents");
+        int y = columns(3, "Behavior", "Game mode");
+        dropdown(column(3, 0), columnWidth(3), y, settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
+            v -> { settings.setWorldBehavior(v); rebuildForm(); }, true);
+        dropdown(column(3, 1), columnWidth(3), y, settings.worldMode(),
+            java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values()).map(m -> new Choice(m.id, m.label)).toList(),
+            v -> { settings.setWorldMode(v); rebuildForm(); }, true);
+        next(y);
+        note("Project agents (station agents follow their station)");
+        behaviorRow(settings.behaviors(), (state, behavior) -> {
+            var all = settings.behaviors();
+            // Standing is no behavior.
+            if (AgentModels.text(behavior, "type").equals("stand")) all.remove(state); else all.add(state, behavior);
+            settings.setBehaviors(all);
+            rebuildForm();
+        }, true);
         section("More");
         action("Providers", "Agent providers…", () -> minecraft.setScreen(new ProviderSettingsScreen(back(), access)), true);
         action("Key binds", "Minecraft key binds…", () -> minecraft.setScreen(new KeyBindsScreen(back(), minecraft.options)), true);

@@ -342,10 +342,11 @@ public final class AgentChatScreen extends Screen {
             nameSuggested = true;
             this.creationSettings.addProperty("name", suggestedName);
         }
-        for (String[] defaultValue : new String[][]{{"body", toomanyagents.StarterAgents.body()}, {"mode", "survival"}, {"projectId", ""}}) {
+        for (String[] defaultValue : new String[][]{{"body", toomanyagents.StarterAgents.body()}, {"projectId", ""}}) {
             if (AgentModels.text(this.creationSettings, defaultValue[0]).isBlank()) this.creationSettings.addProperty(defaultValue[0], defaultValue[1]);
         }
         if (!this.creationSettings.has("worktree")) this.creationSettings.addProperty("worktree", false);
+        if (!this.creationSettings.has("stationId")) toomanyagents.TooManyAgentsClientSettings.get().addSpawnDefaults(this.creationSettings);
         state = this.creationSettings;
         models.model = AgentModels.text(draft() ? state : AgentSettingsScreen.settings(state), "model");
         models.effort = AgentModels.text(draft() ? state : AgentSettingsScreen.settings(state), "reasoningLevel");

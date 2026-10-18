@@ -20,6 +20,8 @@ public final class TooManyAgentsClientSettings {
     private boolean agentFaces = true;
     private boolean sortByStatus;
     private String spawnProject = "";
+    private JsonObject behaviors = new JsonObject();
+    private String worldBehavior = "stand", worldMode = "survival";
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
@@ -37,6 +39,9 @@ public final class TooManyAgentsClientSettings {
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.has("spawnProject")) spawnProject = json.get("spawnProject").getAsString();
+            if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
+            if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
+            if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
             if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
@@ -58,6 +63,20 @@ public final class TooManyAgentsClientSettings {
     /** The project of the last agent spawned with the quick key + right-click, where the next one starts. */
     public String spawnProject() { return spawnProject; }
     public void setSpawnProject(String projectId) { spawnProject = projectId; save(); }
+    /** What new agents do in each state, per state; a missing state means standing still. */
+    public JsonObject behaviors() { return behaviors.deepCopy(); }
+    public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
+    /** What new world agents do, and their game mode. */
+    public String worldBehavior() { return worldBehavior; }
+    public void setWorldBehavior(String value) { worldBehavior = value; save(); }
+    public String worldMode() { return worldMode; }
+    public void setWorldMode(String value) { worldMode = value; save(); }
+    /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */
+    public void addSpawnDefaults(JsonObject request) {
+        if (!request.has("behaviors") && !behaviors.isEmpty()) request.add("behaviors", behaviors.deepCopy());
+        if (!request.has("behavior")) request.addProperty("behavior", worldBehavior);
+        if (!request.has("mode")) request.addProperty("mode", worldMode);
+    }
     public String error() { return error; }
     public void setNotificationSound(boolean enabled) { notificationSound = enabled; save(); }
 
@@ -70,6 +89,9 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("agentFaces", agentFaces);
         result.addProperty("sortByStatus", sortByStatus);
         result.addProperty("spawnProject", spawnProject);
+        result.add("behaviors", behaviors.deepCopy());
+        result.addProperty("worldBehavior", worldBehavior);
+        result.addProperty("worldMode", worldMode);
         result.addProperty("error", error);
         return result;
     }
@@ -85,6 +107,9 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("agentFaces", agentFaces);
             json.addProperty("sortByStatus", sortByStatus);
             json.addProperty("spawnProject", spawnProject);
+            json.add("behaviors", behaviors);
+            json.addProperty("worldBehavior", worldBehavior);
+            json.addProperty("worldMode", worldMode);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n");
             try {

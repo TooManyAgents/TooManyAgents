@@ -316,6 +316,7 @@ public final class SpawnScreen extends Screen {
         if (!permissionMode.isBlank()) request.addProperty("permissionMode", permissionMode);
         if (shown(Setting.WORKTREE)) request.addProperty("worktree", worktree);
         request.addProperty("initialTask", message);
+        TooManyAgentsClientSettings.get().addSpawnDefaults(request);
         sending = true;
         typing = false;
         input.setFocused(false);

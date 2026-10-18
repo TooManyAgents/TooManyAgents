@@ -12,7 +12,6 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> usage();
     CompletableFuture<JsonObject> backendStatus();
     CompletableFuture<JsonObject> backendConfig();
-    CompletableFuture<JsonObject> setDefaultProvider(String providerId);
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId, boolean station);
     JsonObject projects();
