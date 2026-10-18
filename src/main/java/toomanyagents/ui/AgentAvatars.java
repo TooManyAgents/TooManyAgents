@@ -40,7 +40,9 @@ public final class AgentAvatars {
     private boolean outline, numbered;
     // Last frame's layout, for the quick card to anchor to.
     private final Map<String, Integer> centers = new HashMap<>();
-    private List<String> visibleIds = List.of();
+    private List<String> numberedIds = List.of();
+    // While the quick card is on a folded agent, the strip scrolls; this is the first face shown.
+    private int scroll;
 
     private record Face(String id, String group, String body, String activity, int color) {}
 
@@ -80,30 +82,43 @@ public final class AgentAvatars {
     /** Every agent in strip order, including those folded into "+N". */
     List<String> order() { return faces.stream().map(Face::id).toList(); }
 
-    /** The faces drawn last frame, top to bottom. */
-    List<String> visible() { return visibleIds; }
+    /** The faces the unscrolled strip shows, top to bottom; numbers 1-9 belong to these even while scrolled. */
+    List<String> numbered() { return numberedIds; }
 
     /** The vertical middle of an agent's face last frame, or -1 if it wasn't drawn. */
     int center(String id) { return centers.getOrDefault(id, -1); }
 
-    /** Where a bubble beside the faces starts, leaving room for the numbers and the bubble's tail. */
-    static int right() { return EDGE + CELL + 18; }
+    /** Where a bubble beside the faces starts, leaving room for the bubble's tail. */
+    static int right() { return EDGE + CELL + 8; }
 
     static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof QuickReplyScreen; }
 
     private void render(GuiGraphics graphics) {
         var client = Minecraft.getInstance();
         centers.clear();
-        visibleIds = List.of();
+        numberedIds = List.of();
         boolean quick = focus != null || numbered;
         if (faces.isEmpty() || client.options.hideGui || client.player == null || !visibleOver(client.screen)
             || !quick && !TooManyAgentsClientSettings.get().agentFaces()) return;
         int available = graphics.guiHeight() - TOP - BOTTOM;
         var visible = choose(available);
-        shown = new HashSet<>(visible.stream().map(Face::id).toList());
-        visibleIds = visible.stream().map(Face::id).toList();
-        int hidden = faces.size() - visible.size(), y = TOP;
+        numberedIds = visible.stream().map(Face::id).toList();
+        int above = 0, below = faces.size() - visible.size(), y = TOP;
+        int focusAt = order().indexOf(focus);
+        if (focusAt >= 0 && visible.stream().noneMatch(face -> face.id.equals(focus))) {
+            // The card is on a folded agent: show a run of the strip around it, with what's above and below folded.
+            int start = Math.clamp(scroll, 0, focusAt), end;
+            while ((end = fit(start, available)) <= focusAt) start++;
+            scroll = start;
+            visible = faces.subList(start, end);
+            above = start;
+            below = faces.size() - end;
+        } else {
+            scroll = 0;
+            shown = new HashSet<>(visible.stream().map(Face::id).toList());
+        }
         if (visible.isEmpty() && available < CELL) return;
+        if (above > 0) { more(graphics, y, above); y += CELL + GAP; }
         long now = System.currentTimeMillis();
         String group = null;
         for (int i = 0; i < visible.size(); i++) {
@@ -118,14 +133,26 @@ public final class AgentAvatars {
                 graphics.fill(EDGE - 2, y - 1, EDGE - 1, y + CELL + 1, 0xFFFFFFFF);
                 graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
             }
-            if (numbered && i < 9) graphics.drawString(client.font, String.valueOf(i + 1), EDGE + CELL + 4, y + 5, 0xFFFFFFFF, true);
+            int number = numberedIds.indexOf(face.id) + 1;
+            if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
             y += CELL + GAP;
         }
-        if (hidden > 0) {
-            outline(graphics, EDGE, y, 0x66FFFFFF);
-            String more = "+" + hidden;
-            graphics.drawString(client.font, more, EDGE + (CELL - client.font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
-        }
+        if (below > 0) more(graphics, y, below);
+    }
+
+    /** A "+N" cell standing in for folded faces. */
+    private static void more(GuiGraphics graphics, int y, int count) {
+        var font = Minecraft.getInstance().font;
+        outline(graphics, EDGE, y, 0x66FFFFFF);
+        String more = "+" + count;
+        graphics.drawString(font, more, EDGE + (CELL - font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
+    }
+
+    /** The end of the longest run of faces from start that fits, with a "+N" cell for each folded side. */
+    private int fit(int start, int available) {
+        int end = start + 1;
+        while (end < faces.size() && length(faces.subList(start, end + 1), (start > 0 ? 1 : 0) + (end + 1 < faces.size() ? 1 : 0)) <= available) end++;
+        return end;
     }
 
     /** As many faces as fit: those that want you, then working, then idle; within each, the ones already shown. */
@@ -133,20 +160,19 @@ public final class AgentAvatars {
         var index = new HashMap<String, Integer>();
         for (int i = 0; i < faces.size(); i++) index.put(faces.get(i).id, i);
         var ranked = new ArrayList<>(faces);
-        // The quick card's agent always shows, so the card has a face to point at.
-        ranked.sort(Comparator.comparingInt((Face face) -> face.id.equals(focus) ? -1 : switch (face.activity) { case "wants_you" -> 0; case "working" -> 1; default -> 2; })
+        ranked.sort(Comparator.comparingInt((Face face) -> switch (face.activity) { case "wants_you" -> 0; case "working" -> 1; default -> 2; })
             .thenComparing(face -> !shown.contains(face.id))
             .thenComparingInt(face -> index.get(face.id)));
         for (int count = ranked.size(); count > 0; count--) {
             var picked = new ArrayList<>(ranked.subList(0, count));
             picked.sort(Comparator.comparingInt(face -> index.get(face.id)));
-            if (length(picked, count < ranked.size()) <= available) return picked;
+            if (length(picked, count < ranked.size() ? 1 : 0) <= available) return picked;
         }
         return List.of();
     }
 
-    private static int length(List<Face> faces, boolean overflow) {
-        int cells = faces.size() + (overflow ? 1 : 0);
+    private static int length(List<Face> faces, int folds) {
+        int cells = faces.size() + folds;
         if (cells == 0) return 0;
         int groups = 0;
         String group = null;

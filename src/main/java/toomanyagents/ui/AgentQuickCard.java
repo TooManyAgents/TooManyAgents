@@ -38,7 +38,7 @@ import org.lwjgl.glfw.GLFW;
 public final class AgentQuickCard {
     private static final int WIDTH = 200, PAD_X = 5, PAD_Y = 4, LINE = 10, BODY_LINES = 6, MARGIN = 6;
     private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFFB0B0B0, HIGHLIGHT = 0x30FFFFFF;
-    private static final long TAP_MS = 300, RESULT_MS = 700, PILL_MS = 4000;
+    private static final long TAP_MS = 300, RESULT_MS = 700, PILL_MS = 4000, ARCHIVE_MS = 3000;
     private static final String TYPE = "Type something.", SUBMIT = "Submit";
     private static AgentQuickCard instance;
 
@@ -51,6 +51,9 @@ public final class AgentQuickCard {
 
     // The quick key: a tap, or held while choosing with numbers or the scroll wheel.
     private boolean held, other;
+    // Archiving takes X twice: the first press arms it for this agent, until another key or a few seconds pass.
+    private String archiving;
+    private long archivingAt;
     private long pressedAt;
     private String choosing;
 
@@ -121,11 +124,17 @@ public final class AgentQuickCard {
         if (held) {
             if (slot < 0) return false;
             other = true;
-            var faces = avatars.visible();
+            var faces = avatars.numbered();
             if (action == GLFW.GLFW_PRESS && slot < faces.size()) { choosing = null; show(faces.get(slot)); }
             return true;
         }
         if (open == null) return false;
+        if (armed()) {
+            archiving = null;
+            if (code == GLFW.GLFW_KEY_X) archive();
+            return true;
+        }
+        if (code == GLFW.GLFW_KEY_X && archivable(access.get().snapshot(open))) { archiving = open; archivingAt = now; return true; }
         if (code == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
         if (code == GLFW.GLFW_KEY_LEFT || code == GLFW.GLFW_KEY_RIGHT) { show(step(open, code == GLFW.GLFW_KEY_RIGHT ? 1 : -1)); return true; }
         if (code == GLFW.GLFW_KEY_TAB) { nextWaiting((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1); return true; }
@@ -226,7 +235,8 @@ public final class AgentQuickCard {
         var order = avatars.order();
         if (order.isEmpty()) return from;
         int at = order.indexOf(from);
-        return order.get(Math.floorMod((at < 0 ? 0 : at) + direction, order.size()));
+        // Stops at either end rather than wrapping around.
+        return order.get(Math.clamp((at < 0 ? 0 : at) + direction, 0, order.size() - 1));
     }
 
     private void show(String id) {
@@ -247,6 +257,27 @@ public final class AgentQuickCard {
         access.get().markRead(id, 0);
         var rest = waiting().stream().filter(other -> !other.equals(id)).toList();
         if (rest.isEmpty()) close(); else show(rest.getFirst());
+    }
+
+    private boolean armed() { return open != null && open.equals(archiving) && System.currentTimeMillis() - archivingAt < ARCHIVE_MS; }
+
+    /** Like the chat's Archive button: an agent with a thread that isn't mid-turn. */
+    private static boolean archivable(JsonObject agent) {
+        return !AgentModels.text(agent, "threadId").isBlank() && !AgentModels.text(agent, "activity").equals("working");
+    }
+
+    /** Archives the agent and its BB thread, then moves on as marking read does. Restore lives in Mod settings. */
+    private void archive() {
+        String id = open;
+        busy = true;
+        failure = null;
+        access.get().archiveConversation(id, true).whenComplete((unused, error) -> Minecraft.getInstance().execute(() -> {
+            if (!id.equals(open)) return;
+            busy = false;
+            if (error != null) { failure = "Could not archive: " + AgentModels.error(error); return; }
+            var rest = waiting().stream().filter(other -> !other.equals(id)).toList();
+            if (rest.isEmpty()) close(); else show(rest.getFirst());
+        }));
     }
 
     /** Finished with a reply you haven't read, rather than blocked on you. */
@@ -537,10 +568,11 @@ public final class AgentQuickCard {
     private String footer(List<Choice> choices, JsonObject agent) {
         var client = Minecraft.getInstance();
         if (client.screen instanceof QuickReplyScreen) return "Enter send - Esc back";
+        if (armed()) return "X again to archive " + AgentModels.text(agent, "name") + " - any other key cancels";
         String talk = client.options.keyChat.getTranslatedKeyMessage().getString();
         String chat = chatKey.getTranslatedKeyMessage().getString();
         return talk + (choices.isEmpty() ? " reply" : " say something else") + " - " + chat + " chat"
-            + (finished(agent) ? " - R mark read" : "") + " - Tab next - Esc close";
+            + (finished(agent) ? " - R mark read" : "") + (archivable(agent) ? " - X archive" : "") + " - Tab next - Esc close";
     }
 
     /** The mod's speech bubble: a text background, a white border without corners, and a stepped tail pointing left. */

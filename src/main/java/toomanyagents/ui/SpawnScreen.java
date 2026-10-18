@@ -300,8 +300,11 @@ public final class SpawnScreen extends Screen {
         choose(setting, options.get(Math.floorMod(at + direction, options.size())).value());
     }
 
+    /** An agent starts with its first message, which is what makes its BB thread; without one, Enter starts typing. */
     private void spawn() {
         if (sending || loading || !models.available() || providerId.isBlank()) return;
+        String message = input.getValue().strip();
+        if (message.isEmpty()) { open = null; startTyping(); return; }
         var request = new JsonObject();
         request.addProperty("name", name);
         request.addProperty("body", body);
@@ -312,8 +315,7 @@ public final class SpawnScreen extends Screen {
         request.addProperty("serviceTier", models.serviceTier);
         if (!permissionMode.isBlank()) request.addProperty("permissionMode", permissionMode);
         if (shown(Setting.WORKTREE)) request.addProperty("worktree", worktree);
-        String message = input.getValue().strip();
-        if (!message.isEmpty()) request.addProperty("initialTask", message);
+        request.addProperty("initialTask", message);
         sending = true;
         typing = false;
         input.setFocused(false);
@@ -443,20 +445,20 @@ public final class SpawnScreen extends Screen {
         if (faceHover || open == Setting.BODY) graphics.fill(x0 + 2, barY0 + 2, x0 + 18, barY0 + 18, HOVER);
         PORTRAITS.render(graphics, body, x0 + 3, barY0 + 3, 14);
         hits.add(new Hit(x0 + 2, barY0 + 2, x0 + 18, barY0 + 18, () -> press(Setting.BODY), Setting.BODY));
-        if (!typing) badge(graphics, Setting.BODY.letter, x0 + 13, barY0 - 4);
+        if (!typing) KeyBadge.draw(graphics, Setting.BODY.letter, x0 + 13, barY0 - 4);
         String send = sending ? "spawning..." : "spawn";
         int sendWidth = sendWidth(send), textX = x0 + 23;
         input.setY(barY0 + 2);
         if (input.getValue().isEmpty()) {
             int x = textX;
-            if (!typing) { x += badge(graphics, chatKey(), x, barY0 + 5) + 4; }
+            if (!typing) { x += KeyBadge.draw(graphics, chatKey(), x, barY0 + 5) + 4; }
             graphics.drawString(font, "What should " + name + " do?", x, barY0 + 6, DIM, false);
         }
         if (typing || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
         hits.add(new Hit(textX - 2, barY0, x1 - sendWidth - 8, barY1, () -> { open = null; typing = true; input.setFocused(true); }, null));
         int sendX = x1 - 6 - sendWidth;
-        badge(graphics, "Enter", sendX, barY1 - 15);
-        graphics.drawString(font, send, sendX + badgeWidth("Enter") + 3, barY1 - 14, MUTED, false);
+        KeyBadge.draw(graphics, "Enter", sendX, barY1 - 15);
+        graphics.drawString(font, send, sendX + KeyBadge.width("Enter") + 3, barY1 - 14, input.getValue().isBlank() ? DIM : MUTED, false);
         hits.add(new Hit(sendX - 2, barY0, x1, barY1, this::spawn, null));
 
         // Settings, under the composer: where it works on the left, how it thinks on the right.
@@ -475,11 +477,11 @@ public final class SpawnScreen extends Screen {
         if (open != null) list(graphics, open, barY0, mouseX, mouseY);
     }
 
-    private int sendWidth(String send) { return badgeWidth("Enter") + 3 + font.width(send); }
+    private int sendWidth(String send) { return KeyBadge.width("Enter") + 3 + font.width(send); }
 
     private int chipWidth(Setting setting) {
         int label = providerIcon(setting) ? ProviderIcon.SIZE : font.width(chipLabel(setting));
-        return (typing ? 0 : badgeWidth(setting.letter) + 4) + (setting == Setting.PROJECT ? 9 : setting.toggle() ? 7 : 0) + label;
+        return (typing ? 0 : KeyBadge.width(setting.letter) + 4) + (setting == Setting.PROJECT ? 9 : setting.toggle() ? 7 : 0) + label;
     }
 
     /** The harness chip is just its mark when it has one; the list spells it out. */
@@ -507,7 +509,7 @@ public final class SpawnScreen extends Screen {
         if (open == setting || within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + ROW)) graphics.fill(x - 3, y - 2, x1 + 3, y + ROW, 0x70000000);
         hits.add(new Hit(x - 3, y - 2, x1 + 3, y + ROW, () -> press(setting), setting));
         int at = x;
-        if (!typing) at += badge(graphics, setting.letter, at, y) + 4;
+        if (!typing) at += KeyBadge.draw(graphics, setting.letter, at, y) + 4;
         int color = WHITE;
         if (setting == Setting.PROJECT) {
             graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | ProjectColor.rgb(ProjectColor.of(project())));
@@ -537,7 +539,7 @@ public final class SpawnScreen extends Screen {
         int labelWidth = font.width("No matches");
         for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()));
         boolean icons = setting == Setting.BODY || setting == Setting.PROJECT || setting == Setting.PROVIDER;
-        int width = 10 + badgeWidth("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8;
+        int width = 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8;
         int height = rows * ROW + 6 + (header ? ROW : 0);
         int x0, y0;
         if (setting == Setting.PROJECT) { x0 = (this.width - width) / 2; y0 = 24; }
@@ -559,7 +561,7 @@ public final class SpawnScreen extends Screen {
             else graphics.drawString(font, filter + "_", at, y + 2, WHITE, false);
             y += ROW;
         }
-        if (options.isEmpty()) graphics.drawString(font, "No matches", x0 + 6 + badgeWidth("9") + 5, y + 2, DIM, false);
+        if (options.isEmpty()) graphics.drawString(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
         for (int i = 0; i < rows; i++) {
             int index = scroll + i;
             if (index >= options.size()) break;
@@ -570,8 +572,8 @@ public final class SpawnScreen extends Screen {
             if (index == highlight) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HOVER);
             hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> pick(index), null));
             int at = x0 + 6;
-            if (i < 9) badge(graphics, String.valueOf(i + 1), at, rowY + 1);
-            at += badgeWidth("9") + 5;
+            if (i < 9) KeyBadge.draw(graphics, String.valueOf(i + 1), at, rowY + 1);
+            at += KeyBadge.width("9") + 5;
             if (setting == Setting.BODY) { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
             else if (setting == Setting.PROJECT) { graphics.fill(at + 2, rowY + 3, at + 8, rowY + 9, option.color()); at += 13; }
             else if (setting == Setting.PROVIDER) { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
@@ -590,17 +592,6 @@ public final class SpawnScreen extends Screen {
     private void panel(GuiGraphics graphics, int x0, int y0, int x1, int y1, int edge) {
         graphics.fill(x0, y0, x1, y1, PANEL);
         graphics.renderOutline(x0, y0, x1 - x0, y1 - y0, edge);
-    }
-
-    private int badgeWidth(String label) { return font.width(label) + 4; }
-
-    /** A small key cap, like the quick card's hints. */
-    private int badge(GuiGraphics graphics, String label, int x, int y) {
-        int width = badgeWidth(label);
-        graphics.fill(x, y, x + width, y + 10, 0xFF3A3A3A);
-        graphics.fill(x, y + 9, x + width, y + 10, 0xFF1A1A1A);
-        graphics.drawString(font, label, x + 2, y + 1, WHITE, false);
-        return width;
     }
 
     private static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }

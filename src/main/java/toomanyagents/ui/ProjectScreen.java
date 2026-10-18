@@ -136,7 +136,10 @@ public final class ProjectScreen extends SettingsFormScreen {
     // The native dialog blocks until closed, so it runs off the render thread.
     private void chooseFolder(Folder row){
         choosing=true;rebuildForm();
-        String start=row.path.isBlank()?System.getProperty("user.home"):row.path;
+        // The dialog won't open on a missing folder, so start from the nearest one that still exists.
+        var existing=Path.of(row.path.isBlank()?System.getProperty("user.home"):row.path);
+        while(existing!=null&&!java.nio.file.Files.isDirectory(existing))existing=existing.getParent();
+        String start=existing==null?System.getProperty("user.home"):existing.toString().replaceAll("/+$","");
         CompletableFuture.supplyAsync(()->TinyFileDialogs.tinyfd_selectFolderDialog("Project folder",start+"/"))
             .whenComplete((path,error)->net.minecraft.client.Minecraft.getInstance().execute(()->{
                 choosing=false;
