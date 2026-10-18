@@ -30,7 +30,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
         MENUS.register("agent_inventory", () -> IMenuTypeExtension.create(AgentInventoryMenu::new));
     public static final int PLAYER_START = 41;
     public static final int PLAYER_X = 0;
-    public static final int PLAYER_Y = 184;
+    public static final int PLAYER_Y = 107;
     public final int entityId;
     public final String agentId;
     private final BooleanSupplier valid;
@@ -49,14 +49,17 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
         var entity = player.player.level().getEntity(entityId);
         LivingEntity owner = agent instanceof Inventory inventory ? inventory.player
             : entity instanceof LivingEntity living ? living : player.player;
-        addInventory(agent, owner, 0, 0);
-        addInventory(player, player.player, PLAYER_X, PLAYER_Y);
+        addAgentInventory(agent, owner);
+        for (int index = 0; index < 36; index++) {
+            int slotY = index < 9 ? 72 : 14 + (index / 9 - 1) * 18;
+            addSlot(new Slot(player, index, PLAYER_X + 8 + index % 9 * 18, PLAYER_Y + slotY));
+        }
     }
 
-    private void addInventory(Container inventory, LivingEntity owner, int x, int y) {
+    private void addAgentInventory(Container inventory, LivingEntity owner) {
         for (int index = 0; index < 36; index++) {
-            int slotY = index < 9 ? 142 : 84 + (index / 9 - 1) * 18;
-            addSlot(new Slot(inventory, index, x + 8 + index % 9 * 18, y + slotY));
+            int slotY = index < 9 ? 72 : 18 + (index / 9 - 1) * 18;
+            addSlot(new Slot(inventory, index, 8 + index % 9 * 18, slotY));
         }
         for (int index = 36; index < 40; index++) {
             EquipmentSlot equipment = switch (index) { case 36 -> EquipmentSlot.FEET; case 37 -> EquipmentSlot.LEGS;
@@ -68,7 +71,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
                 case CHEST -> InventoryMenu.EMPTY_ARMOR_SLOT_CHESTPLATE;
                 default -> InventoryMenu.EMPTY_ARMOR_SLOT_HELMET;
             };
-            addSlot(new Slot(inventory, index, x + 8, y + 8 + (39 - index) * 18) {
+            addSlot(new Slot(inventory, index, 8 + (39 - index) * 18, 90) {
                 @Override public int getMaxStackSize() { return 1; }
                 @Override public boolean mayPlace(ItemStack stack) { return stack.canEquip(armor, owner); }
                 @Override public boolean mayPickup(Player player) {
@@ -83,7 +86,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
                 }
             });
         }
-        addSlot(new Slot(inventory, 40, x + 77, y + 62) {
+        addSlot(new Slot(inventory, 40, 80, 90) {
             @Override public Pair<ResourceLocation, ResourceLocation> getNoItemIcon() {
                 return Pair.of(InventoryMenu.BLOCK_ATLAS, InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD);
             }

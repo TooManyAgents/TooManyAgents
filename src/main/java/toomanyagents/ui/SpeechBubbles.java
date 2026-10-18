@@ -98,7 +98,6 @@ public final class SpeechBubbles {
         var entity = event.getEntity();
         var bubble = bubbles.get(entity.getUUID());
         if (bubble == null || event.canRender().isFalse() || !Minecraft.renderNames()) return;
-        if (client.screen instanceof AgentInventoryScreen inventory && inventory.isRenderingPreview()) return;
         var dispatcher = client.getEntityRenderDispatcher();
         if (!ClientHooks.isNameplateInRenderDistance(entity, dispatcher.distanceToSqr(entity))) return;
         var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(event.getPartialTick()));

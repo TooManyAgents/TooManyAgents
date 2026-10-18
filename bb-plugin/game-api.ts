@@ -151,6 +151,12 @@ export function registerGameApi(
         await threads.sync(live(), current.agentId, threadId());
         return result;
       }
+      case "agent.markUnread": {
+        const current = requireAgent();
+        const result = await bb.sdk.threads.markUnread({ threadId: threadId() });
+        await threads.sync(live(), current.agentId, threadId());
+        return result;
+      }
       case "agent.stop":
         return agent && !agent.threadId ? {} : bb.sdk.threads.stop({ threadId: threadId() });
       case "agent.environment":

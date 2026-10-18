@@ -7,36 +7,32 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import toomanyagents.AgentInventoryMenu;
 
-/** Vanilla container interaction, with both equipment views and no crafting controls. */
+/** A chest-style transfer view of the full agent inventory and player storage. */
 public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInventoryMenu> {
-    private static final ResourceLocation BACKGROUND = ResourceLocation.withDefaultNamespace("textures/gui/container/inventory.png");
-    private boolean renderingPreview;
+    private static final ResourceLocation BACKGROUND = ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
     private boolean inventoryPositioned;
     private int previousHeight;
 
     public AgentInventoryScreen(AgentInventoryMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 176;
-        imageHeight = AgentInventoryMenu.PLAYER_Y + 166;
+        imageHeight = AgentInventoryMenu.PLAYER_Y + 96;
     }
 
     @Override protected void init() {
         int previousTop = topPos;
         boolean wasScrollable = inventoryPositioned && previousHeight < imageHeight + 30;
         super.init();
-        // Keep the player at vanilla's position when the upper inventory fits.
         topPos = scrollable() ? clampTop(wasScrollable ? previousTop : minimumTop())
-            : Math.max(22, (height - 166) / 2 - AgentInventoryMenu.PLAYER_Y);
+            : (height - imageHeight) / 2;
         inventoryPositioned = true;
         previousHeight = height;
 
     }
 
-    public boolean isRenderingPreview() { return renderingPreview; }
     public String agentId() { return menu.agentId; }
     public int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
     public int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
@@ -63,26 +59,15 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        var entity = minecraft.level == null ? null : minecraft.level.getEntity(menu.entityId);
-        panel(graphics, leftPos, topPos, entity instanceof LivingEntity living ? living : null, mouseX, mouseY);
-        panel(graphics, playerInventoryLeft(), playerInventoryTop(), minecraft.player, mouseX, mouseY);
-    }
-
-    private void panel(GuiGraphics graphics, int x, int y, LivingEntity body, int mouseX, int mouseY) {
-        graphics.blit(BACKGROUND, x, y, 0, 0, 176, 166);
-        graphics.fill(x + 97, y + 7, x + 171, y + 61, 0xFFC6C6C6);
-        if (body == null) return;
-        int portraitScale = (int)Math.min(30, Math.min(60 / Math.max(.1, body.getBbHeight()), 42 / Math.max(.1, body.getBbWidth())));
-        renderingPreview = true;
-        try {
-            InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, x + 26, y + 8, x + 75, y + 78,
-                portraitScale, .0625F, mouseX, mouseY, body);
-        } finally { renderingPreview = false; }
+        graphics.blit(BACKGROUND, leftPos, topPos, 0, 0, imageWidth, AgentInventoryMenu.PLAYER_Y);
+        graphics.blit(BACKGROUND, leftPos, playerInventoryTop(), 0, 126, imageWidth, 96);
+        // The last agent row contains equipment, not four extra storage slots.
+        graphics.fill(leftPos + 97, topPos + 89, leftPos + 169, topPos + 107, 0xFFC6C6C6);
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), imageWidth), 0, -13, 0xFFFFFF);
-        graphics.drawString(font, playerInventoryTitle, AgentInventoryMenu.PLAYER_X, AgentInventoryMenu.PLAYER_Y - 13, 0xFFFFFF);
+        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0x404040, false);
+        graphics.drawString(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0x404040, false);
     }
 
     private boolean scrollable() { return height < imageHeight + 30; }
@@ -102,7 +87,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         result.addProperty("x", playerInventoryLeft());
         result.addProperty("y", playerInventoryTop());
         result.addProperty("width", 176);
-        result.addProperty("height", 166);
+        result.addProperty("height", 96);
         return result;
     }
 

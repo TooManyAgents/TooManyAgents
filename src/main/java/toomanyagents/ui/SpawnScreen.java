@@ -33,47 +33,26 @@ import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * The quick key (` by default) + right-click a block: a new agent stands there. The message box sits where
- * vanilla's chat box does, with the agent's settings in a row beneath it. Each setting has a letter that opens its list, and 1-9 picks from the list.
- * The chat key starts typing; Esc steps back out of a list, out of typing, then out of the screen.
- * Settings start from the project's BB defaults and switch with the project.
+ * The quick key (` by default) + right-click a block: a new agent stands there. The composer sits where vanilla's chat
+ * box does. Settings start from the project's BB defaults and switch with the project; behaviors start from the player's.
  */
 public final class SpawnScreen extends Screen {
-    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, LIT = 0xFFFFDE7A, ERROR = 0xFFFF9A9A;
-    private static final int PANEL = 0xC0000000, EDGE = 0x30FFFFFF, HOVER = 0x28FFFFFF, ROW = 12, MARGIN = 4;
-    private static final AgentPortraits PORTRAITS = new AgentPortraits();
+    private static final int MARGIN = 4;
     private static final Map<String, Entity> GHOSTS = new HashMap<>();
-
-    private enum Setting {
-        PROJECT(GLFW.GLFW_KEY_P, "P"), WORKTREE(GLFW.GLFW_KEY_W, "W"), APPROVALS(GLFW.GLFW_KEY_A, "A"),
-        PROVIDER(GLFW.GLFW_KEY_H, "H"), MODEL(GLFW.GLFW_KEY_M, "M"), REASONING(GLFW.GLFW_KEY_R, "R"), FAST(GLFW.GLFW_KEY_F, "F"),
-        BODY(GLFW.GLFW_KEY_B, "B");
-        final int key; final String letter;
-        Setting(int key, String letter) { this.key = key; this.letter = letter; }
-        boolean toggle() { return this == WORKTREE || this == FAST; }
-    }
-    private record Option(String value, String label, int color, boolean isDefault, boolean current) {}
-    private record Hit(int x0, int y0, int x1, int y1, Runnable action, Setting setting) {
-        boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
-    }
 
     private final AgentUiAccess access;
     private final BlockPos target;
-    private final String name;
-    private String body = StarterAgents.body(), projectId, providerId = "", permissionMode = "";
+    private String name, body = StarterAgents.body(), projectId, providerId = "", permissionMode = "";
     private boolean worktree, worktreeAvailable;
     private final AgentModels models = new AgentModels();
     private JsonObject catalog = new JsonObject(), defaults = new JsonObject();
     private final List<String> bodies = new ArrayList<>();
+    private Composer.Behaviors behaviors;
     private int version;
-    private boolean loading, sending, typing, skipChar, mouseMoved;
+    private boolean loading, sending;
     private String status = "";
-    private Setting open;
-    private int highlight, scroll;
-    /** Typed letters narrowing a long list. */
-    private String filter = "";
     private ChatInput input;
-    private final List<Hit> hits = new ArrayList<>();
+    private Composer composer;
 
     private SpawnScreen(AgentUiAccess access, BlockPos target) {
         super(Component.literal("New agent"));
@@ -122,10 +101,57 @@ public final class SpawnScreen extends Screen {
 
     @Override protected void init() {
         String text = input == null ? "" : input.getValue();
+        boolean typing = composer != null && composer.typing;
         // The input wraps at the width it is made with, so it is remade when the screen resizes.
-        input = new ChatInput(font, MARGIN + 19, 0, width - MARGIN - 19 - sendWidth("spawning...") - 12).bare();
+        input = new ChatInput(font, MARGIN + 2, 0, width - 2 * MARGIN - 80).bare();
         input.setValue(text);
-        input.setFocused(typing);
+        composer = composer(input);
+        if (typing) composer.startTyping();
+    }
+
+    private Composer composer(ChatInput input) {
+        var project = new Composer.Control("P", GLFW.GLFW_KEY_P, "Project").centered()
+            .label(() -> projectName(project()))
+            .mark(Composer.Mark.PROJECT, () -> String.format("%06X", ProjectColor.rgb(ProjectColor.of(project()))))
+            .options(() -> {
+                var result = new ArrayList<Composer.Option>();
+                for (var row : projects()) result.add(new Composer.Option(id(row), projectName(row), 0xFF000000 | ProjectColor.rgb(ProjectColor.of(row)), false, id(row).equals(projectId)));
+                return result;
+            }, value -> { if (!value.equals(projectId)) selectProject(value); });
+        var worktree = new Composer.Control("W", GLFW.GLFW_KEY_W, "Worktree").label(() -> "Worktree")
+            .shown(() -> worktreeAvailable && !worldProject()).toggle(() -> this.worktree, () -> this.worktree = !this.worktree);
+        var approvals = new Composer.Control("A", GLFW.GLFW_KEY_A, "Approvals").locked(() -> loading)
+            .label(() -> permissionMode.isBlank() ? "Approvals" : AgentModels.permissionLabel(permissionMode))
+            .options(() -> AgentModels.permissionModes(provider()).stream().map(mode -> new Composer.Option(mode, AgentModels.permissionLabel(mode), 0,
+                mode.equals(AgentModels.text(defaults, "permissionMode")), mode.equals(permissionMode))).toList(), value -> permissionMode = value);
+        var provider = new Composer.Control("H", GLFW.GLFW_KEY_H, "Provider").locked(() -> loading).color(Composer.SOFT)
+            .label(() -> loading ? "" : providerName(provider())).mark(Composer.Mark.PROVIDER, () -> loading ? "" : providerId)
+            .options(() -> {
+                var result = new ArrayList<Composer.Option>();
+                for (var item : AgentModels.array(catalog, "providers")) {
+                    var info = item.getAsJsonObject();
+                    if (info.has("available") && info.get("available").getAsBoolean())
+                        result.add(new Composer.Option(id(info), providerName(info), 0, id(info).equals(AgentModels.text(defaults, "providerId")), id(info).equals(providerId)));
+                }
+                return result;
+            }, value -> { if (!value.equals(providerId)) selectProvider(value); });
+        var model = new Composer.Control("M", GLFW.GLFW_KEY_M, "Model").locked(() -> loading)
+            .label(() -> loading ? "..." : models.modelLabel())
+            .options(() -> models.choices().stream().map(row -> {
+                String id = AgentModels.text(row, "model"), label = AgentModels.text(row, "displayName");
+                return new Composer.Option(id, label.isBlank() ? id : label, 0, defaultProvider() && id.equals(AgentModels.text(defaults, "model")), id.equals(models.model));
+            }).toList(), value -> { models.model = value; models.normalize(); });
+        var reasoning = new Composer.Control("R", GLFW.GLFW_KEY_R, "Reasoning").locked(() -> loading).color(Composer.SOFT)
+            .shown(() -> !models.efforts().isEmpty()).label(() -> Composer.capitalize(models.effort))
+            .options(() -> models.efforts().stream().map(effort -> new Composer.Option(effort, Composer.capitalize(effort), 0,
+                defaultProvider() && effort.equals(AgentModels.text(defaults, "reasoningLevel")), effort.equals(models.effort))).toList(), value -> models.effort = value);
+        var fast = new Composer.Control("F", GLFW.GLFW_KEY_F, "Fast").label(() -> "Fast").shown(models::hasSpeedChoices)
+            .toggle(() -> !models.serviceTier.equals("default"), models::toggleFast);
+        var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Body").locked(() -> loading).mark(Composer.Mark.BODY, () -> body)
+            .label(() -> Composer.bodyLabel(body))
+            .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body))).toList(), value -> body = value);
+        return new Composer(input, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
+            () -> name, value -> name = value, () -> behaviors, () -> {});
     }
 
     // --- settings
@@ -154,7 +180,8 @@ public final class SpawnScreen extends Screen {
     private void selectProject(String id) {
         projectId = id;
         worktree = worktreeAvailable = false;
-        open = null;
+        // World and project agents keep different behaviors; each starts from the player's defaults for its kind.
+        if (behaviors == null || behaviors.world != worldProject()) behaviors = Composer.Behaviors.defaults(worldProject());
         int current = ++version;
         loading = true;
         status = "";
@@ -207,104 +234,11 @@ public final class SpawnScreen extends Screen {
         }));
     }
 
-    private boolean shown(Setting setting) {
-        return switch (setting) {
-            case WORKTREE -> worktreeAvailable && !worldProject();
-            case FAST -> models.hasSpeedChoices();
-            default -> true;
-        };
-    }
-
-    private boolean on(Setting setting) { return setting == Setting.WORKTREE ? worktree : !models.serviceTier.equals("default"); }
-
-    private List<Option> options(Setting setting) {
-        var result = new ArrayList<Option>();
-        switch (setting) {
-            case PROJECT -> { for (var row : projects()) result.add(new Option(id(row), projectName(row), 0xFF000000 | ProjectColor.rgb(ProjectColor.of(row)), false, id(row).equals(projectId))); }
-            case PROVIDER -> {
-                for (var item : AgentModels.array(catalog, "providers")) {
-                    var info = item.getAsJsonObject();
-                    if (info.has("available") && info.get("available").getAsBoolean())
-                        result.add(new Option(id(info), providerName(info), 0, id(info).equals(AgentModels.text(defaults, "providerId")), id(info).equals(providerId)));
-                }
-            }
-            case MODEL -> {
-                for (var model : models.choices()) {
-                    String id = AgentModels.text(model, "model"), label = AgentModels.text(model, "displayName");
-                    result.add(new Option(id, label.isBlank() ? id : label, 0, defaultProvider() && id.equals(AgentModels.text(defaults, "model")), id.equals(models.model)));
-                }
-            }
-            case REASONING -> { for (var effort : models.efforts()) result.add(new Option(effort, capitalize(effort), 0, defaultProvider() && effort.equals(AgentModels.text(defaults, "reasoningLevel")), effort.equals(models.effort))); }
-            case APPROVALS -> { for (var mode : AgentModels.permissionModes(provider())) result.add(new Option(mode, AgentModels.permissionLabel(mode), 0, mode.equals(AgentModels.text(defaults, "permissionMode")), mode.equals(permissionMode))); }
-            case BODY -> { for (var id : bodies) result.add(new Option(id, bodyLabel(id), 0, false, id.equals(body))); }
-            default -> {}
-        }
-        return result;
-    }
-
-    /** Lists longer than the number keys reach take typed letters as a filter instead of setting keys. */
-    private boolean searchable(Setting setting) { return options(setting).size() > 9; }
-
-    /** The open list's rows that match the filter. */
-    private List<Option> visible() {
-        String needle = filter.toLowerCase(java.util.Locale.ROOT);
-        return options(open).stream().filter(option -> option.label().toLowerCase(java.util.Locale.ROOT).contains(needle)).toList();
-    }
-
-    private void choose(Setting setting, String value) {
-        switch (setting) {
-            case PROJECT -> { if (!value.equals(projectId)) selectProject(value); }
-            case PROVIDER -> { if (!value.equals(providerId)) selectProvider(value); }
-            case MODEL -> { models.model = value; models.normalize(); }
-            case REASONING -> models.effort = value;
-            case APPROVALS -> permissionMode = value;
-            case BODY -> body = value;
-            default -> {}
-        }
-    }
-
-    /** A letter opens its list, or flips a switch. The same letter again closes the list. */
-    private void press(Setting setting) {
-        if (!shown(setting) || loading && setting != Setting.PROJECT) return;
-        if (setting == Setting.WORKTREE) { worktree = !worktree; open = null; return; }
-        if (setting == Setting.FAST) {
-            var fast = models.serviceTiers().stream().map(tier -> AgentModels.text(tier, "id")).filter(id -> !id.equals("default")).findFirst().orElse("default");
-            models.serviceTier = on(Setting.FAST) ? "default" : fast;
-            open = null;
-            return;
-        }
-        if (open == setting) { open = null; return; }
-        open = setting;
-        filter = "";
-        mouseMoved = false;
-        var options = options(setting);
-        highlight = Math.max(0, options.stream().map(Option::current).toList().indexOf(true));
-        scroll = Math.max(0, highlight - visibleRows(setting) + 1);
-    }
-
-    private void pick(int index) {
-        var options = visible();
-        if (index < 0 || index >= options.size()) return;
-        var setting = open;
-        open = null;
-        choose(setting, options.get(index).value());
-    }
-
-    /** Scrolling over a setting steps through it without opening the list. */
-    private void step(Setting setting, int direction) {
-        if (setting.toggle()) { press(setting); return; }
-        if (loading) return;
-        var options = options(setting);
-        if (options.isEmpty()) return;
-        int at = Math.max(0, options.stream().map(Option::current).toList().indexOf(true));
-        choose(setting, options.get(Math.floorMod(at + direction, options.size())).value());
-    }
-
     /** An agent starts with its first message, which is what makes its BB thread; without one, Enter starts typing. */
     private void spawn() {
         if (sending || loading || !models.available() || providerId.isBlank()) return;
         String message = input.getValue().strip();
-        if (message.isEmpty()) { open = null; startTyping(); return; }
+        if (message.isEmpty()) { composer.startTyping(); return; }
         var request = new JsonObject();
         request.addProperty("name", name);
         request.addProperty("body", body);
@@ -314,13 +248,12 @@ public final class SpawnScreen extends Screen {
         request.addProperty("reasoningLevel", models.effort);
         request.addProperty("serviceTier", models.serviceTier);
         if (!permissionMode.isBlank()) request.addProperty("permissionMode", permissionMode);
-        if (shown(Setting.WORKTREE)) request.addProperty("worktree", worktree);
+        if (worktreeAvailable && !worldProject()) request.addProperty("worktree", worktree);
         request.addProperty("initialTask", message);
-        TooManyAgentsClientSettings.get().addSpawnDefaults(request);
+        behaviors.write(request);
         sending = true;
-        typing = false;
-        input.setFocused(false);
-        open = null;
+        composer.stopTyping();
+        composer.close();
         status = "";
         String chosen = projectId;
         access.spawn(request).whenComplete((id, failure) -> Minecraft.getInstance().execute(() -> {
@@ -334,95 +267,28 @@ public final class SpawnScreen extends Screen {
     // --- input
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        var before = open;
-        boolean wasTyping = typing;
-        skipChar = false;
-        command(key, scanCode, modifiers);
-        // A key that acted as a command never types its letter, except into the filter of a list that stays open.
-        if (!wasTyping && !(open != null && open == before && searchable(open))) skipChar = true;
+        if (sending) return true;
+        if (!composer.keyPressed(key, scanCode, modifiers, this::spawn) && key == GLFW.GLFW_KEY_ESCAPE) onClose();
         return true;
     }
 
-    private void command(int key, int scanCode, int modifiers) {
-        if (sending) return;
-        if (open != null) {
-            int count = visible().size();
-            boolean search = searchable(open);
-            if (search && key == GLFW.GLFW_KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
-            else if (search && key == GLFW.GLFW_KEY_ESCAPE && !filter.isEmpty()) refilter("");
-            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) pick(scroll + key - GLFW.GLFW_KEY_1);
-            else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-                if (count > 0) highlight = Math.floorMod(highlight + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), count);
-                scroll = Math.clamp(scroll, Math.max(0, highlight - visibleRows(open) + 1), highlight);
-            }
-            else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) pick(highlight);
-            else if (key == GLFW.GLFW_KEY_ESCAPE) open = null;
-            else if (!search && Minecraft.getInstance().options.keyChat.matches(key, scanCode)) { open = null; startTyping(); }
-            else if (!search) setting(key).ifPresent(this::press);
-            return;
-        }
-        if (typing) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) { typing = false; input.setFocused(false); }
-            else if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) input.insertText("\n");
-            else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) spawn();
-            else input.keyPressed(key, scanCode, modifiers);
-            return;
-        }
-        if (key == GLFW.GLFW_KEY_ESCAPE) onClose();
-        else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) spawn();
-        else if (Minecraft.getInstance().options.keyChat.matches(key, scanCode)) startTyping();
-        else setting(key).ifPresent(this::press);
-    }
-
-    private void startTyping() {
-        typing = true;
-        input.setFocused(true);
-    }
-
-    private java.util.Optional<Setting> setting(int key) {
-        for (var setting : Setting.values()) if (setting.key == key) return java.util.Optional.of(setting);
-        return java.util.Optional.empty();
-    }
-
-    @Override public boolean charTyped(char character, int modifiers) {
-        if (skipChar) { skipChar = false; return true; }
-        if (open != null && searchable(open) && (Character.isLetter(character) || character == ' ' || character == '-')) {
-            refilter(filter + character);
-            return true;
-        }
-        return typing && !sending && input.charTyped(character, modifiers);
-    }
-
-    private void refilter(String text) {
-        filter = text;
-        highlight = scroll = 0;
-    }
+    @Override public boolean charTyped(char character, int modifiers) { return !sending && composer.charTyped(character, modifiers); }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
-        if (sending || button != 0) return true;
-        if (typing && input.isMouseOver(x, y)) return input.mouseClicked(x, y, button);
-        for (int i = hits.size() - 1; i >= 0; i--) {
-            var hit = hits.get(i);
-            if (hit.contains(x, y)) { hit.action().run(); return true; }
-        }
-        open = null;
+        if (sending) return true;
+        if (composer.typing && input.isMouseOver(x, y) && !composer.covers(x, y)) return input.mouseClicked(x, y, button);
+        composer.mouseClicked(x, y, button);
         return true;
     }
 
-    @Override public void mouseMoved(double x, double y) { mouseMoved = true; }
+    @Override public void mouseMoved(double x, double y) { composer.mouseMoved(); }
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        return typing && input.mouseDragged(x, y, button, dx, dy);
+        return composer.typing && input.mouseDragged(x, y, button, dx, dy);
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        int direction = vertical > 0 ? -1 : 1;
-        if (open != null) {
-            int count = visible().size();
-            scroll = Math.clamp(scroll + direction, 0, Math.max(0, count - visibleRows(open)));
-            return true;
-        }
-        for (var hit : hits) if (hit.setting() != null && hit.contains(x, y)) { step(hit.setting(), direction); return true; }
+        composer.mouseScrolled(x, y, vertical);
         return true;
     }
 
@@ -430,175 +296,18 @@ public final class SpawnScreen extends Screen {
 
     /** The world stays in view; only the strip behind the composer is shaded. */
     @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
-        graphics.fillGradient(0, height - 64, width, height, 0x00000000, 0x90000000);
+        graphics.fillGradient(0, height - 80, width, height, 0x00000000, 0x90000000);
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
         renderBackground(graphics, mouseX, mouseY, partial);
-        hits.clear();
         // The composer grows upward with its message, to a third of the screen.
         input.setHeight(Math.clamp(input.getInnerHeight() + 8, 17, height / 3));
-        int chipsY = height - ROW - 2, barY1 = chipsY - 3, barY0 = barY1 - input.getHeight() - 3, x0 = MARGIN, x1 = width - MARGIN;
-
-        // The composer: body, message, and how to spawn.
-        panel(graphics, x0, barY0, x1, barY1, typing ? 0x90FFFFFF : EDGE);
-        boolean faceHover = within(mouseX, mouseY, x0 + 2, barY0 + 2, x0 + 18, barY0 + 18);
-        if (faceHover || open == Setting.BODY) graphics.fill(x0 + 2, barY0 + 2, x0 + 18, barY0 + 18, HOVER);
-        PORTRAITS.render(graphics, body, x0 + 3, barY0 + 3, 14);
-        hits.add(new Hit(x0 + 2, barY0 + 2, x0 + 18, barY0 + 18, () -> press(Setting.BODY), Setting.BODY));
-        if (!typing) KeyBadge.draw(graphics, Setting.BODY.letter, x0 + 13, barY0 - 4);
-        String send = sending ? "spawning..." : "spawn";
-        int sendWidth = sendWidth(send), textX = x0 + 23;
-        input.setY(barY0 + 2);
-        if (input.getValue().isEmpty()) {
-            int x = textX;
-            if (!typing) { x += KeyBadge.draw(graphics, chatKey(), x, barY0 + 5) + 4; }
-            graphics.drawString(font, "What should " + name + " do?", x, barY0 + 6, DIM, false);
-        }
-        if (typing || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
-        hits.add(new Hit(textX - 2, barY0, x1 - sendWidth - 8, barY1, () -> { open = null; typing = true; input.setFocused(true); }, null));
-        int sendX = x1 - 6 - sendWidth;
-        KeyBadge.draw(graphics, "Enter", sendX, barY1 - 15);
-        graphics.drawString(font, send, sendX + KeyBadge.width("Enter") + 3, barY1 - 14, input.getValue().isBlank() ? DIM : MUTED, false);
-        hits.add(new Hit(sendX - 2, barY0, x1, barY1, this::spawn, null));
-
-        // Settings, under the composer: where it works on the left, how it thinks on the right.
-        int x = x0 + 2;
-        for (var setting : List.of(Setting.PROJECT, Setting.WORKTREE, Setting.APPROVALS)) if (shown(setting)) x = chip(graphics, setting, x, chipsY, mouseX, mouseY) + 6;
-        int right = x1 - 2;
-        var rightSide = new ArrayList<Setting>();
-        for (var setting : List.of(Setting.PROVIDER, Setting.MODEL, Setting.REASONING, Setting.FAST)) if (shown(setting)) rightSide.add(setting);
-        int widths = rightSide.stream().mapToInt(this::chipWidth).sum() + 6 * Math.max(0, rightSide.size() - 1);
-        x = Math.max(x + 12, right - widths);
-        for (var setting : rightSide) x = chip(graphics, setting, x, chipsY, mouseX, mouseY) + 6;
-
         String line = loading ? "Loading " + projectName(project()) + "'s defaults..." : status;
-        if (!line.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(line, x1 - x0 - 4), x0 + 2, barY0 - 11, status.isEmpty() ? MUTED : ERROR, true);
-
-        if (open != null) list(graphics, open, barY0, mouseX, mouseY);
+        composer.render(graphics, MARGIN, width - MARGIN, height, "What should " + name + " do?", sending ? "spawning..." : "spawn",
+            !input.getValue().isBlank(), line, !status.isEmpty(), mouseX, mouseY, partial);
     }
 
-    private int sendWidth(String send) { return KeyBadge.width("Enter") + 3 + font.width(send); }
-
-    private int chipWidth(Setting setting) {
-        int label = providerIcon(setting) ? ProviderIcon.SIZE : font.width(chipLabel(setting));
-        return (typing ? 0 : KeyBadge.width(setting.letter) + 4) + (setting == Setting.PROJECT ? 9 : setting.toggle() ? 7 : 0) + label;
-    }
-
-    /** The harness chip is just its mark when it has one; the list spells it out. */
-    private boolean providerIcon(Setting setting) {
-        return setting == Setting.PROVIDER && !loading && ProviderIcon.textureFor(providerId) != null;
-    }
-
-    private String chipLabel(Setting setting) {
-        if (loading && setting != Setting.PROJECT) return switch (setting) { case MODEL -> "..."; default -> ""; };
-        return switch (setting) {
-            case PROJECT -> projectName(project());
-            case WORKTREE -> "Worktree";
-            case APPROVALS -> permissionMode.isBlank() ? "Approvals" : AgentModels.permissionLabel(permissionMode);
-            case PROVIDER -> providerName(provider());
-            case MODEL -> models.modelLabel();
-            case REASONING -> capitalize(models.effort);
-            case FAST -> "Fast";
-            case BODY -> bodyLabel(body);
-        };
-    }
-
-    private int chip(GuiGraphics graphics, Setting setting, int x, int y, int mouseX, int mouseY) {
-        int width = chipWidth(setting), x1 = x + width;
-        if (width == 0 || chipLabel(setting).isEmpty() && setting != Setting.PROJECT) return x - 6;
-        if (open == setting || within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + ROW)) graphics.fill(x - 3, y - 2, x1 + 3, y + ROW, 0x70000000);
-        hits.add(new Hit(x - 3, y - 2, x1 + 3, y + ROW, () -> press(setting), setting));
-        int at = x;
-        if (!typing) at += KeyBadge.draw(graphics, setting.letter, at, y) + 4;
-        int color = WHITE;
-        if (setting == Setting.PROJECT) {
-            graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | ProjectColor.rgb(ProjectColor.of(project())));
-            at += 9;
-        } else if (setting.toggle()) {
-            color = on(setting) ? LIT : MUTED;
-            graphics.fill(at, y + 3, at + 4, y + 7, color);
-            at += 7;
-        } else if (setting == Setting.REASONING || setting == Setting.PROVIDER) color = 0xFFD0D0D0;
-        if (providerIcon(setting)) ProviderIcon.render(graphics, providerId, at, y + 1);
-        else graphics.drawString(font, chipLabel(setting), at, y + 1, color, true);
-        return x1;
-    }
-
-    private int visibleRows(Setting setting) {
-        int top = setting == Setting.PROJECT ? 24 : 20, bottom = setting == Setting.PROJECT ? height - 60 : height - ROW - 30;
-        if (setting != Setting.PROJECT && searchable(setting)) bottom -= ROW;
-        return Math.max(3, (bottom - top - 8) / ROW);
-    }
-
-    private void list(GuiGraphics graphics, Setting setting, int barY0, int mouseX, int mouseY) {
-        var all = options(setting);
-        if (all.isEmpty()) return;
-        var options = visible();
-        boolean header = setting == Setting.PROJECT || searchable(setting);
-        int rows = Math.max(1, Math.min(options.size(), visibleRows(setting)));
-        int labelWidth = font.width("No matches");
-        for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()));
-        boolean icons = setting == Setting.BODY || setting == Setting.PROJECT || setting == Setting.PROVIDER;
-        int width = 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8;
-        int height = rows * ROW + 6 + (header ? ROW : 0);
-        int x0, y0;
-        if (setting == Setting.PROJECT) { x0 = (this.width - width) / 2; y0 = 24; }
-        else {
-            var anchor = hits.stream().filter(hit -> hit.setting() == setting).findFirst();
-            int left = setting == Setting.BODY ? MARGIN : anchor.map(Hit::x0).orElse(MARGIN);
-            x0 = Math.clamp(left, MARGIN, this.width - MARGIN - width);
-            y0 = barY0 - 4 - height;
-        }
-        int x1 = x0 + width, y1 = y0 + height;
-        hits.add(new Hit(x0, y0, x1, y1, () -> {}, null));
-        panel(graphics, x0, y0, x1, y1, EDGE);
-        int y = y0 + 3;
-        if (header) {
-            String title = capitalize(setting.name().toLowerCase(java.util.Locale.ROOT));
-            graphics.drawString(font, title, x0 + 6, y + 2, MUTED, false);
-            int at = x0 + 6 + font.width(title) + 8;
-            if (filter.isEmpty()) graphics.drawString(font, "type to filter", at, y + 2, DIM, false);
-            else graphics.drawString(font, filter + "_", at, y + 2, WHITE, false);
-            y += ROW;
-        }
-        if (options.isEmpty()) graphics.drawString(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
-        for (int i = 0; i < rows; i++) {
-            int index = scroll + i;
-            if (index >= options.size()) break;
-            var option = options.get(index);
-            int rowY = y + i * ROW;
-            // The mouse takes the highlight only when it moves, so a resting cursor doesn't fight the arrow keys.
-            if (mouseMoved && within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) highlight = index;
-            if (index == highlight) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HOVER);
-            hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> pick(index), null));
-            int at = x0 + 6;
-            if (i < 9) KeyBadge.draw(graphics, String.valueOf(i + 1), at, rowY + 1);
-            at += KeyBadge.width("9") + 5;
-            if (setting == Setting.BODY) { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
-            else if (setting == Setting.PROJECT) { graphics.fill(at + 2, rowY + 3, at + 8, rowY + 9, option.color()); at += 13; }
-            else if (setting == Setting.PROVIDER) { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
-            graphics.drawString(font, option.label(), at, rowY + 2, WHITE, false);
-            int end = x1 - 6;
-            if (option.current()) graphics.drawString(font, "✔", end - font.width("✔"), rowY + 2, WHITE, false);
-            if (option.isDefault()) graphics.drawString(font, "default", end - font.width("✔") - 6 - font.width("default"), rowY + 2, DIM, false);
-        }
-        if (options.size() > rows) {
-            // A thin bar shows where the visible rows sit in a longer list.
-            int track = rows * ROW, thumb = Math.max(6, track * rows / options.size()), top = y + (track - thumb) * scroll / Math.max(1, options.size() - rows);
-            graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
-        }
-    }
-
-    private void panel(GuiGraphics graphics, int x0, int y0, int x1, int y1, int edge) {
-        graphics.fill(x0, y0, x1, y1, PANEL);
-        graphics.renderOutline(x0, y0, x1 - x0, y1 - y0, edge);
-    }
-
-    private static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
-    private static String chatKey() { return Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString(); }
-    private static String capitalize(String text) { return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1); }
-    private static String bodyLabel(String id) { return capitalize((id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id).replace('_', ' ')); }
     private static String providerName(JsonObject info) { String name = AgentModels.text(info, "displayName"); return name.isBlank() ? id(info) : name; }
 
     // --- the ghost body at the spot
@@ -667,10 +376,11 @@ public final class SpawnScreen extends Screen {
         result.addProperty("worktree", screen.worktree);
         result.addProperty("worktreeAvailable", screen.worktreeAvailable);
         result.addProperty("body", screen.body);
-        result.addProperty("typing", screen.typing);
         result.addProperty("text", screen.input == null ? "" : screen.input.getValue());
-        result.addProperty("list", screen.open == null ? "" : screen.open.name().toLowerCase());
-        result.addProperty("highlight", screen.highlight);
+        if (screen.composer != null) for (var entry : screen.composer.diagnostics().entrySet()) result.add(entry.getKey(), entry.getValue());
+        result.add("behaviors", screen.behaviors.states.deepCopy());
+        result.addProperty("worldBehavior", screen.behaviors.behavior);
+        result.addProperty("worldMode", screen.behaviors.mode);
         result.addProperty("loading", screen.loading);
         result.addProperty("sending", screen.sending);
         result.addProperty("status", screen.status);

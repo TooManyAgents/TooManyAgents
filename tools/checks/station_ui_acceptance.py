@@ -5,6 +5,7 @@ import time
 import uuid
 
 from stations_acceptance import Game, GAME, ROOT, passed, row, local_binding, block_project
+from composer_ui import ComposerUI
 
 
 def wait(check, timeout=10):
@@ -138,13 +139,13 @@ def spawning(game, fixture):
     ui = UI(game)
     game.ui('station', pos=fixture['pos'])
     ui.button('Spawn agent here')
-    wait(lambda: any(w['label'] == 'GPT-6-Luna ▾' and w['active'] for w in ui.widgets()['widgets']))
+    composer = ComposerUI(game.ui)
+    composer.wait(lambda: (c if (c := composer.control('M')) and c['label'] == 'GPT-6-Luna' and not c['locked'] else None))
     project_name = next(p['name'] for p in game.request('/v1/agents/projects')['projects']
                         if p['id'] == fixture['settings']['projectId'])
-    assert any(w['label'] == project_name+' ▾' and not w['active'] for w in ui.widgets()['widgets'])
-    assert any(w['label'] == 'fox ▾' for w in ui.widgets()['widgets'])
-    ui.input('Message to agent', 'Reply exactly station-ui-started. Do not use tools.')
-    ui.button('Send')
+    assert composer.control('P')['label'] == project_name and composer.control('P')['locked']
+    assert composer.control('B')['label'] == 'Fox'
+    composer.send('Reply exactly station-ui-started. Do not use tools.')
     agent_id = wait(lambda: row(game.station('read', pos=fixture['pos']), fixture['pos'])['agentId'])
     fixture['agentId'] = agent_id
     (GAME/'too-many-agents/station-ui-fixture.json').write_text(json.dumps(fixture))
@@ -213,9 +214,14 @@ def place_screen(game, pos):
     wait(lambda: not any(s['pos'] == f'{x}, {y}, {z}' for s in game.ui('screens')['screens']))
     game.command(f'fill {x-3} {y-3} {z-2} {x+3} {y+3} {z+1} air')
     game.command(f'fill {x-3} {y-3} {z+1} {x+3} {y+3} {z+1} stone')
+    # Stand squarely within placement reach, after the teleport reaches the native client.
+    game.command(f'fill {x-1} {y-3} {z-2} {x+1} {y-3} {z} stone')
+    game.command(f'tp @s {x+.5} {y-2} {z-1.5}')
+    wait(lambda: abs(game.ui('screens')['player']['x'] - (x+.5)) < .1 and
+         abs(game.ui('screens')['player']['z'] - (z-1.5)) < .1)
     wait(lambda: game.station('read', pos=[x, y, z+1])['block'] == 'minecraft:stone')
     game.command('item replace entity @s weapon.mainhand with too_many_agents:screen')
-    game.ui('dev_focus')
+    game.ui('dev_focus', active=True)
     wait(lambda: game.ui('screens')['windowActive'])
     game.ui('dev_aim', x=x + .5, y=y + .5, z=z + 1)
     wait(lambda: game.request('/v1/state').get('crosshair', {}).get('position') == [x, y, z + 1])
@@ -272,8 +278,7 @@ def survey_pointing(game, fixture):
     game.ui('screenshot')
     (GAME/'too-many-agents/station-pointing-world-agent.png').write_bytes(
         (GAME/'too-many-agents/screen.png').read_bytes())
-    ui.input('Message to agent', 'Reply only with the exact UUID of the screen I am pointing at from the user context. Do not use tools.')
-    ui.button('Send')
+    ComposerUI(game.ui).send('Reply only with the exact UUID of the screen I am pointing at from the user context. Do not use tools.')
     path = '/v1/agents/'+world_agent
     def answered():
         agent = game.request(path)

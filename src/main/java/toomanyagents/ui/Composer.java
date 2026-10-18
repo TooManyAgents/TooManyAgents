@@ -1,0 +1,724 @@
+package toomanyagents.ui;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import org.lwjgl.glfw.GLFW;
+import toomanyagents.BodySettings;
+import toomanyagents.TooManyAgentsClientSettings;
+
+/**
+ * The keyboard composer shared by spawning and chatting. Who the agent is sits on a line above the message: its face,
+ * name and behaviors. How it works sits in a row of settings below. Each has a letter that opens its list, and 1-9
+ * picks from the list. The chat key starts typing; Esc steps back out of a list, out of typing, then to the host.
+ */
+final class Composer {
+    static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, LIT = 0xFFFFDE7A, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
+    static final int PANEL = 0xC0000000, EDGE = 0x30FFFFFF, HOVER = 0x28FFFFFF, ROW = 12;
+    static final AgentPortraits PORTRAITS = new AgentPortraits();
+
+    record Option(String value, String label, int color, boolean isDefault, boolean current) {}
+    enum Mark { NONE, PROJECT, PROVIDER, BODY }
+
+    /** One lettered setting: a list to pick from, a switch, or an action. Locked ones show without a key. */
+    static final class Control {
+        final String letter, title;
+        final int key;
+        Supplier<String> label = () -> "";
+        Supplier<List<Option>> options = List::of;
+        Consumer<String> choose = value -> {};
+        BooleanSupplier shown = () -> true, locked = () -> false, on;
+        Runnable action;
+        Mark mark = Mark.NONE;
+        Supplier<String> markValue = () -> "";
+        int color = WHITE;
+        boolean centered;
+
+        Control(String letter, int key, String title) { this.letter = letter; this.key = key; this.title = title; }
+        Control label(Supplier<String> value) { label = value; return this; }
+        Control options(Supplier<List<Option>> value, Consumer<String> chosen) { options = value; choose = chosen; return this; }
+        Control shown(BooleanSupplier value) { shown = value; return this; }
+        Control locked(BooleanSupplier value) { locked = value; return this; }
+        /** A switch: the letter flips it. */
+        Control toggle(BooleanSupplier value, Runnable flip) { on = value; action = flip; return this; }
+        Control action(Runnable value) { action = value; return this; }
+        Control mark(Mark kind, Supplier<String> value) { mark = kind; markValue = value; return this; }
+        Control color(int value) { color = value; return this; }
+        Control centered() { centered = true; return this; }
+        boolean list() { return action == null; }
+    }
+
+    /** How a body behaves: three states for project agents, one behavior and a game mode for world agents. */
+    static final class Behaviors {
+        JsonObject states = new JsonObject();
+        String behavior = "stand", mode = "survival";
+        boolean world, station;
+
+        static Behaviors of(JsonObject settings, boolean world, boolean station) {
+            var result = new Behaviors();
+            result.world = world;
+            result.station = station;
+            if (settings.get("behaviors") instanceof JsonObject all) result.states = all.deepCopy();
+            String behavior = AgentModels.text(settings, "behavior"), mode = AgentModels.text(settings, "mode");
+            if (!behavior.isBlank()) result.behavior = behavior;
+            if (!mode.isBlank()) result.mode = mode;
+            return result;
+        }
+
+        static Behaviors defaults(boolean world) {
+            var settings = TooManyAgentsClientSettings.get();
+            var result = new Behaviors();
+            result.world = world;
+            result.states = settings.behaviors();
+            result.behavior = settings.worldBehavior();
+            result.mode = settings.worldMode();
+            return result;
+        }
+
+        String state(String state) { return states.get(state) instanceof JsonObject b ? AgentModels.text(b, "type") : "stand"; }
+
+        void set(String state, String type) {
+            // Standing is no behavior.
+            if (type.equals("stand")) { states.remove(state); return; }
+            var behavior = new JsonObject();
+            behavior.addProperty("type", type);
+            if (type.equals("look")) behavior.addProperty("target", "player");
+            states.add(state, behavior);
+        }
+
+        /** The settings fields this kind of agent keeps. */
+        void write(JsonObject settings) {
+            if (world) { settings.addProperty("behavior", behavior); settings.addProperty("mode", mode); settings.remove("behaviors"); }
+            else { settings.add("behaviors", states.deepCopy()); settings.remove("behavior"); settings.remove("mode"); }
+        }
+
+        boolean defaulted() {
+            var settings = TooManyAgentsClientSettings.get();
+            return world ? behavior.equals(settings.worldBehavior()) && mode.equals(settings.worldMode()) : states.equals(settings.behaviors());
+        }
+
+        void makeDefault() {
+            var settings = TooManyAgentsClientSettings.get();
+            if (world) { settings.setWorldBehavior(behavior); settings.setWorldMode(mode); }
+            else settings.setBehaviors(states);
+        }
+
+        /** "wanders, jumps when it wants you": only what differs from standing still. */
+        String summary() {
+            if (station) return "follows its station";
+            if (world) {
+                String what = switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; };
+                return mode.equals("survival") ? what : what + ", " + BodySettings.mode(mode).label.toLowerCase(Locale.ROOT);
+            }
+            var parts = new ArrayList<String>();
+            for (var state : STATES) {
+                String type = state(state[0]);
+                if (type.equals("stand")) continue;
+                parts.add(verb(type) + (state[0].equals("idle") ? "" : " " + state[2]));
+            }
+            return parts.isEmpty() ? "stands still" : String.join(", ", parts);
+        }
+
+        private static String verb(String type) {
+            return switch (type) { case "wander" -> "wanders"; case "follow" -> "follows you"; case "jump" -> "jumps"; case "spin" -> "spins"; case "look" -> "watches you"; default -> type; };
+        }
+    }
+
+    private static final String[][] STATES = {{"idle", "When idle", ""}, {"working", "While working", "while working"}, {"wants_you", "Wants you", "when it wants you"}};
+    private static final String[][] ACTIONS = {{"stand", "Stand"}, {"wander", "Wander"}, {"follow", "Follow me"}, {"jump", "Jump"}, {"spin", "Spin"}, {"look", "Look at me"}};
+    private static final String[][] WORLD_ACTIONS = {{"stand", "Stand"}, {"wander", "Wander"}, {"follow", "Follow me"}};
+
+    private record Hit(int x0, int y0, int x1, int y1, Runnable action, Control control) {
+        boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
+    }
+
+    private final Font font = Minecraft.getInstance().font;
+    private final ChatInput input;
+    private final List<Control> left, right;
+    final Control body, name, behavior;
+    private final Supplier<String> nameValue;
+    private final Consumer<String> rename;
+    private final Supplier<Behaviors> behaviors;
+    private final Runnable behaviorsChanged;
+    private final List<Hit> hits = new ArrayList<>();
+    private final List<Control> extras = new ArrayList<>();
+    boolean typing, editingName, behaviorsOpen;
+    /** A name just opened for editing is replaced by the first key, like selected text. */
+    private boolean skipChar, mouseMoved, freshName;
+    private String nameDraft = "", filter = "";
+    private Control open;
+    private int highlight, scroll, column, row, identityY, barTop, behaviorX;
+
+    /**
+     * left and right are the settings row; the identity line edits the body through body's list, the name through
+     * rename, and behaviors in place, reporting each change through behaviorsChanged.
+     */
+    Composer(ChatInput input, List<Control> left, List<Control> right, Control body, Supplier<String> nameValue, Consumer<String> rename,
+             Supplier<Behaviors> behaviors, Runnable behaviorsChanged) {
+        this.input = input;
+        this.left = left;
+        this.right = right;
+        this.body = body;
+        this.nameValue = nameValue;
+        this.rename = rename;
+        this.behaviors = behaviors;
+        this.behaviorsChanged = behaviorsChanged;
+        name = new Control("N", GLFW.GLFW_KEY_N, "Name").action(this::editName);
+        behavior = new Control("V", GLFW.GLFW_KEY_V, "Behaviors").action(this::toggleBehaviors);
+    }
+
+    /** Actions at the right end of the identity line, like stop or the inventory. */
+    void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
+
+    void startTyping() { typing = true; open = null; behaviorsOpen = false; editingName = false; input.setFocused(true); }
+    void stopTyping() { typing = false; input.setFocused(false); }
+    boolean busy() { return typing || open != null || editingName || behaviorsOpen; }
+    void close() { open = null; behaviorsOpen = false; if (editingName) commitName(false); }
+    int top() { return identityY; }
+
+    private List<Control> controls() {
+        var all = new ArrayList<Control>(left);
+        all.addAll(right);
+        all.add(body);
+        all.add(name);
+        all.add(behavior);
+        all.addAll(extras);
+        return all;
+    }
+
+    private boolean usable(Control control) { return control.shown.getAsBoolean() && !control.locked.getAsBoolean(); }
+
+    // --- picking
+
+    private List<Option> visible() {
+        String needle = filter.toLowerCase(Locale.ROOT);
+        return open.options.get().stream().filter(option -> option.label().toLowerCase(Locale.ROOT).contains(needle)).toList();
+    }
+
+    /** Lists longer than the number keys reach take typed letters as a filter instead of setting keys. */
+    private boolean searchable(Control control) { return control.options.get().size() > 9; }
+
+    /** A letter opens its list, flips a switch, or acts. The same letter again closes the list. */
+    void press(Control control) {
+        if (!usable(control)) return;
+        if (editingName && control != name) commitName(true);
+        if (control != behavior) behaviorsOpen = false;
+        if (!control.list()) { open = null; control.action.run(); return; }
+        if (open == control) { open = null; return; }
+        var options = control.options.get();
+        if (options.isEmpty()) return;
+        open = control;
+        filter = "";
+        mouseMoved = false;
+        highlight = Math.max(0, options.stream().map(Option::current).toList().indexOf(true));
+        scroll = Math.max(0, highlight - visibleRows(control) + 1);
+    }
+
+    private void pick(int index) {
+        var options = visible();
+        if (index < 0 || index >= options.size()) return;
+        var control = open;
+        open = null;
+        control.choose.accept(options.get(index).value());
+    }
+
+    /** Scrolling over a setting steps through it without opening the list. */
+    private void step(Control control, int direction) {
+        if (!usable(control)) return;
+        if (!control.list()) { if (control.on != null) control.action.run(); return; }
+        var options = control.options.get();
+        if (options.isEmpty()) return;
+        int at = Math.max(0, options.stream().map(Option::current).toList().indexOf(true));
+        control.choose.accept(options.get(Math.floorMod(at + direction, options.size())).value());
+    }
+
+    private void editName() {
+        if (editingName) { commitName(true); return; }
+        editingName = freshName = true;
+        nameDraft = nameValue.get();
+    }
+
+    private void commitName(boolean keep) {
+        editingName = false;
+        String next = nameDraft.strip();
+        if (keep && !next.isEmpty() && !next.equals(nameValue.get())) rename.accept(next);
+    }
+
+    private void toggleBehaviors() {
+        if (behaviors.get().station) return;
+        behaviorsOpen = !behaviorsOpen;
+        if (!behaviorsOpen) return;
+        var b = behaviors.get();
+        column = 0;
+        row = Math.max(0, index(b.world ? WORLD_ACTIONS : ACTIONS, b.world ? b.behavior : b.state(STATES[0][0])));
+    }
+
+    private static int index(String[][] actions, String type) {
+        for (int i = 0; i < actions.length; i++) if (actions[i][0].equals(type)) return i;
+        return -1;
+    }
+
+    /** The world panel's columns are the behavior and the game mode; the project panel's are the three states. */
+    private String[][] columnActions(int column) {
+        if (!behaviors.get().world) return ACTIONS;
+        if (column == 0) return WORLD_ACTIONS;
+        var modes = BodySettings.Mode.values();
+        var result = new String[modes.length][];
+        for (int i = 0; i < modes.length; i++) result[i] = new String[]{modes[i].id, modes[i].label};
+        return result;
+    }
+
+    private int columns() { return behaviors.get().world ? 2 : 3; }
+
+    private String current(int column) {
+        var b = behaviors.get();
+        return b.world ? column == 0 ? b.behavior : b.mode : b.state(STATES[column][0]);
+    }
+
+    private void setBehavior(int column, int index) {
+        var actions = columnActions(column);
+        if (index < 0 || index >= actions.length) return;
+        var b = behaviors.get();
+        if (b.world) { if (column == 0) b.behavior = actions[index][0]; else b.mode = actions[index][0]; }
+        else b.set(STATES[column][0], actions[index][0]);
+        this.column = column;
+        row = index;
+        behaviorsChanged.run();
+    }
+
+    // --- input
+
+    /** Returns false only for an Esc or Enter the host should handle: leaving, or sending. */
+    boolean keyPressed(int key, int scanCode, int modifiers, Runnable submit) {
+        var before = open;
+        boolean wasTyping = typing, wasEditing = editingName;
+        skipChar = false;
+        boolean handled = command(key, scanCode, modifiers, submit);
+        // A key that acted as a command never types its letter, except into a filter or a name being edited.
+        if (!wasTyping && !(open != null && open == before && searchable(open)) && !(wasEditing && editingName)) skipChar = true;
+        return handled;
+    }
+
+    private boolean command(int key, int scanCode, int modifiers, Runnable submit) {
+        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+        if (editingName) {
+            if (enter) commitName(true);
+            else if (key == GLFW.GLFW_KEY_ESCAPE) commitName(false);
+            else if (key == GLFW.GLFW_KEY_BACKSPACE && !nameDraft.isEmpty()) {
+                nameDraft = freshName ? "" : nameDraft.substring(0, nameDraft.length() - 1);
+                freshName = false;
+            }
+            return true;
+        }
+        if (open != null) {
+            int count = visible().size();
+            boolean search = searchable(open);
+            if (search && key == GLFW.GLFW_KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
+            else if (search && key == GLFW.GLFW_KEY_ESCAPE && !filter.isEmpty()) refilter("");
+            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) pick(scroll + key - GLFW.GLFW_KEY_1);
+            else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
+                if (count > 0) highlight = Math.floorMod(highlight + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), count);
+                scroll = Math.clamp(scroll, Math.max(0, highlight - visibleRows(open) + 1), highlight);
+            }
+            else if (enter) pick(highlight);
+            else if (key == GLFW.GLFW_KEY_ESCAPE) open = null;
+            else if (!search && Minecraft.getInstance().options.keyChat.matches(key, scanCode)) startTyping();
+            else if (!search) control(key).ifPresent(this::press);
+            return true;
+        }
+        if (behaviorsOpen) {
+            var actions = columnActions(column);
+            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) {
+                column = Math.clamp(column + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), 0, columns() - 1);
+                row = Math.max(0, index(columnActions(column), current(column)));
+            }
+            else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) row = Math.floorMod(row + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), actions.length);
+            else if (enter || key == GLFW.GLFW_KEY_SPACE) setBehavior(column, row);
+            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) setBehavior(column, key - GLFW.GLFW_KEY_1);
+            else if (key == GLFW.GLFW_KEY_D) behaviors.get().makeDefault();
+            else if (key == GLFW.GLFW_KEY_ESCAPE) behaviorsOpen = false;
+            else if (Minecraft.getInstance().options.keyChat.matches(key, scanCode)) startTyping();
+            else control(key).ifPresent(this::press);
+            return true;
+        }
+        if (typing) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) stopTyping();
+            else if (enter && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) input.insertText("\n");
+            else if (enter) submit.run();
+            else input.keyPressed(key, scanCode, modifiers);
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE) return false;
+        if (enter) { submit.run(); return true; }
+        if (Minecraft.getInstance().options.keyChat.matches(key, scanCode)) { startTyping(); return true; }
+        var control = control(key);
+        control.ifPresent(this::press);
+        return control.isPresent();
+    }
+
+    private java.util.Optional<Control> control(int key) {
+        for (var control : controls()) if (control.key == key && control.shown.getAsBoolean()) return java.util.Optional.of(control);
+        return java.util.Optional.empty();
+    }
+
+    boolean charTyped(char character, int modifiers) {
+        if (skipChar) { skipChar = false; return true; }
+        if (editingName) {
+            if (freshName) nameDraft = "";
+            freshName = false;
+            if (character >= ' ' && nameDraft.length() < 32) nameDraft += character;
+            return true;
+        }
+        if (open != null && searchable(open) && (Character.isLetter(character) || character == ' ' || character == '-')) {
+            refilter(filter + character);
+            return true;
+        }
+        return typing && input.charTyped(character, modifiers);
+    }
+
+    private void refilter(String text) {
+        filter = text;
+        highlight = scroll = 0;
+    }
+
+    /** Clicks land on the composer's own parts; anything else closes an open list and returns false. */
+    boolean mouseClicked(double x, double y, int button) {
+        if (button != 0) return false;
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            var hit = hits.get(i);
+            if (hit.contains(x, y)) { hit.action().run(); return true; }
+        }
+        boolean wasOpen = open != null || behaviorsOpen || editingName;
+        close();
+        return wasOpen;
+    }
+
+    void mouseMoved() { mouseMoved = true; }
+
+    boolean mouseScrolled(double x, double y, double vertical) {
+        int direction = vertical > 0 ? -1 : 1;
+        if (open != null) {
+            scroll = Math.clamp(scroll + direction, 0, Math.max(0, visible().size() - visibleRows(open)));
+            return true;
+        }
+        for (var hit : hits) if (hit.control() != null && hit.contains(x, y)) { step(hit.control(), direction); return true; }
+        return false;
+    }
+
+    // --- drawing
+
+    /**
+     * Draws the composer between x0 and x1, resting on bottom: identity line, message bar, settings row. The input
+     * keeps its own height; send names what Enter does, and status is a line above everything.
+     */
+    void render(GuiGraphics graphics, int x0, int x1, int bottom, String prompt, String send, boolean sendReady,
+                String status, boolean error, int mouseX, int mouseY, float partial) {
+        hits.clear();
+        int chipsY = bottom - ROW - 2, extra = settingsExtraHeight(x1 - x0);
+        int barY1 = chipsY - extra - 3, barY0 = barY1 - input.getHeight() - 3;
+        barTop = barY0;
+        identityY = barY0 - 13;
+
+        panel(graphics, x0, barY0, x1, barY1, typing ? 0x90FFFFFF : EDGE);
+        int sendWidth = KeyBadge.width("Enter") + 3 + font.width(send), sendX = x1 - 6 - sendWidth, textX = x0 + 6;
+        input.setX(textX - 4);
+        input.setY(barY0 + 2);
+        input.setWidth(sendX - 8 - textX + 4);
+        if (input.getValue().isEmpty()) {
+            int x = textX;
+            if (!typing) x += KeyBadge.draw(graphics, chatKey(), x, barY0 + 5) + 4;
+            graphics.drawString(font, font.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
+        }
+        if (typing || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
+        hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::startTyping, null));
+        KeyBadge.draw(graphics, "Enter", sendX, barY1 - 15);
+        graphics.drawString(font, send, sendX + KeyBadge.width("Enter") + 3, barY1 - 14, sendReady ? MUTED : DIM, false);
+
+        identity(graphics, x0 + 3, identityY, x1 - 3, mouseX, mouseY);
+
+        // Settings, under the composer: where it works on the left, how it thinks on the right.
+        int x = x0 + 2;
+        for (var control : left) if (control.shown.getAsBoolean()) x = chip(graphics, control, x, chipsY - extra, mouseX, mouseY) + 6;
+        var shown = right.stream().filter(control -> control.shown.getAsBoolean()).toList();
+        int widths = shown.stream().mapToInt(this::chipWidth).sum() + 6 * Math.max(0, shown.size() - 1);
+        x = Math.max(extra > 0 ? x0 + 2 : x + 12, x1 - 2 - font.lineHeight - 6 - widths);
+        for (var control : shown) x = chip(graphics, control, x, chipsY, mouseX, mouseY) + 6;
+
+        if (!status.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(status, x1 - x0 - 4), x0 + 2, identityY - 12, error ? ERROR : MUTED, true);
+        if (open != null) list(graphics, open, identityY - 2, x0, x1, mouseX, mouseY);
+        if (behaviorsOpen) behaviorPanel(graphics, behaviorX - 6, identityY - 2, x0, x1, mouseX, mouseY);
+        // Anything the host draws later can't fall through the open panel.
+        if (open == null && !behaviorsOpen) return;
+        graphics.flush();
+    }
+
+    /** True when an open list or panel covers this point, so the host leaves it to the composer. */
+    boolean covers(double x, double y) {
+        if (open == null && !behaviorsOpen) return false;
+        return hits.stream().anyMatch(hit -> hit.control() == null && hit.action() == NOTHING && hit.contains(x, y));
+    }
+
+    private static final Runnable NOTHING = () -> {};
+
+    /** [B] face  [N] name  [V] behaviors, then the host's actions at the right end. */
+    private void identity(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
+        int key = typing ? 0 : 3;
+        // B: the face.
+        int w = (typing ? 0 : KeyBadge.width("B") + key) + 10;
+        if (usable(body)) {
+            if (open == body || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
+            hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(body), body));
+        }
+        int at = x;
+        if (!typing && usable(body)) at += KeyBadge.draw(graphics, "B", at, y - 1) + key;
+        PORTRAITS.render(graphics, body.markValue.get(), at, y - 1, 10);
+        x += w + 8;
+        // N: the name, edited in place.
+        String shownName = editingName ? nameDraft : nameValue.get();
+        w = (typing ? 0 : KeyBadge.width("N") + key) + Math.max(font.width(shownName), editingName ? 30 : 0);
+        if (within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10) && !editingName) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
+        hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(name), name));
+        at = x;
+        if (!typing) at += KeyBadge.draw(graphics, "N", at, y - 1) + key;
+        if (editingName) {
+            int boxW = Math.max(font.width(nameDraft), 30) + 6;
+            graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
+            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF3A5A9A);
+            graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
+            graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
+            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
+        } else graphics.drawString(font, shownName, at, y + 1, WHITE, true);
+        x += w + 8;
+        // V: behaviors, as a sentence.
+        var b = behaviors.get();
+        int extrasWidth = extras.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 8).sum();
+        String summary = font.plainSubstrByWidth(b.summary(), Math.max(0, x1 - extrasWidth - x - 16));
+        boolean editable = !b.station;
+        w = (typing || !editable ? 0 : KeyBadge.width("V") + key) + font.width(summary);
+        if (editable) {
+            if (behaviorsOpen || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
+            hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(behavior), behavior));
+        }
+        at = x;
+        if (!typing && editable) at += KeyBadge.draw(graphics, "V", at, y - 1) + key;
+        behaviorX = at;
+        graphics.drawString(font, summary, at, y + 1, MUTED, true);
+        // The host's actions, right-aligned.
+        int ax = x1;
+        for (var control : extras) {
+            if (!control.shown.getAsBoolean()) continue;
+            ax -= chipWidth(control);
+            chip(graphics, control, ax, y, mouseX, mouseY);
+            ax -= 8;
+        }
+    }
+
+    int chipWidth(Control control) {
+        int label = control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null ? ProviderIcon.SIZE : font.width(control.label.get());
+        int mark = control.mark == Mark.PROJECT ? 9 : control.on != null ? 7 : 0;
+        return (typing || control.locked.getAsBoolean() ? 0 : KeyBadge.width(control.letter) + 4) + mark + label;
+    }
+
+    /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
+    int settingsExtraHeight(int width) {
+        int leftWidth = left.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
+        int rightWidth = right.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
+        return leftWidth + 12 + rightWidth > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
+    }
+
+    private int chip(GuiGraphics graphics, Control control, int x, int y, int mouseX, int mouseY) {
+        int width = chipWidth(control), x1 = x + width;
+        boolean usable = usable(control);
+        if (usable) {
+            if (open == control || within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + ROW)) graphics.fill(x - 3, y - 2, x1 + 3, y + ROW, 0x70000000);
+            hits.add(new Hit(x - 3, y - 2, x1 + 3, y + ROW, () -> press(control), control));
+        }
+        int at = x;
+        if (!typing && !control.locked.getAsBoolean()) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
+        int color = control.color;
+        if (control.mark == Mark.PROJECT) {
+            graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16));
+            at += 9;
+        } else if (control.on != null) {
+            color = control.on.getAsBoolean() ? LIT : MUTED;
+            graphics.fill(at, y + 3, at + 4, y + 7, color);
+            at += 7;
+        }
+        if (control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
+        else graphics.drawString(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
+        return x1;
+    }
+
+    private int visibleRows(Control control) {
+        int bottom = Math.max(60, identityY - 2), top = control.centered ? 24 : 8;
+        if (searchable(control)) bottom -= ROW;
+        return Math.max(3, (bottom - top - 8) / ROW);
+    }
+
+    private void list(GuiGraphics graphics, Control control, int bottom, int minX, int maxX, int mouseX, int mouseY) {
+        var all = control.options.get();
+        if (all.isEmpty()) return;
+        var options = visible();
+        boolean header = control.centered || searchable(control);
+        int rows = Math.max(1, Math.min(options.size(), visibleRows(control)));
+        int labelWidth = font.width("No matches");
+        for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()));
+        boolean icons = control.mark != Mark.NONE;
+        int width = Math.min(maxX - minX, 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8);
+        int height = rows * ROW + 6 + (header ? ROW : 0);
+        int x0, y0;
+        if (control.centered) { x0 = (minX + maxX - width) / 2; y0 = Math.max(4, Math.min(24, bottom - height)); }
+        else {
+            var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
+            x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
+            y0 = bottom - height;
+        }
+        int x1 = x0 + width, y1 = y0 + height;
+        hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, 200);
+        panel(graphics, x0, y0, x1, y1, EDGE);
+        int y = y0 + 3;
+        if (header) {
+            graphics.drawString(font, control.title, x0 + 6, y + 2, MUTED, false);
+            int at = x0 + 6 + font.width(control.title) + 8;
+            if (filter.isEmpty()) graphics.drawString(font, "type to filter", at, y + 2, DIM, false);
+            else graphics.drawString(font, filter + "_", at, y + 2, WHITE, false);
+            y += ROW;
+        }
+        if (options.isEmpty()) graphics.drawString(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
+        for (int i = 0; i < rows; i++) {
+            int index = scroll + i;
+            if (index >= options.size()) break;
+            var option = options.get(index);
+            int rowY = y + i * ROW;
+            // The mouse takes the highlight only when it moves, so a resting cursor doesn't fight the arrow keys.
+            if (mouseMoved && within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) highlight = index;
+            if (index == highlight) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HOVER);
+            hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> pick(index), null));
+            int at = x0 + 6;
+            if (i < 9) KeyBadge.draw(graphics, String.valueOf(i + 1), at, rowY + 1);
+            at += KeyBadge.width("9") + 5;
+            switch (control.mark) {
+                case BODY -> { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
+                case PROJECT -> { graphics.fill(at + 2, rowY + 3, at + 8, rowY + 9, option.color()); at += 13; }
+                case PROVIDER -> { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
+                default -> {}
+            }
+            int end = x1 - 6;
+            int room = end - at - font.width("✔") - 6 - (option.isDefault() ? font.width("default") + 6 : 0);
+            graphics.drawString(font, font.plainSubstrByWidth(option.label(), room), at, rowY + 2, WHITE, false);
+            if (option.current()) graphics.drawString(font, "✔", end - font.width("✔"), rowY + 2, WHITE, false);
+            if (option.isDefault()) graphics.drawString(font, "default", end - font.width("✔") - 6 - font.width("default"), rowY + 2, DIM, false);
+        }
+        if (options.size() > rows) {
+            // A thin bar shows where the visible rows sit in a longer list.
+            int track = rows * ROW, thumb = Math.max(6, track * rows / options.size()), top = y + (track - thumb) * scroll / Math.max(1, options.size() - rows);
+            graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
+        }
+        graphics.pose().popPose();
+    }
+
+    private void behaviorPanel(GuiGraphics graphics, int left, int bottom, int minX, int maxX, int mouseX, int mouseY) {
+        var b = behaviors.get();
+        int columns = columns(), rows = 0, labelWidth = 0;
+        for (int c = 0; c < columns; c++) {
+            var actions = columnActions(c);
+            rows = Math.max(rows, actions.length);
+            for (var action : actions) labelWidth = Math.max(labelWidth, font.width(action[1]));
+            labelWidth = Math.max(labelWidth, font.width(b.world ? c == 0 ? "Behavior" : "Game mode" : STATES[c][1]));
+        }
+        int colW = KeyBadge.width("9") + 4 + labelWidth + 26;
+        int width = 8 + colW * columns + 6, height = 3 + ROW + rows * ROW + 4 + ROW + 3;
+        int x0 = Math.clamp(left, minX, maxX - width), y0 = bottom - height, x1 = x0 + width, y1 = y0 + height;
+        hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, 200);
+        panel(graphics, x0, y0, x1, y1, EDGE);
+        for (int c = 0; c < columns; c++) {
+            int x = x0 + 6 + c * colW;
+            String title = b.world ? c == 0 ? "Behavior" : "Game mode" : STATES[c][1];
+            graphics.drawString(font, title, x, y0 + 5, c == column ? WHITE : MUTED, false);
+            var actions = columnActions(c);
+            for (int r = 0; r < actions.length; r++) {
+                int rowY = y0 + 3 + ROW + r * ROW;
+                boolean chosen = current(c).equals(actions[r][0]);
+                if (mouseMoved && within(mouseX, mouseY, x - 3, rowY, x - 3 + colW - 2, rowY + ROW)) { column = c; row = r; }
+                if (c == column && r == row) graphics.fill(x - 3, rowY, x - 3 + colW - 2, rowY + ROW, HOVER);
+                int cc = c, rr = r;
+                hits.add(new Hit(x - 3, rowY, x - 3 + colW - 2, rowY + ROW, () -> setBehavior(cc, rr), null));
+                int at = x;
+                if (c == column) { KeyBadge.draw(graphics, String.valueOf(r + 1), at, rowY + 1); }
+                at += KeyBadge.width("9") + 4;
+                graphics.drawString(font, actions[r][1], at, rowY + 2, chosen ? WHITE : MUTED, false);
+                if (chosen) graphics.drawString(font, "✔", x + colW - 18, rowY + 2, WHITE, false);
+            }
+        }
+        int fy = y1 - ROW - 2;
+        graphics.fill(x0 + 4, fy - 3, x1 - 4, fy - 2, 0x20FFFFFF);
+        if (b.defaulted()) graphics.drawString(font, "These are your defaults", x0 + 6, fy + 2, DIM, false);
+        else {
+            int at = x0 + 6 + KeyBadge.draw(graphics, "D", x0 + 6, fy + 1) + 4;
+            graphics.drawString(font, "Make these my defaults", at, fy + 2, MUTED, false);
+            hits.add(new Hit(x0 + 3, fy, at + font.width("Make these my defaults") + 3, fy + 11, b::makeDefault, null));
+        }
+        graphics.pose().popPose();
+    }
+
+    static void panel(GuiGraphics graphics, int x0, int y0, int x1, int y1, int edge) {
+        graphics.fill(x0, y0, x1, y1, PANEL);
+        graphics.renderOutline(x0, y0, x1 - x0, y1 - y0, edge);
+    }
+
+    static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
+    static String chatKey() { return Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString(); }
+    static String capitalize(String text) { return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1); }
+    static String bodyLabel(String id) { return capitalize((id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id).replace('_', ' ')); }
+
+    /** What the composer shows and where, for development checks: each control's label and bounds. */
+    JsonObject diagnostics() {
+        var result = new JsonObject();
+        result.addProperty("typing", typing);
+        result.addProperty("list", open == null ? "" : open.title.toLowerCase(Locale.ROOT));
+        result.addProperty("highlight", highlight);
+        result.addProperty("editingName", editingName);
+        result.addProperty("behaviorsOpen", behaviorsOpen);
+        result.addProperty("summary", behaviors.get().summary());
+        result.addProperty("text", input.getValue());
+        result.addProperty("nameDraft", nameDraft);
+        var behaviorSettings = new JsonObject();
+        behaviors.get().write(behaviorSettings);
+        result.add("behaviors", behaviorSettings);
+        result.addProperty("behaviorsDefaulted", behaviors.get().defaulted());
+        var controls = new JsonArray();
+        for (var control : controls()) {
+            if (!control.shown.getAsBoolean()) continue;
+            var row = new JsonObject();
+            row.addProperty("letter", control.letter);
+            row.addProperty("title", control.title);
+            row.addProperty("label", control == name ? nameValue.get() : control.label.get());
+            row.addProperty("locked", control.locked.getAsBoolean());
+            if (control.on != null) row.addProperty("on", control.on.getAsBoolean());
+            for (var hit : hits) if (hit.control() == control) {
+                row.addProperty("x", (hit.x0() + hit.x1()) / 2);
+                row.addProperty("y", (hit.y0() + hit.y1()) / 2);
+            }
+            controls.add(row);
+        }
+        result.add("controls", controls);
+        if (open != null) {
+            var options = new JsonArray();
+            for (var option : visible()) options.add(option.label());
+            result.add("options", options);
+        }
+        return result;
+    }
+}

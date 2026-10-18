@@ -1,7 +1,6 @@
 package toomanyagents;
 
 import toomanyagents.ui.AgentChatScreen;
-import toomanyagents.ui.AgentSettingsScreen;
 import toomanyagents.ui.AgentApprovalScreen;
 import toomanyagents.ui.AgentQueueScreen;
 import toomanyagents.ui.AgentInventoryScreen;
@@ -500,7 +499,8 @@ public final class ClientControls {
                         }
                         else if (action.equals("dev_gui_scale")) {
                             int scale = request.get("scale").getAsInt();
-                            if (scale < 0 || scale > 4) throw new IllegalArgumentException("GUI scale must be 0 (Auto) or 1–4");
+                            int maximum = client.getWindow().calculateScale(0, client.isEnforceUnicode());
+                            if (scale < 0 || scale > maximum) throw new IllegalArgumentException("GUI scale must be 0 (Auto) or 1-" + maximum);
                             client.options.guiScale().set(scale);
                             client.resizeDisplay();
                         }
@@ -520,10 +520,6 @@ public final class ClientControls {
                     }
                     case "spawn" -> inventoryAgents.newAgent(request.has("projectId") ? request.get("projectId").getAsString() : "");
                     case "list" -> openInventory();
-                    case "settings" -> {
-                        if (agentId == null || agentId.isBlank()) throw new IllegalArgumentException("agentId is required");
-                        client.setScreen(new AgentSettingsScreen(agents, null, AgentSettingsScreen.settings(agents.snapshot(agentId)), settings -> agents.updateSettings(agentId, settings), agentId));
-                    }
                     case "chat" -> {
                         if (agentId == null || agentId.isBlank()) throw new IllegalArgumentException("agentId is required");
                         selectedAgent = agentId;
@@ -628,7 +624,7 @@ public final class ClientControls {
 
     private static boolean ours(Screen screen) {
         return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
-            || screen instanceof AgentSettingsScreen || screen instanceof toomanyagents.ui.ArchiveScreen
+            || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentApprovalScreen || screen instanceof AgentQueueScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof toomanyagents.ui.SpawnScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
@@ -648,7 +644,10 @@ public final class ClientControls {
         reply.addProperty("chatKey", chatKey.saveString());
         reply.add("survey", survey.diagnostics());
         if (screen instanceof ChatScreen) reply.add("mentions", mentions.diagnostics(screen));
-        if (screen instanceof AgentChatScreen chat) reply.add("pointing", chat.pointingContext());
+        if (screen instanceof AgentChatScreen chat) {
+            reply.add("pointing", chat.pointingContext());
+            reply.add("composer", chat.composerDiagnostics());
+        }
         if (screen instanceof toomanyagents.ui.BlockScreen block) reply.add("stationItems",block.diagnostics());
         if (screen instanceof AgentInventoryScreen inventory) reply.add("inventory", inventory.inventoryState());
         if (screen instanceof AgentApprovalScreen approval) reply.add("approval", approval.diagnostics());

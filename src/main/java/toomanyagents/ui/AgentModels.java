@@ -60,6 +60,24 @@ final class AgentModels {
         normalize();
     }
 
+    /** An agent's saved body settings with its identity and execution filled in from the snapshot. */
+    static JsonObject settings(JsonObject snapshot) {
+        var result = toomanyagents.BodySettings.copy(object(snapshot, "settings"));
+        result.add("provider", provider(snapshot).deepCopy());
+        for (String key : new String[]{"name", "projectId", "mode"})
+            if (!result.has(key) && snapshot.has(key)) result.add(key, snapshot.get(key).deepCopy());
+        var execution = execution(snapshot);
+        for (String key : new String[]{"model", "reasoningLevel", "serviceTier", "permissionMode"})
+            if (execution.has(key)) result.add(key, execution.get(key).deepCopy());
+        if (snapshot.has("providerId")) result.add("providerId", snapshot.get("providerId").deepCopy());
+        if (!result.has("body")) {
+            String body = text(snapshot, "bodyType");
+            if (body.isBlank() && snapshot.has("body") && snapshot.get("body").isJsonObject()) body = text(snapshot.getAsJsonObject("body"), "type");
+            result.addProperty("body", body);
+        }
+        return result;
+    }
+
     void nextEffort() {
         var choices = efforts();
         if (!choices.isEmpty()) effort = choices.get((choices.indexOf(effort) + 1) % choices.size());
@@ -70,6 +88,12 @@ final class AgentModels {
         int index = -1;
         for (int i = 0; i < choices.size(); i++) if (text(choices.get(i), "id").equals(serviceTier)) index = i;
         if (!choices.isEmpty()) serviceTier = text(choices.get((index + 1) % choices.size()), "id");
+    }
+
+    /** Fast is the first tier that isn't standard; pressing it again goes back to standard. */
+    void toggleFast() {
+        String fast = serviceTiers().stream().map(tier -> text(tier, "id")).filter(id -> !id.equals("default")).findFirst().orElse("default");
+        serviceTier = serviceTier.equals("default") ? fast : "default";
     }
 
     boolean hasSpeedChoices() { return serviceTiers().size() > 1; }

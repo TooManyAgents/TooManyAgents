@@ -18,9 +18,7 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.TriState;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -36,14 +34,13 @@ public final class InventoryAgents {
     private AgentChatScreen chat;
     private String selected;
     private String inventoryTarget, inventoryPending;
-    private Pane left, right, settings, formPane, focus, pressed;
+    private Pane left, right, formPane, focus, pressed;
     // Project or mod settings take the chat's place while open.
     private SettingsFormScreen form;
     private boolean pendingModSettings;
     private boolean hostOpen;
+    private boolean shortcutCharacter;
     private long newAgentRequest;
-    // Settings sit beside the chat when the chat keeps its minimum width; unscaled units.
-    private static final int SETTINGS_WIDTH = 400, SETTINGS_MIN_WIDTH = 320, CHAT_MIN_WIDTH = 360;
 
     private record Pane(Screen screen, int x, int y, int width, int height, float scale) {
         boolean contains(double px, double py) { return px >= x && px < x + width && py >= y && py < y + height; }
@@ -64,12 +61,6 @@ public final class InventoryAgents {
         NeoForge.EVENT_BUS.addListener(this::keyReleased);
         NeoForge.EVENT_BUS.addListener(this::character);
         NeoForge.EVENT_BUS.addListener(this::effects);
-        NeoForge.EVENT_BUS.addListener(this::portraitNameTag);
-    }
-
-    private void portraitNameTag(RenderNameTagEvent event) {
-        if (Minecraft.getInstance().screen instanceof AgentInventoryScreen inventory && inventory.isRenderingPreview())
-            event.setCanRender(TriState.FALSE);
     }
 
     public boolean viewing(String id) {
@@ -134,7 +125,7 @@ public final class InventoryAgents {
         var forgotten=chats.remove(id);
         if(forgotten!=null)forgotten.removed();
         if (id.equals(selected)) {
-            chat = null; right = settings = null; focus = null; pressed = null; selected = null;
+            chat = null; right = null; focus = null; pressed = null; selected = null;
             if (sidebar != null) sidebar.selected(null);
         }
     }
@@ -159,7 +150,8 @@ public final class InventoryAgents {
             newAgentRequest++;
             parent = screen;
             if (sidebar != null) sidebar.closePortraits();
-            sidebar = new InventoryAgentSidebar(access.get(), parent, this::open, this::newAgent, this::openProject, this::openModSettings, () -> showForm(new WorldLocationScreen(access.get(),parent)));
+            sidebar = new InventoryAgentSidebar(access.get(), parent, this::open, this::newAgent, this::openProject, this::openModSettings,
+                () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown);
             if (form instanceof TooManyAgentsSettingsScreen) form = null;
             if (screen instanceof AgentWorkspaceScreen workspace) {
                 pendingModSettings = workspace.opensModSettings();
@@ -194,7 +186,7 @@ public final class InventoryAgents {
             }
             sidebar.selected(selected);
             if (chat != null) chat.dock(parent, this::closeChat, this::toggleInventory);
-            left = right = settings = formPane = focus = pressed = null;
+            left = right = formPane = focus = pressed = null;
         }
         if (pendingModSettings) {
             pendingModSettings = false;
@@ -212,23 +204,15 @@ public final class InventoryAgents {
         int rightEdge = inventory.getGuiLeft() + inventory.getXSize();
         // Keep vanilla effect icons and their tooltips reachable beside the inventory.
         if (!client.player.getActiveEffects().isEmpty()) rightEdge += 36;
-        int leftSpace = Math.max(0, leftEdge - margin * 2);
         int rightSpace = Math.max(0, screen.width - rightEdge - margin * 2);
         int availableHeight = Math.max(1, screen.height - margin * 2);
         float scale = crisp(Math.min(rightSpace / 380F, availableHeight / 400F));
-        boolean collapsed = TooManyAgentsClientSettings.get().sidebarCollapsed();
-        float sidebarScale = Math.min(scale, crisp(leftSpace / 180F));
-        left = layout(left, sidebar, margin, margin,
-            collapsed ? Math.max(12, Math.round(28 * sidebarScale)) : Math.min(leftSpace, Math.round(InventoryAgentSidebar.DEFAULT_WIDTH * scale)),
-            collapsed ? Math.max(12, Math.round(32 * sidebarScale)) : availableHeight, sidebarScale);
+        // The sidebar sits in the corner at the game's own scale, its faces where the HUD strip draws them.
+        left = layout(left, sidebar, 0, 0, Math.max(InventoryAgentSidebar.RAIL, Math.min(InventoryAgentSidebar.WIDTH, leftEdge - margin)), screen.height, 1);
         int chatWidth = Math.min(rightSpace, Math.round(540 * scale));
-        int settingsWidth = settingsWidth(rightSpace, scale);
-        boolean beside = settingsWidth > 0;
-        if (beside) chatWidth = Math.min(chatWidth, rightSpace - settingsWidth);
         right = chat == null || form != null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
         formPane = form == null ? null : layout(formPane, form, rightEdge + margin, margin,
             Math.min(rightSpace, Math.round(540 * scale)), availableHeight, scale);
-        layoutSettings(rightEdge + margin + chatWidth, beside ? settingsWidth : 0);
         return true;
     }
 
@@ -243,64 +227,25 @@ public final class InventoryAgents {
         return Math.max(1, Math.min(preferred, Math.round(gui * fit))) / (float) gui;
     }
 
-    private boolean settingsOpen() { return form == null && chat != null && chat.settingsPanel() != null; }
-
-    /** Width for side settings within the space shared with the chat, or 0 when they must cover the chat. */
-    private int settingsWidth(int space, float scale) {
-        int width = Math.min(Math.round(SETTINGS_WIDTH * scale), space - Math.round(CHAT_MIN_WIDTH * scale));
-        return settingsOpen() && width >= Math.round(SETTINGS_MIN_WIDTH * scale) ? width : 0;
-    }
-
-    /** Settings sit beside the chat when both fit; otherwise they replace the chat between its top and bottom bars. */
-    private void layoutSettings(int sideX, int sideWidth) {
-        if (!settingsOpen() || right == null) {
-            if (settings != null && focus == settings) focus = right;
-            if (pressed == settings) pressed = null;
-            settings = null;
-            return;
-        }
-        var panel = chat.settingsPanel();
-        boolean fresh = settings == null || settings.screen != panel;
-        chat.cover(sideWidth == 0);
-        int[] bounds = chat.settingsBounds();
-        float scale = right.scale;
-        // Side settings run the chat's full height, with the chat's own padding as the gap.
-        panel.side(sideWidth > 0);
-        settings = sideWidth == 0
-            ? layout(settings, panel, right.x + Math.round(bounds[0] * scale), right.y + Math.round(bounds[1] * scale),
-                Math.round(bounds[2] * scale), Math.round(bounds[3] * scale), scale)
-            : layout(settings, panel, sideX, right.y, sideWidth, right.height, scale);
-        if (fresh && settings != null) {
-            if (focus != null) focus.screen.setFocused(null);
-            focus = settings;
-        }
-    }
-
+    /**
+     * The sidebar fills the left edge; the chat takes the rest. While the sidebar moves, the chat keeps its wide
+     * layout and slides with the sidebar's edge, narrowing only once the sidebar is fully open.
+     */
     private void prepareStandalone(Screen screen) {
-        boolean collapsed = TooManyAgentsClientSettings.get().sidebarCollapsed();
-        int height = Math.max(1, screen.height - 16);
-        int availableWidth = screen.width - 16;
-        float scale = crisp(Math.min(availableWidth / (collapsed ? 580F : 812F), height / 400F));
-        int gap = Math.round(12 * scale);
-        int sidebarWidth = collapsed ? Math.max(12, Math.round(28 * scale)) : Math.round(InventoryAgentSidebar.DEFAULT_WIDTH * scale);
-        int totalWidth = Math.min(availableWidth, Math.round((collapsed ? 824 : 1056) * scale));
-        int x = (screen.width - totalWidth) / 2;
-        int settingsWidth = settingsWidth(availableWidth - sidebarWidth - gap, scale);
-        boolean beside = settingsWidth > 0;
-        // The workspace widens for side settings as far as the window allows; the chat narrows for the rest.
-        if (beside) {
-            totalWidth = Math.min(availableWidth, totalWidth + settingsWidth);
-            x = (screen.width - totalWidth) / 2;
-        }
-        boolean focusChat = right == null || collapsed && left != null && focus == left;
-        left = layout(left, sidebar, x, 8, sidebarWidth, collapsed ? Math.max(12, Math.round(32 * scale)) : height, scale);
-        int chatX = x + sidebarWidth + gap;
-        int chatWidth = totalWidth - sidebarWidth - gap - (beside ? settingsWidth : 0);
-        right = chat == null || form != null ? null : layout(right, chat, chatX, 8, chatWidth, height, scale);
-        formPane = form == null ? null : layout(formPane, form, chatX, 8, totalWidth - sidebarWidth - gap, height, scale);
-        if (focusChat && right != null) focus = right;
-        layoutSettings(chatX + chatWidth, beside ? settingsWidth : 0);
+        left = layout(left, sidebar, 0, 0, Math.min(InventoryAgentSidebar.WIDTH, screen.width / 3), screen.height, 1);
+        int target = sidebar.opening() && sidebar.openness() >= 1 ? sidebar.width : InventoryAgentSidebar.RAIL;
+        int edge = left == null ? 0 : sidebar.visibleWidth();
+        int height = Math.max(1, screen.height - 8);
+        int width = Math.max(1, screen.width - target - 4);
+        float scale = crisp(Math.min(width / 420F, height / 400F));
+        int x = edge + 2;
+        right = chat == null || form != null ? null : layout(right, chat, x, 4, width, height, scale);
+        formPane = form == null ? null : layout(formPane, form, x + 4, 8, width - 12, height - 8, scale);
+        if (focus == null && right != null) focus = right;
     }
+
+    /** The sidebar's keys work whenever the chat isn't taking typed keys. */
+    private boolean keysShown() { return form == null && (chat == null || !chat.consumesEscape()); }
 
     public void openStandalone(String id, JsonObject pointing) {
         Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id, pointing));
@@ -344,7 +289,6 @@ public final class InventoryAgents {
             if (world == requestWorld && parent == requestParent && Minecraft.getInstance().screen == requestParent) next.run();
         };
         if (form != null) form.closeThen(() -> navigate(guarded));
-        else if (chat != null && chat.settingsPanel() != null) chat.closeSettingsThen(() -> navigate(guarded));
         else guarded.run();
     }
 
@@ -384,7 +328,7 @@ public final class InventoryAgents {
     }
 
     private void openDraft(String project, String provider, AgentUiAccess draftAccess) {
-        if (chat != null) { chat.closeSettings();chat.removed(); }
+        if (chat != null) chat.removed();
         chat = drafts.computeIfAbsent(project + ":" + provider, key -> {
             var settings = new JsonObject();
             settings.addProperty("projectId", project);
@@ -435,7 +379,7 @@ public final class InventoryAgents {
         select.accept(id);
         sidebar.selected(id);
         var next = chats.computeIfAbsent(id, key -> new AgentChatScreen(access.get(), key));
-        if (chat != null && chat != next) { chat.closeSettings();chat.removed(); }
+        if (chat != null && chat != next) chat.removed();
         chat = next;
         if (parent instanceof AgentWorkspaceScreen workspace) chat.capturePointing(workspace.pointingContext());
         chat.dock(parent, this::closeChat, this::toggleInventory);
@@ -495,8 +439,7 @@ public final class InventoryAgents {
             return;
         }
         hideInventory();
-        if (chat != null) chat.closeSettings();
-        chat = null; right = settings = null; focus = null; pressed = null;
+        chat = null; right = null; focus = null; pressed = null;
         selected = null;
         sidebar.selected(null);
     }
@@ -507,7 +450,7 @@ public final class InventoryAgents {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             if (sidebar != null) sidebar.closePortraits();
             world = null; parent = null; sidebar = null; chat = null;
-            left = right = settings = formPane = focus = pressed = null; selected = null; chats.clear(); drafts.clear(); form = null;
+            left = right = formPane = focus = pressed = null; selected = null; chats.clear(); drafts.clear(); form = null;
             inventoryTarget = inventoryPending = null;
             return;
         }
@@ -516,7 +459,6 @@ public final class InventoryAgents {
         if (!open && hostOpen) {
             newAgentRequest++;
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
-            if (chat != null) chat.closeSettings();
             // Mod settings save as they change and stay open across their linked screens.
             if (form instanceof ProjectScreen) closeForm();
         }
@@ -533,10 +475,10 @@ public final class InventoryAgents {
 
     private void render(ScreenEvent.Render.Post event) {
         if (!prepare(event.getScreen())) return;
-        draw(event.getGuiGraphics(), left, event.getMouseX(), event.getMouseY(), event.getPartialTick());
         draw(event.getGuiGraphics(), right, event.getMouseX(), event.getMouseY(), event.getPartialTick());
-        draw(event.getGuiGraphics(), settings, event.getMouseX(), event.getMouseY(), event.getPartialTick());
         draw(event.getGuiGraphics(), formPane, event.getMouseX(), event.getMouseY(), event.getPartialTick());
+        // Last, so a face's tag can reach over the chat.
+        draw(event.getGuiGraphics(), left, event.getMouseX(), event.getMouseY(), event.getPartialTick());
         if (parent instanceof AgentWorkspaceScreen && chat == null && form == null) {
             String hint = TooManyAgentsClientSettings.get().sidebarCollapsed()
                 ? "Expand the sidebar to choose an agent" : "Choose an agent to start chatting";
@@ -550,18 +492,18 @@ public final class InventoryAgents {
         if (pane == null) return;
         graphics.flush();
         var local = new PanelGraphics(graphics, pane);
-        local.enableScissor(0, 0, pane.screen.width, pane.screen.height);
+        // The sidebar sits at the origin at scale 1, so its face tags may reach across the whole screen.
+        int width = pane == left ? Minecraft.getInstance().getWindow().getGuiScaledWidth() : pane.screen.width;
+        local.enableScissor(0, 0, width, pane.screen.height);
         pane.screen.renderWithTooltip(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
         local.flush();
         local.disableScissor();
     }
 
     private Pane at(double x, double y) {
-        // An open chat picker may extend over covering settings.
-        if (right != null && right.contains(x, y) && chat != null && chat.pickerOpen()) return right;
-        if (settings != null && settings.contains(x, y)) return settings;
+        if (left != null && left.contains(x, y) && x < left.x + sidebar.visibleWidth()) return left;
         if (formPane != null && formPane.contains(x, y)) return formPane;
-        return left != null && left.contains(x, y) ? left : right != null && right.contains(x, y) ? right : null;
+        return right != null && right.contains(x, y) ? right : null;
     }
 
     private void click(ScreenEvent.MouseButtonPressed.Pre event) {
@@ -605,16 +547,22 @@ public final class InventoryAgents {
     }
 
     private void key(ScreenEvent.KeyPressed.Pre event) {
-        if (!prepare(event.getScreen()) || focus == null) return;
+        if (!prepare(event.getScreen())) return;
+        shortcutCharacter = false;
+        int key = event.getKeyCode();
+        // The sidebar's letter and number keys, while nothing else takes typed keys; in the inventory only once a pane has focus.
+        boolean keys = keysShown() && (focus == left || focus == right || focus == null && standalone());
+        if (keys && sidebar.shortcut(key)) { shortcutCharacter = true; event.setCanceled(true); return; }
+        if (focus == null) return;
         event.setCanceled(true);
         var focused = focus.screen.getFocused();
-        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox;
-        if (!(parent instanceof AgentWorkspaceScreen) && !text && Minecraft.getInstance().options.keyInventory.matches(event.getKeyCode(), event.getScanCode())) navigate(parent::onClose);
-        // Escape dismisses a picker before leaving the whole screen.
-        else if (event.getKeyCode() == GLFW.GLFW_KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers());
-        // Escape in settings closes a dropdown, then the settings themselves.
-        else if (event.getKeyCode() == GLFW.GLFW_KEY_ESCAPE && focus != settings && focus != formPane && (focus == left || chat == null || !chat.pickerOpen())) navigate(parent::onClose);
-        else focus.screen.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers());
+        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null && chat.typing();
+        if (!standalone() && !text && Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode())) navigate(parent::onClose);
+        // Escape dismisses a popup, then steps out of the composer, then leaves the whole screen.
+        else if (key == GLFW.GLFW_KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
+        else if (key == GLFW.GLFW_KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(key, event.getScanCode(), event.getModifiers());
+        else if (key == GLFW.GLFW_KEY_ESCAPE && focus != formPane) navigate(parent::onClose);
+        else focus.screen.keyPressed(key, event.getScanCode(), event.getModifiers());
     }
 
     private void keyReleased(ScreenEvent.KeyReleased.Pre event) {
@@ -626,6 +574,8 @@ public final class InventoryAgents {
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         if (!prepare(event.getScreen()) || focus == null) return;
         event.setCanceled(true);
+        // Selecting a row may open a chat ready to type; the selection digit belongs to the sidebar.
+        if (shortcutCharacter) { shortcutCharacter = false; return; }
         focus.screen.charTyped(event.getCodePoint(), event.getModifiers());
     }
 
@@ -644,8 +594,14 @@ public final class InventoryAgents {
         if (prepare(Minecraft.getInstance().screen)) {
             if (left != null) describe(left, "sidebar", result, widgets);
             if (right != null) describe(right, "chat", result, widgets);
-            if (settings != null) describe(settings, "settings", result, widgets);
             if (formPane != null) describe(formPane, "form", result, widgets);
+            result.addProperty("sidebarOpen", sidebar.openness());
+            result.add("sidebarState", sidebar.diagnostics());
+            var numbered = new JsonArray();
+            sidebar.numbered().forEach(numbered::add);
+            result.add("numbered", numbered);
+            result.addProperty("keysShown", keysShown());
+            if (chat != null) result.add("composer", chat.composerDiagnostics());
             if (parent instanceof AgentWorkspaceScreen) {
                 result.addProperty("sidebarCollapsed", TooManyAgentsClientSettings.get().sidebarCollapsed());
                 if (chat != null) result.add("pointing", chat.pointingContext());

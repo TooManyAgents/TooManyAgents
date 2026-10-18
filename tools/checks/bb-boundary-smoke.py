@@ -10,6 +10,7 @@ import time
 import urllib.request
 import urllib.error
 import uuid
+from composer_ui import ComposerUI
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = fixture_directory()
@@ -46,18 +47,10 @@ def main():
     def ui(action, **fields):
         return request('/v1/ui', {'action': action, **fields})
 
-    def widget(label):
-        state = ui('widgets')
-        return next((row for row in state.get('inventoryAgents', {}).get('widgets', [])
-                     if row.get('panel') == 'chat' and row['label'] == label and row['visible']), None)
-
-    def click(label):
-        row = wait(lambda: (w if (w := widget(label)) and w['active'] else None), label + ' widget')
-        ui('click', x=row['x'] + row['width'] / 2, y=row['y'] + row['height'] / 2)
-
-    def type_into(label, text):
-        click(label)
-        ui('text', text=text)
+    composer = ComposerUI(ui)
+    catalog = request('/v1/agents/catalog/codex')
+    model_label = next((m.get('displayName') or m['model'] for m in catalog['models']
+                        if m['model'] == args.model), args.model)
 
     def get(agent):
         return request('/v1/agents/' + agent)
@@ -75,14 +68,14 @@ def main():
     own = next(row['id'] for row in projects['projects'] if row.get('kind') == 'world')
     marker = 'boundary-' + uuid.uuid4().hex[:8]
     ui('spawn', projectId=own)
-    type_into('Agent name', marker)
-    type_into('Message to agent', 'Reply UI_FIRST_READY. Do not call tools.')
-    click('Send')
+    composer.wait(lambda: (c := composer.control('P')) and c['label'] == 'This world')
+    composer.codex(model_label)
+    composer.name(marker)
+    composer.send('Reply UI_FIRST_READY. Do not call tools.')
     agent = wait(lambda: next((a for a in request('/v1/agents') if a.get('name') == marker), None), 'UI body creation')['id']
     print('Native UI fixture:', agent, flush=True)
     first = idle(agent)
-    type_into('Message to agent', 'Reply UI_SECOND_READY. Do not call tools.')
-    click('Send')
+    composer.send('Reply UI_SECOND_READY. Do not call tools.')
     wait(lambda: 'UI_SECOND_READY' in json.dumps(request('/v1/agents/' + agent + '/transcript', {})), 'Second native UI message')
     second = idle(agent)
     assert second['threadId'] == first['threadId'] and second['body']['entityUuid'] == first['body']['entityUuid']
@@ -122,11 +115,13 @@ def main():
     print('Isolated project fixture:', project, flush=True)
     wait(lambda: any(p['id'] == project for p in request('/v1/agents/projects')['projects']), 'Project UI projection')
     ui('spawn', projectId=project)
-    wait(lambda: widget('Worktree'), 'Worktree availability')
-    click('Worktree')
-    type_into('Agent name', marker + '-worktree')
-    type_into('Message to agent', 'Reply WORKTREE_READY. Do not call tools.')
-    click('Send')
+    composer.wait(lambda: (c := composer.control('P')) and c['label'] == marker)
+    composer.codex(model_label)
+    composer.wait(lambda: composer.control('W'))
+    if not composer.control('W')['on']:
+        composer.key('W')
+    composer.name(marker + '-worktree')
+    composer.send('Reply WORKTREE_READY. Do not call tools.')
     worktree = wait(lambda: next((a for a in request('/v1/agents') if a.get('name') == marker + '-worktree'), None), 'Worktree body')['id']
     state = idle(worktree)
     environment = bb('environment', 'show', state['thread']['environmentId'])
@@ -139,7 +134,7 @@ def main():
     environment = bb('environment', 'show', state['thread']['environmentId'])
     assert environment['path'] == str(folder)
     archive(checkout)
-    print('PASS: native Worktree checkbox and project-folder choice use BB environments correctly', flush=True)
+    print('PASS: native Worktree toggle and project-folder choice use BB environments correctly', flush=True)
     personal = next(p['id'] for p in projects['projects'] if p.get('kind') == 'personal')
     no_project = request('/v1/agents/spawn', {'name': marker + '-personal', 'projectId': personal,
         'providerId': 'codex', 'model': args.model, 'reasoningLevel': 'low',

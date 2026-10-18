@@ -2,72 +2,69 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import org.lwjgl.glfw.GLFW;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
-/** An inventory companion; the host owns its position, scale, and input routing. */
+/**
+ * This world's agents beside the chat. Collapsed, it is the HUD's face strip, face for face; expanding opens the gaps
+ * between groups into project headers and slides each face's name and task out beside it. Drawn at the game's own GUI
+ * scale from the screen's corner so the faces sit exactly where the strip draws them. The host owns input routing.
+ */
 public final class InventoryAgentSidebar extends Screen {
-    static final int DEFAULT_WIDTH = 260, CARD_MARGINS = 31;
-    private static final int LIST_TOP = 39;
-    private boolean needsWorldDecision;
-    private final Runnable resolveWorld;
-    private static final int ROW_HEIGHT = AgentCard.HEIGHT + 11;
-    private static final List<String> BUG_ICON = List.of(
-        "...###...",
-        "#..#.#..#",
-        ".#.###.#.",
-        "..#...#..",
-        "###...###",
-        "..#.#.#..",
-        "..#.#.#..",
-        ".#.###.#.",
-        "#.......#");
-    private static final List<String> SORT_ICON = List.of(
-        "#########",
-        ".........",
-        "#######..",
-        ".........",
-        "#####....",
-        ".........",
-        "###......",
-        ".........",
-        "#........");
+    static final int WIDTH = 170, RAIL = 26;
+    private static final int CELL = AgentAvatars.CELL, EDGE = AgentAvatars.EDGE, TOP = AgentAvatars.TOP;
+    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, SOFT = 0xFFD0D0D0, LIT = 0xFFFFDE7A, DONE = 0xFFF0A040;
+    private static final long TOGGLE_MS = 220, SORT_MS = 320;
+    private static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
+    private static final String[] SORT = {"#########", ".........", "#######..", ".........", "#####....", ".........", "###......", ".........", "#........"};
+    private static final String[] ARCHIVE = {"#########", "#########", ".#.....#.", ".#.###.#.", ".#.....#.", ".#.....#.", ".#######.", ".........", "........."};
+    private static final String[] CONFIRM = {".........", ".......#.", "......##.", ".#...##..", ".##.##...", "..###....", "...#.....", ".........", "........."};
+    private static final String[] UNREAD = {".........", "...###...", "..#####..", ".#######.", ".#######.", ".#######.", "..#####..", "...###...", "........."};
+
+    private record Row(JsonObject agent, String id, int depth, int y, int number) {}
+    private record Header(AgentOrder.Group group, int y) {}
+    private record Layout(List<Row> rows, List<Header> headers, int bottom) {}
+    private record Hit(int x0, int y0, int x1, int y1, Runnable action) {
+        boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
+    }
+
     private final AgentUiAccess access;
     private final Screen parent;
-    private final Consumer<String> select;
-    private final Consumer<String> newAgent;
-    private final Consumer<String> editProject;
-    private final Runnable openSettings;
-    private final Set<String> collapsed = new HashSet<>();
+    private final Consumer<String> select, newAgent, editProject;
+    private final Runnable openSettings, resolveWorld;
+    private final BooleanSupplier keysShown;
     private final Map<String, JsonObject> projects = new LinkedHashMap<>();
     private final AgentPortraits portraits = new AgentPortraits();
-    private final List<SidebarButton> rows = new ArrayList<>();
-    private List<Entry> entries = List.of();
-    private String selected = "", structure = "";
-    private boolean revealSelected;
-    private int scroll, contentHeight;
-    private long projectsReadMs, hoverStartedNs;
-    private String hoveredAgent = "";
-    private Button usageButton;
     private ProviderUsagePopup usagePopup;
+    private List<AgentOrder.Group> groups = List.of();
+    private String selected = "", order = "", archivePending = "";
+    private long projectsReadMs, frameMs;
+    // How open the sidebar is, 0 to 1, easing toward the saved setting.
+    private float open = TooManyAgentsClientSettings.get().sidebarCollapsed() ? 0 : 1;
+    // A change of order slides each face from where it was drawn to its new place.
+    private final Map<String, Integer> drawnY = new HashMap<>(), fromY = new HashMap<>();
+    private float sorting = 1;
+    private int scroll;
+    private final List<Hit> hits = new ArrayList<>();
+    private int usageX0, usageX1;
+    private String actionTooltip = "";
 
-    /** editProject receives a project id, or "" to create one. */
-    public InventoryAgentSidebar(AgentUiAccess access, Screen parent, Consumer<String> select, Consumer<String> newAgent, Consumer<String> editProject, Runnable openSettings, Runnable resolveWorld) {
+    /** editProject receives a project id, or "" to create one. keysShown says when the number and letter keys work. */
+    public InventoryAgentSidebar(AgentUiAccess access, Screen parent, Consumer<String> select, Consumer<String> newAgent, Consumer<String> editProject,
+                                 Runnable openSettings, Runnable resolveWorld, BooleanSupplier keysShown) {
         super(Component.literal("Agents"));
         this.access = access;
         this.parent = parent;
@@ -76,466 +73,376 @@ public final class InventoryAgentSidebar extends Screen {
         this.editProject = editProject;
         this.openSettings = openSettings;
         this.resolveWorld = resolveWorld;
+        this.keysShown = keysShown;
     }
 
     public void selected(String id) {
         String next = id == null ? "" : id;
-        if (!next.equals(selected)) {
-            revealSelected = !next.isBlank();
-            for (var value : access.list()) {
-                var agent = value.getAsJsonObject();
-                if (!text(agent, "id").equals(next)) continue;
-                break;
-            }
-        }
+        if (!selected.equals(next)) archivePending = "";
         selected = next;
     }
     void closePortraits() { portraits.close(); }
 
     @Override protected void init() {
-        portraits.close();
-        structure = "";
         projectsReadMs = 0;
-        hoveredAgent = "";
         if (usagePopup == null) usagePopup = new ProviderUsagePopup(access);
-        rebuild();
         refresh();
     }
 
-    private int listBottom() { return height - 47; }
+    /** How much of the pane shows: the rail when collapsed, the whole width when open. */
+    int visibleWidth() { return Math.round(lerp(RAIL, width, ease(open))); }
+    /** Whether the sidebar is opening or open, as opposed to closing or closed. */
+    boolean opening() { return !TooManyAgentsClientSettings.get().sidebarCollapsed(); }
+    float openness() { return ease(open); }
 
-    private boolean sidebarCollapsed() { return TooManyAgentsClientSettings.get().sidebarCollapsed(); }
-
-    private void rebuild() {
-        clearWidgets();
-        rows.clear();
-        var toggle = addRenderableWidget(new Button(7, 7, 18, 18,
-            Component.literal(sidebarCollapsed() ? "Expand sidebar" : "Collapse sidebar"), button ->
-                TooManyAgentsClientSettings.get().setSidebarCollapsed(!sidebarCollapsed()), message -> message.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF363636);
-                int color = isHoveredOrFocused() ? 0xFFEEEEEE : 0xFFB3B3B3;
-                int x = getX() + 4, y = getY() + 5;
-                g.fill(x, y, x + 10, y + 1, color);
-                g.fill(x, y + 8, x + 10, y + 9, color);
-                g.fill(x, y + 1, x + 1, y + 8, color);
-                g.fill(x + 9, y + 1, x + 10, y + 8, color);
-                g.fill(x + 3, y + 1, x + 4, y + 8, color);
-                if (!sidebarCollapsed()) g.fill(x + 1, y + 1, x + 3, y + 8, 0x88777777);
-            }
-        });
-        toggle.setTooltip(net.minecraft.client.gui.components.Tooltip.create(toggle.getMessage()));
-        if (sidebarCollapsed()) return;
-        needsWorldDecision=WorldLocationScreen.needed(access);
-        if(needsWorldDecision)addRenderableWidget(Button.builder(Component.literal("Resolve world location"),button->resolveWorld.run())
-            .bounds(32,7,width-39,20).build());
-        else {
-        addRenderableWidget(Button.builder(Component.literal("+ Project"), button ->
-            editProject.accept("")).bounds(32, 7, (width - 45) / 2, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("+ Thread"), button -> startAgent(""))
-            .bounds(38 + (width - 45) / 2, 7, (width - 45) / 2, 20).build());
-        }
-        for (Entry entry : entries) {
-            var row = addRenderableWidget(new SidebarButton(entry, width));
-            rows.add(row);
-            if (entry.project) {
-                row.add = addRenderableWidget(new ProjectActionButton(row, false));
-                row.edit = addRenderableWidget(new ProjectActionButton(row, true));
-            }
-        }
-        int footerY = height - 33;
-        int footerWidth = (width - 80) / 2;
-        addRenderableWidget(footer(10, footerY, footerWidth, "Settings…", openSettings));
-        usageButton = addRenderableWidget(footer(16 + footerWidth, footerY, footerWidth, "Usage", usagePopup::toggle));
-        var sort = addRenderableWidget(new Button(width - 58, footerY, 22, 22, Component.literal("Sort"), button -> {
-            var settings = TooManyAgentsClientSettings.get();
-            settings.setSortByStatus(!settings.sortByStatus());
-            button.setTooltip(Tooltip.create(Component.literal(sortTooltip())));
-            refresh();
-        }, message -> message.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF363636);
-                icon(g, SORT_ICON, getX() + 7, getY() + 7);
-            }
-        });
-        sort.setTooltip(Tooltip.create(Component.literal(sortTooltip())));
-        var bugReport = addRenderableWidget(new Button(width - 32, footerY, 22, 22,
-            Component.literal("Report a bug"), button -> net.minecraft.Util.getPlatform().openUri(
-                java.net.URI.create("https://github.com/else-am/too-many-agents/issues")), message -> message.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF363636);
-                icon(g, BUG_ICON, getX() + 7, getY() + 7);
-            }
-        });
-        bugReport.setTooltip(Tooltip.create(Component.literal("report a bug")));
-        layout();
-    }
-
-    public boolean pickerOpen() { return usagePopup != null && usagePopup.visible(); }
-
-    private void startAgent(String projectId) {
-        newAgent.accept(projectId);
-    }
-
-    private Button footer(int x, int y, int w, String label, Runnable action) {
-        return new Button(x, y, w, 22, Component.literal(label), button -> action.run(), message -> message.get()) {
-            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-                if (isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF363636);
-                g.drawString(font, getMessage(), getX() + 5, getY() + 7, label.startsWith("+") ? 0xDDDDDD : 0xB5B5B5, false);
-            }
-        };
-    }
-
-    private static String sortTooltip() {
-        return TooManyAgentsClientSettings.get().sortByStatus() ? "sorted by status - click to sort by project" : "sorted by project - click to sort by status";
-    }
-
-    private static void icon(GuiGraphics g, List<String> pattern, int x, int y) {
-        for (int row = 0; row < pattern.size(); row++)
-            for (int col = 0; col < pattern.get(row).length(); col++)
-                if (pattern.get(row).charAt(col) == '#') g.fill(x + col, y + row, x + col + 1, y + row + 1, 0xFFFFFFFF);
-    }
+    public boolean pickerOpen() { return !archivePending.isBlank() || usagePopup != null && usagePopup.visible(); }
 
     @Override public void tick() { refresh(); }
 
     private void refresh() {
-        if (sidebarCollapsed()) return;
-        if(needsWorldDecision!=WorldLocationScreen.needed(access))rebuild();
         long now = System.currentTimeMillis();
         if (now - projectsReadMs >= 1_000) {
             projectsReadMs = now;
             projects.clear();
-            JsonObject data = access.projects();
-            for (var value : AgentModels.array(data, "projects")) {
-                var project = value.getAsJsonObject();
-                String id = text(project, "id");
-                projects.put(id, project);
-            }
+            for (var value : AgentModels.array(access.projects(), "projects")) projects.put(text(value.getAsJsonObject(), "id"), value.getAsJsonObject());
         }
-        var visible = new LinkedHashMap<String, JsonObject>();
+        var visible = new ArrayList<JsonObject>();
         for (var value : access.list()) {
             var agent = value.getAsJsonObject();
             // Only this world's active agents; archived ones live in Mod settings → Archive.
-            if (flag(agent, "conversationArchived") || !flag(agent, "currentWorld") || Set.of("removed","archived").contains(text(agent, "lifecycle"))) continue;
-            visible.put(text(agent, "id"), agent);
+            if (flag(agent, "conversationArchived") || !flag(agent, "currentWorld") || Set.of("removed", "archived").contains(text(agent, "lifecycle"))) continue;
+            visible.add(agent);
         }
-        var next = new ArrayList<Entry>();
-        var nextStructure = new StringBuilder();
-        for (var group : AgentOrder.groups(List.copyOf(visible.values()), projects, TooManyAgentsClientSettings.get().sortByStatus())) {
-            String key = group.key();
-            if (revealSelected && group.members().stream().anyMatch(member -> text(member.agent(), "id").equals(selected))) collapsed.remove(key);
-            next.add(new Entry(key, group.title(), group.project(), null, 0));
-            nextStructure.append("group:").append(key).append(';');
-            if (collapsed.contains(key)) continue;
+        groups = AgentOrder.groups(visible, projects, TooManyAgentsClientSettings.get().sortByStatus());
+        var signature = new StringBuilder();
+        for (var group : groups) {
+            signature.append(group.key()).append(':');
+            for (var member : group.members()) signature.append(text(member.agent(), "id")).append(',');
+        }
+        if (!signature.toString().equals(order)) {
+            if (!order.isEmpty()) { fromY.clear(); fromY.putAll(drawnY); sorting = 0; }
+            order = signature.toString();
+        }
+    }
+
+    private void toggle() { archivePending = ""; TooManyAgentsClientSettings.get().setSidebarCollapsed(opening()); }
+
+    private void toggleSort() {
+        archivePending = "";
+        var settings = TooManyAgentsClientSettings.get();
+        settings.setSortByStatus(!settings.sortByStatus());
+        refresh();
+    }
+
+    /** Where every header and face goes at an openness: the strip's pitch and group gaps closed, rows and headers open. */
+    private Layout layout(float e) {
+        var rows = new ArrayList<Row>();
+        var headers = new ArrayList<Header>();
+        int y = TOP, number = 0;
+        for (var group : groups) {
+            // The strip only parts groups between faces; open, every group has its header.
+            boolean parts = !rows.isEmpty() && !group.members().isEmpty();
+            y += Math.round(lerp(parts ? AgentAvatars.GROUP_GAP - AgentAvatars.GAP : 0, 15, e));
+            headers.add(new Header(group, y));
             for (var member : group.members()) {
-                next.add(new Entry(key, "", false, member.agent(), member.depth()));
-                nextStructure.append("agent:").append(text(member.agent(), "id")).append(':').append(member.depth()).append(';');
+                rows.add(new Row(member.agent(), text(member.agent(), "id"), member.depth(), y, ++number));
+                y += Math.round(lerp(CELL + AgentAvatars.GAP, 22, e));
             }
         }
-        entries = next;
-        String signature = nextStructure.toString();
-        if (!signature.equals(structure) || rows.size() != entries.size()) {
-            structure = signature;
-            rebuild();
-        } else {
-            for (int i = 0; i < rows.size(); i++) rows.get(i).entry = entries.get(i);
-        }
-        layout();
+        return new Layout(rows, headers, y);
     }
 
-    private String projectTooltip(Entry entry) {
-        var project = projects.get(entry.projectId);
-        if (project == null) return entry.name;
-        String folder = text(project, "folder");
-        return folder.isBlank() ? entry.name : entry.name + "\n\n" + folder;
-    }
+    private int listBottom() { return height - 22; }
 
-    private void layout() {
-        contentHeight = entries.stream().mapToInt(Entry::height).sum();
-        if (revealSelected) {
-            int top = 0, viewport = listBottom() - LIST_TOP;
-            for (Entry entry : entries) {
-                if (entry.agent != null && text(entry.agent, "id").equals(selected)) {
-                    if (top < scroll) scroll = top;
-                    else if (top + entry.height() > scroll + viewport) scroll = top + entry.height() - viewport;
-                    revealSelected = false;
-                    break;
-                }
-                top += entry.height();
+    // --- drawing
+
+    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        long now = System.currentTimeMillis();
+        float dt = frameMs == 0 ? 0 : Math.min(100, now - frameMs);
+        frameMs = now;
+        open = Math.clamp(open + (opening() ? 1 : -1) * dt / TOGGLE_MS, 0, 1);
+        sorting = Math.min(1, sorting + dt / SORT_MS);
+        float e = ease(open), text = Math.max(0, (e - 0.45F) / 0.55F), u = ease(sorting);
+        int w = visibleWidth();
+        boolean keys = keysShown.getAsBoolean();
+        hits.clear();
+        actionTooltip = "";
+        if (e > 0) g.fill(w - 1, 0, w, height, alpha(0x14FFFFFF, e));
+
+        // The corner toggle sits above the strip, like a header row.
+        int kx = keys ? KeyBadge.width("S") + 3 : 0;
+        if (keys) KeyBadge.draw(g, "S", 4, 9);
+        boolean overToggle = within(mouseX, mouseY, 2, 6, 6 + kx + 14, 21);
+        int ink = overToggle ? WHITE : MUTED;
+        g.renderOutline(4 + kx, 10, 12, 9, ink);
+        g.fill(4 + kx, 10, 4 + kx + Math.round(lerp(3, 5, e)), 19, ink);
+        hits.add(new Hit(2, 6, 6 + kx + 14, 21, this::toggle));
+        if (text > 0) {
+            if (WorldLocationScreen.needed(access)) quiet(g, "Resolve world location", w - 6 - font.width("Resolve world location"), 10, text, mouseX, mouseY, resolveWorld);
+            else {
+                int threadX = w - 6 - font.width("+ Thread");
+                quiet(g, "+ Thread", threadX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));
+                quiet(g, "+ Project", threadX - 8 - font.width("+ Project"), 10, text, mouseX, mouseY, () -> editProject.accept(""));
             }
         }
-        scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - (listBottom() - LIST_TOP)));
-        int y = LIST_TOP - scroll;
-        for (SidebarButton button : rows) {
-            button.rowTop = y;
-            int visibleTop = Math.max(LIST_TOP, y), visibleBottom = Math.min(listBottom(), y + button.entry.height());
-            button.setY(visibleTop);
-            button.setHeight(Math.max(0, visibleBottom - visibleTop));
-            button.visible = visibleBottom > visibleTop;
-            button.active = button.visible;
-            button.setMessage(Component.literal(button.entry.agent == null
-                ? button.entry.name + " - " + (collapsed.contains(button.entry.projectId) ? "Expand" : "Collapse")
-                : details(button.entry.agent)));
-            if (button.add != null) {
-                button.add.layout();
-                button.edit.layout();
-            }
-            y += button.entry.height();
-        }
-    }
 
-    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (sidebarCollapsed()) return false;
-        if (usagePopup.scroll(x, y, vertical)) return true;
-        if (y >= LIST_TOP && y < listBottom() && vertical != 0) {
-            hoveredAgent = "";
-            scroll -= (int)Math.round(ROW_HEIGHT * vertical);
-            layout();
-            return true;
+        var layout = layout(e);
+        int viewport = listBottom() - TOP;
+        scroll = Math.clamp(scroll, 0, Math.max(0, layout.bottom() - TOP + 4 - viewport));
+        g.enableScissor(0, TOP - 16, w, listBottom());
+        if (text > 0) for (var header : layout.headers()) headerRow(g, header, header.y() - scroll, w, text * (sorting < 1 ? u : 1), mouseX, mouseY);
+        Row hovered = null;
+        drawnY.clear();
+        for (var row : layout.rows()) {
+            int target = row.y() - scroll;
+            int from = fromY.getOrDefault(row.id(), target);
+            int y = Math.round(lerp(from, target, u));
+            drawnY.put(row.id(), y);
+            boolean moving = sorting < 1 && from != target;
+            boolean over = within(mouseX, mouseY, 0, y - 1, w, y + CELL + 1) && mouseY >= TOP - 2 && mouseY < listBottom();
+            if (over) hovered = row;
+            agentRow(g, row, y, w, e, text * (moving ? Math.abs(1 - 2 * u) : 1), over, keys, mouseX, mouseY, now);
         }
-        return super.mouseScrolled(x, y, horizontal, vertical);
-    }
-
-    // The host has a different scale. Keep widget tooltips on this panel, as the chat does.
-    private Tooltip renderWidgets(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        var tooltips = new LinkedHashMap<AbstractWidget, Tooltip>();
-        Tooltip hovered = null;
-        for (var child : children()) {
-            if (!(child instanceof AbstractWidget widget) || widget.getTooltip() == null) continue;
-            var tooltip = widget.getTooltip();
-            tooltips.put(widget, tooltip);
-            widget.setTooltip(null);
-            if (widget.visible && (widget.isMouseOver(mouseX, mouseY)
-                    || widget.isFocused() && minecraft.getLastInputType().isKeyboard())) hovered = tooltip;
+        g.disableScissor();
+        if (layout.rows().isEmpty() && text > 0) g.drawString(font, "No agents here", 8, TOP + 20, alpha(DIM, text), false);
+        if (layout.bottom() - TOP > viewport && text > 0) {
+            int thumb = Math.max(14, viewport * viewport / (layout.bottom() - TOP));
+            int thumbY = TOP + scroll * (viewport - thumb) / Math.max(1, layout.bottom() - TOP + 4 - viewport);
+            g.fill(w - 3, thumbY, w - 2, thumbY + thumb, alpha(0x60FFFFFF, text));
         }
-        try { super.render(g, mouseX, mouseY, partialTick); }
-        finally { tooltips.forEach(AbstractWidget::setTooltip); }
-        return hovered;
-    }
 
-    private void widgetTooltip(GuiGraphics g, Tooltip tooltip, int mouseX, int mouseY) {
-        if (tooltip == null) return;
-        g.renderTooltip(font, tooltip.toCharSequence(minecraft),
+        if (text > 0) footer(g, w, text, mouseX, mouseY);
+        if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()), e);
+        usagePopup.render(g, font, Math.max(w, 160), height, mouseX, mouseY, text > 0 && within(mouseX, mouseY, usageX0, height - 15, usageX1, height - 2));
+        if (!actionTooltip.isBlank()) g.renderTooltip(font, List.of(Component.literal(actionTooltip).getVisualOrderText()),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
                 Math.max(4, Math.min(y + 10, height - tooltipHeight - 4))), mouseX, mouseY);
     }
 
-    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        if (sidebarCollapsed()) {
-            super.render(g, mouseX, mouseY, partialTick);
-            return;
+    private void quiet(GuiGraphics g, String label, int x, int y, float alpha, int mouseX, int mouseY, Runnable action) {
+        boolean over = within(mouseX, mouseY, x - 2, y - 2, x + font.width(label) + 2, y + 10);
+        g.drawString(font, label, x, y, alpha(over ? WHITE : MUTED, alpha), false);
+        hits.add(new Hit(x - 2, y - 2, x + font.width(label) + 2, y + 10, action));
+    }
+
+    /** A project's name above its agents, with a key for a new agent in it and, on hover, its settings. */
+    private void headerRow(GuiGraphics g, Header header, int y, int w, float alpha, int mouseX, int mouseY) {
+        int top = y - 12;
+        if (top < TOP - 16 || top > listBottom()) return;
+        var group = header.group();
+        var project = projects.get(group.key());
+        boolean world = project != null && text(project, "kind").equals("world");
+        int x = 6;
+        if (world) {
+            // The world's own color is never shown; its grass block marks it instead.
+            g.pose().pushPose();
+            g.pose().translate(x - 1, top + 1, 0);
+            g.pose().scale(0.5F, 0.5F, 1);
+            g.renderItem(new ItemStack(Items.GRASS_BLOCK), 0, 0);
+            g.pose().popPose();
+            x += 10;
+        } else if (group.project()) {
+            g.fill(x, top + 2, x + 6, top + 8, alpha(0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)), alpha));
+            x += 9;
         }
-        g.fill(11, height - 42, width - 11, height - 41, 0xFF353535);
-        Tooltip tooltip = renderWidgets(g, mouseX, mouseY, partialTick);
-        if (entries.isEmpty()) g.drawString(font, "No projects here", 14, LIST_TOP + 12, 0x949494, false);
-        int viewport = listBottom() - LIST_TOP;
-        if (contentHeight > viewport) {
-            int thumb = Math.max(14, viewport * viewport / contentHeight);
-            int thumbY = LIST_TOP + scroll * (viewport - thumb) / (contentHeight - viewport);
-            g.fill(width - 5, LIST_TOP, width - 3, listBottom(), 0xFF2B2B2B);
-            g.fill(width - 5, thumbY, width - 3, thumbY + thumb, 0xFF808080);
-        }
-        String hoverKey = "", hoverText = "";
-        for (SidebarButton button : rows) {
-            if (button.visible && button.isMouseOver(mouseX, mouseY)) {
-                hoverKey = button.entry.agent == null ? "project:" + button.entry.projectId : text(button.entry.agent, "id");
-                hoverText = button.entry.agent == null ? projectTooltip(button.entry) : "";
-                if (button.entry.agent != null) {
-                    int inset = indent(button.entry, width);
-                    float iconX = 13 + inset + AgentCard.worktreeOffset(button.entry.agent, width - CARD_MARGINS - inset);
-                    int iconY = button.rowTop + 5 + AgentCard.CONTEXT_Y;
-                    String path = AgentCard.worktreePath(button.entry.agent);
-                    if (!path.isBlank() && mouseX >= iconX && mouseX < iconX + 9 * AgentCard.DETAIL && mouseY >= iconY && mouseY < iconY + 9 * AgentCard.DETAIL) {
-                        hoverKey += ":worktree";
-                        hoverText = "worktree: " + path;
-                    }
-                }
-                break;
+        boolean over = within(mouseX, mouseY, 0, top - 1, w, top + 11);
+        int actions = group.project() && project != null ? (world ? 14 : 26) : 0;
+        g.drawString(font, AgentCard.ellipsis(group.title(), w - x - 6 - actions), x, top + 1, alpha(DIM, alpha), false);
+        if (actions == 0) return;
+        String id = group.key();
+        int plusX = w - 11;
+        boolean overPlus = within(mouseX, mouseY, plusX - 3, top - 1, plusX + 8, top + 11);
+        g.drawString(font, "+", plusX, top + 1, alpha(overPlus ? WHITE : over ? MUTED : DIM, alpha), false);
+        hits.add(new Hit(plusX - 3, top - 1, plusX + 8, top + 11, () -> newAgent.accept(id)));
+        if (world || !over) return;
+        int editX = plusX - 12;
+        boolean overEdit = within(mouseX, mouseY, editX - 3, top - 1, editX + 9, top + 11);
+        g.drawString(font, "…", editX, top + 1, alpha(overEdit ? WHITE : MUTED, alpha), false);
+        hits.add(new Hit(editX - 3, top - 1, editX + 9, top + 11, () -> editProject.accept(id)));
+    }
+
+    /** Name and provider above a smaller task title. */
+    private void agentRow(GuiGraphics g, Row row, int y, int w, float e, float alpha, boolean over, boolean keys, int mouseX, int mouseY, long now) {
+        if (y + CELL < TOP - 16 || y > listBottom()) return;
+        var agent = row.agent();
+        boolean chosen = row.id().equals(selected);
+        boolean confirming = row.id().equals(archivePending);
+        if (chosen && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x14FFFFFF, alpha));
+        else if (over && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x0CFFFFFF, alpha));
+        hits.add(new Hit(0, y - 1, w, y + CELL + 1, () -> select.accept(row.id())));
+        String activity = text(agent, "activity");
+        AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), EDGE, y, now);
+        if (chosen && e < 1) g.renderOutline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
+        if (keys && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
+        if (alpha <= 0) return;
+
+        int x = EDGE + CELL + 5 + Math.min(row.depth(), 3) * 6, right = w - 6;
+        boolean working = Set.of("active", "pending", "starting", "stopping").contains(text(agent, "status"));
+        boolean wanting = AgentOrder.blocked(agent);
+        // Hovering trades the mark for the row's own actions.
+        int actionsX = right - 19;
+        if (over || confirming) {
+            boolean overUnread = within(mouseX, mouseY, right - 21, y - 1, right - 10, y + 10);
+            AgentCard.pattern(g, UNREAD, right - 19, y + 1, 7 / 9F, alpha(overUnread ? WHITE : MUTED, alpha));
+            if (overUnread) actionTooltip = "Mark unread";
+            hits.add(new Hit(right - 21, y - 1, right - 10, y + 10, () -> markUnread(row.id())));
+            if (!working) {
+                boolean overArchive = within(mouseX, mouseY, right - 9, y - 1, right + 2, y + 10);
+                AgentCard.pattern(g, confirming ? CONFIRM : ARCHIVE, right - 7, y + 1, 7 / 9F,
+                    alpha(confirming ? (overArchive ? 0xFFFF9A8A : 0xFFFF6858) : overArchive ? WHITE : MUTED, alpha));
+                if (overArchive) actionTooltip = confirming ? "Confirm archive" : "Archive";
+                hits.add(new Hit(right - 9, y - 1, right + 2, y + 10, () -> { if (confirming) archive(row.id()); else archivePending = row.id(); }));
             }
-            if (button.add == null) continue;
-            for (var action : List.of(button.add, button.edit)) {
-                if (!action.visible || !action.isMouseOver(mouseX, mouseY)) continue;
-                hoverKey = (action.edit ? "edit:" : "add:") + button.entry.projectId;
-                hoverText = action.getMessage().getString();
-            }
-        }
-        long now = System.nanoTime();
-        if (!hoverKey.equals(hoveredAgent)) {
-            hoveredAgent = hoverKey;
-            hoverStartedNs = now;
-        }
-        if (!usagePopup.visible() && !hoverText.isBlank() && now - hoverStartedNs >= 500_000_000L) {
-            g.renderTooltip(font, font.split(Component.literal(hoverText), Math.min(220, width - 16)),
-                (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
-                    Math.max(6, Math.min(x + 10, width - tooltipWidth - 6)),
-                    Math.max(6, Math.min(y + 10, height - tooltipHeight - 6))), mouseX, mouseY);
-        }
-        if (!usagePopup.visible()) widgetTooltip(g, tooltip, mouseX, mouseY);
-        usagePopup.render(g, font, width, height, mouseX, mouseY, usageButton.isMouseOver(mouseX, mouseY));
-    }
+        } else if (wanting) {
+            g.drawString(font, "?", right - font.width("?"), y + 1, alpha(LIT, alpha), true);
+            actionsX = right - font.width("?") - 4;
+        } else if (!working && AgentCard.unread(agent)) {
+            g.fill(right - 4, y + 3, right, y + 7, alpha(DONE, alpha));
+            actionsX = right - 8;
+        } else actionsX = right;
+        String provider = text(agent, "providerId");
+        int iconW = ProviderIcon.textureFor(provider) == null ? 0 : ProviderIcon.SIZE + 3;
+        String name = AgentCard.ellipsis(text(agent, "name"), actionsX - 4 - iconW - x);
+        g.drawString(font, name, x, y + 1, alpha(WHITE, alpha), true);
+        if (iconW > 0 && alpha > 0.5F) ProviderIcon.render(g, provider, x + font.width(name) + 3, y + 1);
 
-    @Override public boolean mouseClicked(double x, double y, int button) {
-        if (sidebarCollapsed()) return super.mouseClicked(x, y, button);
-        if (usagePopup.contains(x, y)) return true;
-        if (!usageButton.isMouseOver(x, y)) usagePopup.close();
-        return super.mouseClicked(x, y, button);
-    }
-
-    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && usagePopup.visible()) {
-            usagePopup.close(); return true;
-        }
-        return super.keyPressed(key, scanCode, modifiers);
-    }
-
-    /** A group header (no agent) or an agent row; groups are keyed by project id, or by status when sorted that way. */
-    private record Entry(String projectId, String name, boolean project, JsonObject agent, int depth) {
-        int height() { return agent == null ? 24 : ROW_HEIGHT; }
-    }
-
-    private static int indent(Entry entry, int width) {
-        return Math.min(entry.depth * 14, Math.max(0, width - 160));
-    }
-
-    private final class SidebarButton extends Button {
-        private Entry entry;
-        private int rowTop;
-        private ProjectActionButton add, edit;
-
-        SidebarButton(Entry entry, int panelWidth) {
-            super(7 + indent(entry, panelWidth), 0, panelWidth - (entry.agent == null ? 59 : 17) - indent(entry, panelWidth), entry.height(), Component.empty(), button -> {}, message -> message.get());
-            this.entry = entry;
-        }
-
-        @Override public void onPress() {
-            if (entry.agent == null) {
-                if (!collapsed.add(entry.projectId)) collapsed.remove(entry.projectId);
-                refresh();
-            } else {
-                selected(text(entry.agent, "id"));
-                select.accept(selected);
-            }
-        }
-
-        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            int panelWidth = InventoryAgentSidebar.this.width;
-            g.enableScissor(5, LIST_TOP, panelWidth - 6, listBottom());
-            try {
-                if (entry.agent == null) {
-                    if (isHoveredOrFocused()) g.fill(getX(), rowTop + 2, getX() + getWidth(), rowTop + 22, 0xFF2D2D2D);
-                    drawChevron(g, 13, rowTop + 9, !collapsed.contains(entry.projectId), 0x9B9B9B);
-                    int labelX = entry.project ? 35 : 25;
-                    var project = projects.get(entry.projectId);
-                    boolean world = project != null && text(project, "kind").equals("world");
-                    // The world's own color is never shown here; its grass block marks it instead.
-                    if (entry.project && !world) g.fill(25, rowTop + 9, 30, rowTop + 14, 0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)));
-                    if (world) {
-                        g.renderItem(new ItemStack(Items.GRASS_BLOCK), labelX, rowTop + 4);
-                        labelX += 20;
-                    }
-                    g.drawString(font, ellipsis(entry.name, getX() + getWidth() - labelX - 6), labelX, rowTop + 8, 0xC3C3C3, false);
-                    return;
-                }
-                var agent = entry.agent;
-                boolean chosen = text(agent, "id").equals(selected);
-                if (chosen || isHoveredOrFocused()) g.fill(getX(), rowTop + 1, getX() + getWidth(), rowTop + ROW_HEIGHT - 1, AgentCard.background());
-                int inset = indent(entry, panelWidth);
-                if (entry.depth > 0) {
-                    g.fill(getX() - 7, rowTop, getX() - 6, rowTop + 21, 0xFF6E6E6E);
-                    g.fill(getX() - 6, rowTop + 20, getX() - 2, rowTop + 21, 0xFF6E6E6E);
-                }
-                portraits.render(g, text(agent, "bodyType"), 13 + inset, rowTop + 4, 10);
-                AgentCard.render(g, agent, 13 + inset, rowTop + 5, panelWidth - CARD_MARGINS - inset, 14);
-            } finally {
-                g.disableScissor();
-            }
-        }
-    }
-
-    private final class ProjectActionButton extends Button {
-        private final SidebarButton row;
-        private final boolean edit;
-
-        ProjectActionButton(SidebarButton row, boolean edit) {
-            super(InventoryAgentSidebar.this.width - (edit ? 50 : 30), 0, 18, 18, Component.empty(), button -> {}, message -> message.get());
-            this.row = row;
-            this.edit = edit;
-        }
-
-        private String projectId() {
-            return row.entry.projectId;
-        }
-
-        void layout() {
-            int top = row.rowTop + 3;
-            int visibleTop = Math.max(LIST_TOP, top), visibleBottom = Math.min(listBottom(), top + 18);
-            setY(visibleTop);
-            setHeight(Math.max(0, visibleBottom - visibleTop));
-            visible = visibleBottom > visibleTop && !(edit && text(projects.getOrDefault(projectId(),new JsonObject()),"kind").equals("world"));
-            active = visible && projects.containsKey(projectId());
-            var label = Component.literal((edit ? "Edit project " : "New agent in ") + row.entry.name);
-            setMessage(label);
-        }
-
-        @Override public void onPress() {
-            if (edit) editProject.accept(projectId());
-            else startAgent(projectId());
-        }
-
-        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            g.enableScissor(5, LIST_TOP, InventoryAgentSidebar.this.width - 6, listBottom());
-            try {
-                int y = row.rowTop + 3;
-                if (active && isHoveredOrFocused()) g.fill(getX(), y, getX() + getWidth(), y + 18, 0xFF383838);
-                String icon = edit ? "…" : "+";
-                g.drawString(font, icon, getX() + (getWidth() - font.width(icon)) / 2, y + 5,
-                    !active ? 0x5E5E5E : edit ? 0xACACAC : 0xCCCCCC, false);
-            } finally {
-                g.disableScissor();
-            }
-        }
-    }
-
-    private String ellipsis(String value, int available) {
-        if (font.width(value) <= available) return value;
-        return font.plainSubstrByWidth(value, Math.max(0, available - font.width("…"))) + "…";
-    }
-
-    private static void drawChevron(GuiGraphics g, int x, int y, boolean expanded, int color) {
-        int ink = 0xFF000000 | color;
-        if (expanded) {
-            g.fill(x, y, x + 1, y + 1, ink);
-            g.fill(x + 1, y + 1, x + 2, y + 2, ink);
-            g.fill(x + 2, y + 2, x + 3, y + 3, ink);
-            g.fill(x + 3, y + 1, x + 4, y + 2, ink);
-            g.fill(x + 4, y, x + 5, y + 1, ink);
-        } else {
-            g.fill(x + 1, y - 1, x + 2, y, ink);
-            g.fill(x + 2, y, x + 3, y + 1, ink);
-            g.fill(x + 3, y + 1, x + 4, y + 2, ink);
-            g.fill(x + 2, y + 2, x + 3, y + 3, ink);
-            g.fill(x + 1, y + 3, x + 2, y + 4, ink);
-        }
-    }
-
-    private static String details(JsonObject agent) {
-        String result = text(agent, "name");
         String task = text(agent, "taskTitle");
-        if (!task.isBlank()) result += "\n" + task;
-        String state = text(agent, "status").equals("disconnected") ? "BB disconnected"
-            : flag(agent, "waitingForGame") ? "Waiting for game to resume"
-            : flag(agent, "hasPendingInteraction") ? "Input needed"
-            : text(agent, "status").equals("error") ? "Needs attention"
-            : List.of("active", "pending", "starting", "stopping").contains(text(agent, "status")) ? "Working" : "Ready";
-        result += "\n" + state;
-        if (unread(agent)) result += " - Unread reply";
-        if (!flag(agent, "currentWorld")) result += "\nOther world";
+        AgentCard.text(g, AgentCard.ellipsis(task, (int)((right - x) / AgentCard.DETAIL)),
+            x, y + 11, alpha(chosen ? SOFT : MUTED, alpha), AgentCard.DETAIL);
+    }
+
+    /** Hovering a face says where it works: the color is the project, the tag names it. Collapsed, it names the agent too. */
+    private void tag(GuiGraphics g, Row row, int y, float e) {
+        var agent = row.agent();
+        var lines = new ArrayList<String>();
+        if (e < 0.5F) lines.add(text(agent, "name"));
+        String project = text(agent, "projectName");
+        lines.add(project.isBlank() ? "No project" : project);
+        int width = 0;
+        for (int i = 0; i < lines.size(); i++)
+            width = Math.max(width, font.width(lines.get(i)) + (i == lines.size() - 1 ? 9 : 0));
+        int x0 = EDGE + CELL + 4, y0 = y, x1 = x0 + width + 8, y1 = y0 + lines.size() * 10 + 4;
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        g.fill(x0, y0, x1, y1, 0xE0000000);
+        g.renderOutline(x0, y0, x1 - x0, y1 - y0, 0x30FFFFFF);
+        int at = y0 + 3;
+        for (int i = 0; i < lines.size(); i++) {
+            int x = x0 + 4;
+            boolean projectLine = i == lines.size() - 1;
+            if (projectLine) {
+                g.fill(x, at + 1, x + 6, at + 7, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")));
+                x += 9;
+            }
+            g.drawString(font, lines.get(i), x, at, e < 0.5F && i == 0 ? WHITE : projectLine && e < 0.5F ? MUTED : WHITE, false);
+            at += 10;
+        }
+        g.pose().popPose();
+    }
+
+    private void footer(GuiGraphics g, int w, float alpha, int mouseX, int mouseY) {
+        int y = height - 12;
+        g.fill(4, height - 19, w - 4, height - 18, alpha(0x14FFFFFF, alpha));
+        quiet(g, "Settings", 6, y, alpha, mouseX, mouseY, openSettings);
+        usageX0 = 6 + font.width("Settings") + 6;
+        usageX1 = usageX0 + font.width("Usage") + 4;
+        quiet(g, "Usage", usageX0 + 2, y, alpha, mouseX, mouseY, usagePopup::toggle);
+        boolean overBug = within(mouseX, mouseY, w - 15, y - 3, w - 2, y + 10);
+        AgentCard.pattern(g, BUG, w - 13, y, 7 / 9F, alpha(overBug ? WHITE : MUTED, alpha));
+        hits.add(new Hit(w - 15, y - 3, w - 2, y + 10, () -> net.minecraft.Util.getPlatform().openUri(
+            java.net.URI.create("https://github.com/else-am/too-many-agents/issues"))));
+        String sort = TooManyAgentsClientSettings.get().sortByStatus() ? "Status" : "Project";
+        boolean keys = keysShown.getAsBoolean();
+        int labelX = w - 22 - font.width(sort), iconX = labelX - 11, kx = keys ? KeyBadge.width("O") + 3 : 0;
+        boolean overSort = within(mouseX, mouseY, iconX - kx - 2, y - 3, labelX + font.width(sort) + 2, y + 10);
+        if (keys) KeyBadge.draw(g, "O", iconX - kx, y - 1);
+        AgentCard.pattern(g, SORT, iconX, y, 7 / 9F, alpha(overSort ? WHITE : MUTED, alpha));
+        g.drawString(font, sort, labelX, y, alpha(overSort ? WHITE : MUTED, alpha), false);
+        hits.add(new Hit(iconX - kx - 2, y - 3, labelX + font.width(sort) + 2, y + 10, this::toggleSort));
+    }
+
+    // --- actions
+
+    private void markUnread(String id) {
+        access.markUnread(id).whenComplete((unused, failure) -> minecraft.execute(() -> {
+            if (failure != null) toast("Could not mark unread", failure);
+        }));
+    }
+
+    private void archive(String id) {
+        archivePending = "";
+        access.archiveConversation(id, true).whenComplete((unused, failure) -> minecraft.execute(() -> {
+            if (failure != null) toast("Could not archive", failure);
+            // The open chat closes with its agent; ClientControls clears the selection.
+            else if (id.equals(selected)) AgentChatScreen.archived = id;
+        }));
+    }
+
+    private void toast(String title, Throwable failure) {
+        net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft.getToasts(),
+            net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+            Component.literal(title), Component.literal(AgentModels.error(failure)));
+    }
+
+    /** S opens or closes, O switches the sort, and 1-9 open the faces the strip numbers. Returns whether it acted. */
+    boolean shortcut(int key) {
+        if (key == GLFW.GLFW_KEY_S) { toggle(); return true; }
+        if (key == GLFW.GLFW_KEY_O) { toggleSort(); return true; }
+        if (key < GLFW.GLFW_KEY_1 || key > GLFW.GLFW_KEY_9) return false;
+        int number = key - GLFW.GLFW_KEY_0;
+        for (var row : layout(1).rows()) if (row.number() == number) { select.accept(row.id()); return true; }
+        return false;
+    }
+
+    /** The agent ids by strip number, for diagnostics. */
+    List<String> numbered() { return layout(1).rows().stream().filter(row -> row.number() <= 9).map(Row::id).toList(); }
+
+    JsonObject diagnostics() {
+        var result = new JsonObject();
+        result.addProperty("sortByStatus", TooManyAgentsClientSettings.get().sortByStatus());
+        result.addProperty("sorting", sorting);
+        result.addProperty("archivePending", archivePending);
+        result.addProperty("actionTooltip", actionTooltip);
+        var rows = new com.google.gson.JsonArray();
+        for (var row : layout(openness()).rows()) {
+            var item = new JsonObject();
+            item.addProperty("id", row.id());
+            item.addProperty("y", drawnY.getOrDefault(row.id(), row.y() - scroll));
+            item.addProperty("visible", row.y() - scroll >= TOP - 2 && row.y() - scroll + CELL < listBottom());
+            item.addProperty("unread", AgentCard.unread(row.agent()));
+            rows.add(item);
+        }
+        result.add("rows", rows);
         return result;
     }
 
-    private static boolean unread(JsonObject agent) { return AgentCard.unread(agent); }
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (usagePopup.contains(x, y)) return true;
+        boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
+        if (!onUsage) usagePopup.close();
+        if (button != 0 || x >= visibleWidth()) return false;
+        for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) { archivePending = ""; hits.get(i).action().run(); return true; }
+        return false;
+    }
 
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (usagePopup.scroll(x, y, vertical)) return true;
+        if (y >= TOP - 16 && y < listBottom() && vertical != 0) { scroll -= (int) Math.round(22 * vertical); return true; }
+        return false;
+    }
+
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
+        if (key == GLFW.GLFW_KEY_ESCAPE && usagePopup.visible()) { usagePopup.close(); return true; }
+        return shortcut(key);
+    }
+
+    private static float ease(float t) { return t < 0.5F ? 4 * t * t * t : 1 - (float) Math.pow(-2 * t + 2, 3) / 2; }
+    private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
+    // Minecraft draws text with almost no alpha as opaque, so faded colors keep a sliver.
+    private static int alpha(int color, float amount) { return Math.max(4, Math.round((color >>> 24) * Math.clamp(amount, 0, 1))) << 24 | color & 0xFFFFFF; }
+    private static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     private static String text(JsonObject object, String key) { return AgentModels.text(object, key); }
     private static boolean flag(JsonObject object, String key) {
         return object.has(key) && !object.get(key).isJsonNull() && object.get(key).getAsBoolean();

@@ -60,7 +60,6 @@ public final class OverheadAgentCards {
         event.setCanRender(TriState.FALSE);
         if (hidden || !Minecraft.renderNames() || entity == client.getCameraEntity()
                 || entity.isVehicle() || entity.isInvisibleTo(client.player)) return;
-        if (client.screen instanceof AgentInventoryScreen inventory && inventory.isRenderingPreview()) return;
         var dispatcher = client.getEntityRenderDispatcher();
         if (!ClientHooks.isNameplateInRenderDistance(entity, dispatcher.distanceToSqr(entity))) return;
         var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(event.getPartialTick()));

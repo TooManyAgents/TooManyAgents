@@ -27,7 +27,8 @@ import toomanyagents.TooManyAgentsClientSettings;
  */
 public final class AgentAvatars {
     // The column starts near where the sidebar's list begins and grows down, stopping short of chat and the hotbar.
-    private static final int CELL = 18, GAP = 2, GROUP_GAP = 5, EDGE = 4, TOP = 28, BOTTOM = 52;
+    static final int CELL = 18, GAP = 2, GROUP_GAP = 5, EDGE = 4, TOP = 28;
+    private static final int BOTTOM = 52;
     private static final int PERIMETER = 4 * (CELL - 1);
     private final Supplier<? extends AgentUiAccess> access;
     private final AgentPortraits portraits = new AgentPortraits();
@@ -125,7 +126,7 @@ public final class AgentAvatars {
             var face = visible.get(i);
             if (group != null && !group.equals(face.group)) y += GROUP_GAP - GAP;
             group = face.group;
-            face(graphics, face, EDGE, y, now);
+            face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
             centers.put(face.id, y + CELL / 2);
             if (outline && face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
@@ -180,14 +181,15 @@ public final class AgentAvatars {
         return cells * CELL + (cells - 1) * GAP + Math.max(0, groups - 1) * (GROUP_GAP - GAP);
     }
 
-    private void face(GuiGraphics graphics, Face face, int x, int y, long now) {
-        int rgb = face.color & 0xFFFFFF;
-        if (face.activity.equals("wants_you")) {
+    /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
+    static void face(GuiGraphics graphics, AgentPortraits portraits, String body, String activity, int color, int x, int y, long now) {
+        int rgb = color & 0xFFFFFF;
+        if (activity.equals("wants_you")) {
             // A two-pixel hop, then a rest.
             long phase = now % 900;
             if (phase < 300) y -= (int) Math.round(2 * Math.sin(Math.PI * phase / 300));
         }
-        if (face.activity.equals("working")) {
+        if (activity.equals("working")) {
             int head = (int) (now / 40 % PERIMETER);
             for (int i = 0; i < PERIMETER; i++) {
                 int behind = Math.floorMod(head - i, PERIMETER);
@@ -198,7 +200,7 @@ public final class AgentAvatars {
         } else {
             outline(graphics, x, y, 0xFF000000 | rgb);
         }
-        portraits.render(graphics, face.body, x + 1, y + 1, CELL - 2);
+        portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
     }
 
     /** Clockwise from the top-left corner around the cell's one-pixel border. */
