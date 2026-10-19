@@ -23,6 +23,12 @@ public final class Mobs {
     public static final DeferredHolder<EntityType<?>, EntityType<Clawd>> CLAWD = TYPES.register("clawd",
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
             .build("too_many_agents:clawd"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
+        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F)
+            .build("too_many_agents:claude"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Claude>> BABY_CLAUDE = TYPES.register("baby_claude",
+        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
+            .build("too_many_agents:baby_claude"));
 
     private Mobs() {}
 
@@ -31,14 +37,20 @@ public final class Mobs {
         modBus.addListener((EntityAttributeCreationEvent event) -> {
             event.put(HACKER_DOLPHIN.get(), Dolphin.createAttributes().build());
             event.put(CLAWD.get(), Clawd.attributes().build());
+            event.put(CLAUDE.get(), Claude.attributes().build());
+            event.put(BABY_CLAUDE.get(), Claude.attributes().build());
         });
         modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
             event.registerLayerDefinition(HackerDolphinRenderer.GEAR, HackerDolphinRenderer::gear);
             event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
+            event.registerLayerDefinition(ClaudeRenderer.LAYER, ClaudeRenderer::layer);
+            event.registerLayerDefinition(ClaudeRenderer.BABY_LAYER, ClaudeRenderer::babyLayer);
         });
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(HACKER_DOLPHIN.get(), HackerDolphinRenderer::new);
             event.registerEntityRenderer(CLAWD.get(), ClawdRenderer::new);
+            event.registerEntityRenderer(CLAUDE.get(), context -> new ClaudeRenderer(context, false));
+            event.registerEntityRenderer(BABY_CLAUDE.get(), context -> new ClaudeRenderer(context, true));
         });
     }
 }
