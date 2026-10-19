@@ -3,26 +3,35 @@
 
 <p align="center"><img src="docs/logo-3d.png" width="200" alt=""></p>
 
-# Too Many Agents
+Too Many Agents is a singleplayer minecraft mod that turns your coding agents into mobs
+in a minecraft world. World agents have full access to minecraft and can play the game with you.
+Its also a full agentic development environment complete with in-game browser screens and simple
+but flexible tools for setting up your own virtual workspaces or software factories.
 
-A Minecraft mod that gives coding agents NPC bodies in a singleplayer world.
-[BB](https://github.com/get-bb/bb) owns projects, threads, providers, permissions,
-worktrees and conversation history. The mod gives those threads Minecraft bodies
-and physical tools. Current support is a physical singleplayer client with an
-integrated server.
+Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The following harnesses are supported out of the box:
+
+<img src="docs/providers/claude.png" width="18" alt="Claude Code" title="Claude Code">&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/openai-light.png"><img src="docs/providers/openai.png" width="18" alt="Codex" title="Codex"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/cursor-light.png"><img src="docs/providers/cursor.png" width="18" alt="Cursor" title="Cursor"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/opencode-light.png"><img src="docs/providers/opencode.png" width="18" alt="OpenCode" title="OpenCode"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/pi-light.png"><img src="docs/providers/pi.png" width="18" alt="Pi" title="Pi"></picture>&emsp;&emsp;
+<img src="docs/providers/omp.png" width="18" alt="Oh My Pi" title="Oh My Pi">&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/grok-light.png"><img src="docs/providers/grok.png" width="18" alt="Grok" title="Grok"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/hermes-light.png"><img src="docs/providers/hermes.png" width="18" alt="Hermes Agent" title="Hermes Agent"></picture>
+</p>
+
 
 ## Requirements
 
-- Minecraft 1.21.1 with NeoForge 21.1.251+, singleplayer.
-- Java 21 to build the mod.
-- Your installed, running BB 0.46.0 or newer.
-- Node.js and npm to build the bundled Too Many Agents TypeScript plugin; players do not need them.
-- At least one signed-in coding agent supported by BB, such as Codex or Claude Code.
+- Minecraft 1.21.1 with NeoForge 21.1.251+
+- bb 0.46.0 or newer, and at least one supported coding agent installed/signed in
 
 The TypeScript plugin in `bb-plugin/` uses the BB plugin SDK. BB remains your
 existing external dependency: these tools never download, install, start, stop,
 or update it. `scratch/bb/` is reference material and never a build or runtime
 input. Developed on macOS; `tools/dev` requires macOS or Linux.
+
+# Dev slop
 
 ## Build and run
 
