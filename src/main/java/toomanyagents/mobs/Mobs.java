@@ -20,16 +20,25 @@ public final class Mobs {
     public static final DeferredHolder<EntityType<?>, EntityType<Dolphin>> HACKER_DOLPHIN = TYPES.register("hacker_dolphin",
         () -> EntityType.Builder.of(Dolphin::new, MobCategory.WATER_CREATURE).sized(0.9F, 0.6F).eyeHeight(0.3F)
             .build("too_many_agents:hacker_dolphin"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Clawd>> CLAWD = TYPES.register("clawd",
+        () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
+            .build("too_many_agents:clawd"));
 
     private Mobs() {}
 
     public static void register(IEventBus modBus) {
         TYPES.register(modBus);
-        modBus.addListener((EntityAttributeCreationEvent event) ->
-            event.put(HACKER_DOLPHIN.get(), Dolphin.createAttributes().build()));
-        modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) ->
-            event.registerLayerDefinition(HackerDolphinRenderer.GEAR, HackerDolphinRenderer::gear));
-        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) ->
-            event.registerEntityRenderer(HACKER_DOLPHIN.get(), HackerDolphinRenderer::new));
+        modBus.addListener((EntityAttributeCreationEvent event) -> {
+            event.put(HACKER_DOLPHIN.get(), Dolphin.createAttributes().build());
+            event.put(CLAWD.get(), Clawd.attributes().build());
+        });
+        modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
+            event.registerLayerDefinition(HackerDolphinRenderer.GEAR, HackerDolphinRenderer::gear);
+            event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
+        });
+        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
+            event.registerEntityRenderer(HACKER_DOLPHIN.get(), HackerDolphinRenderer::new);
+            event.registerEntityRenderer(CLAWD.get(), ClawdRenderer::new);
+        });
     }
 }
