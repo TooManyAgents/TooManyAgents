@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * The one order of this world's agents, shared by the sidebar and the face strip.
@@ -74,6 +75,8 @@ final class AgentOrder {
         }
         if (!byStatus) result.sort(Comparator.comparingInt((Group group) -> switch (text(projects.getOrDefault(group.key(), new JsonObject()), "kind")) {
                 case "world" -> 0; case "personal" -> 2; default -> 1; })
+            // Between this world and Personal, the project you last did something in comes first.
+            .thenComparing(group -> TooManyAgentsClientSettings.get().projectUsed(group.key()), Comparator.reverseOrder())
             .thenComparing(Group::title, String.CASE_INSENSITIVE_ORDER));
         return result;
     }

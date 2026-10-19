@@ -518,12 +518,13 @@ final class GameAccess {
     }
 
     /** Inspect existing hands only: opening a view never creates or changes an action controller. */
-    CompletableFuture<Void> openInventory(Body ref, String expectedSession, String agentId) {
+    CompletableFuture<Void> openInventory(Body ref, String expectedSession, String agentId, String name) {
         return schedule(expectedSession, current -> {
+            var viewer = player(current);
+            requireInReach(current, ref, viewer, name);
             var mob = body(current, ref);
             var controller = actions.get(ref);
-            if (controller == null || controller.mob != mob) throw error("inventory_not_ready");
-            var viewer = player(current);
+            if (controller == null || controller.mob != mob) throw error(name + " is still loading. Try again in a moment.");
             java.util.function.BooleanSupplier valid = () -> expectedSession.equals(worldSession.get())
                 && actions.get(ref) == controller && mob.isAlive() && !mob.isRemoved()
                 && !mob.getPersistentData().getBoolean("too_many_agents_removing")
@@ -542,13 +543,25 @@ final class GameAccess {
         });
     }
 
+    /** Check distance first: a far body may be loaded or not, and either way it is simply out of reach. */
+    private static void requireInReach(MinecraftServer current, Body ref, ServerPlayer viewer, String name) {
+        var id = UUID.fromString(ref.entityUuid());
+        var entity = viewer.serverLevel().getEntity(id);
+        var location = AgentLocations.get(current).entries.get(id);
+        BlockPos at;
+        if (entity != null) at = entity.blockPosition();
+        else if (location != null && location.dimension().equals(viewer.level().dimension().location().toString())) at = location.center();
+        else if (location != null) throw error(name + " is in another dimension.");
+        else return;
+        double distance = Math.sqrt(viewer.distanceToSqr(at.getX() + 0.5, viewer.getY(), at.getZ() + 0.5));
+        if (distance > 8) throw error(name + " is about " + Math.round(distance) + " blocks away. Move within eight blocks to exchange items.");
+    }
+
     CompletableFuture<JsonObject> inventory(Body ref, String expectedSession) {
         return prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(expectedSession, current -> {
             var mob = body(current, ref);
-            var controller = actions.get(ref);
-            if (controller == null || controller.mob != mob || !Objects.equals(actionSession, expectedSession))
-                throw error("inventory_not_ready");
-            var hands = controller.hands;
+            // The area may have loaded this tick, before the world tick creates the body's controller.
+            var hands = actions(ref, mob).hands;
             var inventory = hands.getInventory();
             var result = new JsonObject();
             result.addProperty("available", true);

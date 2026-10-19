@@ -21,6 +21,8 @@ public final class TooManyAgentsClientSettings {
     private boolean sortByStatus;
     private String spawnProject = "";
     private JsonObject behaviors = new JsonObject();
+    // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
+    private JsonObject projectsUsed = new JsonObject();
     private String worldBehavior = "stand", worldMode = "survival";
     private String error = "";
 
@@ -40,6 +42,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.has("spawnProject")) spawnProject = json.get("spawnProject").getAsString();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
+            if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
             if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
@@ -63,6 +66,15 @@ public final class TooManyAgentsClientSettings {
     /** The project of the last agent spawned with the quick key + right-click, where the next one starts. */
     public String spawnProject() { return spawnProject; }
     public void setSpawnProject(String projectId) { spawnProject = projectId; save(); }
+    /** When you last did something in a project, or 0; projects sort by it. */
+    public synchronized long projectUsed(String projectId) {
+        return projectsUsed.get(projectId) instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
+    }
+    public synchronized void useProject(String projectId) {
+        if (projectId.isBlank()) return;
+        projectsUsed.addProperty(projectId, System.currentTimeMillis());
+        save();
+    }
     /** What new agents do in each state, per state; a missing state means standing still. */
     public JsonObject behaviors() { return behaviors.deepCopy(); }
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
@@ -108,6 +120,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("sortByStatus", sortByStatus);
             json.addProperty("spawnProject", spawnProject);
             json.add("behaviors", behaviors);
+            json.add("projectsUsed", projectsUsed);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");

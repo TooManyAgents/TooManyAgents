@@ -26,8 +26,9 @@ import toomanyagents.TooManyAgentsClientSettings;
  * Hidden while a screen is open, where the sidebar takes over. The quick card shows it even when it's turned off.
  */
 public final class AgentAvatars {
-    // The column starts near where the sidebar's list begins and grows down, stopping short of chat and the hotbar.
-    static final int CELL = 18, GAP = 2, GROUP_GAP = 5, EDGE = 4, TOP = 28;
+    // Faces sit where the sidebar's rows do: a header's room above each group, then a row per agent.
+    // The column grows down, stopping short of chat and the hotbar.
+    static final int CELL = 18, ROW = 22, HEADER = 15, EDGE = 4, TOP = 28;
     private static final int BOTTOM = 52;
     private static final int PERIMETER = 4 * (CELL - 1);
     private final Supplier<? extends AgentUiAccess> access;
@@ -45,7 +46,8 @@ public final class AgentAvatars {
     // While the quick card is on a folded agent, the strip scrolls; this is the first face shown.
     private int scroll;
 
-    private record Face(String id, String group, String body, String activity, int color) {}
+    // headers: how many group headers the sidebar puts directly above this face, counting empty groups.
+    private record Face(String id, String group, int headers, String body, String activity, int color) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -65,12 +67,16 @@ public final class AgentAvatars {
         for (var value : current.worldAgents()) agents.add(value.getAsJsonObject());
         // The sidebar's order, so a face sits where its row does.
         var next = new ArrayList<Face>();
-        for (var group : AgentOrder.groups(agents, projects, TooManyAgentsClientSettings.get().sortByStatus()))
+        int headers = 0;
+        for (var group : AgentOrder.groups(agents, projects, TooManyAgentsClientSettings.get().sortByStatus())) {
+            headers++;
             for (var member : group.members()) {
                 var agent = member.agent();
-                next.add(new Face(AgentModels.text(agent, "id"), group.key(), AgentModels.text(agent, "bodyType"),
+                next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
                     AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor"))));
+                headers = 0;
             }
+        }
         faces = List.copyOf(next);
     }
 
@@ -119,13 +125,12 @@ public final class AgentAvatars {
             shown = new HashSet<>(visible.stream().map(Face::id).toList());
         }
         if (visible.isEmpty() && available < CELL) return;
-        if (above > 0) { more(graphics, y, above); y += CELL + GAP; }
+        if (above > 0) { more(graphics, y, above); y += ROW; }
         long now = System.currentTimeMillis();
-        String group = null;
-        for (int i = 0; i < visible.size(); i++) {
-            var face = visible.get(i);
-            if (group != null && !group.equals(face.group)) y += GROUP_GAP - GAP;
-            group = face.group;
+        Face previous = null;
+        for (var face : visible) {
+            y += headers(previous, face) * HEADER;
+            previous = face;
             face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
             centers.put(face.id, y + CELL / 2);
             if (outline && face.id.equals(focus)) {
@@ -136,7 +141,7 @@ public final class AgentAvatars {
             }
             int number = numberedIds.indexOf(face.id) + 1;
             if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
-            y += CELL + GAP;
+            y += ROW;
         }
         if (below > 0) more(graphics, y, below);
     }
@@ -172,13 +177,19 @@ public final class AgentAvatars {
         return List.of();
     }
 
-    private static int length(List<Face> faces, int folds) {
-        int cells = faces.size() + folds;
-        if (cells == 0) return 0;
-        int groups = 0;
-        String group = null;
-        for (var face : faces) if (!face.group.equals(group)) { groups++; group = face.group; }
-        return cells * CELL + (cells - 1) * GAP + Math.max(0, groups - 1) * (GROUP_GAP - GAP);
+    private int length(List<Face> shown, int folds) {
+        if (shown.size() + folds == 0) return 0;
+        int length = folds * ROW - (ROW - CELL);
+        Face previous = null;
+        for (var face : shown) { length += headers(previous, face) * HEADER + ROW; previous = face; }
+        return length;
+    }
+
+    /** Header room above a face: the sidebar's own after the face before it, otherwise one header where a group starts. */
+    private int headers(Face previous, Face face) {
+        int at = faces.indexOf(face);
+        if (previous == (at > 0 ? faces.get(at - 1) : null)) return face.headers;
+        return previous == null || !previous.group.equals(face.group) ? 1 : 0;
     }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */

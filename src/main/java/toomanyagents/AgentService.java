@@ -386,6 +386,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }); }
 
     @Override public CompletableFuture<String> spawn(JsonObject request) {
+        TooManyAgentsClientSettings.get().useProject(text(request,"projectId"));
         return rpc("agent.create",object("request",request)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
     }
 
@@ -497,7 +498,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             return save();
         });
     }
-    @Override public synchronized CompletableFuture<Void> openInventory(String id) { return guarded(() -> game.openInventory(require(id).body,loadedSession,id)); }
+    @Override public synchronized CompletableFuture<Void> openInventory(String id) { return guarded(() -> { var agent=require(id); return game.openInventory(agent.body,loadedSession,id,agent.name); }); }
     @Override public synchronized CompletableFuture<JsonObject> inventory(String id) { return guarded(() -> game.inventory(require(id).body,loadedSession)); }
     synchronized void bodyLost(GameAccess.Body body) { if(!currentSession(loadedSession)) return; for(var a:agents.values()) if(Objects.equals(a.body,body)) { a.lost=true; closeScopes(a.id,"body_lost"); } save(); }
     @Override public synchronized CompletableFuture<Void> checkBody(String id) { return guarded(() -> {
@@ -506,10 +507,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(done -> { synchronized(this) { requireCurrent(a,session); a.lost=false; } return save(); });
     }); }
     CompletableFuture<Void> sendMention(String id,String message,JsonObject pointing) { return send(id,object("text",message,"pointing",pointing,"delivery","steer-if-active")); }
+    /** Something you did with an agent moves its project up the sidebar. */
+    private synchronized void used(String id) { var agent=agents.get(id); if(agent!=null) TooManyAgentsClientSettings.get().useProject(agent.projectId); }
     @Override public CompletableFuture<Void> send(String id,JsonObject message) { return guarded(() -> {
         // Only world agents act in Minecraft, so a project agent never gets the player's view.
         var sent=message;
         if(sent.has("pointing") && !minecraftAccess(require(id))) { sent=sent.deepCopy(); sent.remove("pointing"); }
+        used(id);
         return agentRpc("agent.message",id,object("message",sent)).thenApply(done -> null);
     }); }
     @Override public CompletableFuture<Void> steerQueued(String id,String messageId) { return agentRpc("agent.queue.steer",id,object("messageId",messageId)).thenApply(done -> null); }
@@ -530,8 +534,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return rpc("chat.open",object("threadId",threadId,"target",target)).thenApply(ignored->null);
     }
     @Override public CompletableFuture<JsonObject> timelineTurnSummaryDetails(String id,JsonObject query) { return agentRpc("timeline.summary",id,object("query",query)).thenApply(JsonElement::getAsJsonObject); }
-    @Override public CompletableFuture<Void> respond(String id,String requestId,JsonObject resolution) { return agentRpc("interaction.resolve",id,object("interactionId",requestId,"resolution",resolution)).thenApply(done -> null); }
-    @Override public CompletableFuture<Void> submitForm(String id,String requestId,JsonObject value) { return agentRpc("interaction.respond",id,object("interactionId",requestId,"value",value)).thenApply(done -> null); }
+    @Override public CompletableFuture<Void> respond(String id,String requestId,JsonObject resolution) { used(id); return agentRpc("interaction.resolve",id,object("interactionId",requestId,"resolution",resolution)).thenApply(done -> null); }
+    @Override public CompletableFuture<Void> submitForm(String id,String requestId,JsonObject value) { used(id); return agentRpc("interaction.respond",id,object("interactionId",requestId,"value",value)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelForm(String id,String requestId) { return agentRpc("interaction.cancel",id,object("interactionId",requestId)).thenApply(done -> null); }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
         var agent=require(id);

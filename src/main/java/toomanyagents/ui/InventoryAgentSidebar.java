@@ -19,9 +19,10 @@ import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * This world's agents beside the chat. Collapsed, it is the HUD's face strip, face for face; expanding opens the gaps
- * between groups into project headers and slides each face's name and task out beside it. Drawn at the game's own GUI
- * scale from the screen's corner so the faces sit exactly where the strip draws them. The host owns input routing.
+ * This world's agents beside the chat. Faces keep their places whether open or collapsed, and the HUD's face strip
+ * uses the same places; opening fills the headers' empty room and slides each face's name and task out beside it.
+ * Drawn at the game's own GUI scale from the screen's corner so the faces sit exactly where the strip draws them.
+ * The host owns input routing.
  */
 public final class InventoryAgentSidebar extends Screen {
     static final int WIDTH = 170, RAIL = 26;
@@ -134,19 +135,17 @@ public final class InventoryAgentSidebar extends Screen {
         refresh();
     }
 
-    /** Where every header and face goes at an openness: the strip's pitch and group gaps closed, rows and headers open. */
-    private Layout layout(float e) {
+    /** Where every header and face goes. */
+    private Layout layout() {
         var rows = new ArrayList<Row>();
         var headers = new ArrayList<Header>();
         int y = TOP, number = 0;
         for (var group : groups) {
-            // The strip only parts groups between faces; open, every group has its header.
-            boolean parts = !rows.isEmpty() && !group.members().isEmpty();
-            y += Math.round(lerp(parts ? AgentAvatars.GROUP_GAP - AgentAvatars.GAP : 0, 15, e));
+            y += AgentAvatars.HEADER;
             headers.add(new Header(group, y));
             for (var member : group.members()) {
                 rows.add(new Row(member.agent(), text(member.agent(), "id"), member.depth(), y, ++number));
-                y += Math.round(lerp(CELL + AgentAvatars.GAP, 22, e));
+                y += AgentAvatars.ROW;
             }
         }
         return new Layout(rows, headers, y);
@@ -186,7 +185,7 @@ public final class InventoryAgentSidebar extends Screen {
             }
         }
 
-        var layout = layout(e);
+        var layout = layout();
         int viewport = listBottom() - TOP;
         scroll = Math.clamp(scroll, 0, Math.max(0, layout.bottom() - TOP + 4 - viewport));
         g.enableScissor(0, TOP - 16, w, listBottom());
@@ -391,12 +390,12 @@ public final class InventoryAgentSidebar extends Screen {
         if (key == GLFW.GLFW_KEY_O) { toggleSort(); return true; }
         if (key < GLFW.GLFW_KEY_1 || key > GLFW.GLFW_KEY_9) return false;
         int number = key - GLFW.GLFW_KEY_0;
-        for (var row : layout(1).rows()) if (row.number() == number) { select.accept(row.id()); return true; }
+        for (var row : layout().rows()) if (row.number() == number) { select.accept(row.id()); return true; }
         return false;
     }
 
     /** The agent ids by strip number, for diagnostics. */
-    List<String> numbered() { return layout(1).rows().stream().filter(row -> row.number() <= 9).map(Row::id).toList(); }
+    List<String> numbered() { return layout().rows().stream().filter(row -> row.number() <= 9).map(Row::id).toList(); }
 
     JsonObject diagnostics() {
         var result = new JsonObject();
@@ -405,7 +404,7 @@ public final class InventoryAgentSidebar extends Screen {
         result.addProperty("archivePending", archivePending);
         result.addProperty("actionTooltip", actionTooltip);
         var rows = new com.google.gson.JsonArray();
-        for (var row : layout(openness()).rows()) {
+        for (var row : layout().rows()) {
             var item = new JsonObject();
             item.addProperty("id", row.id());
             item.addProperty("y", drawnY.getOrDefault(row.id(), row.y() - scroll));
