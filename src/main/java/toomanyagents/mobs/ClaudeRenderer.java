@@ -8,16 +8,16 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 
 /**
- * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a white long-sleeved shirt and jeans.
- * Haiku, the baby, is its own smaller model in a blue shirt and khakis, drawn at the same pixel size rather than a
- * shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
+ * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a purple long-sleeved shirt, jeans
+ * and brown shoes. Haiku, the baby, is its own smaller model in a blue shirt and khakis, drawn at the same pixel size
+ * rather than a shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
  * players.
  */
 final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {
@@ -54,7 +54,8 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
             .texOffs(36, 8).addBox(-3.5F, -9, -4.5F, 7, 1, 1)
             .texOffs(36, 10).addBox(-3.5F, -1, -4.5F, 7, 1, 1), PartPose.ZERO);
         // The spark is a flat plane behind the face, a hair in front of the head so the cut corners show its orange
-        // without flickering, and its rays clear the body.
+        // without flickering, and its rays clear the body. Its front and back faces share a depth, so the model culls
+        // back faces to keep them from flickering against each other.
         head.addOrReplaceChild("halo", CubeListBuilder.create()
             .texOffs(64, 0).addBox(-13, -13, 0, 26, 26, 0), PartPose.offset(0, -4.5F, -3.55F));
         root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
@@ -97,20 +98,16 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
     }
 
     static final class Model extends HumanoidModel<Claude> {
-        private final ModelPart halo;
         private final boolean baby;
 
         Model(ModelPart root, boolean baby) {
-            super(root);
-            halo = head.getChild("halo");
+            super(root, RenderType::entityCutout);
             this.baby = baby;
         }
 
         @Override
         public void setupAnim(Claude claude, float walk, float walkAmount, float age, float headYaw, float headPitch) {
             super.setupAnim(claude, walk, walkAmount, age, headYaw, headPitch);
-            // The spark sways slowly, and swings a little further with each step.
-            halo.zRot = Mth.sin(age * 0.05F) * 0.06F + Mth.sin(walk * 0.6662F) * 0.1F * Math.min(walkAmount, 1);
             if (baby) {
                 // The humanoid animation places the joints for a player-sized body; move them onto the baby's.
                 head.y += 13;
