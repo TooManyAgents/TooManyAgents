@@ -181,12 +181,20 @@ public final class AgentChatScreen extends Screen {
     private final List<Disclosure> disclosures = new ArrayList<>();
     private JsonObject transcript = new JsonObject();
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject(), olderCursor = new JsonObject();
-    private boolean detailsLoading;
+    private boolean detailsLoading, hasRunningGroup;
     private long markedReply;
-    private String before = "", expandedGroup = "", expandedRow = "";
+    private String before = "", expandedGroup = "";
     private final Set<String> expandedContexts = new java.util.HashSet<>();
-    private int groupOffset, textOffset, queryVersion;
-    private int thinkingLine = -1;
+    /** Rows the reader opened or closed, overriding whether BB's rules would open them. */
+    private final java.util.Map<String, Boolean> expansion = new java.util.HashMap<>();
+    /** A system error that ends the chat opens once and stays open as later rows arrive. */
+    private final Set<String> openedErrors = new java.util.HashSet<>();
+    private final java.util.Map<String, Integer> outputOffsets = new java.util.HashMap<>();
+    private int groupOffset, queryVersion;
+    /** Running rows whose verb shimmers, drawn ahead of the rest of their line. */
+    private record ShimmerLine(String verb, FormattedCharSequence rest) {}
+    private final java.util.Map<Integer, ShimmerLine> shimmerLines = new java.util.HashMap<>();
+    private static final int TIMELINE = 0x9A9A9A, TIMELINE_PAST = 0x6C6C6C, TIMELINE_HOVER = 0xD2D2D2, DETAIL = 0x8E8E8E, INDENT = 10;
     private List<Button> queueControls = new ArrayList<>();
     private int queueOffset, queueRows;
     private List<String> draftImages = new ArrayList<>();
@@ -1094,7 +1102,6 @@ public final class AgentChatScreen extends Screen {
         });
     }
 
-    private void detail(JsonObject row) { detail(row,24,contentWidth-48); }
 
     private void markdown(String text, int color, long replyVersion, int inset, int wrapWidth) {
         appendMarkdown(ChatMarkdown.layout(font,text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
@@ -1127,18 +1134,113 @@ public final class AgentChatScreen extends Screen {
             paragraph(attachmentCount(row)+" attachment(s) unavailable",0xAAAAAA,0,inset,width);
     }
 
-    private void detail(JsonObject row,int inset,int wrapWidth) {
-        if(!AgentModels.text(row,"id").equals(expandedRow))return;
-        if(AgentModels.text(row,"workKind").equals("image-view") && !AgentModels.text(row,"path").isBlank()) {
-            appendMarkdown(ChatMarkdown.image(font,AgentModels.text(row,"path"),"Viewed image",wrapWidth,chatImages,maxImageHeight()),0xEEEEEE,0,inset);
-            return;
+    /** What an opened row shows: the command and its output, the diff, the steps, or the subagent's own work. */
+    private void rowBody(JsonObject row, int inset, boolean scopeActive) {
+        int width = contentWidth - 24 - inset;
+        String id = AgentModels.text(row, "id");
+        switch (ChatTimeline.kind(row)) {
+            case "step-summary", "bundle-summary" -> {
+                for (var child : ChatTimeline.children(row)) timelineRow(child, inset, false, false, true, false);
+                return;
+            }
+            case "system" -> {
+                paragraph(AgentModels.text(row, "detail"), DETAIL, 0, inset, width);
+                gap();
+                return;
+            }
+            default -> {}
         }
-        String text = workDetail(row);
-        int offset = Math.clamp(textOffset, 0, Math.max(0, text.length() - 1));
-        if(offset>0)disclosure("↑ Previous output",()->changeTranscript(()->textOffset=Math.max(0,offset-8000)),inset);
-        paragraph(text.substring(offset,Math.min(text.length(),offset+8000)),0xBDBDBD,0,inset,wrapWidth);
-        if(offset+8000<text.length())disclosure("↓ More output",()->changeTranscript(()->textOffset=offset+8000),inset);
-        for (var child : AgentModels.array(row, "childRows")) transcriptRow(child.getAsJsonObject(), true);
+        var presentation = AgentModels.object(row, "presentation");
+        String detail = AgentModels.text(presentation, "detail"), output = AgentModels.text(row, "output");
+        switch (ChatTimeline.workKind(row)) {
+            case "delegation" -> {
+                boolean pending = ChatTimeline.status(row).equals("pending");
+                var children = AgentModels.array(row, "childRows");
+                if (!children.isEmpty()) timelineRows(children, !pending, scopeActive && pending, inset, false);
+                else if (!output.isBlank()) markdown(output, DETAIL, 0, inset, width);
+                return;
+            }
+            case "image-view", "image-generation" -> {
+                String path = AgentModels.text(row, "path"), error = AgentModels.text(row, "error");
+                if (!path.isBlank() && error.isBlank())
+                    appendMarkdown(ChatMarkdown.image(font, path, ChatTimeline.fileName(path), width, chatImages, maxImageHeight()), 0xEEEEEE, 0, inset);
+                else paragraph(error.isBlank() ? "Image preview unavailable." : error, DETAIL, 0, inset, width);
+            }
+            case "file-change" -> {
+                var change = AgentModels.object(row, "change");
+                String stderr = AgentModels.text(row, "stderr"), diff = AgentModels.text(change, "diff");
+                String moved = AgentModels.text(change, "movePath");
+                paragraph(AgentModels.text(change, "path") + (moved.isEmpty() ? "" : " -> " + moved), TIMELINE_PAST, 0, inset, width);
+                if (!stderr.isBlank()) paragraph(stderr, ChatTimeline.REMOVED, 0, inset, width);
+                if (!diff.isBlank()) pagedOutput(id, diff, inset, width, true);
+            }
+            case "command" -> {
+                paragraph("$ " + AgentModels.text(row, "command"), TIMELINE, 0, inset, width);
+                if (!output.isEmpty()) pagedOutput(id, output, inset, width, false);
+                var exit = row.get("exitCode");
+                if (exit != null && exit.isJsonPrimitive() && exit.getAsInt() != 0)
+                    paragraph("exit code " + exit.getAsInt(), ChatTimeline.REMOVED, 0, inset, width);
+                outputPreview(row, inset, width);
+            }
+            case "tool" -> {
+                if (!detail.isBlank()) markdown(detail, DETAIL, 0, inset, width);
+                var args = AgentModels.object(row, "toolArgs");
+                paragraph(AgentModels.text(row, "toolName"), TIMELINE, 0, inset, width);
+                if (!args.isEmpty()) paragraph(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(args), TIMELINE_PAST, 0, inset, width);
+                if (!output.isEmpty()) pagedOutput(id, output, inset, width, false);
+                outputPreview(row, inset, width);
+            }
+            case "plan-steps" -> {
+                for (var value : AgentModels.array(row, "steps")) {
+                    var step = value.getAsJsonObject();
+                    String status = AgentModels.text(step, "status");
+                    paragraph((status.equals("completed") ? "✓ " : status.equals("active") ? "→ " : "- ") + AgentModels.text(step, "step"),
+                        status.equals("active") ? TIMELINE : DETAIL, 0, inset, width);
+                }
+                String explanation = AgentModels.text(row, "explanation");
+                if (!explanation.isBlank()) paragraph(explanation, TIMELINE_PAST, 0, inset, width);
+            }
+            case "question" -> {
+                for (var value : AgentModels.array(row, "questions")) {
+                    var question = value.getAsJsonObject();
+                    paragraph(AgentModels.text(question, "prompt"), DETAIL, 0, inset, width);
+                    String answer = ChatTimeline.answerSummary(row, question);
+                    if (!answer.isEmpty()) paragraph(answer, TIMELINE_HOVER, 0, inset, width);
+                }
+            }
+            case "workflow" -> {
+                if (!detail.isBlank()) markdown(detail, DETAIL, 0, inset, width);
+                String summary = AgentModels.text(row, "summary"), error = AgentModels.text(row, "error");
+                if (!summary.isBlank()) markdown(summary, DETAIL, 0, inset, width);
+                if (!error.isBlank()) paragraph(error, ChatTimeline.REMOVED, 0, inset, width);
+                if (detail.isBlank() && summary.isBlank() && error.isBlank()) pagedOutput(id, workDetail(row), inset, width, false);
+            }
+            case "form", "extension" -> markdown(detail, DETAIL, 0, inset, width);
+            default -> pagedOutput(id, workDetail(row), inset, width, false);
+        }
+        gap();
+    }
+
+    /** Long output reads a page at a time; a diff colors what it added and removed. */
+    private void pagedOutput(String id, String text, int inset, int width, boolean diff) {
+        int page = 8000, offset = Math.clamp(outputOffsets.getOrDefault(id, 0), 0, Math.max(0, text.length() - 1));
+        if (offset > 0) disclosure("↑ Previous output", () -> changeExpansion(() -> outputOffsets.put(id, Math.max(0, offset - page))), inset);
+        String shown = text.substring(offset, Math.min(text.length(), offset + page));
+        if (!diff) paragraph(shown, DETAIL, 0, inset, width);
+        else for (String line : shown.split("\n", -1)) {
+            if (line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("diff --git ") || line.startsWith("index ")) continue;
+            int color = line.startsWith("+") ? ChatTimeline.ADDED : line.startsWith("-") ? ChatTimeline.REMOVED : line.startsWith("@@") ? 0x6F8FA8 : DETAIL;
+            paragraph(line.isEmpty() ? " " : line, color, 0, inset, width);
+        }
+        if (offset + page < text.length()) disclosure("↓ More output", () -> changeExpansion(() -> outputOffsets.put(id, offset + page)), inset);
+    }
+
+    /** BB sends long output as a preview; the rest stays in BB. */
+    private void outputPreview(JsonObject row, int inset, int width) {
+        var preview = AgentModels.object(row, "outputPreview");
+        long total = number(preview, "totalChars");
+        if (preview.isEmpty() || total <= AgentModels.text(row, "output").length()) return;
+        paragraph(String.format("Preview of %,d characters. Open the thread in BB for the rest.", total), TIMELINE_PAST, 0, inset, width);
     }
 
     private static String workDetail(JsonObject row) {
@@ -1166,10 +1268,9 @@ public final class AgentChatScreen extends Screen {
         if(systemText.startsWith(systemPrefix) && (systemText.length()==systemPrefix.length()
             || Character.isWhitespace(systemText.charAt(systemPrefix.length())))) {
             String id=AgentModels.text(row,"id");
-            disclosure((id.equals(expandedRow)?"▾ ":"▸ ")+"BB system",()->changeTranscript(()->{
-                expandedRow=id.equals(expandedRow)?"":id;
-            }));
-            if(id.equals(expandedRow)) {
+            boolean open=expanded(id,false);
+            disclosure((open?"▾ ":"▸ ")+"BB system",()->toggle(id,open));
+            if(open) {
                 markdown(systemText.substring(systemPrefix.length()).stripLeading(),0xAAAAAA,0,12,contentWidth-36);
                 if(attachmentCount(row)>0)attachments(row,12,contentWidth-36);
             }
@@ -1231,32 +1332,142 @@ public final class AgentChatScreen extends Screen {
         return id;
     }
 
-    private void transcriptRow(JsonObject row,boolean nested) {
-        var presentation=AgentModels.object(row,"presentation");
-        if(presentation.has("suppress")&&presentation.get("suppress").getAsBoolean())return;
-        String id=AgentModels.text(row,"id"),role=AgentModels.text(row,"role");
-        if(role.equals("user")) { userMessage(row); return; }
-        boolean message=role.equals("assistant");
-        if(message) {
-            // Collapsed activity and off-page replies are never marked as read.
-            long reply=role.equals("assistant") && !nested && id.equals(lastReplyId())
-                && !(row.has("truncated")&&row.get("truncated").getAsBoolean())?number(state,"latestAttentionAt"):0;
-            markdown(AgentModels.text(row,"text"),0xEEEEEE,reply,nested?12:0,contentWidth-24-(nested?12:0));
-            if(AgentModels.text(AgentModels.object(row,"turnRequest"),"status").equals("rejected"))paragraph("Not sent: "+AgentModels.text(row,"detail"),0xFFAAAA,0,0);
-            int attachments=attachmentCount(row);
-            if(attachments>0)attachments(row,nested?12:0,contentWidth-24-(nested?12:0));
-        } else {
-            String label=AgentModels.text(AgentModels.object(row,"presentation"),"title");
-            if(label.isBlank())label=AgentModels.text(AgentModels.object(presentation,"label"),AgentModels.text(row,"status").equals("pending")?"pending":"completed");
-            if(label.isBlank())label=AgentModels.text(row,"title");
-            if(label.isBlank())label=AgentModels.text(row,"command");
-            if(label.isBlank())label=AgentModels.text(row,"toolName");
-            if(label.isBlank())label=AgentModels.text(row,"workKind");
-            if(label.isBlank())label=AgentModels.text(row,"kind");
-            disclosure((id.equals(expandedRow)?"▾ ":"▸ ")+label+" - "+AgentModels.text(row,"status"),()->changeTranscript(()->{expandedRow=id.equals(expandedRow)?"":id;textOffset=0;}),nested?12:0);
-        }
-        if(!message)detail(row);
+    private void conversationRow(JsonObject row,int inset) {
+        gap();
+        if(AgentModels.text(row,"role").equals("user")) { userMessage(row); return; }
+        // Collapsed activity and off-page replies are never marked as read.
+        long reply=inset==0 && AgentModels.text(row,"id").equals(lastReplyId())
+            && !(row.has("truncated")&&row.get("truncated").getAsBoolean())?number(state,"latestAttentionAt"):0;
+        markdown(AgentModels.text(row,"text"),0xEEEEEE,reply,inset,contentWidth-24-inset);
+        if(AgentModels.text(AgentModels.object(row,"turnRequest"),"status").equals("rejected"))paragraph("Not sent: "+AgentModels.text(row,"detail"),0xFFAAAA,0,inset);
+        if(attachmentCount(row)>0)attachments(row,inset,contentWidth-24-inset);
         lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
+    }
+
+    /** Rows as BB shows them: settled activity folds into summaries, and the live frontier opens while it runs. */
+    private void timelineRows(JsonArray rows, boolean closedScope, boolean scopeActive, int inset, boolean compact) {
+        var shown = new JsonArray();
+        for (var value : rows)
+            if (value.isJsonObject() && !(AgentModels.object(value.getAsJsonObject(), "presentation").has("suppress")
+                && AgentModels.object(value.getAsJsonObject(), "presentation").get("suppress").getAsBoolean())) shown.add(value);
+        var view = ChatTimeline.viewRows(shown, closedScope);
+        var frontier = scopeActive ? ChatTimeline.frontier(view) : null;
+        if (!view.isEmpty() && ChatTimeline.opensAtEnd(view.getLast())) openedErrors.add(AgentModels.text(view.getLast(), "id"));
+        for (var row : view) {
+            boolean auto = row == frontier && ChatTimeline.opensAtFrontier(row) || openedErrors.contains(AgentModels.text(row, "id"));
+            timelineRow(row, inset, auto, row == frontier && ChatTimeline.kind(row).equals("bundle-summary"), compact, scopeActive);
+        }
+    }
+
+    private void timelineRow(JsonObject row, int inset, boolean auto, boolean activeBundle, boolean compact, boolean scopeActive) {
+        String kind = ChatTimeline.kind(row), id = AgentModels.text(row, "id");
+        if (kind.equals("turn")) { turnRow(row); return; }
+        if (kind.equals("conversation")) { conversationRow(row, inset); return; }
+        boolean pending = ChatTimeline.status(row).equals("pending");
+        int color = !activeBundle && (ChatTimeline.past(row) || row.has("inClosedStep")) ? TIMELINE_PAST : TIMELINE;
+        if (compact) {
+            var titles = ChatTimeline.intentTitles(row);
+            for (var title : titles) timelineLine(title, inset, color, pending);
+            if (!titles.isEmpty()) return;
+        }
+        var title = ChatTimeline.title(row, activeBundle);
+        boolean shimmer = kind.equals("bundle-summary") ? activeBundle : pending && !kind.equals("step-summary");
+        if (!ChatTimeline.expandable(row)) { timelineLine(title, inset, color, shimmer); return; }
+        boolean open = expanded(id, auto);
+        timelineHeader(title, inset, color, shimmer, open, () -> toggle(id, open));
+        if (open) rowBody(row, inset + INDENT, scopeActive);
+    }
+
+    /** A finished turn folds into "Worked for"; its activity loads when opened. */
+    private void turnRow(JsonObject row) {
+        String id = AgentModels.text(row, "id");
+        boolean expanded = id.equals(expandedGroup), running = ChatTimeline.status(row).equals("pending");
+        hasRunningGroup |= running;
+        var title = running ? new ChatTimeline.Title("Working", "", List.of())
+            : ChatTimeline.completed(row) ? new ChatTimeline.Title("Worked for", "",
+                List.of(new ChatTimeline.Part("(" + ChatTimeline.compactDuration(number(row, "completedAt") - number(row, "startedAt")) + ")", 0)))
+            : new ChatTimeline.Title("Worked", "", List.of());
+        gap();
+        timelineHeader(title, 0, running ? TIMELINE : TIMELINE_PAST, running, expanded, () -> {
+            expandedGroup = expanded ? "" : id; turnDetails = new JsonObject();
+            preserveScroll = true; transcriptKey = ""; rebuildTranscript();
+            if (!expanded && AgentModels.array(row, "children").isEmpty()) requestTurnDetails(row, "");
+        });
+        if (!expanded) return;
+        var members = new JsonArray();
+        members.addAll(AgentModels.array(row, "children"));
+        members.addAll(AgentModels.array(turnDetails, "rows"));
+        String cursor = AgentModels.text(turnDetails, "olderCursor");
+        if (!cursor.isBlank()) disclosure("↑ Earlier activities", () -> requestTurnDetails(row, cursor), INDENT);
+        timelineRows(members, true, false, INDENT, false);
+        if (detailsLoading) paragraph("Loading activities…", TIMELINE_PAST, 0, INDENT);
+        gap();
+    }
+
+    private boolean expanded(String id, boolean auto) { return expansion.getOrDefault(id, auto); }
+
+    private void toggle(String id, boolean open) { changeExpansion(() -> expansion.put(id, !open)); }
+
+    private void changeExpansion(Runnable change) {
+        change.run();
+        preserveScroll = true; transcriptKey = ""; rebuildTranscript();
+    }
+
+    /** One empty line between a message and the activity around it. */
+    private void gap() {
+        int last = lines.size() - 1;
+        if (last < 0) return;
+        var line = lines.get(last);
+        boolean blank = line.rich() == null && lineText(line).isEmpty() && (disclosures.isEmpty() || disclosures.getLast().line() != last)
+            && !shimmerLines.containsKey(last);
+        if (!blank) lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
+    }
+
+    /** A row that does not open: its title, with a shimmering verb while it runs. */
+    private void timelineLine(ChatTimeline.Title title, int inset, int color, boolean shimmer) {
+        var fitted = fit(title, contentWidth - 24 - inset);
+        if (shimmer && !fitted.verb().isEmpty())
+            shimmerLines.put(lines.size(), new ShimmerLine(fitted.verb(), titleText(fitted, color, false).getVisualOrderText()));
+        lines.add(new Line(titleText(fitted, color, true).getVisualOrderText(), color, 0, inset));
+    }
+
+    /** A row that opens; its chevron shows once it is open or pointed at. */
+    private void timelineHeader(ChatTimeline.Title title, int inset, int color, boolean shimmer, boolean open, Runnable toggle) {
+        int line = lines.size(), room = contentWidth - 24 - inset - font.width(" ▾");
+        var fitted = fit(title, room);
+        var button = addWidget(new Button(left + 8 + inset, 0, Math.max(1, font.width(fitted.plain()) + font.width(" ▾")), LINE_HEIGHT,
+            Component.literal(title.plain()), b -> toggle.run(), narration -> narration.get()) {
+            @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+                boolean hot = isHoveredOrFocused();
+                int tint = hot ? TIMELINE_HOVER : color;
+                var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
+                if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.drawString(font, text, getX(), getY(), tint); return; }
+                drawShimmer(graphics, fitted.verb(), getX(), getY(), hot);
+                var rest = titleText(fitted, tint, false).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
+                graphics.drawString(font, rest, getX() + font.width(fitted.verb()), getY(), tint);
+            }
+        });
+        if (!fitted.equals(title)) button.setTooltip(Tooltip.create(Component.literal(title.plain())));
+        disclosures.add(new Disclosure(button, line));
+        lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
+    }
+
+    /** Shortens the subject so the verb and decorations, such as a diff count, always show. */
+    private ChatTimeline.Title fit(ChatTimeline.Title title, int width) {
+        if (font.width(title.plain()) <= width || title.rest().isEmpty()) return title;
+        int fixed = font.width(title.verb()) + font.width(" …");
+        for (var part : title.decorations()) fixed += font.width(" " + part.text());
+        String rest = font.plainSubstrByWidth(title.rest(), Math.max(0, width - fixed)).stripTrailing() + "…";
+        return new ChatTimeline.Title(title.verb(), rest, title.decorations());
+    }
+
+    private net.minecraft.network.chat.MutableComponent titleText(ChatTimeline.Title title, int color, boolean withVerb) {
+        var text = Component.empty();
+        if (withVerb) text.append(Component.literal(title.verb()).withStyle(style -> style.withColor(color)));
+        if (!title.rest().isEmpty()) text.append(Component.literal((title.verb().isEmpty() ? "" : " ") + title.rest()).withStyle(style -> style.withColor(color)));
+        for (var part : title.decorations())
+            text.append(Component.literal(" " + part.text()).withStyle(style -> style.withColor(part.color() == 0 ? color : part.color())));
+        return text;
     }
 
     private void rebuildTranscript() {
@@ -1273,49 +1484,33 @@ public final class AgentChatScreen extends Screen {
         preserveScroll=false;transcriptKey=key;
         for(var entry:disclosures)removeWidget(entry.button());
         var previousPanels = new ArrayList<>(richPanels);
-        disclosures.clear();lines.clear();messageBubbles.clear();richPanels.clear();richMedia.clear();thinkingLine=-1;
+        disclosures.clear();lines.clear();messageBubbles.clear();richPanels.clear();richMedia.clear();shimmerLines.clear();
         rebuildQueue();
-        boolean hasRunningGroup=false;
+        hasRunningGroup=false;
         var page = AgentModels.object(transcript, "timelinePage");
         if (page.has("hasOlderRows") && page.get("hasOlderRows").getAsBoolean())
             disclosure("↑ Older messages",()->changeTranscript(()->{
                 olderCursor = AgentModels.object(page,"olderCursor").deepCopy(); before="older";
-                expandedGroup=""; expandedRow=""; scroll=0;
+                expandedGroup=""; scroll=0;
             }));
         if(!olderCursor.isEmpty())disclosure("↓ Latest messages",()->changeTranscript(()->{
-            olderCursor=new JsonObject();before="";expandedGroup="";expandedRow="";scroll=Integer.MAX_VALUE;
+            olderCursor=new JsonObject();before="";expandedGroup="";scroll=Integer.MAX_VALUE;
         }));
-        for(var value:AgentModels.array(transcript,"rows")) {
-            var row=value.getAsJsonObject();String id=AgentModels.text(row,"id");
-            if(!AgentModels.text(row,"kind").equals("turn")){transcriptRow(row,false);continue;}
-            boolean expanded=id.equals(expandedGroup),running=AgentModels.text(row,"status").equals("pending");
-            hasRunningGroup|=running;
-            long seconds=Math.max(0,(number(row,"completedAt")-number(row,"startedAt"))/1000);
-            String duration=seconds<60?seconds+"s":seconds/60+"m "+seconds%60+"s";
-            String label=(expanded?"▾ ":"▸ ")+(running?"Working":"Worked for "+duration);
-            disclosure(label,()->{
-                expandedGroup=expanded?"":id;expandedRow="";textOffset=0;turnDetails=new JsonObject();
-                transcriptKey="";rebuildTranscript();
-                if(!expanded && AgentModels.array(row,"children").isEmpty()) requestTurnDetails(row, "");
-            },0,running);
-            if(expanded) {
-                for(var member:AgentModels.array(row,"children"))transcriptRow(member.getAsJsonObject(),true);
-                for(var member:AgentModels.array(turnDetails,"rows"))transcriptRow(member.getAsJsonObject(),true);
-                String cursor=AgentModels.text(turnDetails,"olderCursor");
-                if(!cursor.isBlank())disclosure("↑ Earlier activities",()->requestTurnDetails(row,cursor));
-                if(detailsLoading)paragraph("Loading activities…",0xBBBBBB,0,12);
-            }
-        }
+        timelineRows(AgentModels.array(transcript,"rows"),false,working() && olderCursor.isEmpty(),0,false);
         var thinking=AgentModels.object(transcript,"activeThinking");
         if(!thinking.isEmpty() && olderCursor.isEmpty()) {
-            String id=AgentModels.text(thinking,"id");
-            disclosure((id.equals(expandedRow)?"▾ ":"▸ ")+"Thinking…",()->{
-                expandedRow=id.equals(expandedRow)?"":id;transcriptKey="";rebuildTranscript();
-            },0,true);
-            if(id.equals(expandedRow))paragraph(AgentModels.text(thinking,"text"),0xBBBBBB,0,12);
+            String id=AgentModels.text(thinking,"id"),text=AgentModels.text(thinking,"text");
+            var title=new ChatTimeline.Title("Thinking…","",List.of());
+            gap();
+            if(text.isBlank())timelineLine(title,0,TIMELINE,true);
+            else {
+                boolean open=expanded(id,false);
+                timelineHeader(title,0,TIMELINE,true,open,()->toggle(id,open));
+                if(open)paragraph(text,DETAIL,0,INDENT);
+            }
         } else if(working() && olderCursor.isEmpty() && !hasRunningGroup) {
-            thinkingLine=lines.size();
-            lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
+            gap();
+            timelineLine(new ChatTimeline.Title("Working…","",List.of()),0,TIMELINE,true);
         }
         inlineRequests();
         for (int i = 0; i < Math.min(previousPanels.size(), richPanels.size()); i++) {
@@ -1841,7 +2036,11 @@ public final class AgentChatScreen extends Screen {
                     if (panel != null) graphics.enableScissor(left+8+line.inset(),transcriptTop+4,
                         left+8+line.inset()+panel.width,transcriptBottom-4);
                     drawSelection(graphics,i,y);
-                    if(i==thinkingLine)drawShimmer(graphics,"Thinking…",left+8,y,false);
+                    var shimmer=shimmerLines.get(i);
+                    if(shimmer!=null && working()) {
+                        drawShimmer(graphics,shimmer.verb(),lineX(line),y,false);
+                        graphics.drawString(font,shimmer.rest(),lineX(line)+font.width(shimmer.verb()),y,line.color());
+                    }
                     else if(line.rich()!=null) line.rich().draw(graphics,font,lineX(line),y,line.color());
                     else graphics.drawString(font, line.text(), lineX(line), y, line.color());
                     if (panel != null) graphics.disableScissor();
