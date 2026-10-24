@@ -499,7 +499,7 @@ public final class AgentChatScreen extends Screen {
     // --- the composer's settings
 
     private Composer controls() {
-        var project = new Composer.Control("P", GLFW.GLFW_KEY_P, "Project").centered().shown(this::draft)
+        var project = new Composer.Control("P", GLFW.GLFW_KEY_P, "Project").shown(this::draft)
             .locked(() -> sending || !AgentModels.text(creationSettings, "stationId").isBlank())
             .label(() -> creationProjectName)
             .mark(Composer.Mark.PROJECT, () -> projectColor(AgentModels.text(creationSettings, "projectId")))
@@ -558,13 +558,12 @@ public final class AgentChatScreen extends Screen {
     private List<Composer.Option> projectOptions() {
         var result = new ArrayList<Composer.Option>();
         String selected = AgentModels.text(creationSettings, "projectId");
-        String world = AgentModels.text(AgentModels.object(access.projects(), "world"), "worldProjectId");
-        if (!world.isBlank()) result.add(new Composer.Option(world, "This world", 0xFF000000 | toomanyagents.ProjectColor.rgb(projectColor(world)), false, world.equals(selected)));
+        // BB lists this world first, as "minecraft" until its project exists; choosing that creates it.
         for (var item : AgentModels.array(access.projects(), "projects")) {
             var row = item.getAsJsonObject();
             String id = AgentModels.text(row, "id");
-            if (AgentModels.text(row, "kind").equals("world")) continue;
-            result.add(new Composer.Option(id, AgentModels.text(row, "name"), 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(row)), false, id.equals(selected)));
+            String name = AgentModels.text(row, "kind").equals("world") ? "This world" : AgentModels.text(row, "name");
+            result.add(new Composer.Option(id, name, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(row)), false, id.equals(selected)));
         }
         return result;
     }

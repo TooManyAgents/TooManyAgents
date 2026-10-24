@@ -40,7 +40,6 @@ final class Composer {
         Mark mark = Mark.NONE;
         Supplier<String> markValue = () -> "";
         int color = WHITE;
-        boolean centered;
 
         Control(String letter, int key, String title) { this.letter = letter; this.key = key; this.title = title; }
         Control label(Supplier<String> value) { label = value; return this; }
@@ -52,7 +51,6 @@ final class Composer {
         Control action(Runnable value) { action = value; return this; }
         Control mark(Mark kind, Supplier<String> value) { mark = kind; markValue = value; return this; }
         Control color(int value) { color = value; return this; }
-        Control centered() { centered = true; return this; }
         boolean list() { return action == null; }
     }
 
@@ -558,7 +556,7 @@ final class Composer {
     }
 
     private int visibleRows(Control control) {
-        int bottom = Math.max(60, identityY - 2), top = control.centered ? 24 : 8;
+        int bottom = Math.max(60, identityY - 2), top = 8;
         if (searchable(control)) bottom -= ROW;
         return Math.max(3, (bottom - top - 8) / ROW);
     }
@@ -567,7 +565,7 @@ final class Composer {
         var all = control.options.get();
         if (all.isEmpty()) return;
         var options = visible();
-        boolean header = control.centered || searchable(control);
+        boolean header = searchable(control);
         int rows = Math.max(1, Math.min(options.size(), visibleRows(control)));
         int labelWidth = font.width("No matches");
         for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()));
@@ -575,12 +573,9 @@ final class Composer {
         int width = Math.min(maxX - minX, 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8);
         int height = rows * ROW + 6 + (header ? ROW : 0);
         int x0, y0;
-        if (control.centered) { x0 = (minX + maxX - width) / 2; y0 = Math.max(4, Math.min(24, bottom - height)); }
-        else {
-            var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
-            x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
-            y0 = bottom - height;
-        }
+        var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
+        x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
+        y0 = bottom - height;
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushPose();

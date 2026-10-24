@@ -110,7 +110,7 @@ public final class SpawnScreen extends Screen {
     }
 
     private Composer composer(ChatInput input) {
-        var project = new Composer.Control("P", GLFW.GLFW_KEY_P, "Project").centered()
+        var project = new Composer.Control("P", GLFW.GLFW_KEY_P, "Project")
             .label(() -> projectName(project()))
             .mark(Composer.Mark.PROJECT, () -> String.format("%06X", ProjectColor.rgb(ProjectColor.of(project()))))
             .options(() -> {
@@ -163,7 +163,7 @@ public final class SpawnScreen extends Screen {
             .thenComparing(row -> AgentModels.text(row, "name"), String.CASE_INSENSITIVE_ORDER));
         return rows;
     }
-    private String worldProjectId() { return AgentModels.text(AgentModels.object(access.projects(), "world"), "worldProjectId"); }
+    private String worldProjectId() { return projects().stream().filter(row -> AgentModels.text(row, "kind").equals("world")).map(SpawnScreen::id).findFirst().orElse(""); }
     private boolean worldProject() { return AgentModels.worldProject(access.projects(), projectId); }
     private static String id(JsonObject row) { return AgentModels.text(row, "id"); }
     private JsonObject project() { return projects().stream().filter(row -> id(row).equals(projectId)).findFirst().orElseGet(JsonObject::new); }

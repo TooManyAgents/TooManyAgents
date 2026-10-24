@@ -70,22 +70,22 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return world;
   }
 
+  /** This world's BB project: its saved mapping, else the project that owns its workspace folder, else a new one. */
   async function ensureWorldProject(live: Session): Promise<string> {
-    const world = await metadata(live);
-    if (world.worldProjectId) return string(world.worldProjectId, "world project");
     const previous = creating.get(live.worldId);
     if (previous) return previous;
     const work = (async () => {
+      const world = await metadata(live);
       const folder = object(await worlds.callback(live, "world.workspace", {}));
       const path = string(folder.path, "workspace path");
       const { primaryHostId } = await bb.sdk.system.config();
       if (!primaryHostId)
         throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
-      // A project created before a lost mapping response can be found by its owned folder.
-      const existing = (await bb.sdk.projects.list()).find((project) =>
-        project.sources.some((source) => source.path === path && source.hostId === primaryHostId),
-      );
-      let project = existing;
+      // A project created before a lost mapping response is found by its owned folder, so a retry never duplicates it.
+      const projects = await bb.sdk.projects.list();
+      let project = projects.find((project) => project.id === world.worldProjectId)
+        ?? projects.find((project) =>
+          project.sources.some((source) => source.path === path && source.hostId === primaryHostId));
       if (!project) {
         project = await bb.sdk.projects.create({
           name: `Too Many Agents: ${world.name}`,
@@ -93,12 +93,13 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         });
         await hideInSidebar(project.id);
       }
-      await worlds.callback(live, "world.project", { projectId: project.id });
+      if (world.worldProjectId !== project.id) await worlds.callback(live, "world.project", { projectId: project.id });
       worlds.worldProjects.set(live.worldId, project.id);
       return project.id;
     })();
     creating.set(live.worldId, work);
-    // Keep a failed creation until plugin reload; never silently repeat a project mutation.
+    // Only one lookup or creation at a time; a failure is retried by the next sync or spawn.
+    work.then(() => creating.delete(live.worldId), () => creating.delete(live.worldId));
     return work;
   }
 
@@ -188,25 +189,24 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   async function list(live: Session) {
-    const world = await metadata(live);
+    // Every world gets its project as soon as it connects. If that fails, "This world" stays as a placeholder
+    // whose first spawn tries again.
+    const ownId = await ensureWorldProject(live).catch((error) => {
+      bb.log.warn(`Could not set up this world's project: ${describe(error)}`);
+      return "";
+    });
     const projects = await bb.sdk.projects.list({ includePersonal: true });
-    const folder = object(await worlds.callback(live, "world.workspace", {}));
-    const path = string(folder.path, "workspace path");
-    const own = projects.find((project) => project.id === world.worldProjectId)
-      ?? projects.find((project) => project.sources.some((source) => source.path === path));
-    if (own) {
-      if (world.worldProjectId !== own.id) await worlds.callback(live, "world.project", { projectId: own.id });
-      worlds.worldProjects.set(live.worldId, own.id);
-    }
+    const own = projects.find((project) => project.id === ownId);
     const rows = [
       { ...(own ?? { id: "minecraft", sources: [] }), name: "This world", kind: "world" },
       ...projects.filter(
         (project) =>
           project !== own &&
           project.kind !== "personal" &&
-          // Other worlds have their own durable workspace alongside this one.
+          // Other worlds' projects own a world workspace: today's beside this one, or an older one inside its save.
           !project.sources.some((source) =>
-            /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/]workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(source.path),
+            /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/]workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(source.path)
+            || /[\\/]too-many-agents[\\/]workspace[\\/]?$/i.test(source.path),
           ),
       ),
       ...projects
