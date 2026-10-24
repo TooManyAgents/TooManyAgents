@@ -515,8 +515,16 @@ public final class InventoryAgents {
             return;
         }
         event.setCanceled(true);
+        pressed = pane;
+        // The sidebar takes no typed keys, so an open chat keeps the keyboard.
+        if (pane == left && right != null) {
+            focus = right;
+            parent.setFocused(null);
+            pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+            return;
+        }
         if (focus != null && focus.screen != pane.screen) focus.screen.setFocused(null);
-        focus = pressed = pane;
+        focus = pane;
         parent.setFocused(null);
         pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
     }
