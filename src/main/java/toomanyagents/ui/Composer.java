@@ -100,22 +100,19 @@ final class Composer {
 
         boolean defaulted() {
             var settings = TooManyAgentsClientSettings.get();
-            return world ? behavior.equals(settings.worldBehavior()) && mode.equals(settings.worldMode()) : states.equals(settings.behaviors());
+            return world ? behavior.equals(settings.worldBehavior()) : states.equals(settings.behaviors());
         }
 
         void makeDefault() {
             var settings = TooManyAgentsClientSettings.get();
-            if (world) { settings.setWorldBehavior(behavior); settings.setWorldMode(mode); }
+            if (world) settings.setWorldBehavior(behavior);
             else settings.setBehaviors(states);
         }
 
         /** "wanders, jumps when it wants you": only what differs from standing still. */
         String summary() {
             if (station) return "follows its station";
-            if (world) {
-                String what = switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; };
-                return mode.equals("survival") ? what : what + ", " + BodySettings.mode(mode).label.toLowerCase(Locale.ROOT);
-            }
+            if (world) return switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; };
             var parts = new ArrayList<String>();
             for (var state : STATES) {
                 String type = state(state[0]);
@@ -141,7 +138,7 @@ final class Composer {
     private final Font font = Minecraft.getInstance().font;
     private final ChatInput input;
     private final List<Control> left, right;
-    final Control body, name, behavior;
+    final Control body, name, behavior, mode;
     private final Supplier<String> nameValue;
     private final Consumer<String> rename;
     private final Supplier<Behaviors> behaviors;
@@ -171,6 +168,11 @@ final class Composer {
         this.behaviorsChanged = behaviorsChanged;
         name = new Control("N", GLFW.GLFW_KEY_N, "Name").action(this::editName);
         behavior = new Control("V", GLFW.GLFW_KEY_V, "Behaviors").action(this::toggleBehaviors);
+        mode = new Control("G", GLFW.GLFW_KEY_G, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
+            .label(() -> BodySettings.mode(behaviors.get().mode).label)
+            .options(() -> java.util.Arrays.stream(BodySettings.Mode.values())
+                .map(m -> new Option(m.id, m.label, 0, false, m.id.equals(behaviors.get().mode))).toList(),
+                id -> { behaviors.get().mode = id; behaviorsChanged.run(); });
     }
 
     /** Actions at the right end of the identity line, like stop or the inventory. */
@@ -188,6 +190,7 @@ final class Composer {
         all.add(body);
         all.add(name);
         all.add(behavior);
+        all.add(mode);
         all.addAll(extras);
         return all;
     }
@@ -264,28 +267,21 @@ final class Composer {
         return -1;
     }
 
-    /** The world panel's columns are the behavior and the game mode; the project panel's are the three states. */
-    private String[][] columnActions(int column) {
-        if (!behaviors.get().world) return ACTIONS;
-        if (column == 0) return WORLD_ACTIONS;
-        var modes = BodySettings.Mode.values();
-        var result = new String[modes.length][];
-        for (int i = 0; i < modes.length; i++) result[i] = new String[]{modes[i].id, modes[i].label};
-        return result;
-    }
+    /** The world panel has one column, its behavior; the project panel's are the three states. */
+    private String[][] columnActions(int column) { return behaviors.get().world ? WORLD_ACTIONS : ACTIONS; }
 
-    private int columns() { return behaviors.get().world ? 2 : 3; }
+    private int columns() { return behaviors.get().world ? 1 : 3; }
 
     private String current(int column) {
         var b = behaviors.get();
-        return b.world ? column == 0 ? b.behavior : b.mode : b.state(STATES[column][0]);
+        return b.world ? b.behavior : b.state(STATES[column][0]);
     }
 
     private void setBehavior(int column, int index) {
         var actions = columnActions(column);
         if (index < 0 || index >= actions.length) return;
         var b = behaviors.get();
-        if (b.world) { if (column == 0) b.behavior = actions[index][0]; else b.mode = actions[index][0]; }
+        if (b.world) b.behavior = actions[index][0];
         else b.set(STATES[column][0], actions[index][0]);
         this.column = column;
         row = index;
@@ -466,7 +462,7 @@ final class Composer {
 
     private static final Runnable NOTHING = () -> {};
 
-    /** [B] face  [N] name  [V] behaviors, then the host's actions at the right end. */
+    /** [B] face  [N] name  [V] behaviors  [G] game mode, then the host's actions at the right end. */
     private void identity(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
         int key = typing ? 0 : 3;
         // B: the face.
@@ -497,7 +493,8 @@ final class Composer {
         x += w + 8;
         // V: behaviors, as a sentence.
         var b = behaviors.get();
-        int extrasWidth = extras.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 8).sum();
+        int extrasWidth = extras.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 8).sum()
+            + (mode.shown.getAsBoolean() ? chipWidth(mode) + 10 : 0);
         String summary = font.plainSubstrByWidth(b.summary(), Math.max(0, x1 - extrasWidth - x - 16));
         boolean editable = !b.station;
         w = (typing || !editable ? 0 : KeyBadge.width("V") + key) + font.width(summary);
@@ -509,6 +506,8 @@ final class Composer {
         if (!typing && editable) at += KeyBadge.draw(graphics, "V", at, y - 1) + key;
         behaviorX = at;
         graphics.drawString(font, summary, at, y + 1, MUTED, true);
+        // G: a world agent's game mode.
+        if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10, y, mouseX, mouseY);
         // The host's actions, right-aligned.
         int ax = x1;
         for (var control : extras) {
@@ -629,10 +628,11 @@ final class Composer {
             var actions = columnActions(c);
             rows = Math.max(rows, actions.length);
             for (var action : actions) labelWidth = Math.max(labelWidth, font.width(action[1]));
-            labelWidth = Math.max(labelWidth, font.width(b.world ? c == 0 ? "Behavior" : "Game mode" : STATES[c][1]));
+            labelWidth = Math.max(labelWidth, font.width(b.world ? "Behavior" : STATES[c][1]));
         }
         int colW = KeyBadge.width("9") + 4 + labelWidth + 26;
-        int width = 8 + colW * columns + 6, height = 3 + ROW + rows * ROW + 4 + ROW + 3;
+        int footer = Math.max(font.width("These are your defaults"), KeyBadge.width("D") + 4 + font.width("Make these my defaults")) + 12;
+        int width = Math.max(footer, 8 + colW * columns + 6), height = 3 + ROW + rows * ROW + 4 + ROW + 3;
         int x0 = Math.clamp(left, minX, maxX - width), y0 = bottom - height, x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushPose();
@@ -640,7 +640,7 @@ final class Composer {
         panel(graphics, x0, y0, x1, y1, EDGE);
         for (int c = 0; c < columns; c++) {
             int x = x0 + 6 + c * colW;
-            String title = b.world ? c == 0 ? "Behavior" : "Game mode" : STATES[c][1];
+            String title = b.world ? "Behavior" : STATES[c][1];
             graphics.drawString(font, title, x, y0 + 5, c == column ? WHITE : MUTED, false);
             var actions = columnActions(c);
             for (int r = 0; r < actions.length; r++) {
