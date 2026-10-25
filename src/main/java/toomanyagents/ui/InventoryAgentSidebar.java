@@ -230,7 +230,7 @@ public final class InventoryAgentSidebar extends Screen {
 
         if (text > 0) footer(g, w, text, mouseX, mouseY);
         if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()), e);
-        usagePopup.render(g, font, Math.max(w, 160), height, mouseX, mouseY, text > 0 && within(mouseX, mouseY, usageX0, height - 15, usageX1, height - 2));
+        usagePopup.render(g, font, type(), w, height, mouseX, mouseY, text > 0 && within(mouseX, mouseY, usageX0, height - 15, usageX1, height - 2));
         if (!actionTooltip.isBlank()) g.renderTooltip(font, List.of(Component.literal(actionTooltip).getVisualOrderText()),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),

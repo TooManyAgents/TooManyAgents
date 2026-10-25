@@ -7,10 +7,15 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /** Account limits share one percent-used scale; opening this never starts an agent turn. */
 final class ProviderUsagePopup {
+    private static final int WHITE = Composer.WHITE, SOFT = Composer.SOFT, MUTED = Composer.MUTED, DIM = Composer.DIM, ROW = Composer.ROW;
+    // Each limit: its label and percent, a bar, then when it resets.
+    private static final int WINDOW = ROW + 5 + ROW + 2;
     private final AgentUiAccess access;
     private JsonObject report;
     private boolean open, pinned, fetching, dismissed;
     private long requestedAt;
+    // Laid out at the panels' text size; scale converts the sidebar's coordinates to it.
+    private float scale = 1;
     private int x, y, width, height, scroll, contentHeight;
 
     ProviderUsagePopup(AgentUiAccess access) { this.access = access; }
@@ -18,19 +23,22 @@ final class ProviderUsagePopup {
     void toggle() { pinned = !pinned; open = pinned; dismissed = !pinned; }
     void close() { pinned = false; open = false; dismissed = true; }
     boolean visible() { return open; }
-    boolean contains(double mx, double my) {
-        return open && mx >= x && mx < x + width && my >= y && my < y + height;
-    }
+    boolean contains(double mx, double my) { return open && inside(mx / scale, my / scale); }
+    private boolean inside(double px, double py) { return px >= x && px < x + width && py >= y && py < y + height; }
     boolean scroll(double mx, double my, double amount) {
         if (!contains(mx, my)) return false;
-        scroll = Math.clamp(scroll - (int)Math.round(amount * 24), 0, Math.max(0, contentHeight - height + 12));
+        scroll = Math.clamp(scroll - (int) Math.round(amount * ROW * 2), 0, Math.max(0, contentHeight - height));
         return true;
     }
 
-    void render(GuiGraphics g, Font font, int sidebarWidth, int sidebarHeight, int mx, int my, boolean hover) {
+    /** Rises from just above the sidebar's footer, its text at scale like the chat's lists. */
+    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY, boolean hover) {
+        this.scale = scale;
+        double mx = mouseX / scale, my = mouseY / scale;
+        int bottom = (int) ((sidebarHeight - 22) / scale);
         if (!hover) dismissed = false;
-        boolean bridge = open && mx >= x && mx < x + width && my >= y + height && my < sidebarHeight - 11;
-        open = pinned || !dismissed && hover || contains(mx, my) || bridge;
+        boolean bridge = open && mx >= x && mx < x + width && my >= y + height && my < sidebarHeight / scale;
+        open = pinned || !dismissed && hover || open && inside(mx, my) || bridge;
         if (!open) return;
         long now = System.currentTimeMillis();
         if (!fetching && now - requestedAt >= 60_000) {
@@ -41,65 +49,71 @@ final class ProviderUsagePopup {
                 fetching = false;
             }));
         }
-        contentHeight = 27;
-        if (report == null) contentHeight += 20;
-        else if (providers().isEmpty()) contentHeight += 20;
+        contentHeight = 3 + ROW + 4 + 3;
+        if (providers().isEmpty()) contentHeight += ROW;
         else for (var entry : providers()) {
             int count = AgentModels.array(entry.getValue().getAsJsonObject(), "windows").size();
-            contentHeight += 23 + (count == 0 ? 18 : count * 38);
+            contentHeight += ROW + (count == 0 ? ROW : count * WINDOW) + 4;
         }
-        x = 10;
-        width = sidebarWidth - 20;
-        height = Math.min(contentHeight + 12, Math.max(40, sidebarHeight - 86));
-        y = sidebarHeight - 40 - height;
-        scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - height + 12));
+        x = 4;
+        width = Math.max(100, (int) (sidebarWidth / scale) - 8);
+        height = Math.min(contentHeight, Math.max(40, bottom - 8));
+        y = bottom - height;
+        scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - height));
+        int x1 = x + width, y1 = y + height;
         g.pose().pushPose();
         g.pose().translate(0, 0, 500);
-        g.fill(x - 1, y - 1, x + width + 1, y + height + 1, 0xFF606060);
-        g.fill(x, y, x + width, y + height, 0xFF1C1C1C);
-        g.enableScissor(x + 1, y + 1, x + width - 1, y + height - 1);
-        int left = x + 9, right = x + width - 10, rowY = y + 10 - scroll;
-        g.drawString(font, "Usage", left, rowY, 0xEEEEEE, false);
-        String scale = "% used";
-        g.drawString(font, scale, right - font.width(scale), rowY, 0xAAAAAA, false);
-        rowY += 23;
-        if (report == null || providers().isEmpty()) {
-            g.drawString(font, fetching ? "Loading…" : "Usage unavailable", left, rowY, 0xB0B0B0, false);
+        g.pose().scale(scale, scale, 1);
+        // Over the agents' own text, the list needs a darker ground to read.
+        g.fill(x, y, x1, y1, 0xFF101010);
+        Composer.panel(g, x, y, x1, y1, Composer.EDGE);
+        g.enableScissor(Math.round(x * scale), Math.round((y + 1) * scale), Math.round(x1 * scale), Math.round((y1 - 1) * scale));
+        int left = x + 6, right = x1 - 6, rowY = y + 3 - scroll;
+        g.drawString(font, "Usage", left, rowY + 2, MUTED, false);
+        String unit = "% used";
+        g.drawString(font, unit, right - font.width(unit), rowY + 2, DIM, false);
+        rowY += ROW + 1;
+        g.fill(x + 4, rowY, x1 - 4, rowY + 1, 0x20FFFFFF);
+        rowY += 3;
+        if (providers().isEmpty()) {
+            g.drawString(font, fetching ? "Loading..." : "Usage unavailable", left, rowY + 2, DIM, false);
         } else for (var entry : providers()) {
             JsonObject provider = entry.getValue().getAsJsonObject();
             String id = entry.getKey();
-            ProviderIcon.render(g, id, left, rowY);
-            g.drawString(font, id, left + 14, rowY, 0xEEEEEE, false);
-            rowY += 18;
+            ProviderIcon.render(g, id, left, rowY + 2);
+            g.drawString(font, id, left + 13, rowY + 2, WHITE, false);
+            rowY += ROW;
+            int at = left + 13;
             var windows = AgentModels.array(provider, "windows");
             if (windows.isEmpty()) {
                 String message = AgentModels.text(provider, "message");
-                g.drawString(font, font.plainSubstrByWidth(message.isBlank() ? "Usage unavailable" : message, right - left), left, rowY, 0xAAAAAA, false);
-                rowY += 18;
+                g.drawString(font, font.plainSubstrByWidth(message.isBlank() ? "Usage unavailable" : message, right - at), at, rowY + 2, DIM, false);
+                rowY += ROW;
             }
             for (var limit : windows) {
                 JsonObject window = limit.getAsJsonObject();
                 boolean known = window.has("usedPercent") && !window.get("usedPercent").isJsonNull();
                 double used = known ? window.get("usedPercent").getAsDouble() : 0;
                 known &= Double.isFinite(used);
-                String percent = known ? Math.round(used) + "%" : "—";
-                int labelWidth = right - left - font.width(percent) - 6;
-                g.drawString(font, font.plainSubstrByWidth(AgentModels.text(window, "label"), labelWidth), left, rowY, 0xCCCCCC, false);
-                g.drawString(font, percent, right - font.width(percent), rowY, 0xCCCCCC, false);
-                g.fill(left, rowY + 12, right, rowY + 16, 0xFF3E3E3E);
-                if (known) g.fill(left, rowY + 12, left + (int)Math.round((right - left) * Math.clamp(used, 0, 100) / 100), rowY + 16,
-                    used >= 90 ? 0xFFDDDDDD : 0xFFAAAAAA);
-                String reset = reset(window, now);
-                g.drawString(font, font.plainSubstrByWidth(reset, right - left), left, rowY + 20, 0x999999, false);
-                rowY += 38;
+                boolean high = known && used >= 90;
+                String percent = known ? Math.round(used) + "%" : "-";
+                int labelWidth = right - at - font.width(percent) - 6;
+                g.drawString(font, font.plainSubstrByWidth(AgentModels.text(window, "label"), labelWidth), at, rowY + 2, SOFT, false);
+                g.drawString(font, percent, right - font.width(percent), rowY + 2, high ? WHITE : MUTED, false);
+                int barY = rowY + ROW + 1;
+                g.fill(at, barY, right, barY + 2, 0x20FFFFFF);
+                if (known) g.fill(at, barY, at + (int) Math.round((right - at) * Math.clamp(used, 0, 100) / 100), barY + 2, high ? WHITE : MUTED);
+                g.drawString(font, font.plainSubstrByWidth(reset(window, now), right - at), at, barY + 4 + 2, DIM, false);
+                rowY += WINDOW;
             }
-            rowY += 5;
+            rowY += 4;
         }
         g.disableScissor();
-        if (contentHeight + 12 > height) {
-            int track = height - 8, thumb = Math.max(12, track * height / (contentHeight + 12));
-            int top = y + 4 + scroll * (track - thumb) / (contentHeight + 12 - height);
-            g.fill(x + width - 4, top, x + width - 2, top + thumb, 0xFF808080);
+        if (contentHeight > height) {
+            // A thin bar shows where the visible part sits, as in the chat's lists.
+            int track = height - 6, thumb = Math.max(6, track * height / contentHeight);
+            int top = y + 3 + (track - thumb) * scroll / (contentHeight - height);
+            g.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
         g.pose().popPose();
     }
