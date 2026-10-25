@@ -45,6 +45,7 @@ final class Builtin {
         boolean main = frame.isMain();
         return new CefResourceRequestHandlerAdapter() {
             @Override public CefResourceHandler getResourceHandler(CefBrowser browser, CefFrame requesting, CefRequest request) {
+                if (HtmlPages.location(request.getURL())) return new HtmlPages.Response(view, access, request.getURL());
                 if (URI.create(request.getURL()).getPath().startsWith("/_api/"))
                     return new Data(view, access, main, request.getURL());
                 return new Response(request.getURL());

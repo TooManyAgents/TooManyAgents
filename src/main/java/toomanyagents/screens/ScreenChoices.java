@@ -1,0 +1,110 @@
+package toomanyagents.screens;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.Minecraft;
+import toomanyagents.LocalState;
+import toomanyagents.stations.StationIndex;
+
+/** Where the player can show an agent's visualization, and showing it there. Singleplayer, client thread. */
+public final class ScreenChoices {
+    /** A screen to offer: what it shows now, whether it is the agent's (by station or by having opened it), and how far it is. */
+    public record Choice(String id, String name, String showing, boolean station, boolean opened, Integer distance) {}
+
+    private static final Path SAVED = LocalState.root().resolve("visualizations");
+
+    private ScreenChoices() {}
+
+    /** Screens near enough to be loaded, which the player could see: the agent's station screens first, then those it opened, then nearest. */
+    public static CompletableFuture<List<Choice>> list(String agentId, String threadId, int limit) {
+        var mc = Minecraft.getInstance();
+        var server = mc.getSingleplayerServer();
+        if (server == null || mc.player == null) return CompletableFuture.completedFuture(List.of());
+        var playerId = mc.player.getUUID();
+        record Row(ScreenIndex.Entry entry, boolean station, boolean opened, Double distance) {}
+        return server.submit(() -> {
+            var stations = StationIndex.get(server).entries();
+            var player = server.getPlayerList().getPlayer(playerId);
+            var rows = new ArrayList<Row>();
+            for (var entry : ScreenIndex.get(server).entries()) {
+                var linked = ScreenTools.linked(entry, stations);
+                var center = ScreenTools.panel(entry).getCenter();
+                Double distance = player != null && player.level().dimension().location().toString().equals(entry.dimension())
+                    ? player.position().distanceTo(center) : null;
+                rows.add(new Row(entry, linked != null && !agentId.isBlank() && linked.station().agentId().equals(agentId),
+                    !threadId.isBlank() && threadId.equals(entry.screen().openedBy()), distance));
+            }
+            rows.sort(Comparator.<Row>comparingInt(row -> row.station ? 0 : row.opened ? 1 : 2)
+                .thenComparingDouble(row -> row.distance == null ? Double.MAX_VALUE : row.distance)
+                .thenComparing(row -> row.entry.screen().name(), String.CASE_INSENSITIVE_ORDER));
+            return rows;
+        }).thenApplyAsync(rows -> rows.stream().filter(row -> loaded(row.entry) != null).limit(limit).map(row -> new Choice(row.entry.screen().id(), row.entry.screen().name(),
+            showing(row.entry), row.station, row.opened, row.distance == null ? null : (int) Math.round(row.distance))).toList(), mc);
+    }
+
+    /** The screen as this client has it loaded, or null when it is too far away to see. */
+    private static ScreenEntity loaded(ScreenIndex.Entry entry) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return null;
+        for (var entity : level.entitiesForRendering())
+            if (entity instanceof ScreenEntity screen && screen.getUUID().equals(entry.entity()) && !screen.isRemoved()) return screen;
+        return null;
+    }
+
+    /** A short description of a screen's page: its title when known, otherwise from its address. */
+    private static String showing(ScreenIndex.Entry entry) {
+        String url = entry.screen().url();
+        if (url.isBlank()) return "Blank";
+        var view = Screens.existing(entry.entity());
+        if (view != null && url.equals(view.url) && !view.title.isBlank()) return view.title;
+        if (HtmlPages.location(url) || FilePages.location(url)) {
+            var name = FilePages.path(url).getFileName();
+            return name == null ? "Files" : name.toString();
+        }
+        if (TerminalPages.location(url)) return "Terminal";
+        try { var host = URI.create(url).getHost(); return host == null ? url : host; }
+        catch (IllegalArgumentException invalid) { return url; }
+    }
+
+    /** Saves a visualization written in a reply, each in a folder of its own, named by its content. */
+    public static Path save(String html) throws IOException {
+        String digest;
+        try {
+            digest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(html.getBytes(StandardCharsets.UTF_8))).substring(0, 32);
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+        var file = SAVED.resolve(digest).resolve("index.html");
+        if (!Files.exists(file)) {
+            Files.createDirectories(file.getParent());
+            var temporary = Files.createTempFile(file.getParent(), "index", ".tmp");
+            Files.writeString(temporary, html, StandardCharsets.UTF_8);
+            Files.move(temporary, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        return file;
+    }
+
+    /** The player's own choice: shows the file as a page on that screen, like typing its address there. */
+    public static CompletableFuture<Void> show(String screenId, Path file) {
+        var mc = Minecraft.getInstance();
+        var server = mc.getSingleplayerServer();
+        if (server == null) return CompletableFuture.failedFuture(new IllegalStateException("Screens work in singleplayer worlds."));
+        return server.submit(() -> ScreenIndex.get(server).entries().stream()
+                .filter(candidate -> candidate.screen().id().equals(screenId)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("That screen is gone.")))
+            .thenComposeAsync(entry -> {
+                Trust.allow(server);
+                var screen = loaded(entry);
+                if (screen == null) throw new IllegalStateException("That screen is too far away.");
+                try { return Screens.view(screen).showPage(HtmlPages.url(file)); }
+                catch (ScreenTools.ScreenError error) { throw new IllegalStateException(error.getMessage()); }
+            }, mc);
+    }
+}

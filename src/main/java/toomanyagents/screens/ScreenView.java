@@ -263,7 +263,7 @@ final class ScreenView implements ScreenBrowser.View {
         }
         if (url.isBlank() && awake()) close();
         // A saved location is granted afresh before its page starts. An agent's waits until its environment can be checked.
-        boolean grantDue = trusted && (FilePages.location(url) || TerminalPages.location(url)) && fileGrant == null && !url.equals(grantAttempt);
+        boolean grantDue = trusted && (FilePages.location(url) || HtmlPages.location(url) || TerminalPages.location(url)) && fileGrant == null && !url.equals(grantAttempt);
         if (grantDue) {
             if (TerminalPages.location(url)) openTerminal(url, false, entry.screen().openedBy());
             else openFiles(url, false, entry.screen().openedBy());
@@ -277,7 +277,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     void navigate(String target) {
         if (TerminalPages.location(target)) { openTerminal(target, true, ""); return; }
-        if (FilePages.location(target)) { openFiles(target, true); return; }
+        if (FilePages.location(target) || HtmlPages.location(target)) { openFiles(target, true); return; }
         // A typed script runs in the page rather than becoming the screen's address. Built-in pages run only their own.
         if (target.regionMatches(true, 0, "javascript:", 0, 11)) {
             if (browser != null && !browser.builtin) browser.getMainFrame().executeJavaScript(target.substring(11), "", 0);
@@ -395,35 +395,53 @@ final class ScreenView implements ScreenBrowser.View {
         granting = null;
     }
 
-    private void openFiles(String target, boolean takeover) { openFiles(target, takeover, ""); }
+    private CompletableFuture<Void> openFiles(String target, boolean takeover) { return openFiles(target, takeover, ""); }
+
+    /** Shows a local page as the player would, completing once it is shown or failing with why it can't be. */
+    CompletableFuture<Void> showPage(String target) { return openFiles(target, true); }
 
     /**
      * owner is the agent thread whose saved view this is, or "" for the player. An agent's view is granted only inside
      * the environment its plugin reports now, and only at exactly the root it was saved with, so a moved or replaced root
      * fails closed instead of following the change.
      */
-    private void openFiles(String target, boolean takeover, String owner) {
-        var agent = owner.isEmpty() ? null : ScreenTools.agentFiles(owner, environment -> target);
-        if (!owner.isEmpty() && agent == null) return;
-        var request = agent == null ? FilePages.submit(() -> FilePages.grant(target)) : agent.thenApply(opened -> {
-            if (!opened.root().path().equals(FilePages.path(target).toString()))
+    private CompletableFuture<Void> openFiles(String target, boolean takeover, String owner) {
+        // A page is granted as a files view of its own file, which must still resolve to the same page.
+        boolean page = HtmlPages.location(target);
+        String files = page ? HtmlPages.files(target) : target;
+        var agent = owner.isEmpty() ? null : ScreenTools.agentFiles(owner, environment -> files);
+        if (!owner.isEmpty() && agent == null) return CompletableFuture.failedFuture(new IllegalStateException("This view's owner is unavailable."));
+        var request = (agent == null ? FilePages.submit(() -> FilePages.grant(files)) : agent.thenApply(opened -> {
+            if (!page && !opened.root().path().equals(FilePages.path(target).toString()))
                 throw new java.util.concurrent.CompletionException(new java.io.IOException("This view's folder has moved. Reopen it."));
             return opened;
+        })).thenApply(opened -> {
+            if (!page) return opened;
+            try {
+                var shown = HtmlPages.page(opened);
+                if (!owner.isEmpty() && !shown.url().split("#", 2)[0].equals(target.split("#", 2)[0]))
+                    throw new java.io.IOException("This page has moved. Reopen it.");
+                return shown;
+            } catch (java.io.IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
         });
         cancelGrant();
         grantAttempt = target;
         fileError = "";
         granting = request;
+        var shown = new CompletableFuture<Void>();
         request.whenComplete((opened, failure) -> onRender(() -> {
-            if (granting != request) return;
+            if (granting != request) { shown.completeExceptionally(new IllegalStateException("Another location replaced it.")); return; }
             granting = null;
             if (failure != null) {
                 var cause = failure instanceof java.util.concurrent.CompletionException ? failure.getCause() : failure;
                 fileError = cause.getMessage() == null ? "Could not open this location." : cause.getMessage();
+                shown.completeExceptionally(new IllegalStateException(fileError));
                 return;
             }
             showGranted(opened.url(), new Grant(opened.root(), owner.isEmpty() ? Provenance.HUMAN : Provenance.AGENT, opened.notice(), owner), takeover);
+            shown.complete(null);
         }));
+        return shown;
     }
 
     /** Applies a completed native grant, keeping the old location in history. */
@@ -658,7 +676,7 @@ final class ScreenView implements ScreenBrowser.View {
     void reload() {
         crashed = false;
         if (picker != null) { picker.reload(); return; }
-        if ((browser != null || FilePages.picker(url)) && FilePages.location(url) && (fileGrant == null || fileGrant.root() == null)) {
+        if ((browser != null || FilePages.picker(url)) && (FilePages.location(url) || HtmlPages.location(url)) && (fileGrant == null || fileGrant.root() == null)) {
             openFiles(url, false, entry.screen().openedBy());
             return;
         }

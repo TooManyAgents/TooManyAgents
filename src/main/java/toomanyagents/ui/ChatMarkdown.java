@@ -62,6 +62,8 @@ final class ChatMarkdown {
     static final class Panel {
         final int first, inset, width;
         final String label, source;
+        /** A visualization card: "fence" when source is the page itself, "file" for workspace:FILE or thread-storage:FILE. */
+        String visual = "";
         final List<Integer> columns = new ArrayList<>();
         final List<Integer> borders = new ArrayList<>();
         int headerEnd;
@@ -106,6 +108,17 @@ final class ChatMarkdown {
     }
 
     private void block(Node node, int inset, int depth) {
+        var directive = node instanceof Paragraph ? DIRECTIVE.matcher(text(node).strip()) : null;
+        if (directive != null && directive.matches()) {
+            var attributes = new java.util.HashMap<String, String>();
+            var attribute = ATTRIBUTE.matcher(directive.group(1));
+            while (attribute.find()) attributes.put(attribute.group(1), attribute.group(2));
+            String file = attributes.getOrDefault("file", "").strip();
+            if (file.matches("(?i).+\\.html?")) {
+                visual("file", attributes.getOrDefault("source", "workspace") + ":" + file, file, inset);
+                return;
+            }
+        }
         if (node instanceof Paragraph) {
             paragraph(inlines(node, Style.EMPTY, 0), inset);
             images(node, inset, 0);
@@ -114,6 +127,14 @@ final class ChatMarkdown {
             gap();
             paragraph(inlines(node, Style.EMPTY.withBold(true).withColor(heading.getLevel() <= 2 ? 0xF1DCB4 : 0xE5D8BF), 0), inset);
             gap();
+        } else if (node instanceof FencedCodeBlock code && code.getInfo().strip().equalsIgnoreCase("inline-vis")) {
+            if (code.getClosingFenceLength() == null) {
+                paragraph(Component.literal("Writing visualization…").withStyle(s -> s.withColor(0x8F969F)), inset);
+                gap();
+            } else if (!code.getLiteral().isBlank()) {
+                var title = TITLE.matcher(code.getLiteral());
+                visual("fence", code.getLiteral(), title.find() ? title.group(1).strip() : "", inset);
+            } else code(code.getLiteral(), "inline-vis", inset);
         } else if (node instanceof FencedCodeBlock code) {
             boolean diagram = code.getInfo().strip().equalsIgnoreCase("mermaid") && code.getClosingFenceLength() != null;
             if (diagram && images.rendered("mermaid", code.getLiteral())) {
@@ -208,6 +229,35 @@ final class ChatMarkdown {
             rows.add(new Row(List.of(new Run(0, visual)), inset, copy, null));
             cursor = end;
         }
+    }
+
+    private static final java.util.regex.Pattern DIRECTIVE = java.util.regex.Pattern.compile("::inline-vis\\{([^}]*)\\}");
+    private static final java.util.regex.Pattern ATTRIBUTE = java.util.regex.Pattern.compile("([a-z]+)=\"([^\"]*)\"");
+    private static final java.util.regex.Pattern TITLE = java.util.regex.Pattern.compile("(?is)<title[^>]*>([^<]{1,120})</title>");
+
+    /** One row naming the visualization; the chat draws its screen button beside it. */
+    private void visual(String kind, String source, String name, int inset) {
+        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), "visualization", source);
+        panel.visual = kind;
+        panels.add(panel);
+        String label = name.isBlank() ? "Visualization" : "Visualization - " + name;
+        rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
+        rows.add(new Row(List.of(new Run(10, Component.literal(label).withStyle(s -> s.withColor(0xE2D4A7)).getVisualOrderText())),
+            inset, label + "\n", panel));
+        rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
+        panel.end = rows.size();
+        gap();
+    }
+
+    /** A node's literal text, for recognizing directives. */
+    private static String text(Node node) {
+        var result = new StringBuilder();
+        for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+            if (child instanceof Text text) result.append(text.getLiteral());
+            else if (child instanceof SoftLineBreak || child instanceof HardLineBreak) result.append('\n');
+            else result.append(text(child));
+        }
+        return result.toString();
     }
 
     private void code(String source, String language, int inset) {

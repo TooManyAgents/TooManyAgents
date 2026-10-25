@@ -1,7 +1,7 @@
 import type { BbPluginApi } from '@get-bb/plugin-sdk';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import { isAbsolutePath, relativeInside } from './paths.js';
+import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpRequest } from 'node:http';
@@ -99,7 +99,32 @@ export function chatAssets(bb: BbPluginApi) {
     return opened;
   }
 
-  return {diagram, image, open};
+  /**
+   * Where an inline-vis directive's file is on this computer, so the player can show it on a screen. source is
+   * `workspace:FILE` or `thread-storage:FILE`, with FILE relative as in the directive.
+   */
+  async function page(threadId: string, source: string): Promise<{path: string}> {
+    const match = /^(workspace|thread-storage):(.+)$/.exec(source);
+    const file = match?.[2]?.trim().replace(/\\/g, '/') ?? '';
+    if (!match || isAbsolutePath(file) || /^[a-z]:/i.test(file) || file.split('/').includes('..'))
+      throw new Error('Visualization files must be relative to the workspace or thread storage.');
+    if (!/\.html?$/i.test(file)) throw new Error('Only HTML visualizations can be shown on screens.');
+    const { primaryHostId } = await bb.sdk.system.config();
+    let root: string | null = null, hostId: string | null = null;
+    if (match[1] === 'thread-storage') {
+      const storage = await bb.sdk.threads.storageLocation({threadId});
+      root = storage.storageRootPath; hostId = storage.hostId;
+    } else {
+      const thread = await bb.sdk.threads.get({threadId});
+      const environment = thread.environmentId ? await bb.sdk.environments.get({environmentId:thread.environmentId}) : null;
+      root = environment?.path ?? null; hostId = environment?.hostId ?? null;
+    }
+    if (!root || !isAbsolutePath(root)) throw new Error('This thread has no local folder for that file.');
+    if (hostId !== primaryHostId) throw new Error('Screens can only show files on the computer running Minecraft.');
+    return {path: pathStyle(root).join(root, file)};
+  }
+
+  return {diagram, image, open, page};
 }
 
 function pack(bytes: Uint8Array, mimeType: string): Asset {

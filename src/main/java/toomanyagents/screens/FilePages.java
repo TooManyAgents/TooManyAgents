@@ -151,6 +151,7 @@ final class FilePages {
     static void cancel(ScreenView.Access access) {
         if (access == null) return;
         FileWatches.cancel(access);
+        HtmlPages.forget(access);
         var session = sessions.remove(access);
         if (session != null) session.invalidate();
         var pending = requests.remove(access);

@@ -70,6 +70,7 @@ public final class AgentChatScreen extends Screen {
     private record RichMedia(ChatMarkdown.Media media,int lineOffset,int inset) {}
     private final List<RichMedia> richMedia = new ArrayList<>();
     private final ChatImages chatImages = new ChatImages(this::loadChatAsset);
+    private VisualCards visualCards;
     private RichMedia pressedMedia;
     private String pressedLink;
     private boolean developmentTranscript;
@@ -148,6 +149,7 @@ public final class AgentChatScreen extends Screen {
         for(var entry:richPanels) {
             var panel=entry.panel();var item=new JsonObject();
             item.addProperty("label",panel.label);item.addProperty("source",panel.source);
+            if(!panel.visual.isEmpty()){item.addProperty("visual",panel.visual);item.addProperty("button",visualCards().label(panel));}
             item.addProperty("x",left+8+entry.inset()+panel.inset);
             item.addProperty("y",transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll);
             item.addProperty("width",panel.width);item.addProperty("scroll",panel.scroll);item.addProperty("maxScroll",panel.maxScroll());
@@ -497,6 +499,12 @@ public final class AgentChatScreen extends Screen {
             return chosen.isBlank() ? AgentModels.text(state, "providerId") : chosen;
         }, () -> draft() ? AgentModels.text(creationSettings, "projectId") : "");
         return mentions;
+    }
+
+    private VisualCards visualCards() {
+        if (visualCards == null) visualCards = new VisualCards(font, () -> agentId, () -> AgentModels.text(state, "threadId"),
+            source -> loadChatAsset("page", source), message -> feedback = message);
+        return visualCards;
     }
 
     private void executeUi(Runnable action) {
@@ -2022,12 +2030,19 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void renderRichPanels(GuiGraphics graphics,int mouseX,int mouseY) {
+        visualCards().beginFrame();
         for(var entry:richPanels) {
             var panel=entry.panel();
             int x=left+8+entry.inset()+panel.inset;
             int y=transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll;
             int bottom=y+(panel.end-panel.first)*LINE_HEIGHT;
             if(bottom<transcriptTop || y>transcriptBottom) continue;
+            if(!panel.visual.isEmpty()) {
+                graphics.enableScissor(x,transcriptTop+4,x+panel.width,transcriptBottom-4);
+                visualCards().renderCard(graphics,panel,x,y,bottom,mouseX,mouseY);
+                graphics.disableScissor();
+                continue;
+            }
             if (!panel.table()) {
                 graphics.fill(x,y-2,x+panel.width,bottom-2,AgentCard.background());
                 graphics.drawString(font,"Copy",x+panel.width-30,y,0xCCCCCC);
@@ -2168,12 +2183,13 @@ public final class AgentChatScreen extends Screen {
         boolean error = feedback.isBlank() ? !message.isBlank() : feedback.matches("(?s)(Could not|Send failed|Model list unavailable|Choose a project).*");
         controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
         renderContext(graphics, left + contentWidth - font.lineHeight - 2, height - 3 - Composer.ROW, mouseX, mouseY);
+        visualCards().renderMenu(graphics, transcriptTop + 4, transcriptBottom - 4, mouseX, mouseY);
         details.render(graphics, width, height, mouseX, mouseY);
         controls.renderPopups(graphics, width, mouseX, mouseY);
         if (controls.typing) mentions().update(draft, composer.cursor());
         mentions().render(graphics, left, left + contentWidth, composer.getY() - 6, mouseX, mouseY);
         String hoverLink = linkAt(mouseX, mouseY);
-        if (hoverLink != null && !selectingText && !controls.covers(mouseX, mouseY))
+        if (hoverLink != null && !selectingText && !controls.covers(mouseX, mouseY) && !visualCards().covers(mouseX, mouseY))
             renderTooltip(graphics, font.split(Component.literal(hoverLink), Math.max(80, contentWidth-24)), mouseX, mouseY);
         if (minecraft.screen == returnScreen() && minecraft.isWindowActive()) {
             if (seenReply > markedReply) { markedReply=seenReply;access.markRead(agentId, seenReply); }
@@ -2231,6 +2247,7 @@ public final class AgentChatScreen extends Screen {
         if (controls.typing && composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); return composer.mouseClicked(mouseX, mouseY, button); }
         if (controls.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         if (details.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
+        if(button==0 && visualCards().mouseClicked(mouseX,mouseY)) { clearSelection(); return true; }
         if(button==0 && mouseX>=left+4 && mouseX<left+contentWidth-8 && mouseY>=transcriptTop+4 && mouseY<transcriptBottom-4 && !lines.isEmpty()) {
             pressedMedia=mediaAt(mouseX,mouseY);
             if(pressedMedia!=null){clearSelection();return true;}
@@ -2238,7 +2255,7 @@ public final class AgentChatScreen extends Screen {
                 var panel=entry.panel();
                 int x=left+8+entry.inset()+panel.inset;
                 int y=transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll;
-                if(!panel.table() && mouseY>=y && mouseY<y+LINE_HEIGHT && mouseX>=x+panel.width-36 && mouseX<x+panel.width) {
+                if(!panel.table() && panel.visual.isEmpty() && mouseY>=y && mouseY<y+LINE_HEIGHT && mouseX>=x+panel.width-36 && mouseX<x+panel.width) {
                     minecraft.keyboardHandler.setClipboard(panel.source);
                     feedback="Copied "+panel.label;
                     clearSelection();

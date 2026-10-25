@@ -252,14 +252,17 @@ public final class ScreenTools {
         if (args.has("base") && (!kind.equals("changes") || baseOverride == null || baseOverride.isBlank() || baseOverride.length() > 1024
             || baseOverride.chars().anyMatch(Character::isISOControl)))
             throw invalid("base must be a nonblank Git ref of at most 1024 characters, for kind changes.");
-        if (!Set.of("url", "file", "changes", "terminal").contains(kind)) throw invalid("kind must be url, file, changes or terminal.");
+        if (!Set.of("url", "file", "page", "changes", "terminal").contains(kind)) throw invalid("kind must be url, file, page, changes or terminal.");
+        if (kind.equals("page")) target = pageTarget(target);
         String web = kind.equals("url") ? webAddress(target.strip()) : kind.equals("terminal") ? TerminalPages.address(target) : null;
         String name = args.has("name") ? name(args) : null;
         String id = entry.screen().id(), thread = caller.threadId();
         if (name != null) ScreenIndex.get(server).requireName(name, id);
         // Files are granted inside the agent's environment before the screen changes, so a refusal leaves it as it was.
+        String file = target;
         return () -> (kind.equals("terminal") ? terminalAccess(web, thread, waiters)
-                : files(thread, web == null ? environment -> fileAddress(target, environment, kind.equals("changes"), baseOverride) : null, waiters))
+                : files(thread, web == null ? environment -> fileAddress(file, environment, kind.equals("changes"), baseOverride) : null, waiters)
+                    .thenApply(files -> kind.equals("page") ? page(files) : files))
             .thenCompose(files -> onServer(server, live, () -> {
                 // Reserve the name before navigating, so a conflicting rename cannot change the page.
                 if (name != null) edit(server, entry, record -> new Screen(record.id(), name, record.url(), record.openedBy()));
@@ -580,7 +583,7 @@ public final class ScreenTools {
     }
 
     /** The station whose area holds any part of the panel, nearest its center, ties going to the lower id. */
-    private static StationIndex.Entry linked(ScreenIndex.Entry entry, Collection<StationIndex.Entry> stations) {
+    static StationIndex.Entry linked(ScreenIndex.Entry entry, Collection<StationIndex.Entry> stations) {
         var panel = panel(entry);
         var center = panel.getCenter();
         StationIndex.Entry linked = null;
@@ -601,7 +604,7 @@ public final class ScreenTools {
     }
 
     /** The screen's panel: the thin slab against its support, as ScreenEntity's bounding box. */
-    private static AABB panel(ScreenIndex.Entry entry) {
+    static AABB panel(ScreenIndex.Entry entry) {
         var facing = Direction.byName(entry.facing());
         if (facing == null) facing = Direction.NORTH;
         var up = Direction.byName(entry.up());
@@ -675,6 +678,21 @@ public final class ScreenTools {
     }
 
     // Arguments.
+
+    /** A page is a local .html or .htm file, given as a path or its tma://page address. */
+    private static String pageTarget(String target) {
+        String path = target.strip();
+        if (HtmlPages.location(path)) path = FilePages.path(path).toString();
+        else if (path.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !path.matches("(?i)^[a-z]:[\\\\/].*"))
+            throw invalid("target must be a path to an .html or .htm file. Use kind url for a web address.");
+        if (!path.matches("(?i).+\\.html?")) throw invalid("kind page shows .html and .htm files. Use kind file to view other files.");
+        return path;
+    }
+
+    private static FilePages.Opened page(FilePages.Opened files) {
+        try { return HtmlPages.page(files); }
+        catch (IOException failure) { throw new ScreenError("invalid_request", failure.getMessage()); }
+    }
 
     private static String webAddress(String target) {
         try {

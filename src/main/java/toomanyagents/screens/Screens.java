@@ -43,6 +43,7 @@ public final class Screens {
     private static final Map<UUID, ScreenView> views = new HashMap<>();
     private static MinecraftServer viewsServer;
     private static final int MAX_BROWSERS = 8;
+    private static long lastPagePoll;
 
     private Screens() {}
 
@@ -185,6 +186,9 @@ public final class Screens {
         var camera = mc.gameRenderer.getMainCamera().getPosition();
         double keep = (mc.options.getEffectiveRenderDistance() + 1) * 16;
         long now = System.nanoTime();
+        // Pages watch their files about once a second, also while the game is paused.
+        boolean pollPages = now - lastPagePoll > 1_000_000_000L;
+        if (pollPages) lastPagePoll = now;
         for (var iterator = views.values().iterator(); iterator.hasNext(); ) {
             var view = iterator.next();
             var record = ScreenIndex.visibleRecords(server).get(view.entry.entity());
@@ -202,6 +206,7 @@ public final class Screens {
             // Pages change on the server too; follow them even while the screen isn't drawn.
             view.sync(record.screen().url(), Trust.allowedHere());
             view.setLive(tracked && distance <= LIVE_DISTANCE && now - view.lastSeen < 500_000_000L);
+            if (pollPages) HtmlPages.poll(view);
         }
     }
 

@@ -91,6 +91,7 @@ Use one to show the user something, or to work on a page together; they can take
   targets. Relative paths resolve from that folder. You can reopen a shared
   `tma://files/…?open=relative/file#L20-L40` location within that boundary.
   Use `kind: changes` and optional `base` for a Git comparison.
+  Use `kind: page` to show your own `.html` file as a live page; it reloads when you save the file or its assets.
   Use `kind: terminal` with an existing BB terminal ID to show a terminal from your own environment. Only the player can type into it; closing its screen leaves the terminal session running.
 - `screen_cdp` drives web pages (usually
   `Runtime.evaluate`); `screen_screenshot` shows you what it looks like;

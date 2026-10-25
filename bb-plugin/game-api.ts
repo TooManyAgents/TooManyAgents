@@ -191,7 +191,9 @@ export function registerGameApi(
       case "chat.asset":
         return data.kind === "mermaid"
           ? chat.diagram(string(data.source, "source"))
-          : chat.image(threadId(), string(data.source, "source"));
+          : data.kind === "page"
+            ? chat.page(threadId(), string(data.source, "source"))
+            : chat.image(threadId(), string(data.source, "source"));
       case "chat.open":
         return chat.open(threadId(), string(data.target, "target"));
       case "timeline.summary":
