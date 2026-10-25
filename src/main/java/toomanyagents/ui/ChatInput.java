@@ -316,6 +316,8 @@ final class ChatInput extends MultiLineEditBox {
         var lines = new java.util.ArrayList<int[]>();
         font.getSplitter().splitLines(text, getWidth() - totalInnerPadding(), net.minecraft.network.chat.Style.EMPTY, false,
             (style, start, end) -> lines.add(new int[] {start, end}));
+        // The splitter gives no line for empty text or after a final newline, where the cursor still sits.
+        if (text.isEmpty() || text.endsWith("\n")) lines.add(new int[] {text.length(), text.length()});
         return lines;
     }
 
