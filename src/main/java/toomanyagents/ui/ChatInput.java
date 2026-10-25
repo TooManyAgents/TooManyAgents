@@ -11,6 +11,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.renderer.RenderType;
 
 /** Native multiline editing with chat's insertion and read-only behavior. */
 final class ChatInput extends MultiLineEditBox {
@@ -25,6 +26,8 @@ final class ChatInput extends MultiLineEditBox {
     private boolean bare;
     private ComposerMentions mentions;
     private final Font font;
+    private static final int TEXT = 0xFFE0E0E0, CURSOR = 0xFFD0D0D0;
+    private long focusedAt = Util.getMillis();
 
     Font font() { return font; }
 
@@ -237,29 +240,75 @@ final class ChatInput extends MultiLineEditBox {
         return super.mouseDragged(x, y, button, dx, dy);
     }
 
+    @Override public void setFocused(boolean focused) {
+        super.setFocused(focused);
+        if (focused) focusedAt = Util.getMillis();
+    }
+
     @Override protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (mentions == null || mentions.placed().isEmpty()) { super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
         String text = getValue();
+        if (text.isEmpty() && !isFocused()) { super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
+        boolean marked = mentions != null && !mentions.placed().isEmpty();
         // Tints go under the text, and the mentions' own letters are drawn again over it in their color.
-        eachMention(text, (x0, x1, y, segment) -> graphics.fill(x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
-        super.renderContents(graphics, mouseX, mouseY, partialTick);
+        if (marked) eachMention(text, (x0, x1, y, segment) -> fill(graphics, null, x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
+        renderText(graphics, text);
+        if (!marked) return;
         eachMention(text, (x0, x1, y, segment) -> graphics.drawString(font, segment, x0, y, ComposerMentions.INK, ChatFont.shadow(font)));
         // A command's arguments, until some are typed.
         for (var mention : mentions.placed()) {
             if (mention.hint().isEmpty() || !text.substring(Math.min(mention.end(), text.length())).isBlank()) continue;
-            int lineY = getY() + innerPadding(), x = -1;
+            int lineY = getY() + innerPadding();
+            float x = -1;
             for (var line : lines(text)) {
                 if (mention.end() >= line[0] && mention.end() <= line[1]) {
-                    x = getX() + innerPadding() + font.width(text.substring(line[0], mention.end())) + font.width(" ");
+                    x = getX() + innerPadding() + width(text.substring(line[0], mention.end())) + width(" ");
                     break;
                 }
                 lineY += 9;
             }
-            int room = getX() + getWidth() - innerPadding() - x;
+            float room = getX() + getWidth() - innerPadding() - x;
             if (x < 0 || room <= 0) continue;
-            String hint = font.width(mention.hint()) <= room ? mention.hint() : font.plainSubstrByWidth(mention.hint(), room - font.width("…")) + "…";
+            String hint = font.width(mention.hint()) <= room ? mention.hint() : font.plainSubstrByWidth(mention.hint(), (int) room - font.width("…")) + "…";
             graphics.drawString(font, hint, x, lineY, Composer.DIM, false);
         }
+    }
+
+    /**
+     * The native editor's text, cursor and selection, each line drawn whole. The native editor draws a line in two
+     * parts either side of the cursor, from a rounded position, so text with fractional widths shifts as it blinks.
+     */
+    private void renderText(GuiGraphics graphics, String text) {
+        int cursor = textField.cursor(), x = getX() + innerPadding(), y = getY() + innerPadding();
+        boolean blink = isFocused() && (Util.getMillis() - focusedAt) / 300 % 2 == 0;
+        int selectFrom = Math.min(cursor, textField.selectCursor), selectTo = Math.max(cursor, textField.selectCursor);
+        var lines = lines(text);
+        for (int i = 0; i < lines.size(); i++, y += 9) {
+            int begin = lines.get(i)[0], end = lines.get(i)[1];
+            if (!withinContentAreaTopBottom(y, y + 9)) continue;
+            graphics.drawString(font, text.substring(begin, end), x, y, TEXT, true);
+            if (blink && cursor >= begin && cursor <= end) {
+                float at = x + width(text.substring(begin, cursor));
+                if (cursor < text.length()) fill(graphics, null, at, y - 1, at + 1, y + 10, CURSOR);
+                else graphics.drawString(font, "_", at, y, CURSOR, true);
+            }
+            if (selectFrom < selectTo && selectFrom <= end && selectTo >= begin) {
+                float from = x + width(text.substring(begin, Math.max(selectFrom, begin)));
+                float to = selectTo > end ? getX() + width - innerPadding() : x + width(text.substring(begin, selectTo));
+                fill(graphics, RenderType.guiTextHighlight(), from, y, to, y + 9, 0xFF0000FF);
+            }
+        }
+    }
+
+    private float width(String text) { return font.getSplitter().stringWidth(text); }
+
+    /** A fill at fractional positions, which the native fill can't take. */
+    private static void fill(GuiGraphics graphics, RenderType type, float x0, float y0, float x1, float y1, int color) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(x0, y0, 0);
+        graphics.pose().scale(x1 - x0, y1 - y0, 1);
+        if (type == null) graphics.fill(0, 0, 1, 1, color);
+        else graphics.fill(type, 0, 0, 1, 1, color);
+        graphics.pose().popPose();
     }
 
     /** The text's wrapped lines, as the native field wraps them. */
@@ -270,7 +319,7 @@ final class ChatInput extends MultiLineEditBox {
         return lines;
     }
 
-    private interface Segment { void at(int x0, int x1, int y, String text); }
+    private interface Segment { void at(float x0, float x1, int y, String text); }
 
     private void eachMention(String text, Segment segment) {
         int y = getY() + innerPadding();
@@ -278,8 +327,8 @@ final class ChatInput extends MultiLineEditBox {
             for (var mention : mentions.placed()) {
                 int start = Math.max(mention.start(), line[0]), end = Math.min(mention.end(), line[1]);
                 if (start >= end || end > text.length() || !withinContentAreaTopBottom(y, y + 9)) continue;
-                int x0 = getX() + innerPadding() + font.width(text.substring(line[0], start));
-                segment.at(x0, x0 + font.width(text.substring(start, end)), y, text.substring(start, end));
+                float x0 = getX() + innerPadding() + width(text.substring(line[0], start));
+                segment.at(x0, x0 + width(text.substring(start, end)), y, text.substring(start, end));
             }
             y += 9;
         }

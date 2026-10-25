@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
 import com.mojang.blaze3d.font.GlyphProvider;
+import com.mojang.blaze3d.font.TrueTypeGlyphProvider;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -20,6 +21,8 @@ import toomanyagents.TooManyAgentsClientSettings;
  */
 final class ChatFont {
     private static final int SCALES = 8;
+    // Inter's letters sit a little tighter than designed, standing in for the kerning Minecraft can't apply. In units of the 9-unit line.
+    private static final float TRACKING = 0.1F;
     private static final ResourceLocation CODE = id("code"), SEMIBOLD = id("inter_semibold");
     private static final Font[] fonts = new Font[SCALES + 1];
     private static final Loaded[] loaded = new Loaded[SCALES + 1];
@@ -87,7 +90,7 @@ final class ChatFont {
                 var provider = new TrueTypeGlyphProviderDefinition(id(name + ".ttf"), 9, scale, TrueTypeGlyphProviderDefinition.Shift.NONE, "")
                     .unpack().left().orElseThrow().load(minecraft.getResourceManager());
                 providers.add(provider);
-                all.add(new GlyphProvider.Conditional(provider, FontOption.Filter.ALWAYS_PASS));
+                all.add(new GlyphProvider.Conditional(name.startsWith("inter") ? new InterGlyphs((TrueTypeGlyphProvider) provider, scale, TRACKING) : provider, FontOption.Filter.ALWAYS_PASS));
             } catch (Exception failure) {
                 // Without the file the chat keeps Minecraft's glyphs.
                 com.mojang.logging.LogUtils.getLogger().warn("Could not load the {} chat font", name, failure);
