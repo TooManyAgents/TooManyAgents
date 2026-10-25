@@ -65,10 +65,15 @@ export function chatAssets(bb: BbPluginApi) {
       return pack(Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8'), file.mimeType ?? mimeFor(source));
     }
     if (absolute) {
-      if (!thread.environmentId) throw new Error('Image is outside this thread\'s workspace and storage.');
-      const environment = await bb.sdk.environments.get({environmentId:thread.environmentId});
-      const relative = environment.path ? relativeInside(environment.path, absolute) : null;
-      if (relative === null) throw new Error('Image is outside this thread\'s workspace and storage.');
+      const environment = thread.environmentId ? await bb.sdk.environments.get({environmentId:thread.environmentId}) : null;
+      const relative = environment?.path ? relativeInside(environment.path, absolute) : null;
+      if (relative === null) {
+        // Like BB's own chat, show image files from anywhere on the agent's computer, such as its temp folder.
+        const mimeType = mimeFor(absolute);
+        if (!mimeType) throw new Error('Use PNG, JPEG, GIF, or WebP images.');
+        const file = await bb.sdk.files.read({hostId:environment?.hostId ?? storage.hostId, path:absolute, signal:AbortSignal.timeout(8000)});
+        return pack(Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8'), mimeType);
+      }
       // Project file APIs take relative paths; BB still validates the resolved file and symlinks.
       source = relative;
     }

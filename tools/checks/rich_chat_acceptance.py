@@ -26,7 +26,7 @@ def ui(action, **values):
 
 
 def show(text):
-    return ui('dev_chat', rows=[{'id': 'acceptance', 'role': 'assistant', 'text': text}], scroll=0)
+    return ui('dev_chat', rows=[{'id': 'acceptance', 'kind': 'conversation', 'role': 'assistant', 'text': text}], scroll=0)
 
 
 def visible_text(view):
