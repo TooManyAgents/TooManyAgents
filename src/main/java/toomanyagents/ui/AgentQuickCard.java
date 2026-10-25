@@ -189,7 +189,7 @@ public final class AgentQuickCard {
         other = true;
         choosing = null;
         close();
-        SpawnScreen.open(current);
+        if (SpawnGhost.lookedAt() != null && AgentModels.bbConnected(current)) InventoryAgents.spawn(InventoryAgents.projectSettings(""));
     }
 
     // --- navigation

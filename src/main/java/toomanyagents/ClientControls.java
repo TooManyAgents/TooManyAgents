@@ -83,7 +83,7 @@ public final class ClientControls {
             selectedAgent = id;
             inventoryAgents.openStandalone(id, capturePointing());
         });
-        toomanyagents.ui.SpawnScreen.register();
+        toomanyagents.ui.SpawnGhost.register();
         new toomanyagents.ui.UnownedBodiesPrompt(service);
         new AgentNotifications(service, id -> Minecraft.getInstance().isWindowActive()
             && (Minecraft.getInstance().screen instanceof AgentChatScreen chat && chat.agentId().equals(id)
@@ -367,7 +367,6 @@ public final class ClientControls {
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
                     case "quick_card" -> { result.complete(toomanyagents.ui.AgentQuickCard.currentDiagnostics()); return; }
-                    case "spawn_screen" -> { result.complete(toomanyagents.ui.SpawnScreen.diagnostics()); return; }
                     case "vanilla_chat" -> client.setScreen(new ChatScreen(""));
                     case "mod_settings" -> client.setScreen(TooManyAgentsSettingsScreen.open(null));
                     case "archive_view" -> client.setScreen(new toomanyagents.ui.ArchiveScreen(agents, null));
@@ -518,7 +517,7 @@ public final class ClientControls {
                             client.setScreen(null);
                         }
                     }
-                    case "spawn" -> inventoryAgents.newAgent(request.has("projectId") ? request.get("projectId").getAsString() : "");
+                    case "spawn" -> inventoryAgents.newAgent(toomanyagents.ui.InventoryAgents.projectSettings(request.has("projectId") ? request.get("projectId").getAsString() : ""));
                     case "list" -> openInventory();
                     case "chat" -> {
                         if (agentId == null || agentId.isBlank()) throw new IllegalArgumentException("agentId is required");
@@ -645,7 +644,7 @@ public final class ClientControls {
         return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentApprovalScreen || screen instanceof AgentQueueScreen
-            || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof toomanyagents.ui.SpawnScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
+            || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
 
     private JsonObject widgets() {

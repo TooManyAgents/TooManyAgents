@@ -24,7 +24,6 @@ public final class TooManyAgentsClientSettings {
     private int panelScaleStep = 1;
     private boolean agentFaces = true, inventoryAgents = true;
     private boolean sortByStatus;
-    private String spawnProject = "";
     private JsonObject behaviors = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
@@ -50,7 +49,6 @@ public final class TooManyAgentsClientSettings {
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
             if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
-            if (json.has("spawnProject")) spawnProject = json.get("spawnProject").getAsString();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
@@ -83,9 +81,6 @@ public final class TooManyAgentsClientSettings {
     /** The sidebar and the face strip sort by status instead of project. */
     public boolean sortByStatus() { return sortByStatus; }
     public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
-    /** The project of the last agent spawned with the quick key + right-click, where the next one starts. */
-    public String spawnProject() { return spawnProject; }
-    public void setSpawnProject(String projectId) { spawnProject = projectId; save(); }
     /** When you last did something in a project, or 0; projects sort by it. */
     public synchronized long projectUsed(String projectId) {
         return projectsUsed.get(projectId) instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
@@ -125,7 +120,6 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("agentFaces", agentFaces);
         result.addProperty("inventoryAgents", inventoryAgents);
         result.addProperty("sortByStatus", sortByStatus);
-        result.addProperty("spawnProject", spawnProject);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
         result.addProperty("worldMode", worldMode);
@@ -148,7 +142,6 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("agentFaces", agentFaces);
             json.addProperty("inventoryAgents", inventoryAgents);
             json.addProperty("sortByStatus", sortByStatus);
-            json.addProperty("spawnProject", spawnProject);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
             json.addProperty("worldBehavior", worldBehavior);

@@ -25,6 +25,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /** Shared sidebar and chat, arranged around the inventory or together in a standalone screen. */
 public final class InventoryAgents {
+    private static InventoryAgents instance;
     private final Supplier<AgentUiAccess> access;
     private final Consumer<String> select;
     private final KeyMapping workspaceKey;
@@ -60,6 +61,7 @@ public final class InventoryAgents {
         this.access = access;
         this.select = select;
         this.workspaceKey = workspaceKey;
+        instance = this;
         NeoForge.EVENT_BUS.addListener(this::render);
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::click);
@@ -172,7 +174,7 @@ public final class InventoryAgents {
             newAgentRequest++;
             parent = screen;
             if (sidebar != null) sidebar.closePortraits();
-            sidebar = new InventoryAgentSidebar(access.get(), parent, this::open, this::newAgent, this::openProject, this::openModSettings,
+            sidebar = new InventoryAgentSidebar(access.get(), parent, this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
                 () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown);
             if (form instanceof TooManyAgentsSettingsScreen) form = null;
             if (screen instanceof AgentWorkspaceScreen workspace) {
@@ -332,18 +334,35 @@ public final class InventoryAgents {
         else guarded.run();
     }
 
-    public void newAgent(String projectId) {
+    /** Every new agent starts as a draft in the workspace: from the sidebar, the quick key + right-click, or a station. */
+    public static void spawn(JsonObject settings) { if (instance != null) instance.newAgent(settings); }
+
+    public static JsonObject projectSettings(String projectId) {
+        var settings = new JsonObject();
+        settings.addProperty("projectId", projectId == null ? "" : projectId);
+        return settings;
+    }
+
+    public void newAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
         if (!supports(client.screen)) openStandalone(null, null);
         if (!prepare(client.screen)) return;
-        navigate(() -> newClosedAgent(projectId));
+        navigate(() -> newClosedAgent(settings));
     }
 
-    private void newClosedAgent(String projectId) {
+    static AgentUiAccess access() { return instance == null ? null : instance.access.get(); }
+
+    /** The open draft's creation settings, while it shows. */
+    public static JsonObject shownDraft() {
+        var self = instance;
+        if (self == null || self.chat == null || !self.chat.draft() || self.right == null || Minecraft.getInstance().screen != self.parent) return null;
+        return self.chat.creationSettings();
+    }
+
+    private void newClosedAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
         // The global New thread action leaves project selection to the draft.
-        String project = projectId == null ? "" : projectId;
-        String draftProject = project;
+        String draftProject = AgentModels.text(settings, "projectId");
         var requestWorld = client.level;
         var requestScreen = parent;
         var requestAccess = access.get();
@@ -361,18 +380,20 @@ public final class InventoryAgents {
                     net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(AgentModels.error(failure)));
                 return;
             }
-            String provider = AgentModels.text(AgentModels.object(config, "draftDefaults"), "providerId");
+            var draft = settings.deepCopy();
+            String provider = AgentModels.text(draft, "providerId");
+            if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "draftDefaults"), "providerId");
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId");
-            openDraft(draftProject, provider, requestAccess);
+            if (!provider.isBlank()) draft.addProperty("providerId", provider);
+            // A station keeps its own draft.
+            String station = AgentModels.text(draft, "stationId");
+            openDraft((station.isBlank() ? draftProject : "station " + station) + ":" + provider, draft, requestAccess);
         }));
     }
 
-    private void openDraft(String project, String provider, AgentUiAccess draftAccess) {
+    private void openDraft(String key, JsonObject settings, AgentUiAccess draftAccess) {
         if (chat != null) chat.removed();
-        chat = drafts.computeIfAbsent(project + ":" + provider, key -> {
-            var settings = new JsonObject();
-            settings.addProperty("projectId", project);
-            if (!provider.isBlank()) settings.addProperty("providerId", provider);
+        chat = drafts.computeIfAbsent(key, unused -> {
             Object draftWorld = world;
             return new AgentChatScreen(draftAccess, settings, id -> {
                 if (world != draftWorld) return;

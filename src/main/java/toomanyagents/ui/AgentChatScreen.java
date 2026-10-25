@@ -425,6 +425,7 @@ public final class AgentChatScreen extends Screen {
         transcriptKey = "";
     }
     public boolean draft() { return agentId.isBlank(); }
+    public JsonObject creationSettings() { return draft() ? creationSettings : null; }
 
     // Only world agents act in Minecraft, so only they get what the player was looking at. A draft keeps it in case its project changes.
     private JsonObject context() {
