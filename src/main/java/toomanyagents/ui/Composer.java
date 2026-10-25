@@ -60,11 +60,14 @@ final class Composer {
         JsonObject states = new JsonObject();
         String behavior = "stand", mode = "survival";
         boolean world, station;
+        String stationName = "";
 
-        static Behaviors of(JsonObject settings, boolean world, boolean station) {
+        /** A blank station name is no station. */
+        static Behaviors of(JsonObject settings, boolean world, String stationName) {
             var result = new Behaviors();
             result.world = world;
-            result.station = station;
+            result.station = !stationName.isBlank();
+            result.stationName = stationName;
             if (settings.get("behaviors") instanceof JsonObject all) result.states = all.deepCopy();
             String behavior = AgentModels.text(settings, "behavior"), mode = AgentModels.text(settings, "mode");
             if (!behavior.isBlank()) result.behavior = behavior;
@@ -112,7 +115,7 @@ final class Composer {
 
         /** Each state and what the body does in it, as short labels: {"Idle", "Stand"}. A world agent has one. */
         List<String[]> rows() {
-            if (station) return List.<String[]>of(new String[] {"", "Follows its station"});
+            if (station) return List.<String[]>of(new String[] {"", "Stationed at " + stationName});
             if (world) return List.<String[]>of(new String[] {"", label(WORLD_ACTIONS, behavior)});
             var rows = new ArrayList<String[]>();
             for (var state : STATES) rows.add(new String[] {state[3], label(ACTIONS, state(state[0]))});
@@ -128,7 +131,7 @@ final class Composer {
         String summary() { return String.join(", ", parts()); }
 
         List<String> parts() {
-            if (station) return List.of("follows its station");
+            if (station) return List.of("stationed at " + stationName);
             if (world) return List.of(switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; });
             var parts = new ArrayList<String>();
             for (var state : STATES) {
@@ -568,10 +571,12 @@ final class Composer {
         var rows = behaviors.get().rows();
         next = detailRow(graphics, behavior, rows.size() * 12 - 2, x, y, x1, behaviorsOpen, clipTop, clipBottom, mouseX, mouseY);
         int labels = rows.stream().mapToInt(row -> row[0].isEmpty() ? 0 : font.width(row[0]) + 8).max().orElse(0);
+        // A station's behaviors have no key, so they start at the edge.
+        int rowX = behaviors.get().station ? x : at;
         for (int i = 0; i < rows.size(); i++) {
             int rowY = y + 1 + i * 12;
-            graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
-            graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
+            graphics.drawString(font, rows.get(i)[0], rowX, rowY, DIM, false);
+            graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - rowX - labels), rowX + labels, rowY, SOFT, false);
         }
         y = next;
         // G: a world agent's game mode.

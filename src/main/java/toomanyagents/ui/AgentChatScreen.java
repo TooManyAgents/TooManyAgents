@@ -671,9 +671,19 @@ public final class AgentChatScreen extends Screen {
     private Composer.Behaviors behaviors() {
         if (behaviors == null) {
             var source = draft() ? creationSettings : AgentModels.object(state, "settings");
-            behaviors = Composer.Behaviors.of(source, worldAgent(), !AgentModels.text(draft() ? creationSettings : state, "stationId").isBlank());
+            behaviors = Composer.Behaviors.of(source, worldAgent(), stationName(AgentModels.text(draft() ? creationSettings : state, "stationId")));
         }
         return behaviors;
+    }
+
+    private String stationName(String stationId) {
+        if (stationId.isBlank()) return "";
+        for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations"))
+            if (AgentModels.text(item.getAsJsonObject(), "id").equals(stationId)) {
+                String name = AgentModels.text(item.getAsJsonObject(), "name");
+                return name.isBlank() ? "its station" : name;
+            }
+        return "its station";
     }
 
     private void rename(String name) {
