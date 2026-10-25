@@ -26,6 +26,8 @@ final class ChatInput extends MultiLineEditBox {
     private ComposerMentions mentions;
     private final Font font;
 
+    Font font() { return font; }
+
     ChatInput(Font font, int x, int y, int width) {
         super(font, x, y, width, 20, Component.literal("Message your agent…"), Component.literal("Message to agent"));
         this.font = font;
@@ -241,7 +243,7 @@ final class ChatInput extends MultiLineEditBox {
         // Tints go under the text, and the mentions' own letters are drawn again over it in their color.
         eachMention(text, (x0, x1, y, segment) -> graphics.fill(x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
         super.renderContents(graphics, mouseX, mouseY, partialTick);
-        eachMention(text, (x0, x1, y, segment) -> graphics.drawString(font, segment, x0, y, ComposerMentions.INK));
+        eachMention(text, (x0, x1, y, segment) -> graphics.drawString(font, segment, x0, y, ComposerMentions.INK, ChatFont.shadow(font)));
         // A command's arguments, until some are typed.
         for (var mention : mentions.placed()) {
             if (mention.hint().isEmpty() || !text.substring(Math.min(mention.end(), text.length())).isBlank()) continue;

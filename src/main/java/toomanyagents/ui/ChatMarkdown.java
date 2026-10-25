@@ -55,7 +55,7 @@ final class ChatMarkdown {
         }
 
         void draw(GuiGraphics graphics, Font font, int x, int y, int color) {
-            for (var run : runs) graphics.drawString(font, run.text(), x + run.x(), y, color);
+            for (var run : runs) graphics.drawString(font, run.text(), x + run.x(), y, color, ChatFont.shadow(font));
         }
     }
 
@@ -125,7 +125,7 @@ final class ChatMarkdown {
             if (!(node.getParent() instanceof ListItem item && item.getParent() instanceof ListBlock list && list.isTight())) gap();
         } else if (node instanceof Heading heading) {
             gap();
-            paragraph(inlines(node, Style.EMPTY.withBold(true).withColor(heading.getLevel() <= 2 ? 0xF1DCB4 : 0xE5D8BF), 0), inset);
+            paragraph(inlines(node, ChatFont.bold(font, Style.EMPTY).withColor(heading.getLevel() <= 2 ? 0xF1DCB4 : 0xE5D8BF), 0), inset);
             gap();
         } else if (node instanceof FencedCodeBlock code && code.getInfo().strip().equalsIgnoreCase("inline-vis")) {
             if (code.getClosingFenceLength() == null) {
@@ -172,13 +172,14 @@ final class ChatMarkdown {
             for (int i = first; i < rows.size(); i++) {
                 var row = rows.get(i);
                 var runs = new ArrayList<Run>();
-                runs.add(new Run(inset - row.inset(), Component.literal("│").withStyle(s -> s.withColor(0x6B8C9D)).getVisualOrderText()));
+                runs.add(new Run(inset - row.inset(), Component.literal("│").withStyle(ChatFont.PIXEL.withColor(0x6B8C9D)).getVisualOrderText()));
                 for (var run : row.runs()) runs.add(new Run(run.x() + 4, run.text()));
                 rows.set(i, new Row(runs, row.inset(), "│\t" + row.copyText(), row.panel()));
             }
         } else if (node instanceof TableBlock) table(node, inset);
         else if (node instanceof ThematicBreak) {
-            paragraph(Component.literal("─".repeat(Math.max(1, (width - inset) / Math.max(1, font.width("─"))))).withStyle(s -> s.withColor(0x58636A)), inset);
+            int dash = Math.max(1, font.width(Component.literal("─").withStyle(ChatFont.PIXEL)));
+            paragraph(Component.literal("─".repeat(Math.max(1, (width - inset) / dash))).withStyle(ChatFont.PIXEL.withColor(0x58636A)), inset);
             gap();
         } else if (node instanceof HtmlBlock html) {
             paragraph(Component.literal(html.getLiteral()), inset);
@@ -291,7 +292,7 @@ final class ChatMarkdown {
         var source = new StringBuilder();
         for (var row : cells) {
             for (int i = 0; i < row.size(); i++) {
-                Component text = inlines(row.get(i), row.get(i).isHeader() ? Style.EMPTY.withBold(true) : Style.EMPTY, 0);
+                Component text = inlines(row.get(i), row.get(i).isHeader() ? ChatFont.bold(font, Style.EMPTY) : Style.EMPTY, 0);
                 widths[i] = Math.max(widths[i], Math.clamp(font.width(text) + 16, 48, 220));
                 if (i > 0) source.append('\t');
                 source.append(text.getString());
@@ -310,7 +311,7 @@ final class ChatMarkdown {
             int height = 1;
             for (int i = 0; i < row.size(); i++) {
                 var cell = row.get(i);
-                var text = inlines(cell, cell.isHeader() ? Style.EMPTY.withBold(true) : Style.EMPTY, 0);
+                var text = inlines(cell, cell.isHeader() ? ChatFont.bold(font, Style.EMPTY) : Style.EMPTY, 0);
                 var lines = font.split(text, widths[i] - 16);
                 wrapped.add(lines); height = Math.max(height, lines.size());
             }
@@ -336,7 +337,7 @@ final class ChatMarkdown {
         gap();
     }
 
-    private static MutableComponent inlines(Node parent, Style style, int depth) {
+    private MutableComponent inlines(Node parent, Style style, int depth) {
         var result = Component.empty();
         if (depth > 64) return result.append("[Nesting limit reached]");
         for (Node node = parent.getFirstChild(); node != null; node = node.getNext()) {
@@ -347,7 +348,7 @@ final class ChatMarkdown {
             else if (node instanceof TaskListItemMarker task) result.append(Component.literal(task.isChecked() ? "☑ " : "☐ ").withStyle(style));
             else if (node instanceof Image) continue;
             else {
-                Style next = node instanceof StrongEmphasis ? style.withBold(true)
+                Style next = node instanceof StrongEmphasis ? ChatFont.bold(font, style)
                     : node instanceof Emphasis ? style.withItalic(true)
                     : node instanceof Strikethrough ? style.withStrikethrough(true)
                     : node instanceof Link link ? linkStyle(style, link.getDestination()) : style;

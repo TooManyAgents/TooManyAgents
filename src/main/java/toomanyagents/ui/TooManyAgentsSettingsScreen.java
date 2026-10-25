@@ -53,6 +53,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             .setTooltip(Tooltip.create(Component.literal("Show this world's agents along the left edge while you play. The border shows each agent's project and status.")));
         toggle("Agents in inventory", settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true)
             .setTooltip(Tooltip.create(Component.literal("Show the agents sidebar and the open chat beside your inventory.")));
+        toggle("Modern chat font", settings.modernChatFont(), v -> { settings.setModernChatFont(v); rebuildForm(); }, true)
+            .setTooltip(Tooltip.create(Component.literal("Set the chat and the message box in Inter, and code in JetBrains Mono.")));
         // Cycles like Minecraft's own GUI scale button through the sizes that differ at this GUI scale:
         // click for the next, shift-click for the previous.
         int gui = (int) minecraft.getWindow().getGuiScale(), smallest = gui - Math.min(gui, 2);

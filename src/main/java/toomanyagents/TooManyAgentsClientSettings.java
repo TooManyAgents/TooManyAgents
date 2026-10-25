@@ -22,7 +22,7 @@ public final class TooManyAgentsClientSettings {
     private int sidebarWidth = 170, detailsWidth = 168;
     // How many steps below the game's GUI scale the panels draw; faces draw one step larger.
     private int panelScaleStep = 1;
-    private boolean agentFaces = true, inventoryAgents = true;
+    private boolean agentFaces = true, inventoryAgents = true, modernChatFont;
     private boolean sortByStatus;
     private JsonObject behaviors = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
@@ -48,6 +48,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("panelScaleStep")) panelScaleStep = Math.clamp(json.get("panelScaleStep").getAsInt(), 0, MAX_PANEL_SCALE_STEP);
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
             if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
+            if (json.has("modernChatFont")) modernChatFont = json.get("modernChatFont").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
@@ -78,6 +79,9 @@ public final class TooManyAgentsClientSettings {
     public void setAgentFaces(boolean shown) { agentFaces = shown; save(); }
     public boolean inventoryAgents() { return inventoryAgents; }
     public void setInventoryAgents(boolean shown) { inventoryAgents = shown; save(); }
+    /** The chat sets its text in Inter and its code in JetBrains Mono. */
+    public boolean modernChatFont() { return modernChatFont; }
+    public void setModernChatFont(boolean modern) { modernChatFont = modern; save(); }
     /** The sidebar and the face strip sort by status instead of project. */
     public boolean sortByStatus() { return sortByStatus; }
     public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
@@ -119,6 +123,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("panelScaleStep", panelScaleStep);
         result.addProperty("agentFaces", agentFaces);
         result.addProperty("inventoryAgents", inventoryAgents);
+        result.addProperty("modernChatFont", modernChatFont);
         result.addProperty("sortByStatus", sortByStatus);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
@@ -141,6 +146,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("panelScaleStep", panelScaleStep);
             json.addProperty("agentFaces", agentFaces);
             json.addProperty("inventoryAgents", inventoryAgents);
+            json.addProperty("modernChatFont", modernChatFont);
             json.addProperty("sortByStatus", sortByStatus);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);

@@ -24,7 +24,7 @@ final class VisualCards {
 
     interface PagePath { CompletableFuture<JsonObject> resolve(String source); }
 
-    private final Font font;
+    private final Supplier<Font> font;
     private final Supplier<String> agentId, threadId;
     private final PagePath pages;
     private final Consumer<String> feedback;
@@ -41,7 +41,7 @@ final class VisualCards {
     private Hit menu;
     private int[] menuBounds;
 
-    VisualCards(Font font, Supplier<String> agentId, Supplier<String> threadId, PagePath pages, Consumer<String> feedback) {
+    VisualCards(Supplier<Font> font, Supplier<String> agentId, Supplier<String> threadId, PagePath pages, Consumer<String> feedback) {
         this.font = font; this.agentId = agentId; this.threadId = threadId; this.pages = pages; this.feedback = feedback;
     }
 
@@ -76,6 +76,7 @@ final class VisualCards {
     }
 
     void renderCard(GuiGraphics graphics, ChatMarkdown.Panel panel, int x, int y, int bottom, int mouseX, int mouseY) {
+        var font = this.font.get();
         graphics.fill(x, y + 2, x + panel.width, bottom - 2, AgentCard.background());
         graphics.fill(x, y + 2, x + 2, bottom - 2, GOLD);
         String label = label(panel);
@@ -104,6 +105,7 @@ final class VisualCards {
 
     /** The open list, drawn over the transcript within top and bottom. */
     void renderMenu(GuiGraphics graphics, int top, int bottom, int mouseX, int mouseY) {
+        var font = this.font.get();
         if (menu == null) return;
         var rows = choices;
         int height = Math.max(1, rows.size()) * MENU_ROW + 4;
@@ -124,10 +126,10 @@ final class VisualCards {
             String tag = choice.station() ? "station" : choice.opened() ? "opened by agent" : "";
             String distance = choice.distance() == null ? "elsewhere" : choice.distance() + " m";
             int nameWidth = MENU_WIDTH - 16 - font.width(distance) - 8;
-            graphics.drawString(font, AgentCard.ellipsis(choice.name(), nameWidth), x + 8, ry + 2, TEXT, false);
+            graphics.drawString(font, AgentCard.ellipsis(font, choice.name(), nameWidth), x + 8, ry + 2, TEXT, false);
             graphics.drawString(font, distance, x + MENU_WIDTH - 8 - font.width(distance), ry + 2, FAINT, false);
             String detail = (last != null && last.id().equals(choice.id()) ? "Showing this - " : "") + choice.showing() + (tag.isEmpty() ? "" : " - " + tag);
-            graphics.drawString(font, AgentCard.ellipsis(detail, MENU_WIDTH - 16), x + 8, ry + 12, choice.station() ? GOLD : DIM, false);
+            graphics.drawString(font, AgentCard.ellipsis(font, detail, MENU_WIDTH - 16), x + 8, ry + 12, choice.station() ? GOLD : DIM, false);
         }
         graphics.pose().popPose();
         menuBounds = new int[] {x, y, x + MENU_WIDTH, y + height};

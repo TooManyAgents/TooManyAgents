@@ -490,7 +490,8 @@ final class Composer {
         if (input.getValue().isEmpty()) {
             int x = textX;
             if (!typing) x += KeyBadge.draw(graphics, chatKey(), x, barY0 + 5) + 4;
-            graphics.drawString(font, font.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
+            var chat = input.font();
+            graphics.drawString(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }
         if (typing || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
         hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::startTyping, null));

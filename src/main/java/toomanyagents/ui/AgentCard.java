@@ -3,6 +3,7 @@ package toomanyagents.ui;
 import com.google.gson.JsonObject;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import toomanyagents.ProjectColor;
@@ -122,8 +123,9 @@ final class AgentCard {
         return flag(environment, "isWorktree") ? AgentModels.text(environment, "path") : "";
     }
 
-    static String ellipsis(String value, int available) {
-        var font = Minecraft.getInstance().font;
+    static String ellipsis(String value, int available) { return ellipsis(Minecraft.getInstance().font, value, available); }
+
+    static String ellipsis(Font font, String value, int available) {
         value = value.replace('\n', ' ').replace('\r', ' ');
         if (font.width(value) <= available) return value;
         if (available < font.width("…")) return "";

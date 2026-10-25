@@ -1,0 +1,118 @@
+package toomanyagents.ui;
+
+import com.mojang.blaze3d.font.GlyphProvider;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.font.FontOption;
+import net.minecraft.client.gui.font.FontSet;
+import net.minecraft.client.gui.font.providers.TrueTypeGlyphProviderDefinition;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceLocation;
+import toomanyagents.TooManyAgentsClientSettings;
+
+/**
+ * What the chat draws its text with: Minecraft's font, or Inter and JetBrains Mono when the modern chat font is on.
+ * Minecraft rasterizes a TrueType font at one resolution, so the fonts load for the scale the chat draws at, only
+ * while it is in use.
+ */
+final class ChatFont {
+    private static final int SCALES = 8;
+    private static final ResourceLocation CODE = id("code"), SEMIBOLD = id("inter_semibold");
+    private static final Font[] fonts = new Font[SCALES + 1];
+    private static final Loaded[] loaded = new Loaded[SCALES + 1];
+    /** Box-drawing ornaments keep Minecraft's glyphs, which span the whole line. */
+    static final Style PIXEL = Style.EMPTY.withFont(id("pixel"));
+
+    private ChatFont() {}
+
+    /** The chat's font for text drawn at this many screen pixels per unit. */
+    static Font get(int scale) {
+        int s = Math.clamp(scale, 1, SCALES);
+        for (int other = 1; other <= SCALES; other++) if (other != s || !enabled()) release(other);
+        if (!enabled()) return Minecraft.getInstance().font;
+        // Glyphs resolve through this lookup on every draw, so a released or reloaded scale just loads again.
+        if (fonts[s] == null) fonts[s] = new Font(font -> fontSet(s, font), false);
+        return fonts[s];
+    }
+
+    /** Minecraft fakes bold by drawing twice a pixel apart, which smears Inter; it has a real semibold. */
+    static Style bold(Font font, Style style) { return modern(font) ? style.withFont(SEMIBOLD) : style.withBold(true); }
+
+    /** Minecraft's hard one-pixel shadow suits its pixel font but blurs Inter. */
+    static boolean shadow(Font font) { return !modern(font); }
+
+    private static boolean enabled() { return TooManyAgentsClientSettings.get().modernChatFont(); }
+
+    private static boolean modern(Font font) {
+        for (var each : fonts) if (each != null && each == font) return true;
+        return false;
+    }
+
+    private static FontSet fontSet(int s, ResourceLocation font) {
+        var minecraft = Minecraft.getInstance();
+        var fallback = minecraft.font.getFontSet(Style.DEFAULT_FONT);
+        // A resource reload replaces Minecraft's fonts, whose glyphs ours fall back to.
+        if (loaded[s] != null && loaded[s].fallback != fallback) release(s);
+        if (loaded[s] == null) loaded[s] = new Loaded(s, fallback);
+        return font.equals(Style.DEFAULT_FONT) ? loaded[s].text : font.equals(SEMIBOLD) ? loaded[s].bold
+            : font.equals(CODE) ? loaded[s].code : minecraft.font.getFontSet(font);
+    }
+
+    private static void release(int s) {
+        if (loaded[s] == null) return;
+        loaded[s].close();
+        loaded[s] = null;
+    }
+
+    /** Inter, its semibold and JetBrains Mono at one scale, each falling back to Minecraft's own glyphs. */
+    private static final class Loaded {
+        final FontSet fallback, text, bold, code;
+        private final List<GlyphProvider> providers = new ArrayList<>();
+        private final List<FontSet> sets = new ArrayList<>();
+
+        Loaded(int scale, FontSet fallback) {
+            this.fallback = fallback;
+            text = load("inter", scale);
+            bold = load("inter_semibold", scale);
+            code = load("jetbrains_mono", scale);
+        }
+
+        private FontSet load(String name, int scale) {
+            var minecraft = Minecraft.getInstance();
+            var all = new ArrayList<GlyphProvider.Conditional>();
+            try {
+                var provider = new TrueTypeGlyphProviderDefinition(id(name + ".ttf"), 9, scale, TrueTypeGlyphProviderDefinition.Shift.NONE, "")
+                    .unpack().left().orElseThrow().load(minecraft.getResourceManager());
+                providers.add(provider);
+                all.add(new GlyphProvider.Conditional(provider, FontOption.Filter.ALWAYS_PASS));
+            } catch (Exception failure) {
+                // Without the file the chat keeps Minecraft's glyphs.
+                com.mojang.logging.LogUtils.getLogger().warn("Could not load the {} chat font", name, failure);
+            }
+            all.addAll(fallback.allProviders);
+            var set = new FontSet(minecraft.getTextureManager(), id(name + "_" + scale));
+            set.reload(all, options());
+            sets.add(set);
+            return set;
+        }
+
+        void close() {
+            sets.forEach(FontSet::close);
+            providers.forEach(GlyphProvider::close);
+        }
+    }
+
+    /** The glyph variants Minecraft's own fonts use, from its language options. */
+    private static EnumSet<FontOption> options() {
+        var options = Minecraft.getInstance().options;
+        var result = EnumSet.noneOf(FontOption.class);
+        if (options.forceUnicodeFont().get()) result.add(FontOption.UNIFORM);
+        if (options.japaneseGlyphVariants().get()) result.add(FontOption.JAPANESE_VARIANTS);
+        return result;
+    }
+
+    private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("too_many_agents", path); }
+}

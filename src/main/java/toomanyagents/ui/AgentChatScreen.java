@@ -468,6 +468,12 @@ public final class AgentChatScreen extends Screen {
     }
 
     public boolean docked() { return dockParent != null; }
+
+    /** Screen pixels per unit of the chat's text: docked panels draw below the game's GUI scale. */
+    private int textPixels() {
+        int gui = (int) minecraft.getWindow().getGuiScale();
+        return docked() ? InventoryAgents.panelGuiScale(gui, toomanyagents.TooManyAgentsClientSettings.get().panelScaleStep()) : gui;
+    }
     public Screen returnScreen() { return docked() ? dockParent : this; }
 
     /** True while Esc belongs to the composer: typing, a list, or the name being edited. */
@@ -503,7 +509,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     private VisualCards visualCards() {
-        if (visualCards == null) visualCards = new VisualCards(font, () -> agentId, () -> AgentModels.text(state, "threadId"),
+        if (visualCards == null) visualCards = new VisualCards(() -> font, () -> agentId, () -> AgentModels.text(state, "threadId"),
             source -> loadChatAsset("page", source), message -> feedback = message);
         return visualCards;
     }
@@ -529,6 +535,7 @@ public final class AgentChatScreen extends Screen {
     @Override protected void setInitialFocus() {}
 
     @Override protected void init() {
+        font = ChatFont.get(textPixels());
         // Cached chats must acknowledge visible replies again after being marked unread.
         markedReply = 0;
         access.backendConfig().thenAccept(config -> executeUi(() -> {
@@ -920,6 +927,8 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public void tick() {
+        // The modern chat font setting changed while this chat was open.
+        if (font != ChatFont.get(textPixels())) rebuildWidgets();
         if (draft()) readCreationProject();
         else {
             state = access.snapshot(agentId);
@@ -1154,7 +1163,7 @@ public final class AgentChatScreen extends Screen {
                 int color=isHoveredOrFocused()?0xEEEEEE:0x999999;
                 String text=font.plainSubstrByWidth(getMessage().getString(),getWidth());
                 if(!running || !working()) {
-                    graphics.drawString(font,text,getX(),getY(),color);
+                    graphics.drawString(font,text,getX(),getY(),color, ChatFont.shadow(font));
                     return;
                 }
                 drawShimmer(graphics,text,getX(),getY(),isHoveredOrFocused());
@@ -1180,7 +1189,7 @@ public final class AgentChatScreen extends Screen {
             index++;
             offset=next;
         }
-        graphics.drawString(font,shimmer,x,y,0x999999);
+        graphics.drawString(font,shimmer,x,y,0x999999, ChatFont.shadow(font));
     }
 
     private void paragraph(String text,int color,long replyVersion,int inset) {
@@ -1537,10 +1546,10 @@ public final class AgentChatScreen extends Screen {
                 boolean hot = isHoveredOrFocused();
                 int tint = hot ? TIMELINE_HOVER : color;
                 var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
-                if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.drawString(font, text, getX(), getY(), tint); return; }
+                if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.drawString(font, text, getX(), getY(), tint, ChatFont.shadow(font)); return; }
                 drawShimmer(graphics, fitted.verb(), getX(), getY(), hot);
                 var rest = titleText(fitted, tint, false).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
-                graphics.drawString(font, rest, getX() + font.width(fitted.verb()), getY(), tint);
+                graphics.drawString(font, rest, getX() + font.width(fitted.verb()), getY(), tint, ChatFont.shadow(font));
             }
         });
         disclosures.add(new Disclosure(button, line));
@@ -1797,12 +1806,12 @@ public final class AgentChatScreen extends Screen {
                 int color = active ? 0xEEEEEE : 0x888888;
                 graphics.renderOutline(getX() + 5, getY() + 7, 8, 8, checked ? 0xFFE3CAA0 : 0xFF888888);
                 if (checked) {
-                    if (multi) graphics.drawString(font, "✓", getX() + 5, getY() + 6, 0xE3CAA0);
+                    if (multi) graphics.drawString(font, "✓", getX() + 5, getY() + 6, 0xE3CAA0, ChatFont.shadow(font));
                     else graphics.fill(getX() + 7, getY() + 9, getX() + 11, getY() + 13, 0xFFE3CAA0);
                 }
                 int y = getY() + 6;
-                for (var line : title) { graphics.drawString(font, line, getX() + 22, y, color); y += LINE_HEIGHT; }
-                for (var line : detail) { graphics.drawString(font, line, getX() + 22, y, active ? 0xAAAAAA : 0x777777); y += LINE_HEIGHT; }
+                for (var line : title) { graphics.drawString(font, line, getX() + 22, y, color, ChatFont.shadow(font)); y += LINE_HEIGHT; }
+                for (var line : detail) { graphics.drawString(font, line, getX() + 22, y, active ? 0xAAAAAA : 0x777777, ChatFont.shadow(font)); y += LINE_HEIGHT; }
             }
         };
         button.active = editable;
@@ -1917,8 +1926,8 @@ public final class AgentChatScreen extends Screen {
                 if (active && (overRemove(mouseX, mouseY) || isFocused()))
                     graphics.fill(getX()+getWidth()-18, getY(), getX()+getWidth(), getY()+getHeight(), 0x22FFFFFF);
                 String text = font.plainSubstrByWidth(label, Math.max(0, getWidth()-24));
-                graphics.drawString(font, text, getX()+5, getY()+6, active ? 0xFFE5EDF5 : 0xFF999999);
-                graphics.drawString(font, "×", getX()+getWidth()-11, getY()+6, 0xFFCCD7E0);
+                graphics.drawString(font, text, getX()+5, getY()+6, active ? 0xFFE5EDF5 : 0xFF999999, ChatFont.shadow(font));
+                graphics.drawString(font, "×", getX()+getWidth()-11, getY()+6, 0xFFCCD7E0, ChatFont.shadow(font));
             }
         });
         if (!tooltip.isBlank()) button.setTooltip(Tooltip.create(Component.literal(tooltip)));
@@ -1951,7 +1960,7 @@ public final class AgentChatScreen extends Screen {
                 if (!active || !(isHovered() || isFocused())) return;
                 boolean remove = overRemove(mouseX, mouseY) || isFocused();
                 graphics.fill(x1 - 13, y0 + 1, x1 - 1, y0 + 13, remove ? 0xE0000000 : 0xA0000000);
-                graphics.drawString(font, "×", x1 - 10, y0 + 3, remove ? 0xFFFFFFFF : 0xFFCCD7E0);
+                graphics.drawString(font, "×", x1 - 10, y0 + 3, remove ? 0xFFFFFFFF : 0xFFCCD7E0, ChatFont.shadow(font));
             }
         });
         queueControls.add(button);
@@ -1960,7 +1969,7 @@ public final class AgentChatScreen extends Screen {
     private void queueControl(String label,int x,int y,int width,Runnable action) {
         var button=addWidget(new Button(x,y,width,20,Component.literal(label),b->action.run(),n->n.get()) {
             @Override protected void renderWidget(GuiGraphics graphics,int mouseX,int mouseY,float partialTick) {
-                graphics.drawString(font,getMessage(),getX()+4,getY()+6,isHoveredOrFocused()?0xEEEEEE:0xAAAAAA);
+                graphics.drawString(font,getMessage(),getX()+4,getY()+6,isHoveredOrFocused()?0xEEEEEE:0xAAAAAA, ChatFont.shadow(font));
             }
         });
         if(label.equals("Steer"))button.setTooltip(Tooltip.create(Component.literal("Send into the current turn using its model settings")));
@@ -1977,7 +1986,7 @@ public final class AgentChatScreen extends Screen {
             int available=contentWidth-104;
             if(font.width(preview)>available)preview=font.plainSubstrByWidth(preview,available-font.width("…"))+"…";
             graphics.fill(left+4,y,left+contentWidth-4,y+21,0x70000000);
-            graphics.drawString(font,preview,left+12,y+6,0xCCCCCC);
+            graphics.drawString(font,preview,left+12,y+6,0xCCCCCC, ChatFont.shadow(font));
             if(!preview.equals(text) && mouseX>=left+4 && mouseX<left+contentWidth-84 && mouseY>=y && mouseY<y+21)
                 renderTooltip(graphics, font.split(Component.literal(text), contentWidth - 24), mouseX, mouseY);
         }
@@ -2056,7 +2065,7 @@ public final class AgentChatScreen extends Screen {
             }
             if (!panel.table()) {
                 graphics.fill(x,y-2,x+panel.width,bottom-2,AgentCard.background());
-                graphics.drawString(font,"Copy",x+panel.width-30,y,0xCCCCCC);
+                graphics.drawString(font,"Copy",x+panel.width-30,y,0xCCCCCC, ChatFont.shadow(font));
             }
             graphics.enableScissor(x,transcriptTop+4,x+panel.width,transcriptBottom-4);
             if (panel.table()) {
@@ -2102,7 +2111,7 @@ public final class AgentChatScreen extends Screen {
                 String status=image.loading?"Loading "+(media.kind().equals("mermaid")?"diagram":"image")+"…":"Click to retry - "+image.error;
                 var wrapped=font.split(Component.literal(status),Math.max(24,media.width()));
                 for(int i=0;i<Math.min(wrapped.size(),height/LINE_HEIGHT);i++)
-                    graphics.drawString(font,wrapped.get(i),x,y+i*LINE_HEIGHT,0xBDB5A6);
+                    graphics.drawString(font,wrapped.get(i),x,y+i*LINE_HEIGHT,0xBDB5A6, ChatFont.shadow(font));
             }
         }
     }
@@ -2168,10 +2177,10 @@ public final class AgentChatScreen extends Screen {
                     var shimmer=shimmerLines.get(i);
                     if(shimmer!=null && working()) {
                         drawShimmer(graphics,shimmer.verb(),lineX(line),y,false);
-                        graphics.drawString(font,shimmer.rest(),lineX(line)+font.width(shimmer.verb()),y,line.color());
+                        graphics.drawString(font,shimmer.rest(),lineX(line)+font.width(shimmer.verb()),y,line.color(), ChatFont.shadow(font));
                     }
                     else if(line.rich()!=null) line.rich().draw(graphics,font,lineX(line),y,line.color());
-                    else graphics.drawString(font, line.text(), lineX(line), y, line.color());
+                    else graphics.drawString(font, line.text(), lineX(line), y, line.color(), ChatFont.shadow(font));
                     if (panel != null) graphics.disableScissor();
                 }
                 if (y >= transcriptTop + 4 && y + font.lineHeight <= transcriptBottom - 4) seenReply = Math.max(seenReply, lines.get(i).replyVersion());
@@ -2211,7 +2220,7 @@ public final class AgentChatScreen extends Screen {
     private void renderHeader(GuiGraphics graphics) {
         String title = draft() ? "New agent" : AgentModels.text(state, "taskTitle");
         if (title.isBlank()) title = agentName();
-        graphics.drawString(font, AgentCard.ellipsis(title, contentWidth), left, 7, draft() ? MUTED : WHITE, true);
+        graphics.drawString(minecraft.font, AgentCard.ellipsis(title, contentWidth), left, 7, draft() ? MUTED : WHITE, true);
     }
 
     /** A pixel ring fills clockwise, leaving the font's descender space blank. */
