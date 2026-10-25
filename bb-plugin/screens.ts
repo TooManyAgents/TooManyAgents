@@ -45,7 +45,7 @@ export function screenTools(bb: BbPluginApi, worlds: MinecraftWorlds) {
       const code = unknown ? "world_unreachable"
         : error instanceof ApiError ? error.nativeCode ?? error.code : "failed";
       if (code === "world_disconnected" || code === "world_session_changed")
-        return failure("unavailable", "Minecraft isn't running this world right now.");
+        return failure("unavailable", "Minecraft isn't running this world right now, so the user can't see screens. Show things in BB chat instead.");
       if (code === "world_unreachable")
         return failure("timeout", "Minecraft didn't answer in time. The outcome is unknown, so check the screen's state before acting again.");
       return failure(code, describe(error));
