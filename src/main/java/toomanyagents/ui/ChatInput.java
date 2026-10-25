@@ -11,7 +11,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 
 /** Native multiline editing with chat's insertion and read-only behavior. */
 final class ChatInput extends MultiLineEditBox {
@@ -285,10 +284,10 @@ final class ChatInput extends MultiLineEditBox {
     }
 
     @Override protected void renderDecorations(GuiGraphics graphics) {
-        // Keep the scrollbar, without the native editor's character-count footer.
+        // A thin line like the chat's scrollbar, without the native editor's character-count footer, clear of the send key.
         if (!scrollbarVisible()) return;
         int thumbHeight = Math.clamp(getHeight() * getHeight() / (getInnerHeight() + 4), 8, getHeight());
         int thumbY = getY() + (int) (scrollAmount() * (getHeight() - thumbHeight) / Math.max(1, getMaxScrollAmount()));
-        graphics.blitSprite(ResourceLocation.withDefaultNamespace("widget/scroller"), getX() + getWidth(), thumbY, 8, thumbHeight);
+        ChatDetails.guiBar(graphics, getX() + getWidth() + 2, thumbY, thumbY + thumbHeight, 1, 0x80FFFFFF);
     }
 }
