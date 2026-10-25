@@ -33,6 +33,7 @@ final class ChatDetails {
 
     private static final String[] MACHINE = {"#######", "#.....#", "#.....#", "#.....#", "#######", "...#...", ".#####."};
     private static final String[] FOLDER = {".......", "###....", "#######", "#.....#", "#.....#", "#.....#", "#######"};
+    private static final String[] STATION = {"..###..", ".#####.", ".##.##.", ".#####.", "..###..", "...#...", "...#..."};
     private static final String[] BRANCH = {".#...#.", ".#...#.", ".#..#..", ".#.#...", ".##....", ".#.....", ".#....."};
     private static final String[] CHANGES = {"...#...", "...#...", ".#####.", "...#...", "...#...", ".......", ".#####."};
     private static final String[] TARGET = {".....##", ".....##", ".####..", "#..##..", "#.#.#..", "#...#..", ".###..."};
@@ -242,14 +243,16 @@ final class ChatDetails {
 
     private interface Section { int draw(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now); }
 
-    /** Project, machine, folder and branch, each an icon and its value. */
+    /** Project, station, machine, folder and branch, each an icon and its value. */
     private int environment(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+        String station = composer.get().stationName();
         // A draft picks its project with the composer's own P.
-        if (draft.getAsBoolean()) return y;
+        if (draft.getAsBoolean()) return station.isBlank() ? y : row(g, STATION, station, x, y, x1, at) - ROW + LINE;
         g.fill(x + 1, y + 1, x + 7, y + 7, 0xFF000000 | ProjectColor.rgb(projectColor.get()));
         String project = projectName.get();
         text(g, AgentCard.ellipsis(project.isBlank() ? "No project" : project, x1 - at), at, y, SOFT);
         y += ROW;
+        y = row(g, STATION, station, x, y, x1, at);
         var environment = AgentModels.object(state.get(), "environment");
         y = row(g, MACHINE, AgentModels.text(environment, "machine"), x, y, x1, at);
         String path = AgentModels.text(environment, "path"), home = System.getProperty("user.home", "");

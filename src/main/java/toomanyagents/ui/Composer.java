@@ -543,6 +543,9 @@ final class Composer {
 
     private static final Runnable NOTHING = () -> {};
 
+    /** The station this agent stays at, or blank. */
+    String stationName() { return behaviors.get().station ? behaviors.get().stationName : ""; }
+
     /**
      * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and body, [V] behaviors, [G] game mode.
      * Only rows wholly between clipTop and clipBottom take clicks. Returns where the rows end.
@@ -567,16 +570,15 @@ final class Composer {
         PORTRAITS.render(graphics, body.markValue.get(), at, y, 10);
         graphics.drawString(font, AgentCard.ellipsis(bodyLabel(body.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
-        // V: each state beside what the body does in it.
+        // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
+        if (behaviors.get().station) return y;
         var rows = behaviors.get().rows();
         next = detailRow(graphics, behavior, rows.size() * 12 - 2, x, y, x1, behaviorsOpen, clipTop, clipBottom, mouseX, mouseY);
         int labels = rows.stream().mapToInt(row -> row[0].isEmpty() ? 0 : font.width(row[0]) + 8).max().orElse(0);
-        // A station's behaviors have no key, so they start at the edge.
-        int rowX = behaviors.get().station ? x : at;
         for (int i = 0; i < rows.size(); i++) {
             int rowY = y + 1 + i * 12;
-            graphics.drawString(font, rows.get(i)[0], rowX, rowY, DIM, false);
-            graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - rowX - labels), rowX + labels, rowY, SOFT, false);
+            graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
+            graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
         }
         y = next;
         // G: a world agent's game mode.
