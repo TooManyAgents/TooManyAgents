@@ -2,7 +2,6 @@ package toomanyagents;
 
 import toomanyagents.ui.AgentChatScreen;
 import toomanyagents.ui.AgentApprovalScreen;
-import toomanyagents.ui.AgentQueueScreen;
 import toomanyagents.ui.AgentInventoryScreen;
 import toomanyagents.ui.TooManyAgentsSettingsScreen;
 import com.google.gson.JsonArray;
@@ -643,7 +642,7 @@ public final class ClientControls {
     private static boolean ours(Screen screen) {
         return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
-            || screen instanceof AgentApprovalScreen || screen instanceof AgentQueueScreen
+            || screen instanceof AgentApprovalScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
 

@@ -93,6 +93,24 @@ export function registerGameApi(
           threadId: threadId(),
           queuedMessageId: string(data.messageId, "messageId"),
         });
+      // An edit holds its message, and the ones behind it, until it is saved or released.
+      case "agent.queue.hold":
+        return bb.sdk.threads.queuedMessages.experimental_holdForEdit({
+          threadId: threadId(),
+          queuedMessageId: string(data.messageId, "messageId"),
+        });
+      case "agent.queue.release":
+        return bb.sdk.threads.queuedMessages.experimental_releaseEditHold({
+          threadId: threadId(),
+          queuedMessageId: string(data.messageId, "messageId"),
+        });
+      case "agent.queue.update":
+        return bb.sdk.threads.queuedMessages.update({
+          threadId: threadId(),
+          queuedMessageId: string(data.messageId, "messageId"),
+          expectedUpdatedAt: Number(data.expectedUpdatedAt),
+          input: data.input,
+        } as Args<Sdk["threads"]["queuedMessages"]["update"]>);
       case "system.config":
         return bb.sdk.system.config();
       case "project.executionOptions": {

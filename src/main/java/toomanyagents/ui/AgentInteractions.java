@@ -136,30 +136,13 @@ final class AgentInteractions {
         return String.join("\n", lines);
     }
 
-    static String queuedText(JsonObject message) {
-        var parts = new ArrayList<String>();
-        for (var item : AgentModels.array(message, "content")) {
-            var block = item.getAsJsonObject();
-            String type = AgentModels.text(block, "type");
-            if (type.equals("text")) parts.add(AgentModels.text(block,"text"));
-            else parts.add("[" + type + "] " + AgentModels.text(block, type.equals("image") ? "url" : "path"));
-        }
-        return String.join("\n", parts);
-    }
+    // The plugin appends the player's view to a world agent's message between these lines.
+    static final String CONTEXT_OPEN = "\n\n[minecraft user context]\n", CONTEXT_CLOSE = "\n[/minecraft user context]";
 
-    static String waitingReason(JsonObject message) {
-        String failure = AgentModels.text(message,"failureReason");
-        var waiting = AgentModels.object(message,"waitingOn");
-        String text = switch (AgentModels.text(waiting,"kind")) {
-            case "plugin" -> AgentModels.text(waiting,"reason");
-            case "host-offline" -> "Waiting for " + AgentModels.text(waiting,"hostName");
-            case "time" -> "Scheduled";
-            case "thread-busy", "turn-starting" -> "Waiting for the current turn";
-            case "stopping" -> "Waiting for Stop to finish";
-            case "provisioning" -> "Preparing the workspace";
-            case "interaction" -> "Waiting for an answer";
-            default -> "Waiting to run";
-        };
-        return failure.isBlank() ? text : text + " — " + failure;
+    /** Where that trailing context begins in a message's text, or -1. */
+    static int contextStart(String text) {
+        String trimmed = text.stripTrailing();
+        int start = trimmed.lastIndexOf(CONTEXT_OPEN);
+        return start >= 0 && trimmed.endsWith(CONTEXT_CLOSE) ? start : -1;
     }
 }

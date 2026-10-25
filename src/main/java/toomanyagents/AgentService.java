@@ -522,6 +522,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }); }
     @Override public CompletableFuture<Void> steerQueued(String id,String messageId) { return agentRpc("agent.queue.steer",id,object("messageId",messageId)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelQueued(String id,String messageId) { return agentRpc("agent.queue.cancel",id,object("messageId",messageId)).thenApply(done -> null); }
+    @Override public CompletableFuture<JsonObject> holdQueued(String id,String messageId) { return agentRpc("agent.queue.hold",id,object("messageId",messageId)).thenApply(JsonElement::getAsJsonObject); }
+    @Override public CompletableFuture<Void> releaseQueued(String id,String messageId) { return agentRpc("agent.queue.release",id,object("messageId",messageId)).thenApply(done -> null); }
+    @Override public CompletableFuture<JsonObject> updateQueued(String id,String messageId,long expectedUpdatedAt,JsonArray input) {
+        return agentRpc("agent.queue.update",id,object("messageId",messageId,"expectedUpdatedAt",expectedUpdatedAt,"input",input)).thenApply(JsonElement::getAsJsonObject);
+    }
     @Override public CompletableFuture<JsonObject> transcript(String id,JsonObject query) { return agentRpc("timeline",id,object("query",query)).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> chatAsset(String id,String kind,String source) {
         return agentRpc("chat.asset",id,object("kind",kind,"source",source)).thenApply(JsonElement::getAsJsonObject);

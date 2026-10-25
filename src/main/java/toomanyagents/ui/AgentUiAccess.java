@@ -34,6 +34,11 @@ public interface AgentUiAccess {
     CompletableFuture<Void> send(String agentId, JsonObject message);
     CompletableFuture<Void> steerQueued(String agentId, String messageId);
     CompletableFuture<Void> cancelQueued(String agentId, String messageId);
+    /** Keeps a queued message, and those behind it, from sending while it is edited. Replies with {@code leaseMs}. */
+    CompletableFuture<JsonObject> holdQueued(String agentId, String messageId);
+    CompletableFuture<Void> releaseQueued(String agentId, String messageId);
+    /** Replaces a queued message's input, unless it changed since {@code expectedUpdatedAt}. Saving releases its hold. */
+    CompletableFuture<JsonObject> updateQueued(String agentId, String messageId, long expectedUpdatedAt, JsonArray input);
     JsonObject snapshot(String agentId);
     CompletableFuture<JsonObject> transcript(String agentId, JsonObject query);
     CompletableFuture<JsonObject> chatAsset(String agentId, String kind, String source);

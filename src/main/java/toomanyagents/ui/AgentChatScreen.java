@@ -214,8 +214,9 @@ public final class AgentChatScreen extends Screen {
     private record ShimmerLine(String verb, FormattedCharSequence rest) {}
     private final java.util.Map<Integer, ShimmerLine> shimmerLines = new java.util.HashMap<>();
     private static final int TIMELINE = 0x9A9A9A, TIMELINE_PAST = 0x6C6C6C, TIMELINE_HOVER = 0xD2D2D2, DETAIL = 0x8E8E8E, INDENT = 10;
-    private List<Button> queueControls = new ArrayList<>();
-    private int queueOffset, queueRows;
+    private List<Button> attachmentControls = new ArrayList<>();
+    private ChatQueue queue;
+    private int queueHeight;
     private List<String> draftImages = new ArrayList<>();
     private boolean importingImages;
     private long loadedSequence = -1, nextTranscriptPoll;
@@ -506,13 +507,14 @@ public final class AgentChatScreen extends Screen {
     public Screen returnScreen() { return docked() ? dockParent : this; }
 
     /** True while Esc belongs to the composer: typing, a list, or the name being edited. */
-    public boolean consumesEscape() { return controls != null && controls.busy(); }
+    public boolean consumesEscape() { return controls != null && controls.busy() || queue().focused(); }
     /** True while typed keys are text, so the host leaves digits and letters alone. */
     public JsonObject composerDiagnostics() {
         if (controls == null) return new JsonObject();
         var result = controls.diagnostics();
         result.add("details", details.diagnostics());
         result.add("mentions", mentions().diagnostics());
+        result.add("queue", queue().diagnostics());
         var execution = new JsonObject();
         execution.addProperty("model", models.model);
         execution.addProperty("effort", models.effort);
@@ -526,7 +528,7 @@ public final class AgentChatScreen extends Screen {
         return result;
     }
 
-    public boolean typing() { return controls != null && (controls.typing || controls.editingName); }
+    public boolean typing() { return controls != null && (controls.typing || controls.editingName) || queue().focused(); }
 
     /** Commands, skills and @ mentions in this draft. */
     private ComposerMentions mentions() {
@@ -535,6 +537,12 @@ public final class AgentChatScreen extends Screen {
             return chosen.isBlank() ? AgentModels.text(state, "providerId") : chosen;
         }, () -> draft() ? AgentModels.text(creationSettings, "projectId") : "");
         return mentions;
+    }
+
+    private ChatQueue queue() {
+        if (queue == null) queue = new ChatQueue(access, () -> agentId, () -> !sending && activeAgent() && backendAvailable(),
+            this::steerQueued, message -> feedback = message, this::refit);
+        return queue;
     }
 
     private VisualCards visualCards() {
@@ -550,11 +558,12 @@ public final class AgentChatScreen extends Screen {
 
     @Override public void onClose() {
         chatImages.close();
+        queue().close();
         if (docked()) closePanel.run();
         else super.onClose();
     }
 
-    @Override public void removed() { chatImages.close(); }
+    @Override public void removed() { chatImages.close(); queue().close(); }
     public static JsonObject imageResources() { return ChatImages.resources(); }
 
     @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
@@ -822,12 +831,17 @@ public final class AgentChatScreen extends Screen {
     private void draftChanged(String value) {
         draft=value;
         mentions().edited(value);
+        refit();
+        refreshButtons();
+    }
+
+    /** Fits the transcript above the queue and composer as they grow or shrink. */
+    private void refit() {
         boolean atBottom = scroll >= maxScroll;
         rebuildQueue();
         maxScroll = Math.max(0, lines.size() * LINE_HEIGHT - (transcriptBottom - transcriptTop - 12));
         scroll = atBottom ? maxScroll : Math.clamp(scroll, 0, maxScroll);
         positionDisclosures();
-        refreshButtons();
     }
 
     private void requestModels(Runnable change) {
@@ -1412,11 +1426,10 @@ public final class AgentChatScreen extends Screen {
         String error=AgentModels.text(AgentModels.object(row,"turnRequest"),"status").equals("rejected")?"Not sent: "+AgentModels.text(row,"detail"):"";
         // The plugin appends this block to the message sent to BB. Fold only that trailing block.
         String context = "";
-        String contextStart = "\n\n[minecraft user context]\n", contextEnd = "\n[/minecraft user context]";
-        String trimmed = text.stripTrailing();
-        int contextOffset = trimmed.lastIndexOf(contextStart);
-        if (contextOffset >= 0 && trimmed.endsWith(contextEnd)) {
-            context = trimmed.substring(contextOffset + contextStart.length(), trimmed.length() - contextEnd.length());
+        int contextOffset = AgentInteractions.contextStart(text);
+        if (contextOffset >= 0) {
+            String trimmed = text.stripTrailing();
+            context = trimmed.substring(contextOffset + AgentInteractions.CONTEXT_OPEN.length(), trimmed.length() - AgentInteractions.CONTEXT_CLOSE.length());
             text = text.substring(0, contextOffset);
         }
         String id = AgentModels.text(row, "id");
@@ -1895,16 +1908,15 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void rebuildQueue() {
-        for(var button:queueControls)removeWidget(button);
-        queueControls.clear();
-        var queued=AgentModels.queuedMessages(state);
-        queueRows=Math.min(queued.size(),Math.max(1,Math.min(4,(height-240)/22)));
-        queueOffset=Math.clamp(queueOffset,0,Math.max(0,queued.size()-queueRows));
+        for(var button:attachmentControls)removeWidget(button);
+        attachmentControls.clear();
         int attachmentHeight = !images().isEmpty() ? THUMBNAIL + 4 : context() == null ? 0 : 22;
         // The message grows upward to a third of the chat, leaving the transcript at least a few lines.
         composer.setHeight(Math.clamp(composer.getInnerHeight() + 8, 17, Math.max(17, Math.min(height / 3, height - 200))));
         int chipsY = composerTop() - attachmentHeight;
-        transcriptBottom = chipsY - (queueRows == 0 ? 0 : queueRows * 22 + 4) - 2;
+        queueHeight = queue().layout(font, AgentModels.queuedMessages(state), state.has("canSteer") && state.get("canSteer").getAsBoolean(),
+            contentWidth - 8, Math.max(0, height - 240));
+        transcriptBottom = chipsY - (queueHeight == 0 ? 0 : queueHeight + 4) - 2;
         int chipX = left;
         if (context() != null) {
             int chipWidth = Math.min(96, contentWidth - images().size() * (THUMBNAIL + 4));
@@ -1916,17 +1928,6 @@ public final class AgentChatScreen extends Screen {
         for(String path:images()) {
             imageAttachment(path, chipX, chipsY);
             chipX += THUMBNAIL + 4;
-        }
-        for(int row=0;row<queueRows;row++) {
-            String id=AgentModels.text(queued.get(queueOffset+row).getAsJsonObject(),"id");
-            int y=transcriptBottom+4+row*22;
-            if(state.has("canSteer") && state.get("canSteer").getAsBoolean())
-                queueControl("Steer",left+contentWidth-80,y,44,()->steerQueued(id));
-            queueControl("×",left+contentWidth-28,y,20,()-> {
-                if(sending)return;
-                sending=true;
-                finish(access.cancelQueued(agentId,id),()->sending=false);
-            });
         }
     }
 
@@ -1960,7 +1961,7 @@ public final class AgentChatScreen extends Screen {
             }
         });
         if (!tooltip.isBlank()) button.setTooltip(Tooltip.create(Component.literal(tooltip)));
-        queueControls.add(button);
+        attachmentControls.add(button);
     }
 
     private static final int THUMBNAIL = 40;
@@ -1992,34 +1993,12 @@ public final class AgentChatScreen extends Screen {
                 graphics.drawString(font, "×", x1 - 10, y0 + 3, remove ? 0xFFFFFFFF : 0xFFCCD7E0, ChatFont.shadow(font));
             }
         });
-        queueControls.add(button);
-    }
-
-    private void queueControl(String label,int x,int y,int width,Runnable action) {
-        var button=addWidget(new Button(x,y,width,20,Component.literal(label),b->action.run(),n->n.get()) {
-            @Override protected void renderWidget(GuiGraphics graphics,int mouseX,int mouseY,float partialTick) {
-                graphics.drawString(font,getMessage(),getX()+4,getY()+6,isHoveredOrFocused()?0xEEEEEE:0xAAAAAA, ChatFont.shadow(font));
-            }
-        });
-        if(label.equals("Steer"))button.setTooltip(Tooltip.create(Component.literal("Send into the current turn using its model settings")));
-        queueControls.add(button);
+        attachmentControls.add(button);
     }
 
     private void renderQueue(GuiGraphics graphics,int mouseX,int mouseY,float partialTick) {
-        var queued=AgentModels.queuedMessages(state);
-        for(int row=0;row<queueRows && queueOffset+row<queued.size();row++) {
-            int y=transcriptBottom+4+row*22;
-            String text=AgentInteractions.queuedText(queued.get(queueOffset+row).getAsJsonObject());
-
-            String preview=text.replace('\n',' ').replace('\r',' ');
-            int available=contentWidth-104;
-            if(font.width(preview)>available)preview=font.plainSubstrByWidth(preview,available-font.width("…"))+"…";
-            graphics.fill(left+4,y,left+contentWidth-4,y+21,0x70000000);
-            graphics.drawString(font,preview,left+12,y+6,0xCCCCCC, ChatFont.shadow(font));
-            if(!preview.equals(text) && mouseX>=left+4 && mouseX<left+contentWidth-84 && mouseY>=y && mouseY<y+21)
-                renderTooltip(graphics, font.split(Component.literal(text), contentWidth - 24), mouseX, mouseY);
-        }
-        for(var button:queueControls) {
+        queue().render(graphics,left+4,left+contentWidth-4,transcriptBottom+4,mouseX,mouseY);
+        for(var button:attachmentControls) {
             button.active=!sending && activeAgent() && backendAvailable();
             button.render(graphics,mouseX,mouseY,partialTick);
         }
@@ -2174,7 +2153,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void renderChat(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if(messageBubbles==null || queueControls==null)rebuildTranscript();
+        if(messageBubbles==null || attachmentControls==null)rebuildTranscript();
         positionDisclosures();
         super.render(graphics, mouseX, mouseY, partialTick);
         renderHeader(graphics);
@@ -2295,6 +2274,11 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
         if (controls.typing && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
+        if (!controls.covers(mouseX, mouseY) && queue().mouseClicked(mouseX, mouseY, button)) {
+            clearSelection();
+            if (queue().focused()) controls.stopTyping();
+            return true;
+        }
         if (controls.typing && composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); return composer.mouseClicked(mouseX, mouseY, button); }
         if (controls.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         var replying=replyButton();
@@ -2355,6 +2339,7 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
         if (details.mouseDragged(mouseX)) return true;
+        if (queue().mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
         pressedMedia=null;
         if(button==0 && selectingText) {
             pressedLink=null;
@@ -2403,12 +2388,7 @@ public final class AgentChatScreen extends Screen {
             if (composer.isMouseOver(mouseX, mouseY)) return composer.mouseScrolled(mouseX, mouseY, horizontal, vertical);
             return true;
         }
-        if(queueRows>0 && mouseX>=left && mouseX<=left+contentWidth && mouseY>=transcriptBottom+4 && mouseY<transcriptBottom+4+queueRows*22) {
-            queueOffset=Math.clamp(queueOffset-(int)Math.signum(vertical),0,Math.max(0,AgentModels.queuedMessages(state).size()-queueRows));
-            transcriptKey="";
-            rebuildTranscript();
-            return true;
-        }
+        if (queue().mouseScrolled(mouseX, mouseY, vertical, left, left + contentWidth, transcriptBottom + 4, transcriptBottom + 4 + queueHeight)) return true;
         if (mouseX >= left && mouseX <= left + contentWidth && mouseY >= transcriptTop && mouseY <= transcriptBottom) {
             if(horizontal!=0 || hasShiftDown()) for(var entry:richPanels) {
                 var panel=entry.panel();
@@ -2425,6 +2405,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (queue().keyPressed(key, scanCode, modifiers)) return true;
         if(key == GLFW.GLFW_KEY_V && ChatInput.shortcut(modifiers)) {
             clearSelection();
             controls.startTyping();
@@ -2448,6 +2429,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean charTyped(char character, int modifiers) {
+        if (queue().charTyped(character, modifiers)) return true;
         if (getFocused() instanceof EditBox field && field.isFocused() && !controls.busy()) return field.charTyped(character, modifiers);
         return controls.charTyped(character, modifiers);
     }
