@@ -16,8 +16,10 @@ public final class TooManyAgentsClientSettings {
     private boolean notificationSound;
     private volatile boolean showAgentCommunication = true;
     private volatile int agentWorkingDistance = 48;
-    private boolean sidebarCollapsed;
-    private boolean agentFaces = true;
+    private boolean sidebarCollapsed, detailsCollapsed;
+    // In GUI units for the sidebar and chat units for the details column, so both follow the GUI scale.
+    private int sidebarWidth = 170, detailsWidth = 168;
+    private boolean agentFaces = true, inventoryAgents = true;
     private boolean sortByStatus;
     private String spawnProject = "";
     private JsonObject behaviors = new JsonObject();
@@ -38,7 +40,11 @@ public final class TooManyAgentsClientSettings {
             if (json.has("notificationSound")) notificationSound = json.get("notificationSound").getAsBoolean();
             if (json.has("showAgentCommunication")) showAgentCommunication = json.get("showAgentCommunication").getAsBoolean();
             if (json.has("sidebarCollapsed")) sidebarCollapsed = json.get("sidebarCollapsed").getAsBoolean();
+            if (json.has("detailsCollapsed")) detailsCollapsed = json.get("detailsCollapsed").getAsBoolean();
+            if (json.has("sidebarWidth")) sidebarWidth = json.get("sidebarWidth").getAsInt();
+            if (json.has("detailsWidth")) detailsWidth = json.get("detailsWidth").getAsInt();
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
+            if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.has("spawnProject")) spawnProject = json.get("spawnProject").getAsString();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
@@ -58,8 +64,16 @@ public final class TooManyAgentsClientSettings {
     public void setShowAgentCommunication(boolean enabled) { showAgentCommunication = enabled; save(); }
     public boolean sidebarCollapsed() { return sidebarCollapsed; }
     public void setSidebarCollapsed(boolean collapsed) { sidebarCollapsed = collapsed; save(); }
+    public boolean detailsCollapsed() { return detailsCollapsed; }
+    public void setDetailsCollapsed(boolean collapsed) { detailsCollapsed = collapsed; save(); }
+    public int sidebarWidth() { return sidebarWidth; }
+    public void setSidebarWidth(int width) { sidebarWidth = width; save(); }
+    public int detailsWidth() { return detailsWidth; }
+    public void setDetailsWidth(int width) { detailsWidth = width; save(); }
     public boolean agentFaces() { return agentFaces; }
     public void setAgentFaces(boolean shown) { agentFaces = shown; save(); }
+    public boolean inventoryAgents() { return inventoryAgents; }
+    public void setInventoryAgents(boolean shown) { inventoryAgents = shown; save(); }
     /** The sidebar and the face strip sort by status instead of project. */
     public boolean sortByStatus() { return sortByStatus; }
     public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
@@ -98,7 +112,11 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("agentWorkingDistance", agentWorkingDistance);
         result.addProperty("showAgentCommunication", showAgentCommunication);
         result.addProperty("sidebarCollapsed", sidebarCollapsed);
+        result.addProperty("detailsCollapsed", detailsCollapsed);
+        result.addProperty("sidebarWidth", sidebarWidth);
+        result.addProperty("detailsWidth", detailsWidth);
         result.addProperty("agentFaces", agentFaces);
+        result.addProperty("inventoryAgents", inventoryAgents);
         result.addProperty("sortByStatus", sortByStatus);
         result.addProperty("spawnProject", spawnProject);
         result.add("behaviors", behaviors.deepCopy());
@@ -116,7 +134,11 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("agentWorkingDistance", agentWorkingDistance);
             json.addProperty("showAgentCommunication", showAgentCommunication);
             json.addProperty("sidebarCollapsed", sidebarCollapsed);
+            json.addProperty("detailsCollapsed", detailsCollapsed);
+            json.addProperty("sidebarWidth", sidebarWidth);
+            json.addProperty("detailsWidth", detailsWidth);
             json.addProperty("agentFaces", agentFaces);
+            json.addProperty("inventoryAgents", inventoryAgents);
             json.addProperty("sortByStatus", sortByStatus);
             json.addProperty("spawnProject", spawnProject);
             json.add("behaviors", behaviors);

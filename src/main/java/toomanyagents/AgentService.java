@@ -350,6 +350,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(environmentId!=null && !environmentId.isBlank()) args.addProperty("environmentId",environmentId);
         return rpc("catalog",args).thenCombine(game.bodies(),(value,bodies) -> { var result=value.getAsJsonObject().deepCopy(); var names=new JsonArray(); for(var body:bodies) names.add(text(body.getAsJsonObject(),"id")); result.add("bodies",names); return result; });
     }
+    @Override public CompletableFuture<JsonObject> composer(String agentId,String op,JsonObject arguments) {
+        var reply=agentId==null || agentId.isBlank() ? rpc(op,arguments.deepCopy()) : agentRpc(op,agentId,arguments);
+        return reply.thenApply(JsonElement::getAsJsonObject);
+    }
     @Override public CompletableFuture<JsonObject> projectCreationOptions(String projectId) {
         return rpc("project.creationOptions",object("projectId",projectId)).thenApply(JsonElement::getAsJsonObject);
     }

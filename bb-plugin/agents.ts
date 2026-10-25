@@ -8,6 +8,7 @@ import {
   object,
   type Agent,
   type Args,
+  type Json,
   type ObjectValue,
   type Session,
   type Sdk,
@@ -27,7 +28,7 @@ function split(request: ObjectValue) {
   }
   return { settings, draft };
 }
-const inputText = (text: string) => ({ type: "text" as const, text, mentions: [] });
+const inputText = (text: string, mentions: Json[] = []) => ({ type: "text" as const, text, mentions });
 
 /** One orchestration path for the Minecraft UI and the embodied-agent CLI. */
 export function minecraftAgents(
@@ -228,6 +229,8 @@ export function minecraftAgents(
           (Object.keys(pointing).length
             ? `\n\n[minecraft user context]\n${Object.entries(pointing).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n")}\n[/minecraft user context]`
             : ""),
+        // Commands, skills and @ mentions, as ranges of the player's text.
+        Array.isArray(message.mentions) ? message.mentions : [],
       ),
     ];
     if (Array.isArray(message.images))

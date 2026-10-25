@@ -16,6 +16,8 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId, boolean station);
     JsonObject projects();
     CompletableFuture<JsonObject> projectCreationOptions(String projectId);
+    /** BB's composer suggestions: {@code composer.commands} or {@code composer.mentions}. A draft has no agent id. */
+    CompletableFuture<JsonObject> composer(String agentId, String op, JsonObject arguments);
     CompletableFuture<JsonObject> projectCommand(JsonObject request);
     CompletableFuture<JsonObject> blockAction(JsonObject request);
     /** A local terminal's starting folder, {@code cwd}. */

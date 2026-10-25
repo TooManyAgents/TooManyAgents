@@ -151,7 +151,7 @@ public final class SpawnScreen extends Screen {
             .label(() -> Composer.bodyLabel(body))
             .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body))).toList(), value -> body = value);
         return new Composer(input, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
-            () -> name, value -> name = value, () -> behaviors, () -> {});
+            () -> name, value -> name = value, () -> behaviors, () -> {}).inline();
     }
 
     // --- settings
@@ -306,6 +306,7 @@ public final class SpawnScreen extends Screen {
         String line = loading ? "Loading " + projectName(project()) + "'s defaults..." : status;
         composer.render(graphics, MARGIN, width - MARGIN, height, "What should " + name + " do?", sending ? "spawning..." : "spawn",
             !input.getValue().isBlank(), line, !status.isEmpty(), mouseX, mouseY, partial);
+        composer.renderPopups(graphics, width - MARGIN, mouseX, mouseY);
     }
 
     private static String providerName(JsonObject info) { String name = AgentModels.text(info, "displayName"); return name.isBlank() ? id(info) : name; }

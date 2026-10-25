@@ -20,17 +20,36 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   let disposed = false;
   const environments = new Map<string, { until: number; value: ReturnType<typeof readEnvironment> }>();
 
+  const hosts = new Map<string, Promise<string>>();
+
+  function hostName(id: string) {
+    let name = hosts.get(id);
+    if (!name) {
+      name = bb.sdk.hosts.get({ hostId: id }).then((host) => host.name).catch(() => { hosts.delete(id); return ""; });
+      hosts.set(id, name);
+    }
+    return name;
+  }
+
   async function readEnvironment(environmentId: string) {
     const [environment, status] = await Promise.all([
       bb.sdk.environments.get({ environmentId }),
       bb.sdk.environments.status({ environmentId }),
     ]);
+    const machine = await hostName(environment.hostId);
     const isGitRepo = status.outcome === "available";
+    const tree = isGitRepo ? status.workspace.workingTree : null;
     return {
       id: environment.id, path: environment.path,
+      machine,
       isWorktree: environment.isWorktree && isGitRepo,
       isGitRepo,
       branchName: isGitRepo ? status.workspace.branch.currentBranch : null,
+      // Uncommitted changes, as BB's details panel lists them.
+      changes: tree && tree.files.length ? {
+        insertions: tree.insertions, deletions: tree.deletions, total: tree.files.length,
+        files: tree.files.slice(0, 40).map(({ path, insertions, deletions, status }) => ({ path, insertions, deletions, status })),
+      } : null,
     };
   }
 

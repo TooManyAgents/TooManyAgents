@@ -308,6 +308,12 @@ final class ChatMarkdown {
     }
 
     private static Style linkStyle(Style style, String destination) {
+        // A sent mention reads like it did in the composer; it opens in BB when it names something BB can show.
+        if (destination.startsWith(ComposerMentions.SCHEME)) {
+            String target = destination.substring(ComposerMentions.SCHEME.length());
+            style = style.withColor(ComposerMentions.INK & 0xFFFFFF);
+            return target.isEmpty() ? style : style.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, target));
+        }
         // Only OPEN_URL is emitted. The screen routes workspace paths separately.
         return style.withColor(0x96C9DB).withUnderlined(true).withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, destination));
     }

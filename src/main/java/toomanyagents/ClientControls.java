@@ -74,7 +74,7 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::frame);
         NeoForge.EVENT_BUS.addListener(this::stationTooltip);
         NeoForge.EVENT_BUS.addListener(DevelopmentClient::pauseMenu);
-        inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id);
+        inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id, chatKey);
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         var speech = new toomanyagents.ui.SpeechBubbles(() -> service.get());
         new toomanyagents.ui.OverheadAgentCards(() -> service.get(), speech);
@@ -561,6 +561,20 @@ public final class ClientControls {
                         NeoForge.EVENT_BUS.post(released);
                         if (!released.isCanceled()) screen.mouseReleased(x, y, button);
                     }
+                    case "drag" -> {
+                        double x = request.get("x").getAsDouble(), y = request.get("y").getAsDouble();
+                        double endX = request.get("endX").getAsDouble(), endY = request.get("endY").getAsDouble();
+                        for (double value : new double[] {x, y, endX, endY}) if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid drag");
+                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x, y, 0);
+                        NeoForge.EVENT_BUS.post(before);
+                        if (!before.isCanceled()) screen.mouseClicked(x, y, 0);
+                        var dragged = new ScreenEvent.MouseDragged.Pre(screen, endX, endY, 0, endX - x, endY - y);
+                        NeoForge.EVENT_BUS.post(dragged);
+                        if (!dragged.isCanceled()) screen.mouseDragged(endX, endY, 0, endX - x, endY - y);
+                        var released = new ScreenEvent.MouseButtonReleased.Pre(screen, endX, endY, 0);
+                        NeoForge.EVENT_BUS.post(released);
+                        if (!released.isCanceled()) screen.mouseReleased(endX, endY, 0);
+                    }
                     case "hover" -> {
                         double x = request.get("x").getAsDouble(), y = request.get("y").getAsDouble();
                         if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
@@ -578,6 +592,11 @@ public final class ClientControls {
                         if (inputScreen.getFocused() instanceof net.minecraft.client.gui.components.MultiLineEditBox multiline) {
                             if (!multiline.active) throw new IllegalStateException("The focused field is not editable");
                             multiline.setValue((append ? multiline.getValue() : "") + value);
+                            break;
+                        }
+                        if (inputScreen instanceof toomanyagents.ui.AgentChatScreen && !(inputScreen.getFocused() instanceof EditBox)) {
+                            // The chat's composer takes typed characters through the screen, not as a focused child.
+                            value.chars().forEach(c -> inputScreen.charTyped((char) c, 0));
                             break;
                         }
                         if (!(inputScreen.getFocused() instanceof EditBox edit)) {

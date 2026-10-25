@@ -4,6 +4,7 @@ import type { MinecraftProjects } from "./projects.js";
 import type { MinecraftWorlds } from "./minecraft.js";
 import type { MinecraftThreads } from "./threads.js";
 import { chatAssets } from "./chat-assets.js";
+import { composerSuggestions } from "./composer.js";
 import { environmentFolder } from "./screens.js";
 import { terminalScreens } from "./terminals.js";
 import { MOD_VERSION, type Development } from "./discovery.js";
@@ -33,6 +34,7 @@ export function registerGameApi(
   development: Development,
 ) {
   const chat = chatAssets(bb);
+  const composer = composerSuggestions(bb);
   const terminals = terminalScreens(bb);
   async function dispatch(data: ObjectValue): Promise<unknown> {
     checkVersion(data);
@@ -159,6 +161,12 @@ export function registerGameApi(
       }
       case "agent.stop":
         return agent && !agent.threadId ? {} : bb.sdk.threads.stop({ threadId: threadId() });
+      case "composer.commands":
+      case "composer.mentions": {
+        // A draft in this world names its project "minecraft".
+        const projectId = data.projectId === "minecraft" ? (await projects.metadata(live())).worldProjectId : data.projectId;
+        return composer[op === "composer.commands" ? "commands" : "mentions"](agent, { ...data, projectId: projectId ?? "" });
+      }
       case "agent.environment":
         return environmentFolder(bb, string(requireAgent().threadId, "threadId"));
       case "terminal.create":

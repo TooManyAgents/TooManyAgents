@@ -242,7 +242,7 @@ public final class TooManyAgents {
             } else if (method.equals("POST") && path.equals("/v1/ui")) {
                 String action = field(request, "action");
                 result = switch (action) {
-                    case "click", "hover", "text", "key", "close", "scroll" -> controls.input(request).get(10, TimeUnit.SECONDS);
+                    case "click", "drag", "hover", "text", "key", "close", "scroll" -> controls.input(request).get(10, TimeUnit.SECONDS);
                     default -> controls.inspect(request).get(10, TimeUnit.SECONDS);
                 };
             } else if (path.startsWith("/v1/agents/")) {

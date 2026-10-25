@@ -50,6 +50,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         section("Display");
         toggle("Agent faces", settings.agentFaces(), v -> { settings.setAgentFaces(v); rebuildForm(); }, true)
             .setTooltip(Tooltip.create(Component.literal("Show this world's agents along the left edge while you play. The border shows each agent's project and status.")));
+        toggle("Agents in inventory", settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true)
+            .setTooltip(Tooltip.create(Component.literal("Show the agents sidebar and the open chat beside your inventory.")));
         section("World agents");
         var distance = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(),
                 (settings.agentWorkingDistance() / 16.0 - 1) / 5) {

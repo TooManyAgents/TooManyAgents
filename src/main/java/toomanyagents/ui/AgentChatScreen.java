@@ -43,11 +43,16 @@ public final class AgentChatScreen extends Screen {
     private String draft = "", requestKey = "", feedback = "", transcriptKey = "";
     private boolean loadingModels, sending, stopping, bodyChecked;
     private long nextModelRequest;
+    // The provider whose models are loaded.
+    private String catalogProvider = "";
+    /** BB's own choice for Enter while a turn runs: steer it, or queue after it. */
+    private boolean steerOnEnter;
     private int left, contentWidth, transcriptTop, transcriptBottom, scroll, maxScroll;
     private int restoredScroll = -1;
     private boolean restoredAtBottom;
     private final List<Line> lines = new ArrayList<>();
     private ChatInput composer;
+    private ComposerMentions mentions;
     /** Who the agent is and how it works, around the message: the same keyboard composer as spawning. */
     private Composer controls;
     private Composer.Behaviors behaviors;
@@ -180,6 +185,10 @@ public final class AgentChatScreen extends Screen {
     private List<MessageBubble> messageBubbles = new ArrayList<>();
     private final List<Disclosure> disclosures = new ArrayList<>();
     private JsonObject transcript = new JsonObject();
+    private final ChatDetails details = new ChatDetails(() -> controls, () -> state, () -> transcript,
+        () -> draft() ? creationProjectName : AgentModels.text(state, "projectName"),
+        () -> draft() ? projectColor(AgentModels.text(creationSettings, "projectId")) : AgentModels.text(state, "projectColor"),
+        this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout);
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject(), olderCursor = new JsonObject();
     private boolean detailsLoading, hasRunningGroup;
     private long markedReply;
@@ -383,6 +392,7 @@ public final class AgentChatScreen extends Screen {
         var attachments = new JsonArray();
         images().forEach(attachments::add);
         result.add("images", attachments);
+        result.add("mentions", mentions().save());
         if (creationSettings != null) result.add("creation", settings());
         return result;
     }
@@ -401,6 +411,7 @@ public final class AgentChatScreen extends Screen {
         permissionOverride = saved.has("permissionOverride") ? AgentModels.text(saved, "permissionOverride") : null;
         pointing = saved.get("pointing") instanceof JsonObject context ? context.deepCopy() : null;
         if (composer != null) composer.setValue(draft);
+        if (saved.get("mentions") instanceof JsonArray placed) mentions().restore(draft, placed);
         transcriptKey = "";
     }
     public boolean draft() { return agentId.isBlank(); }
@@ -451,9 +462,34 @@ public final class AgentChatScreen extends Screen {
     /** True while Esc belongs to the composer: typing, a list, or the name being edited. */
     public boolean consumesEscape() { return controls != null && controls.busy(); }
     /** True while typed keys are text, so the host leaves digits and letters alone. */
-    public JsonObject composerDiagnostics() { return controls == null ? new JsonObject() : controls.diagnostics(); }
+    public JsonObject composerDiagnostics() {
+        if (controls == null) return new JsonObject();
+        var result = controls.diagnostics();
+        result.add("details", details.diagnostics());
+        result.add("mentions", mentions().diagnostics());
+        var execution = new JsonObject();
+        execution.addProperty("model", models.model);
+        execution.addProperty("effort", models.effort);
+        execution.addProperty("catalogLoaded", models.available());
+        execution.addProperty("catalogProvider", catalogProvider);
+        execution.addProperty("efforts", String.join(",", models.efforts()));
+        execution.addProperty("choices", models.choices().size());
+        execution.addProperty("loading", loadingModels);
+        execution.addProperty("feedback", feedback);
+        result.add("execution", execution);
+        return result;
+    }
 
     public boolean typing() { return controls != null && (controls.typing || controls.editingName); }
+
+    /** Commands, skills and @ mentions in this draft. */
+    private ComposerMentions mentions() {
+        if (mentions == null) mentions = new ComposerMentions(access, () -> agentId, () -> {
+            String chosen = draft() ? AgentModels.text(creationSettings, "providerId") : "";
+            return chosen.isBlank() ? AgentModels.text(state, "providerId") : chosen;
+        }, () -> draft() ? AgentModels.text(creationSettings, "projectId") : "");
+        return mentions;
+    }
 
     private void executeUi(Runnable action) {
         // Completions must survive embedded rendering.
@@ -478,19 +514,20 @@ public final class AgentChatScreen extends Screen {
     @Override protected void init() {
         // Cached chats must acknowledge visible replies again after being marked unread.
         markedReply = 0;
-        contentWidth = Math.max(180, Math.min(760, width - 24));
-        left = (width - contentWidth) / 2;
-        transcriptTop = 34;
+        access.backendConfig().thenAccept(config -> executeUi(() -> {
+            var general = AgentModels.object(config, "generalSettings");
+            steerOnEnter = general.has("steerActiveThreadOnEnter") && general.get("steerActiveThreadOnEnter").getAsBoolean();
+        }));
+        fit();
+        transcriptTop = 24;
         transcriptBottom = height - 61;
         var previousComposer = composer;
-        composer = new ChatInput(font, left, 0, contentWidth - 80).bare();
+        composer = new ChatInput(font, left, 0, contentWidth - 80).bare().mentions(mentions());
         composer.setValue(draft);
         composer.keepEditingState(previousComposer);
         composer.setValueListener(this::draftChanged);
-        // A chat opens ready to type; a resize keeps whatever it was doing.
-        boolean typing = controls == null || controls.typing;
         controls = controls();
-        if (typing) controls.startTyping();
+        if (Composer.lastTyping) controls.startTyping();
         disclosures.clear();
         transcriptKey = "";
         rebuildTranscript();
@@ -502,6 +539,24 @@ public final class AgentChatScreen extends Screen {
                 if (failure != null) feedback = AgentModels.error(failure);
             }));
         }
+    }
+
+    /** The chat centers in the width the details column leaves it. */
+    private void fit() {
+        int room = width - details.reserved(width);
+        contentWidth = Math.max(180, Math.min(600, room - 24));
+        left = Math.max(4, (room - contentWidth) / 2);
+    }
+
+    /** Shows the details column at x0..x1 in this chat's coordinates, outside it, or back at its right edge for null. */
+    void dockDetails(int[] span) {
+        if (span == null ? details.undock() : details.dock(span[0], span[1])) relayout();
+    }
+
+    private void relayout() {
+        fit();
+        transcriptKey = "";
+        rebuildTranscript();
     }
 
     // --- the composer's settings
@@ -553,9 +608,11 @@ public final class AgentChatScreen extends Screen {
             .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body()))).toList(), this::setBody);
         var result = new Composer(composer, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
+        result.revealDetails(details::reveal);
+        result.onSend(this::send);
+        result.stop(new Composer.Control("X", GLFW.GLFW_KEY_X, "Stop").label(() -> stopping ? "stopping..." : "Stop")
+            .shown(() -> showStop() || stopping).locked(() -> !canStop()).action(this::interrupt));
         result.extras(List.of(
-            new Composer.Control("X", GLFW.GLFW_KEY_X, "Stop").label(() -> stopping ? "stopping..." : "Stop")
-                .shown(() -> showStop() || stopping).locked(() -> !canStop()).action(this::interrupt),
             new Composer.Control("I", GLFW.GLFW_KEY_I, "Inventory").label(() -> inventoryOpen() ? "Inventory ✔" : "Inventory")
                 .shown(() -> docked() && hasMinecraftInventory()).action(() -> toggleInventory.run())));
         return result;
@@ -701,6 +758,7 @@ public final class AgentChatScreen extends Screen {
 
     private void draftChanged(String value) {
         draft=value;
+        mentions().edited(value);
         boolean atBottom = scroll >= maxScroll;
         rebuildQueue();
         maxScroll = Math.max(0, lines.size() * LINE_HEIGHT - (transcriptBottom - transcriptTop - 12));
@@ -732,6 +790,7 @@ public final class AgentChatScreen extends Screen {
             if (failure != null) feedback = "Model list unavailable: " + AgentModels.error(failure);
             else {
                 this.catalog = result;
+                catalogProvider = provider;
                 if (draft()) {
                     String preferred = AgentModels.text(AgentModels.object(result,"draftDefaults"),"providerId");
                     String selected = "";
@@ -847,6 +906,12 @@ public final class AgentChatScreen extends Screen {
             }
         }
         if (savingIdentity == 0 && controls != null && !controls.behaviorsOpen) behaviors = null;
+        // A chat can open before its snapshot names the provider, loading another provider's models; reload for its own.
+        String provider = AgentModels.text(state, "providerId");
+        if (!draft() && !provider.isBlank() && models.available() && !provider.equals(catalogProvider)) {
+            models.load(new JsonObject());
+            nextModelRequest = 0;
+        }
         // A restored chat can initialize before BB reconnects. Retry only the read-only catalog.
         if (!models.available() && backendAvailable() && System.currentTimeMillis() >= nextModelRequest)
             requestModels(() -> {});
@@ -926,7 +991,7 @@ public final class AgentChatScreen extends Screen {
         String model = models.model, effort = models.effort, tier = models.serviceTier;
         JsonObject captured = context() == null ? null : context().deepCopy();
         sending = true;
-        feedback = draft() ? "Creating agent…" : working() ? "Queuing…" : "Sending…";
+        feedback = draft() ? "Creating agent…" : working() ? steerOnEnter ? "Steering…" : "Queuing…" : "Sending…";
         controls.close();
         refreshButtons();
         if (draft()) {
@@ -955,12 +1020,14 @@ public final class AgentChatScreen extends Screen {
 
     private void deliver(String message, String model, String effort, String tier, JsonObject captured, List<String> attachments) {
         var request = new JsonObject();
-        request.addProperty("text", message);
+        var outgoing = mentions().outgoing(message);
+        request.addProperty("text", AgentModels.text(outgoing, "text"));
+        request.add("mentions", outgoing.get("mentions"));
         request.addProperty("model", model);
         request.addProperty("reasoningLevel", effort);
         request.addProperty("serviceTier", tier);
         request.addProperty("permissionMode", AgentModels.text(settings(), "permissionMode"));
-        request.addProperty("delivery", "queue");
+        request.addProperty("delivery", steerOnEnter ? "steer-if-active" : "queue");
         if (captured != null) request.add("pointing", captured);
         var images = new com.google.gson.JsonArray();
         attachments.forEach(images::add);
@@ -1033,6 +1100,7 @@ public final class AgentChatScreen extends Screen {
             transcriptLoading=false;
             if(version!=queryVersion)return;
             if(failure!=null){feedback="History unavailable: "+AgentModels.error(failure);nextTranscriptPoll=System.currentTimeMillis()+2000;return;}
+            if(feedback.startsWith("History unavailable"))feedback="";
             transcript=result;loadedSequence=number(result,"maxSeq");
             transcriptKey="";rebuildTranscript();
         }));
@@ -1065,7 +1133,6 @@ public final class AgentChatScreen extends Screen {
                 drawShimmer(graphics,text,getX(),getY(),isHoveredOrFocused());
             }
         });
-        if(font.width(label)>button.getWidth())button.setTooltip(Tooltip.create(Component.literal(label)));
         disclosures.add(new Disclosure(button,line));
         lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
     }
@@ -1293,7 +1360,9 @@ public final class AgentChatScreen extends Screen {
         int attachments=attachmentCount(row);
         int maxWidth=Math.max(40,(contentWidth-40)*3/4);
         int textWidth=Math.min(maxWidth,100);
-        for(var line:font.split(Component.literal(text),maxWidth))textWidth=Math.max(textWidth,font.width(line));
+        String shown=ComposerMentions.markdown(text,AgentModels.array(row,"mentions"));
+        // Measure mentions as they are shown.
+        for(var line:font.split(Component.literal(shown.replaceAll("\\[(.*?)\\]\\(<"+ComposerMentions.SCHEME+"[^>]*>\\)","$1")),maxWidth))textWidth=Math.max(textWidth,font.width(line));
         if (!context.isEmpty()) {
             textWidth = Math.min(maxWidth, Math.max(textWidth, font.width(contextLabel)));
             if (contextExpanded)
@@ -1304,7 +1373,7 @@ public final class AgentChatScreen extends Screen {
         if(!text.isBlank() || !context.isEmpty() || !error.isEmpty() || attachments>0) {
             int firstLine=lines.size();
             lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
-            markdown(text,0xEEEEEE,0,inset+8,textWidth);
+            markdown(shown,0xEEEEEE,0,inset+8,textWidth);
             if (!context.isEmpty()) {
                 disclosure(contextLabel, () -> {
                     if (!expandedContexts.add(id)) expandedContexts.remove(id);
@@ -1447,7 +1516,6 @@ public final class AgentChatScreen extends Screen {
                 graphics.drawString(font, rest, getX() + font.width(fitted.verb()), getY(), tint);
             }
         });
-        if (!fitted.equals(title)) button.setTooltip(Tooltip.create(Component.literal(title.plain())));
         disclosures.add(new Disclosure(button, line));
         lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
     }
@@ -1804,7 +1872,7 @@ public final class AgentChatScreen extends Screen {
 
     /** Where the composer's identity line, or the status above it, begins. */
     private int composerTop() {
-        return height - 2 - (composer.getHeight() + Composer.ROW + 22 + controls.settingsExtraHeight(contentWidth)) - (composerFeedback().isBlank() ? 0 : 12);
+        return height - 2 - (composer.getHeight() + Composer.ROW + 10 + controls.settingsExtraHeight(contentWidth)) - (composerFeedback().isBlank() ? 0 : 12);
     }
 
     private String composerFeedback() {
@@ -2010,7 +2078,7 @@ public final class AgentChatScreen extends Screen {
         if(messageBubbles==null || queueControls==null)rebuildTranscript();
         positionDisclosures();
         super.render(graphics, mouseX, mouseY, partialTick);
-        renderHeader(graphics, mouseX, mouseY);
+        renderHeader(graphics);
         graphics.enableScissor(left + 4, transcriptTop + 4, left + contentWidth - 8, transcriptBottom - 4);
         for(var bubble:messageBubbles) {
             int top=transcriptTop+6+bubble.firstLine()*LINE_HEIGHT-scroll+4;
@@ -2055,16 +2123,20 @@ public final class AgentChatScreen extends Screen {
             int track = transcriptBottom - transcriptTop - 8;
             int thumb = Math.max(12, track * track / (track + maxScroll));
             int y = transcriptTop + 4 + (track - thumb) * scroll / maxScroll;
-            graphics.fill(left + contentWidth - 4, transcriptTop + 4, left + contentWidth - 3, transcriptBottom - 4, 0x30FFFFFF);
-            graphics.fill(left + contentWidth - 5, y, left + contentWidth - 3, y + thumb, 0xA0FFFFFF);
+            // The thumb rests against the details column's edge, so the edge is the only line.
+            ChatDetails.guiBar(graphics, details.edge(width), y, y + thumb, -1, 0x80FFFFFF);
         }
         String name = agentName().isBlank() ? "your agent" : agentName();
-        String prompt = draft() ? "What should " + name + " do?" : working() ? "Queue a message for " + name : "Message " + name;
-        String send = sending ? "sending..." : draft() ? "create" : working() ? "queue" : "send";
+        String prompt = draft() ? "What should " + name + " do?" : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
+        String send = sending ? "sending..." : !hasDraft() ? "" : draft() ? "create" : working() ? steerOnEnter ? "steer" : "queue" : "send";
         String message = composerFeedback();
         boolean error = feedback.isBlank() ? !message.isBlank() : feedback.matches("(?s)(Could not|Send failed|Model list unavailable|Choose a project).*");
         controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
         renderContext(graphics, left + contentWidth - font.lineHeight - 2, height - 3 - Composer.ROW, mouseX, mouseY);
+        details.render(graphics, width, height, mouseX, mouseY);
+        controls.renderPopups(graphics, width, mouseX, mouseY);
+        if (controls.typing) mentions().update(draft, composer.cursor());
+        mentions().render(graphics, left, left + contentWidth, composer.getY() - 6, mouseX, mouseY);
         String hoverLink = linkAt(mouseX, mouseY);
         if (hoverLink != null && !selectingText && !controls.covers(mouseX, mouseY))
             renderTooltip(graphics, font.split(Component.literal(hoverLink), Math.max(80, contentWidth-24)), mouseX, mouseY);
@@ -2073,39 +2145,11 @@ public final class AgentChatScreen extends Screen {
         }
     }
 
-    /** What it's doing, how it's going, and where: task, status and close; then project and branch. */
-    private void renderHeader(GuiGraphics graphics, int mouseX, int mouseY) {
-        int right = left + contentWidth;
-        boolean overClose = Composer.within(mouseX, mouseY, right - 12, 3, right + 2, 17);
-        graphics.drawString(font, "×", right - 8, 7, overClose ? WHITE : MUTED, false);
-        String status = statusLabel();
-        int statusX = right - 18 - font.width(status);
-        graphics.drawString(font, status, statusX, 7, status.equals("asking you") ? LIT : MUTED, false);
+    /** The task it is on. Its status shows in the sidebar; where it works, in the details. */
+    private void renderHeader(GuiGraphics graphics) {
         String title = draft() ? "New agent" : AgentModels.text(state, "taskTitle");
         if (title.isBlank()) title = agentName();
-        graphics.drawString(font, AgentCard.ellipsis(title, statusX - 10 - left), left, 7, draft() ? MUTED : WHITE, true);
-        int y = 19, x = left;
-        String project = draft() ? creationProjectName : AgentModels.text(state, "projectName");
-        String color = draft() ? projectColor(AgentModels.text(creationSettings, "projectId")) : AgentModels.text(state, "projectColor");
-        graphics.fill(x, y + 1, x + 6, y + 7, 0xFF000000 | toomanyagents.ProjectColor.rgb(color));
-        x += 9;
-        String shown = AgentCard.ellipsis(project, Math.max(0, (right - 8 - x) / 2));
-        graphics.drawString(font, shown, x, y, MUTED, false);
-        x += font.width(shown) + 8;
-        var environment = AgentModels.object(state, "environment");
-        String branch = AgentModels.text(environment, "branchName");
-        boolean worktree = environment.has("isWorktree") && environment.get("isWorktree").getAsBoolean();
-        if (draft() && worktree()) { worktree = true; branch = "new worktree"; }
-        if (worktree) { AgentCard.worktree(graphics, x, y, 1, MUTED); x += 12; }
-        if (worktree || environment.has("isGitRepo") && environment.get("isGitRepo").getAsBoolean())
-            graphics.drawString(font, AgentCard.ellipsis(branch, right - 8 - x), x, y, 0xFF7A7A7A, false);
-    }
-
-    private String statusLabel() {
-        if (draft()) return "";
-        if (approval() || !question.isEmpty() || state.has("hasPendingInteraction") && state.get("hasPendingInteraction").getAsBoolean()) return "asking you";
-        if (working() || actionWorking()) return "working";
-        return lines.isEmpty() ? "" : "done";
+        graphics.drawString(font, AgentCard.ellipsis(title, contentWidth), left, 7, draft() ? MUTED : WHITE, true);
     }
 
     /** A pixel ring fills clockwise, leaving the font's descender space blank. */
@@ -2115,13 +2159,7 @@ public final class AgentChatScreen extends Screen {
         if (draft() || used <= 0) return;
         double fraction = size > 0 ? Math.clamp((double) used / size, 0, 1) : 0;
         int diameter = CONTEXT_RING.length;
-        for (int py = 0; py < diameter; py++) for (int px = 0; px < diameter; px++) {
-            if (CONTEXT_RING[py].charAt(px) != '#') continue;
-            double angle = Math.atan2(px - 3.5, 3.5 - py);
-            if (angle < 0) angle += Math.PI * 2;
-            graphics.fill(x + px, y + py, x + px + 1, y + py + 1,
-                angle < fraction * Math.PI * 2 ? WHITE : 0xFF5A5A5A);
-        }
+        contextRing(graphics, x, y, fraction, WHITE, 0xFF5A5A5A);
         if (controls.covers(mouseX, mouseY) || !Composer.within(mouseX, mouseY, x - 2, y - 2, x + diameter + 2, y + diameter + 2)) return;
         var tooltip = new ArrayList<FormattedCharSequence>();
         tooltip.add(Component.literal("Context window:").withStyle(net.minecraft.ChatFormatting.GRAY).getVisualOrderText());
@@ -2132,6 +2170,15 @@ public final class AgentChatScreen extends Screen {
             tooltip.add(Component.literal(estimate + tokens(used) + " / " + tokens(size) + " tokens used").getVisualOrderText());
         } else tooltip.add(Component.literal(estimate + tokens(used) + " tokens used").getVisualOrderText());
         renderTooltip(graphics, tooltip, mouseX, mouseY);
+    }
+
+    static void contextRing(GuiGraphics graphics, int x, int y, double fraction, int used, int rest) {
+        for (int py = 0; py < CONTEXT_RING.length; py++) for (int px = 0; px < CONTEXT_RING.length; px++) {
+            if (CONTEXT_RING[py].charAt(px) != '#') continue;
+            double angle = Math.atan2(px - 3.5, 3.5 - py);
+            if (angle < 0) angle += Math.PI * 2;
+            graphics.fill(x + px, y + py, x + px + 1, y + py + 1, angle < fraction * Math.PI * 2 ? used : rest);
+        }
     }
 
     private static long number(JsonObject value, String key) {
@@ -2145,9 +2192,10 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
-        if (button == 0 && Composer.within((int) mouseX, (int) mouseY, left + contentWidth - 12, 3, left + contentWidth + 2, 17)) { onClose(); return true; }
+        if (controls.typing && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
         if (controls.typing && composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); return composer.mouseClicked(mouseX, mouseY, button); }
         if (controls.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
+        if (details.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         if(button==0 && mouseX>=left+4 && mouseX<left+contentWidth-8 && mouseY>=transcriptTop+4 && mouseY<transcriptBottom-4 && !lines.isEmpty()) {
             pressedMedia=mediaAt(mouseX,mouseY);
             if(pressedMedia!=null){clearSelection();return true;}
@@ -2201,6 +2249,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
+        if (details.mouseDragged(mouseX)) return true;
         pressedMedia=null;
         if(button==0 && selectingText) {
             pressedLink=null;
@@ -2221,6 +2270,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(double mouseX,double mouseY,int button) {
+        if (details.mouseReleased()) return true;
         if(button==0 && pressedMedia!=null) {
             var entry=pressedMedia;pressedMedia=null;
             if(entry==mediaAt(mouseX,mouseY)) {
@@ -2240,6 +2290,8 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        if (controls.typing && mentions().mouseScrolled(mouseX, mouseY, vertical)) return true;
+        if (!controls.covers(mouseX, mouseY) && details.mouseScrolled(mouseX, mouseY, vertical)) return true;
         if (controls.covers(mouseX, mouseY) || mouseY >= composerTop()) {
             if (controls.mouseScrolled(mouseX, mouseY, vertical)) return true;
             if (composer.isMouseOver(mouseX, mouseY)) return composer.mouseScrolled(mouseX, mouseY, horizontal, vertical);
@@ -2283,6 +2335,7 @@ public final class AgentChatScreen extends Screen {
         }
         // An inline question's own text field keeps its keys.
         if (getFocused() instanceof EditBox field && field.isFocused() && !controls.busy() && key != GLFW.GLFW_KEY_ESCAPE) return field.keyPressed(key, scanCode, modifiers);
+        if (controls.typing && mentions().keyPressed(key, composer)) return true;
         if (controls.keyPressed(key, scanCode, modifiers, this::send)) return true;
         if (key == GLFW.GLFW_KEY_ESCAPE) { onClose(); return true; }
         return false;
@@ -2293,7 +2346,7 @@ public final class AgentChatScreen extends Screen {
         return controls.charTyped(character, modifiers);
     }
 
-    @Override public void mouseMoved(double mouseX, double mouseY) { controls.mouseMoved(); }
+    @Override public void mouseMoved(double mouseX, double mouseY) { controls.mouseMoved(); mentions().mouseMoved(); }
 
     public JsonObject pointingContext() { return context() == null ? null : context().deepCopy(); }
 

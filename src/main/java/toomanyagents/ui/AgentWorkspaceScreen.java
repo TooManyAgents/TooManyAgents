@@ -40,7 +40,9 @@ public final class AgentWorkspaceScreen extends Screen {
     public JsonObject pointingContext() { return pointing == null ? null : pointing.deepCopy(); }
     public void setFileDropHandler(Consumer<List<Path>> handler) { fileDropHandler = handler; }
 
+    /** The world blurs behind the workspace, by Minecraft's own menu blur setting, then darkens. */
     @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderBlurredBackground(partialTick);
         renderTransparentBackground(graphics);
     }
 

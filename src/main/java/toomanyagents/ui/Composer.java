@@ -16,9 +16,10 @@ import toomanyagents.BodySettings;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * The keyboard composer shared by spawning and chatting. Who the agent is sits on a line above the message: its face,
- * name and behaviors. How it works sits in a row of settings below. Each has a letter that opens its list, and 1-9
- * picks from the list. The chat key starts typing; Esc steps back out of a list, out of typing, then to the host.
+ * The keyboard composer shared by spawning and chatting. How the agent works sits in a row of settings below the
+ * message; who it is (face, name, behaviors, game mode) the host shows as rows beside the chat through details. Each
+ * has a letter that opens its list, and 1-9 picks from the list. The chat key starts typing; Esc steps back out of a
+ * list, out of typing, then to the host.
  */
 final class Composer {
     static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, LIT = 0xFFFFDE7A, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
@@ -109,17 +110,33 @@ final class Composer {
             else settings.setBehaviors(states);
         }
 
+        /** Each state and what the body does in it, as short labels: {"Idle", "Stand"}. A world agent has one. */
+        List<String[]> rows() {
+            if (station) return List.<String[]>of(new String[] {"", "Follows its station"});
+            if (world) return List.<String[]>of(new String[] {"", label(WORLD_ACTIONS, behavior)});
+            var rows = new ArrayList<String[]>();
+            for (var state : STATES) rows.add(new String[] {state[3], label(ACTIONS, state(state[0]))});
+            return rows;
+        }
+
+        private static String label(String[][] actions, String id) {
+            for (var action : actions) if (action[0].equals(id)) return action[1];
+            return id;
+        }
+
         /** "wanders, jumps when it wants you": only what differs from standing still. */
-        String summary() {
-            if (station) return "follows its station";
-            if (world) return switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; };
+        String summary() { return String.join(", ", parts()); }
+
+        List<String> parts() {
+            if (station) return List.of("follows its station");
+            if (world) return List.of(switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; });
             var parts = new ArrayList<String>();
             for (var state : STATES) {
                 String type = state(state[0]);
                 if (type.equals("stand")) continue;
                 parts.add(verb(type) + (state[0].equals("idle") ? "" : " " + state[2]));
             }
-            return parts.isEmpty() ? "stands still" : String.join(", ", parts);
+            return parts.isEmpty() ? List.of("stands still") : parts;
         }
 
         private static String verb(String type) {
@@ -127,7 +144,7 @@ final class Composer {
         }
     }
 
-    private static final String[][] STATES = {{"idle", "When idle", ""}, {"working", "While working", "while working"}, {"wants_you", "Wants you", "when it wants you"}};
+    private static final String[][] STATES = {{"idle", "When idle", "", "Idle"}, {"working", "While working", "while working", "Working"}, {"wants_you", "Wants you", "when it wants you", "Wants you"}};
     private static final String[][] ACTIONS = {{"stand", "Stand"}, {"wander", "Wander"}, {"follow", "Follow me"}, {"jump", "Jump"}, {"spin", "Spin"}, {"look", "Look at me"}};
     private static final String[][] WORLD_ACTIONS = {{"stand", "Stand"}, {"wander", "Wander"}, {"follow", "Follow me"}};
 
@@ -150,10 +167,12 @@ final class Composer {
     private boolean skipChar, mouseMoved, freshName;
     private String nameDraft = "", filter = "";
     private Control open;
-    private int highlight, scroll, column, row, identityY, barTop, behaviorX;
+    private int highlight, scroll, column, row, identityY, barTop, screenBottom, detailsX1, behaviorX;
+    /** Whether who the agent is shows on a line above the message, for hosts without details beside it. */
+    private boolean inline;
 
     /**
-     * left and right are the settings row; the identity line edits the body through body's list, the name through
+     * left and right are the settings row; the details rows edit the body through body's list, the name through
      * rename, and behaviors in place, reporting each change through behaviorsChanged.
      */
     Composer(ChatInput input, List<Control> left, List<Control> right, Control body, Supplier<String> nameValue, Consumer<String> rename,
@@ -175,14 +194,43 @@ final class Composer {
                 id -> { behaviors.get().mode = id; behaviorsChanged.run(); });
     }
 
-    /** Actions at the right end of the identity line, like stop or the inventory. */
+    private Runnable revealDetails = () -> {};
+
+    /** Called when a key reaches for a details row, so the host can show it. */
+    void revealDetails(Runnable reveal) { revealDetails = reveal; }
+
+    /** Actions after the left settings, like the inventory. */
     void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
 
-    void startTyping() { typing = true; open = null; behaviorsOpen = false; editingName = false; input.setFocused(true); }
-    void stopTyping() { typing = false; input.setFocused(false); }
+    private Control stop;
+    private static final String ENTER = "\u21B5";
+
+    /** Sits where Enter's hint does, shown while there is nothing to send. */
+    void stop(Control control) { stop = control; }
+
+    private Runnable send = () -> {};
+
+    /** What clicking Enter's hint does. */
+    void onSend(Runnable action) { send = action; }
+
+    private List<Control> leftRow() {
+        var all = new ArrayList<Control>(left);
+        all.addAll(extras);
+        return all;
+    }
+
+    /** Keeps the identity on a line above the message instead of in the host's details. */
+    Composer inline() { inline = true; return this; }
+
+    private boolean detail(Control control) { return control == body || control == name || control == behavior || control == mode; }
+
+    /** Typing or keys is one mode across every chat, so switching agents keeps it. */
+    static boolean lastTyping = true;
+
+    void startTyping() { typing = lastTyping = true; open = null; behaviorsOpen = false; editingName = false; input.setFocused(true); }
+    void stopTyping() { typing = lastTyping = false; input.setFocused(false); }
     boolean busy() { return typing || open != null || editingName || behaviorsOpen; }
     void close() { open = null; behaviorsOpen = false; if (editingName) commitName(false); }
-    int top() { return identityY; }
 
     private List<Control> controls() {
         var all = new ArrayList<Control>(left);
@@ -192,6 +240,7 @@ final class Composer {
         all.add(behavior);
         all.add(mode);
         all.addAll(extras);
+        if (stop != null) all.add(stop);
         return all;
     }
 
@@ -210,6 +259,7 @@ final class Composer {
     /** A letter opens its list, flips a switch, or acts. The same letter again closes the list. */
     void press(Control control) {
         if (!usable(control)) return;
+        if (detail(control)) revealDetails.run();
         if (editingName && control != name) commitName(true);
         if (control != behavior) behaviorsOpen = false;
         if (!control.list()) { open = null; control.action.run(); return; }
@@ -296,8 +346,10 @@ final class Composer {
         boolean wasTyping = typing, wasEditing = editingName;
         skipChar = false;
         boolean handled = command(key, scanCode, modifiers, submit);
+        // Like vanilla chat, the command key starts typing and keeps its "/".
+        boolean slash = !wasTyping && typing && Minecraft.getInstance().options.keyCommand.matches(key, scanCode);
         // A key that acted as a command never types its letter, except into a filter or a name being edited.
-        if (!wasTyping && !(open != null && open == before && searchable(open)) && !(wasEditing && editingName)) skipChar = true;
+        if (!wasTyping && !slash && !(open != null && open == before && searchable(open)) && !(wasEditing && editingName)) skipChar = true;
         return handled;
     }
 
@@ -352,7 +404,7 @@ final class Composer {
         }
         if (key == GLFW.GLFW_KEY_ESCAPE) return false;
         if (enter) { submit.run(); return true; }
-        if (Minecraft.getInstance().options.keyChat.matches(key, scanCode)) { startTyping(); return true; }
+        if (Minecraft.getInstance().options.keyChat.matches(key, scanCode) || Minecraft.getInstance().options.keyCommand.matches(key, scanCode)) { startTyping(); return true; }
         var control = control(key);
         control.ifPresent(this::press);
         return control.isPresent();
@@ -410,8 +462,9 @@ final class Composer {
     // --- drawing
 
     /**
-     * Draws the composer between x0 and x1, resting on bottom: identity line, message bar, settings row. The input
-     * keeps its own height; send names what Enter does, and status is a line above everything.
+     * Draws the composer between x0 and x1, resting on bottom: message bar, then settings row. The input keeps its
+     * own height; send names what Enter does, or is blank to show stop instead, and status is a line above everything. Open lists draw later, in
+     * renderPopups, so they cover the host's details too.
      */
     void render(GuiGraphics graphics, int x0, int x1, int bottom, String prompt, String send, boolean sendReady,
                 String status, boolean error, int mouseX, int mouseY, float partial) {
@@ -419,10 +472,15 @@ final class Composer {
         int chipsY = bottom - ROW - 2, extra = settingsExtraHeight(x1 - x0);
         int barY1 = chipsY - extra - 3, barY0 = barY1 - input.getHeight() - 3;
         barTop = barY0;
-        identityY = barY0 - 13;
+        identityY = barY0 - (inline ? 13 : 1);
+        screenBottom = bottom;
+        popupX0 = x0;
+        popupX1 = x1;
 
         panel(graphics, x0, barY0, x1, barY1, typing ? 0x90FFFFFF : EDGE);
-        int sendWidth = KeyBadge.width("Enter") + 3 + font.width(send), sendX = x1 - 6 - sendWidth, textX = x0 + 6;
+        boolean stopping = send.isEmpty() && stop != null && stop.shown.getAsBoolean();
+        int sendWidth = !send.isEmpty() ? KeyBadge.width(ENTER) + 3 + font.width(send) : stopping ? (typing || !usable(stop) ? 0 : KeyBadge.width(stop.letter) + 3) + font.width(stop.label.get()) : 0;
+        int sendX = x1 - 6 - sendWidth, textX = x0 + 6;
         input.setX(textX - 4);
         input.setY(barY0 + 2);
         input.setWidth(sendX - 8 - textX + 4);
@@ -433,22 +491,42 @@ final class Composer {
         }
         if (typing || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
         hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::startTyping, null));
-        KeyBadge.draw(graphics, "Enter", sendX, barY1 - 15);
-        graphics.drawString(font, send, sendX + KeyBadge.width("Enter") + 3, barY1 - 14, sendReady ? MUTED : DIM, false);
+        if (!send.isEmpty()) {
+            if (sendReady) {
+                if (within(mouseX, mouseY, sendX - 3, barY1 - 17, x1 - 3, barY1 - 5)) graphics.fill(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, 0x70000000);
+                hits.add(new Hit(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, this.send, null));
+            }
+            KeyBadge.draw(graphics, ENTER, sendX, barY1 - 15);
+            graphics.drawString(font, send, sendX + KeyBadge.width(ENTER) + 3, barY1 - 14, sendReady ? MUTED : DIM, false);
+        } else if (stopping) {
+            if (usable(stop)) {
+                if (within(mouseX, mouseY, sendX - 3, barY1 - 17, x1 - 3, barY1 - 5)) graphics.fill(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, 0x70000000);
+                hits.add(new Hit(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, () -> press(stop), stop));
+            }
+            int x = sendX;
+            if (!typing && usable(stop)) x += KeyBadge.draw(graphics, stop.letter, x, barY1 - 15) + 3;
+            graphics.drawString(font, stop.label.get(), x, barY1 - 14, usable(stop) ? MUTED : DIM, false);
+        }
 
-        identity(graphics, x0 + 3, identityY, x1 - 3, mouseX, mouseY);
+        if (inline) identityLine(graphics, x0 + 3, identityY, x1 - 3, mouseX, mouseY);
 
         // Settings, under the composer: where it works on the left, how it thinks on the right.
         int x = x0 + 2;
-        for (var control : left) if (control.shown.getAsBoolean()) x = chip(graphics, control, x, chipsY - extra, mouseX, mouseY) + 6;
+        for (var control : leftRow()) if (control.shown.getAsBoolean()) x = chip(graphics, control, x, chipsY - extra, mouseX, mouseY) + 6;
         var shown = right.stream().filter(control -> control.shown.getAsBoolean()).toList();
         int widths = shown.stream().mapToInt(this::chipWidth).sum() + 6 * Math.max(0, shown.size() - 1);
         x = Math.max(extra > 0 ? x0 + 2 : x + 12, x1 - 2 - font.lineHeight - 6 - widths);
         for (var control : shown) x = chip(graphics, control, x, chipsY, mouseX, mouseY) + 6;
 
         if (!status.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(status, x1 - x0 - 4), x0 + 2, identityY - 12, error ? ERROR : MUTED, true);
-        if (open != null) list(graphics, open, identityY - 2, x0, x1, mouseX, mouseY);
-        if (behaviorsOpen) behaviorPanel(graphics, behaviorX - 6, identityY - 2, x0, x1, mouseX, mouseY);
+    }
+
+    private int popupX0, popupX1;
+
+    /** The open list or behaviors panel, over everything else. widest is how far right a details list may reach. */
+    void renderPopups(GuiGraphics graphics, int widest, int mouseX, int mouseY) {
+        if (open != null) list(graphics, open, widest, mouseX, mouseY);
+        if (behaviorsOpen) behaviorPanel(graphics, widest, mouseX, mouseY);
         // Anything the host draws later can't fall through the open panel.
         if (open == null && !behaviorsOpen) return;
         graphics.flush();
@@ -462,8 +540,62 @@ final class Composer {
 
     private static final Runnable NOTHING = () -> {};
 
-    /** [B] face  [N] name  [V] behaviors  [G] game mode, then the host's actions at the right end. */
-    private void identity(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
+    /**
+     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and body, [V] behaviors, [G] game mode.
+     * Only rows wholly between clipTop and clipBottom take clicks. Returns where the rows end.
+     */
+    int details(GuiGraphics graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
+        detailsX1 = x1;
+        // Keys sit in a gutter; while typing there are none, so the rows start at the edge.
+        int at = typing ? x : x + KeyBadge.width("W") + 5;
+        // N: the name.
+        int next = detailRow(graphics, name, 10, x, y, x1, editingName, clipTop, clipBottom, mouseX, mouseY);
+        if (editingName) {
+            int boxW = Math.min(x1 - at + 2, Math.max(font.width(nameDraft), 30) + 6);
+            graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
+            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF3A5A9A);
+            graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
+            graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
+            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
+        } else graphics.drawString(font, AgentCard.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
+        y = next;
+        // B: a text-sized face and the body's name.
+        next = detailRow(graphics, body, 10, x, y, x1, open == body, clipTop, clipBottom, mouseX, mouseY);
+        PORTRAITS.render(graphics, body.markValue.get(), at, y, 10);
+        graphics.drawString(font, AgentCard.ellipsis(bodyLabel(body.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
+        y = next;
+        // V: each state beside what the body does in it.
+        var rows = behaviors.get().rows();
+        next = detailRow(graphics, behavior, rows.size() * 12 - 2, x, y, x1, behaviorsOpen, clipTop, clipBottom, mouseX, mouseY);
+        int labels = rows.stream().mapToInt(row -> row[0].isEmpty() ? 0 : font.width(row[0]) + 8).max().orElse(0);
+        for (int i = 0; i < rows.size(); i++) {
+            int rowY = y + 1 + i * 12;
+            graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
+            graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
+        }
+        y = next;
+        // G: a world agent's game mode.
+        if (!mode.shown.getAsBoolean()) return y;
+        next = detailRow(graphics, mode, 10, x, y, x1, open == mode, clipTop, clipBottom, mouseX, mouseY);
+        graphics.drawString(font, AgentCard.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
+        return next;
+    }
+
+    /** A details row's key, hover and click; height is its content's. Returns where the next row starts. */
+    private int detailRow(GuiGraphics graphics, Control control, int height, int x, int y, int x1, boolean active,
+                          int clipTop, int clipBottom, int mouseX, int mouseY) {
+        int y0 = y - 3, y1 = y + height + 2;
+        boolean editable = usable(control) && !(control == behavior && behaviors.get().station);
+        if (editable && y0 >= clipTop && y1 <= clipBottom) {
+            if (active || within(mouseX, mouseY, x - 4, y0, x1 + 4, y1)) graphics.fill(x - 4, y0, x1 + 4, y1, active ? 0x18FFFFFF : 0x0CFFFFFF);
+            hits.add(new Hit(x - 4, y0, x1 + 4, y1, () -> press(control), control));
+        }
+        if (!typing && editable) KeyBadge.draw(graphics, control.letter, x, y + (Math.min(height, 12) - KeyBadge.ROW) / 2);
+        return y1 + 4;
+    }
+
+    /** For hosts without details: [B] face  [N] name  [V] behaviors  [G] game mode on one line above the message. */
+    private void identityLine(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
         int key = typing ? 0 : 3;
         // B: the face.
         int w = (typing ? 0 : KeyBadge.width("B") + key) + 10;
@@ -493,8 +625,7 @@ final class Composer {
         x += w + 8;
         // V: behaviors, as a sentence.
         var b = behaviors.get();
-        int extrasWidth = extras.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 8).sum()
-            + (mode.shown.getAsBoolean() ? chipWidth(mode) + 10 : 0);
+        int extrasWidth = mode.shown.getAsBoolean() ? chipWidth(mode) + 10 : 0;
         String summary = font.plainSubstrByWidth(b.summary(), Math.max(0, x1 - extrasWidth - x - 16));
         boolean editable = !b.station;
         w = (typing || !editable ? 0 : KeyBadge.width("V") + key) + font.width(summary);
@@ -508,14 +639,6 @@ final class Composer {
         graphics.drawString(font, summary, at, y + 1, MUTED, true);
         // G: a world agent's game mode.
         if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10, y, mouseX, mouseY);
-        // The host's actions, right-aligned.
-        int ax = x1;
-        for (var control : extras) {
-            if (!control.shown.getAsBoolean()) continue;
-            ax -= chipWidth(control);
-            chip(graphics, control, ax, y, mouseX, mouseY);
-            ax -= 8;
-        }
     }
 
     int chipWidth(Control control) {
@@ -526,7 +649,7 @@ final class Composer {
 
     /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
     int settingsExtraHeight(int width) {
-        int leftWidth = left.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
+        int leftWidth = leftRow().stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
         int rightWidth = right.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
         return leftWidth + 12 + rightWidth > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
     }
@@ -554,13 +677,19 @@ final class Composer {
         return x1;
     }
 
+    /** A details control's list drops below its row; the settings' lists rise above the message. */
+    private java.util.Optional<Hit> dropsFrom(Control control) {
+        return detail(control) && !inline ? hits.stream().filter(hit -> hit.control() == control).findFirst() : java.util.Optional.empty();
+    }
+
     private int visibleRows(Control control) {
-        int bottom = Math.max(60, identityY - 2), top = 8;
+        var row = dropsFrom(control);
+        int bottom = row.isPresent() ? screenBottom : Math.max(60, identityY - 2), top = row.map(hit -> hit.y1() + 1).orElse(8);
         if (searchable(control)) bottom -= ROW;
         return Math.max(3, (bottom - top - 8) / ROW);
     }
 
-    private void list(GuiGraphics graphics, Control control, int bottom, int minX, int maxX, int mouseX, int mouseY) {
+    private void list(GuiGraphics graphics, Control control, int widest, int mouseX, int mouseY) {
         var all = control.options.get();
         if (all.isEmpty()) return;
         var options = visible();
@@ -569,16 +698,19 @@ final class Composer {
         int labelWidth = font.width("No matches");
         for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()));
         boolean icons = control.mark != Mark.NONE;
+        var drop = dropsFrom(control);
+        int minX = popupX0, maxX = drop.isPresent() ? Math.max(popupX1, Math.min(widest, detailsX1 + 3)) : popupX1;
         int width = Math.min(maxX - minX, 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8);
         int height = rows * ROW + 6 + (header ? ROW : 0);
-        int x0, y0;
         var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
-        x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
-        y0 = bottom - height;
+        int x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
+        int y0 = drop.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 200);
+        // Over the details' own text, a list needs a darker ground to read.
+        if (drop.isPresent()) graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         int y = y0 + 3;
         if (header) {
@@ -621,7 +753,7 @@ final class Composer {
         graphics.pose().popPose();
     }
 
-    private void behaviorPanel(GuiGraphics graphics, int left, int bottom, int minX, int maxX, int mouseX, int mouseY) {
+    private void behaviorPanel(GuiGraphics graphics, int widest, int mouseX, int mouseY) {
         var b = behaviors.get();
         int columns = columns(), rows = 0, labelWidth = 0;
         for (int c = 0; c < columns; c++) {
@@ -633,10 +765,16 @@ final class Composer {
         int colW = KeyBadge.width("9") + 4 + labelWidth + 26;
         int footer = Math.max(font.width("These are your defaults"), KeyBadge.width("D") + 4 + font.width("Make these my defaults")) + 12;
         int width = Math.max(footer, 8 + colW * columns + 6), height = 3 + ROW + rows * ROW + 4 + ROW + 3;
-        int x0 = Math.clamp(left, minX, maxX - width), y0 = bottom - height, x1 = x0 + width, y1 = y0 + height;
+        // It opens below its row, its right edge on the details' own.
+        var anchor = hits.stream().filter(hit -> hit.control() == behavior).findFirst();
+        int right = Math.min(widest, detailsX1 + 3);
+        int x0 = Math.max(popupX0, right - width), y0 = anchor.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
+        if (inline) { x0 = Math.clamp(behaviorX - 6, popupX0, popupX1 - width); y0 = identityY - 2 - height; }
+        int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 200);
+        if (!inline) graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         for (int c = 0; c < columns; c++) {
             int x = x0 + 6 + c * colW;
@@ -676,7 +814,7 @@ final class Composer {
     static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     static String chatKey() { return Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString(); }
     static String capitalize(String text) { return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1); }
-    static String bodyLabel(String id) { return capitalize((id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id).replace('_', ' ')); }
+    static String bodyLabel(String id) { return capitalize(id.substring(id.indexOf(':') + 1).replace('_', ' ')); }
 
     /** What the composer shows and where, for development checks: each control's label and bounds. */
     JsonObject diagnostics() {

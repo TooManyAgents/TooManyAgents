@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Native multiline editing with chat's insertion and read-only behavior. */
 final class ChatInput extends MultiLineEditBox {
-    private record Edit(String text, int cursor, int anchor) {}
+    private record Edit(String text, int cursor, int anchor, java.util.List<ComposerMentions.Mention> mentions) {}
     private final ArrayDeque<Edit> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     private Edit lastEdit;
     private String editKind = "";
@@ -24,14 +24,31 @@ final class ChatInput extends MultiLineEditBox {
     private int clicks, unitStart, unitEnd;
 
     private boolean bare;
+    private ComposerMentions mentions;
+    private final Font font;
 
     ChatInput(Font font, int x, int y, int width) {
         super(font, x, y, width, 20, Component.literal("Message your agent…"), Component.literal("Message to agent"));
+        this.font = font;
         setCharacterLimit(32768);
     }
 
     /** Text only, for a screen that draws its own field. */
     ChatInput bare() { bare = true; return this; }
+
+    /** Mentions are tinted where they sit in the text. */
+    ChatInput mentions(ComposerMentions mentions) { this.mentions = mentions; return this; }
+
+    int cursor() { return textField.cursor(); }
+
+    /** Replaces start to end with text, as one undoable edit, leaving the caret after it. */
+    void replace(int start, int end, String text) {
+        var before = snapshot();
+        select(start, end);
+        textField.insertText(text);
+        recordEdit(before, "insert");
+        editKind = "";
+    }
 
     @Override protected void renderBackground(GuiGraphics graphics) { if (!bare) super.renderBackground(graphics); }
 
@@ -56,7 +73,9 @@ final class ChatInput extends MultiLineEditBox {
         return (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SUPER)) != 0;
     }
 
-    private Edit snapshot() { return new Edit(getValue(), textField.cursor(), textField.selectCursor); }
+    private Edit snapshot() {
+        return new Edit(getValue(), textField.cursor(), textField.selectCursor, mentions == null ? java.util.List.of() : java.util.List.copyOf(mentions.placed()));
+    }
 
     private void select(int anchor, int cursor) {
         textField.setSelecting(false);
@@ -81,6 +100,8 @@ final class ChatInput extends MultiLineEditBox {
 
     private void restore(Edit edit) {
         super.setValue(edit.text());
+        // Undo brings back the mentions the edit had removed.
+        if (mentions != null) mentions.place(edit.text(), edit.mentions());
         select(edit.anchor(), edit.cursor());
         editKind = "";
     }
@@ -213,6 +234,54 @@ final class ChatInput extends MultiLineEditBox {
             return true;
         }
         return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (mentions == null || mentions.placed().isEmpty()) { super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
+        String text = getValue();
+        // Tints go under the text, and the mentions' own letters are drawn again over it in their color.
+        eachMention(text, (x0, x1, y, segment) -> graphics.fill(x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
+        super.renderContents(graphics, mouseX, mouseY, partialTick);
+        eachMention(text, (x0, x1, y, segment) -> graphics.drawString(font, segment, x0, y, ComposerMentions.INK));
+        // A command's arguments, until some are typed.
+        for (var mention : mentions.placed()) {
+            if (mention.hint().isEmpty() || !text.substring(Math.min(mention.end(), text.length())).isBlank()) continue;
+            int lineY = getY() + innerPadding(), x = -1;
+            for (var line : lines(text)) {
+                if (mention.end() >= line[0] && mention.end() <= line[1]) {
+                    x = getX() + innerPadding() + font.width(text.substring(line[0], mention.end())) + font.width(" ");
+                    break;
+                }
+                lineY += 9;
+            }
+            int room = getX() + getWidth() - innerPadding() - x;
+            if (x < 0 || room <= 0) continue;
+            String hint = font.width(mention.hint()) <= room ? mention.hint() : font.plainSubstrByWidth(mention.hint(), room - font.width("…")) + "…";
+            graphics.drawString(font, hint, x, lineY, Composer.DIM, false);
+        }
+    }
+
+    /** The text's wrapped lines, as the native field wraps them. */
+    private java.util.List<int[]> lines(String text) {
+        var lines = new java.util.ArrayList<int[]>();
+        font.getSplitter().splitLines(text, getWidth() - totalInnerPadding(), net.minecraft.network.chat.Style.EMPTY, false,
+            (style, start, end) -> lines.add(new int[] {start, end}));
+        return lines;
+    }
+
+    private interface Segment { void at(int x0, int x1, int y, String text); }
+
+    private void eachMention(String text, Segment segment) {
+        int y = getY() + innerPadding();
+        for (var line : lines(text)) {
+            for (var mention : mentions.placed()) {
+                int start = Math.max(mention.start(), line[0]), end = Math.min(mention.end(), line[1]);
+                if (start >= end || end > text.length() || !withinContentAreaTopBottom(y, y + 9)) continue;
+                int x0 = getX() + innerPadding() + font.width(text.substring(line[0], start));
+                segment.at(x0, x0 + font.width(text.substring(start, end)), y, text.substring(start, end));
+            }
+            y += 9;
+        }
     }
 
     @Override protected void renderDecorations(GuiGraphics graphics) {
