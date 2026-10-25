@@ -86,6 +86,14 @@ public final class AgentChatScreen extends Screen {
     }
 
     private CompletableFuture<JsonObject> loadChatAsset(String kind,String source) {
+        // Draft attachments are this screen's own temporary copies, not yet known to BB.
+        if(kind.equals("draft"))return images().contains(source) ? CompletableFuture.supplyAsync(()->{
+            try {
+                var result=new JsonObject();
+                result.addProperty("base64",java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(source))));
+                return result;
+            } catch(java.io.IOException failure) {throw new java.util.concurrent.CompletionException(failure);}
+        }) : CompletableFuture.failedFuture(new IllegalArgumentException("Not a draft attachment"));
         return developmentTranscript && developmentAssets!=null ? developmentAssets.apply(kind,source) : access.chatAsset(agentId,kind,source);
     }
 
@@ -1835,27 +1843,22 @@ public final class AgentChatScreen extends Screen {
         var queued=AgentModels.queuedMessages(state);
         queueRows=Math.min(queued.size(),Math.max(1,Math.min(4,(height-240)/22)));
         queueOffset=Math.clamp(queueOffset,0,Math.max(0,queued.size()-queueRows));
-        int attachmentCount = images().size() + (context() == null ? 0 : 1);
-        int attachmentHeight = attachmentCount == 0 ? 0 : 22;
+        int attachmentHeight = !images().isEmpty() ? THUMBNAIL + 4 : context() == null ? 0 : 22;
         // The message grows upward to a third of the chat, leaving the transcript at least a few lines.
         composer.setHeight(Math.clamp(composer.getInnerHeight() + 8, 17, Math.max(17, Math.min(height / 3, height - 200))));
         int chipsY = composerTop() - attachmentHeight;
         transcriptBottom = chipsY - (queueRows == 0 ? 0 : queueRows * 22 + 4) - 2;
         int chipX = left;
-        int chipWidth = attachmentCount == 0 ? 0 : Math.min(96, contentWidth / attachmentCount);
         if (context() != null) {
-            attachmentControl("Context", pointingLabel(), chipX, chipsY, chipWidth - 4, 0x5589BFA3, () -> {
+            int chipWidth = Math.min(96, contentWidth - images().size() * (THUMBNAIL + 4));
+            attachmentControl("Context", pointingLabel(), chipX, chipsY + attachmentHeight - 22, chipWidth - 4, 0x5589BFA3, () -> {
                 pointing = null; rebuildTranscript(); refreshButtons();
             });
             chipX += chipWidth;
         }
-        for(int i=0;i<images().size();i++) {
-            String path=images().get(i);
-            attachmentControl("Image " + (i+1), "", chipX, chipsY, chipWidth - 4, 0x556D98D4, () -> {
-                images().remove(path); CompletableFuture.runAsync(() -> ChatAttachments.removeCopies(List.of(path)));
-                transcriptKey=""; rebuildTranscript(); refreshButtons();
-            });
-            chipX += chipWidth;
+        for(String path:images()) {
+            imageAttachment(path, chipX, chipsY);
+            chipX += THUMBNAIL + 4;
         }
         for(int row=0;row<queueRows;row++) {
             String id=AgentModels.text(queued.get(queueOffset+row).getAsJsonObject(),"id");
@@ -1900,6 +1903,38 @@ public final class AgentChatScreen extends Screen {
             }
         });
         if (!tooltip.isBlank()) button.setTooltip(Tooltip.create(Component.literal(tooltip)));
+        queueControls.add(button);
+    }
+
+    private static final int THUMBNAIL = 40;
+
+    /** A square preview of a draft image. Its corner removes it. */
+    private void imageAttachment(String path, int x, int y) {
+        var button = addWidget(new Button(x, y, THUMBNAIL, THUMBNAIL, Component.literal("Remove image"), b -> {
+            images().remove(path); chatImages.retry("draft", path);
+            CompletableFuture.runAsync(() -> ChatAttachments.removeCopies(List.of(path)));
+            transcriptKey=""; rebuildTranscript(); refreshButtons();
+        }, n -> n.get()) {
+            private boolean overRemove(double mouseX, double mouseY) {
+                return mouseX >= getX()+getWidth()-14 && mouseX < getX()+getWidth() && mouseY >= getY() && mouseY < getY()+14;
+            }
+
+            @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+                return overRemove(mouseX, mouseY) && super.mouseClicked(mouseX, mouseY, button);
+            }
+
+            @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+                int x0 = getX(), y0 = getY(), x1 = x0 + getWidth(), y1 = y0 + getHeight();
+                graphics.fill(x0, y0, x1, y1, 0x556D98D4);
+                var image = chatImages.get("draft", path);
+                if (image.texture != null) ChatImages.thumbnail(graphics, image, x0 + 1, y0 + 1, getWidth() - 2);
+                else graphics.drawCenteredString(font, image.loading ? "…" : "!", (x0 + x1) / 2, y0 + 16, 0xFFBDB5A6);
+                if (!active || !(isHovered() || isFocused())) return;
+                boolean remove = overRemove(mouseX, mouseY) || isFocused();
+                graphics.fill(x1 - 13, y0 + 1, x1 - 1, y0 + 13, remove ? 0xE0000000 : 0xA0000000);
+                graphics.drawString(font, "×", x1 - 10, y0 + 3, remove ? 0xFFFFFFFF : 0xFFCCD7E0);
+            }
+        });
         queueControls.add(button);
     }
 

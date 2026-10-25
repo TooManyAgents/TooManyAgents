@@ -133,6 +133,14 @@ final class ChatImages implements AutoCloseable {
             image.width, image.height, image.width, image.height);
     }
 
+    /** Squishes nearly square images to fill a square; letterboxes the rest on black. */
+    static void thumbnail(GuiGraphics graphics, Image image, int x, int y, int size) {
+        double ratio = (double)Math.max(image.width, image.height) / Math.min(image.width, image.height);
+        graphics.fill(x, y, x + size, y + size, 0xFF000000);
+        if (ratio > 1.25) { draw(graphics, image, x, y, size, size); return; }
+        graphics.blit(image.texture, x, y, size, size, 0, 0, image.width, image.height, image.width, image.height);
+    }
+
     private static Pixels decode(JsonObject result) {
         try {
             String encoded = AgentModels.text(result, "base64");
