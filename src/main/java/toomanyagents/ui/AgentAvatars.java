@@ -21,7 +21,7 @@ import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * This world's agents as faces on the HUD, in the game's own GUI scale. The border is the project color:
+ * This world's agents as faces on the HUD, a step larger than the panels, up to the game's own GUI scale. The border is the project color:
  * circling while working, and the face hops when it wants you.
  * Hidden while a screen is open, where the sidebar takes over. The quick card shows it even when it's turned off.
  */
@@ -92,11 +92,11 @@ public final class AgentAvatars {
     /** The faces the unscrolled strip shows, top to bottom; numbers 1-9 belong to these even while scrolled. */
     List<String> numbered() { return numberedIds; }
 
-    /** The vertical middle of an agent's face last frame, or -1 if it wasn't drawn. */
+    /** The vertical middle of an agent's face last frame in GUI units, or -1 if it wasn't drawn. */
     int center(String id) { return centers.getOrDefault(id, -1); }
 
-    /** Where a bubble beside the faces starts, leaving room for the bubble's tail. */
-    static int right() { return EDGE + CELL + 8; }
+    /** Where a bubble beside the faces starts in GUI units, leaving room for the bubble's tail. */
+    static int right() { return Math.round((EDGE + CELL) * InventoryAgents.faceScale()) + 8; }
 
     static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof QuickReplyScreen; }
 
@@ -107,7 +107,8 @@ public final class AgentAvatars {
         boolean quick = focus != null || numbered;
         if (faces.isEmpty() || client.options.hideGui || client.player == null || !visibleOver(client.screen)
             || !quick && !TooManyAgentsClientSettings.get().agentFaces()) return;
-        int available = graphics.guiHeight() - TOP - BOTTOM;
+        float scale = InventoryAgents.faceScale();
+        int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
         var visible = choose(available);
         numberedIds = visible.stream().map(Face::id).toList();
         int above = 0, below = faces.size() - visible.size(), y = TOP;
@@ -125,6 +126,8 @@ public final class AgentAvatars {
             shown = new HashSet<>(visible.stream().map(Face::id).toList());
         }
         if (visible.isEmpty() && available < CELL) return;
+        graphics.pose().pushPose();
+        graphics.pose().scale(scale, scale, 1);
         if (above > 0) { more(graphics, y, above); y += ROW; }
         long now = System.currentTimeMillis();
         Face previous = null;
@@ -132,7 +135,7 @@ public final class AgentAvatars {
             y += headers(previous, face) * HEADER;
             previous = face;
             face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
-            centers.put(face.id, y + CELL / 2);
+            centers.put(face.id, Math.round((y + CELL / 2f) * scale));
             if (outline && face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
                 graphics.fill(EDGE - 2, y + CELL + 1, EDGE + CELL + 2, y + CELL + 2, 0xFFFFFFFF);
@@ -144,6 +147,7 @@ public final class AgentAvatars {
             y += ROW;
         }
         if (below > 0) more(graphics, y, below);
+        graphics.pose().popPose();
     }
 
     /** A "+N" cell standing in for folded faces. */

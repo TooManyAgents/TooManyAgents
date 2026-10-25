@@ -246,7 +246,8 @@ public final class InventoryAgentSidebar extends Screen {
 
     // --- text, at the chat's size
 
-    private static float type() { return InventoryAgents.textScale(); }
+    // Text at the panels' size, within a pane at the faces' scale.
+    private static float type() { return InventoryAgents.textScale() / InventoryAgents.faceScale(); }
 
     private void label(GuiGraphics g, String text, float x, float y, int color, float scale, boolean shadow) {
         g.pose().pushPose();

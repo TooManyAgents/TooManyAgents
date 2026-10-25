@@ -11,14 +11,17 @@ import net.neoforged.fml.loading.FMLPaths;
 
 /** Display preferences belong to this installation, separately from worlds and BB conversations. */
 public final class TooManyAgentsClientSettings {
+    public static final int MAX_PANEL_SCALE_STEP = 4;
     private static TooManyAgentsClientSettings instance;
     private final Path path = FMLPaths.CONFIGDIR.get().resolve("too-many-agents-client.json");
     private boolean notificationSound;
     private volatile boolean showAgentCommunication = true;
     private volatile int agentWorkingDistance = 48;
     private boolean sidebarCollapsed, detailsCollapsed;
-    // In GUI units for the sidebar and chat units for the details column, so both follow the GUI scale.
+    // In the sidebar's and the chat's own units, so both follow their scales.
     private int sidebarWidth = 170, detailsWidth = 168;
+    // How many steps below the game's GUI scale the panels draw; faces draw one step larger.
+    private int panelScaleStep = 1;
     private boolean agentFaces = true, inventoryAgents = true;
     private boolean sortByStatus;
     private String spawnProject = "";
@@ -43,6 +46,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("detailsCollapsed")) detailsCollapsed = json.get("detailsCollapsed").getAsBoolean();
             if (json.has("sidebarWidth")) sidebarWidth = json.get("sidebarWidth").getAsInt();
             if (json.has("detailsWidth")) detailsWidth = json.get("detailsWidth").getAsInt();
+            if (json.has("panelScaleStep")) panelScaleStep = Math.clamp(json.get("panelScaleStep").getAsInt(), 0, MAX_PANEL_SCALE_STEP);
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
             if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
@@ -70,6 +74,8 @@ public final class TooManyAgentsClientSettings {
     public void setSidebarWidth(int width) { sidebarWidth = width; save(); }
     public int detailsWidth() { return detailsWidth; }
     public void setDetailsWidth(int width) { detailsWidth = width; save(); }
+    public int panelScaleStep() { return panelScaleStep; }
+    public void setPanelScaleStep(int steps) { panelScaleStep = Math.clamp(steps, 0, MAX_PANEL_SCALE_STEP); save(); }
     public boolean agentFaces() { return agentFaces; }
     public void setAgentFaces(boolean shown) { agentFaces = shown; save(); }
     public boolean inventoryAgents() { return inventoryAgents; }
@@ -115,6 +121,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("detailsCollapsed", detailsCollapsed);
         result.addProperty("sidebarWidth", sidebarWidth);
         result.addProperty("detailsWidth", detailsWidth);
+        result.addProperty("panelScaleStep", panelScaleStep);
         result.addProperty("agentFaces", agentFaces);
         result.addProperty("inventoryAgents", inventoryAgents);
         result.addProperty("sortByStatus", sortByStatus);
@@ -137,6 +144,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("detailsCollapsed", detailsCollapsed);
             json.addProperty("sidebarWidth", sidebarWidth);
             json.addProperty("detailsWidth", detailsWidth);
+            json.addProperty("panelScaleStep", panelScaleStep);
             json.addProperty("agentFaces", agentFaces);
             json.addProperty("inventoryAgents", inventoryAgents);
             json.addProperty("sortByStatus", sortByStatus);

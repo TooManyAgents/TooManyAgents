@@ -218,24 +218,26 @@ final class ChatDetails {
     }
 
     /**
-     * The corner toggle mirrors the agents sidebar's at the game's own GUI scale, whatever the chat's scale: the same
-     * size, as far from the pane's top right corner as the sidebar's is from the screen's top left.
+     * The corner toggle mirrors the agents sidebar's at the faces' scale, whatever the chat's scale: the same size, as
+     * far from the pane's top right corner as the sidebar's is from the screen's top left.
      */
     private void toggleButton(GuiGraphics g, int x1, float e, int mouseX, int mouseY) {
         var m = g.pose().last().pose();
-        float s = m.m00(), tx = m.m30(), ty = m.m31();
+        float s = m.m00(), tx = m.m30(), ty = m.m31(), f = InventoryAgents.faceScale();
         int right = Math.round(tx + x1 * s), top = Math.round(ty);
-        float gx = tx + mouseX * s, gy = ty + mouseY * s;
-        boolean over = gx >= right - 18 && gx < right - 2 && gy >= top + 2 && gy < top + 17;
+        float fx = (tx + mouseX * s - right) / f, fy = (ty + mouseY * s - top) / f;
+        boolean over = fx >= -18 && fx < -2 && fy >= 2 && fy < 17;
         int ink = over ? WHITE : TEXT;
         g.pose().pushPose();
         g.pose().translate(-tx / s, -ty / s, 0);
         g.pose().scale(1 / s, 1 / s, 1);
-        g.renderOutline(right - 16, top + 6, 12, 9, ink);
+        g.pose().translate(right, top, 0);
+        g.pose().scale(f, f, 1);
+        g.renderOutline(-16, 6, 12, 9, ink);
         int bar = Math.round(3 + 2 * e);
-        g.fill(right - 4 - bar, top + 6, right - 4, top + 15, ink);
+        g.fill(-4 - bar, 6, -4, 15, ink);
         g.pose().popPose();
-        hits.add(new Hit((int) ((right - 18 - tx) / s), (int) ((top + 2 - ty) / s), x1, (int) Math.ceil((top + 17 - ty) / s), this::toggle));
+        hits.add(new Hit((int) ((right - 18 * f - tx) / s), (int) ((top + 2 * f - ty) / s), x1, (int) Math.ceil((top + 17 * f - ty) / s), this::toggle));
     }
 
     private interface Section { int draw(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now); }

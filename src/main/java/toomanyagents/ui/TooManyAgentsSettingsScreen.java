@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
@@ -52,6 +53,17 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             .setTooltip(Tooltip.create(Component.literal("Show this world's agents along the left edge while you play. The border shows each agent's project and status.")));
         toggle("Agents in inventory", settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true)
             .setTooltip(Tooltip.create(Component.literal("Show the agents sidebar and the open chat beside your inventory.")));
+        // Cycles like Minecraft's own GUI scale button through the sizes that differ at this GUI scale:
+        // click for the next, shift-click for the previous.
+        int gui = (int) minecraft.getWindow().getGuiScale(), smallest = gui - Math.min(gui, 2);
+        var panelSize = CycleButton.<Integer>builder(steps -> Component.literal(
+                (steps == 0 ? "Same as GUI" : steps + " smaller") + " (scale " + InventoryAgents.panelGuiScale(gui, steps) + ")"))
+            .withValues(java.util.stream.IntStream.rangeClosed(0, smallest).boxed().toList())
+            .withInitialValue(Math.min(settings.panelScaleStep(), smallest))
+            .displayOnlyValue()
+            .create(controlX, 0, controlWidth, 20, Component.literal("Panel size"), (button, steps) -> settings.setPanelScaleStep(steps));
+        place(panelSize, row("Panel size"))
+            .setTooltip(Tooltip.create(Component.literal("How many steps below Minecraft's GUI scale the chat and sidebar text draw. Agent faces draw one step larger. Nothing goes below scale 2.")));
         section("World agents");
         var distance = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(),
                 (settings.agentWorkingDistance() / 16.0 - 1) / 5) {

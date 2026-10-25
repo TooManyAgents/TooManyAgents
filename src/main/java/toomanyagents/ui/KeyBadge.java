@@ -13,29 +13,27 @@ final class KeyBadge {
 
     private KeyBadge() {}
 
-    static float scale() {
-        int gui = (int) Minecraft.getInstance().getWindow().getGuiScale();
-        return Math.max(Math.min(gui, 2), gui - 1) / (float) gui;
-    }
+    static float scale() { return scale((int) Minecraft.getInstance().getWindow().getGuiScale()); }
+
+    private static float scale(int gui) { return Math.max(Math.min(gui, 2), gui - 1) / (float) gui; }
 
     /** Width in GUI units, rounded up. */
     static int width(String label) { return (int) Math.ceil((Minecraft.getInstance().font.width(label) + 4) * scale()); }
 
     /** Draws a badge centred in the 10-unit row starting at y. Returns its width. */
     static int draw(GuiGraphics graphics, String label, int x, int y) {
-        paint(graphics, label, x, y + ROW * (1 - scale()) / 2);
+        paint(graphics, label, x, y + ROW * (1 - scale()) / 2, scale());
         return width(label);
     }
 
-    /** Draws a badge whose bottom-right corner sits exactly at right, bottom, as in a face's corner. */
+    /** Draws a badge in a face's corner, one step below the faces' scale, its bottom-right corner exactly at right, bottom. */
     static void drawCorner(GuiGraphics graphics, String label, int right, int bottom) {
-        float scale = scale();
-        paint(graphics, label, right - (Minecraft.getInstance().font.width(label) + 4) * scale, bottom - ROW * scale);
+        float scale = scale(Math.round((float) Minecraft.getInstance().getWindow().getGuiScale() * InventoryAgents.faceScale()));
+        paint(graphics, label, right - (Minecraft.getInstance().font.width(label) + 4) * scale, bottom - ROW * scale, scale);
     }
 
-    private static void paint(GuiGraphics graphics, String label, float x, float y) {
+    private static void paint(GuiGraphics graphics, String label, float x, float y, float scale) {
         var font = Minecraft.getInstance().font;
-        float scale = scale();
         int width = font.width(label) + 4;
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);

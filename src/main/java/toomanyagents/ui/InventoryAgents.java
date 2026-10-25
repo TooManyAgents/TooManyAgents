@@ -231,12 +231,13 @@ public final class InventoryAgents {
         int rightSpace = Math.max(0, screen.width - rightEdge - margin * 2);
         int availableHeight = Math.max(1, screen.height - margin * 2);
         float scale = panelScale();
-        // The sidebar sits in the corner at the game's own scale, its faces where the HUD strip draws them.
-        left = layout(left, sidebar, 0, 0, Math.max(InventoryAgentSidebar.RAIL, Math.min(sidebar.preferredWidth(), leftEdge - margin)), screen.height, 1);
+        // The sidebar sits in the corner at the faces' scale, its faces where the HUD strip draws them.
+        float faces = faceScale();
+        left = layout(left, sidebar, 0, 0, Math.round(Math.max(InventoryAgentSidebar.RAIL * faces, Math.min(sidebar.preferredWidth() * faces, leftEdge - margin))), screen.height, faces);
         int chatWidth = Math.min(rightSpace, Math.round(540 * scale));
         right = chat == null || form != null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
         // The chat's details fill the free space between the sidebar and the inventory, when it fits them.
-        int gap0 = left == null ? 0 : left.x + sidebar.visibleWidth(), gap1 = Math.min(leftEdge - margin, gap0 + Math.round(TooManyAgentsClientSettings.get().detailsWidth() * scale));
+        int gap0 = left == null ? 0 : left.x + Math.round(sidebar.visibleWidth() * faces), gap1 = Math.min(leftEdge - margin, gap0 + Math.round(TooManyAgentsClientSettings.get().detailsWidth() * scale));
         details = right != null && gap1 - gap0 >= ChatDetails.MIN * scale ? new int[] {gap0, gap1} : null;
         if (chat != null) chat.dockDetails(right == null || details == null ? null
             : new int[] {(int) Math.floor(right.localX(gap0)), (int) Math.ceil(right.localX(gap1))});
@@ -246,15 +247,21 @@ public final class InventoryAgents {
     }
 
     /**
-     * Panels draw one step below the game's GUI scale, since they hold more text than the HUD, but not below 2 screen
-     * pixels, where text gets hard to read. They don't shrink to fit a small window; they narrow instead.
+     * Panels draw the chosen number of steps below the game's GUI scale, since they hold more text than the HUD, but not
+     * below 2 screen pixels, where text gets hard to read. They don't shrink to fit a small window; they narrow instead.
      */
     private static float panelScale() {
         int gui = (int) Minecraft.getInstance().getWindow().getGuiScale();
-        return preferred(gui) / (float) gui;
+        return panelGuiScale(gui, TooManyAgentsClientSettings.get().panelScaleStep()) / (float) gui;
     }
 
-    private static int preferred(int gui) { return Math.max(Math.min(gui, 2), gui - 1); }
+    /** Faces, in the HUD strip and the sidebar, draw one step larger than the panels, up to the game's scale. */
+    static float faceScale() {
+        int gui = (int) Minecraft.getInstance().getWindow().getGuiScale();
+        return Math.min(gui, panelGuiScale(gui, TooManyAgentsClientSettings.get().panelScaleStep()) + 1) / (float) gui;
+    }
+
+    static int panelGuiScale(int gui, int steps) { return Math.max(Math.min(gui, 2), gui - steps); }
 
     /** Text at the panels' size, as a fraction of the game's scale, for what draws at the game's scale. */
     static float textScale() { return panelScale(); }
@@ -264,9 +271,10 @@ public final class InventoryAgents {
      * layout and slides with the sidebar's edge, narrowing only once the sidebar is fully open.
      */
     private void prepareStandalone(Screen screen) {
-        left = layout(left, sidebar, 0, 0, Math.min(sidebar.preferredWidth(), screen.width * 2 / 5), screen.height, 1);
-        int target = sidebar.opening() && sidebar.openness() >= 1 ? sidebar.width : InventoryAgentSidebar.RAIL;
-        int edge = left == null ? 0 : sidebar.visibleWidth();
+        float faces = faceScale();
+        left = layout(left, sidebar, 0, 0, Math.round(Math.min(sidebar.preferredWidth() * faces, screen.width * 2 / 5)), screen.height, faces);
+        int target = Math.round((sidebar.opening() && sidebar.openness() >= 1 ? sidebar.width : InventoryAgentSidebar.RAIL) * faces);
+        int edge = left == null ? 0 : Math.round(sidebar.visibleWidth() * faces);
         int height = Math.max(1, screen.height - 8);
         int width = Math.max(1, screen.width - target - 2);
         float scale = panelScale();
@@ -538,7 +546,7 @@ public final class InventoryAgents {
     }
 
     private Pane at(double x, double y) {
-        if (left != null && left.contains(x, y) && x < left.x + sidebar.reach()) return left;
+        if (left != null && left.contains(x, y) && x < left.x + sidebar.reach() * left.scale) return left;
         if (formPane != null && formPane.contains(x, y)) return formPane;
         if (right != null && details != null && x >= details[0] && x < details[1] && y >= right.y && y < right.y + right.height) return right;
         return right != null && right.contains(x, y) ? right : null;
