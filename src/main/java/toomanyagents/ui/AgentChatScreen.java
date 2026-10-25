@@ -228,6 +228,8 @@ public final class AgentChatScreen extends Screen {
     private double lastTextClickX,lastTextClickY;
     private int textClickCount,selectionMode;
     private TextPosition selectionUnitStart,selectionUnitEnd;
+    /** Where a finished selection offers Reply: the x the pointer let go at, or -1. */
+    private int replyX=-1;
 
     private TextPosition[] selectionUnit(TextPosition position,int mode) {
         int first=position.line(),last=position.line();
@@ -292,7 +294,7 @@ public final class AgentChatScreen extends Screen {
         return selectionAnchor.line()<selectionEnd.line() || selectionAnchor.line()==selectionEnd.line() && selectionAnchor.character()<=selectionEnd.character()?selectionAnchor:selectionEnd;
     }
     private TextPosition selectionFinish() {return selectionStart()==selectionAnchor?selectionEnd:selectionAnchor;}
-    private void clearSelection() {selectionAnchor=null;selectionEnd=null;selectingText=false;textClickCount=0;selectionUnitStart=null;selectionUnitEnd=null;}
+    private void clearSelection() {selectionAnchor=null;selectionEnd=null;selectingText=false;textClickCount=0;selectionUnitStart=null;selectionUnitEnd=null;replyX=-1;}
 
     private String selectedText() {
         if(!hasSelection())return "";
@@ -309,6 +311,33 @@ public final class AgentChatScreen extends Screen {
             }
         }
         return text.toString();
+    }
+
+    /** The Reply button's bounds, just above the selection and centered where it ended, or null. */
+    private int[] replyButton() {
+        if(replyX<0 || selectingText || !hasSelection())return null;
+        int w=font.width("Reply")+8,h=font.lineHeight+4;
+        int x=Math.clamp(replyX-w/2,left+4,left+contentWidth-8-w);
+        int y=Math.max(transcriptTop+4,transcriptTop+6+selectionStart().line()*LINE_HEIGHT-scroll-h-2);
+        return y+h>transcriptBottom-4?null:new int[]{x,y,x+w,y+h};
+    }
+
+    private void renderReply(GuiGraphics graphics,int mouseX,int mouseY) {
+        var b=replyButton();
+        if(b==null)return;
+        boolean hover=Composer.within(mouseX,mouseY,b[0],b[1],b[2],b[3]);
+        graphics.fill(b[0],b[1],b[2],b[3],0xFF111111);
+        graphics.renderOutline(b[0],b[1],b[2]-b[0],b[3]-b[1],hover?0x80FFFFFF:Composer.EDGE);
+        graphics.drawString(font,"Reply",b[0]+4,b[1]+3,hover?0xFFFFFFFF:0xFFE0E0E0,false);
+    }
+
+    /** Quotes the selection in the composer, leaving the caret on the line below. */
+    private void reply() {
+        String quote=selectedText().strip().lines().map(line->"> "+line).collect(java.util.stream.Collectors.joining("\n"));
+        clearSelection();
+        controls.startTyping();
+        String text=composer.getValue();
+        composer.replace(text.length(),text.length(),(text.isEmpty() || text.endsWith("\n")?"":"\n")+quote+"\n");
     }
 
     private void drawSelection(GuiGraphics graphics,int index,int y) {
@@ -2171,6 +2200,7 @@ public final class AgentChatScreen extends Screen {
                 if (y >= transcriptTop - 11 && y < transcriptBottom) {
                     var line = lines.get(i);
                     var panel = line.rich() == null ? null : line.rich().panel();
+                    if (line.rich() != null) line.rich().drawBars(graphics, left + 8 + line.inset(), y);
                     if (panel != null) graphics.enableScissor(left+8+line.inset(),transcriptTop+4,
                         left+8+line.inset()+panel.width,transcriptBottom-4);
                     drawSelection(graphics,i,y);
@@ -2203,6 +2233,7 @@ public final class AgentChatScreen extends Screen {
         boolean error = feedback.isBlank() ? !message.isBlank() : feedback.matches("(?s)(Could not|Send failed|Model list unavailable|Choose a project).*");
         controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
         renderContext(graphics, left + contentWidth - font.lineHeight - 2, height - 3 - Composer.ROW, mouseX, mouseY);
+        renderReply(graphics, mouseX, mouseY);
         visualCards().renderMenu(graphics, transcriptTop + 4, transcriptBottom - 4, mouseX, mouseY);
         details.render(graphics, width, height, mouseX, mouseY);
         controls.renderPopups(graphics, width, mouseX, mouseY);
@@ -2266,6 +2297,8 @@ public final class AgentChatScreen extends Screen {
         if (controls.typing && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
         if (controls.typing && composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); return composer.mouseClicked(mouseX, mouseY, button); }
         if (controls.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
+        var replying=replyButton();
+        if (button==0 && replying!=null && Composer.within((int)mouseX,(int)mouseY,replying[0],replying[1],replying[2],replying[3])) { reply(); return true; }
         if (details.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         if(button==0 && visualCards().mouseClicked(mouseX,mouseY)) { clearSelection(); return true; }
         if(button==0 && mouseX>=left+4 && mouseX<left+contentWidth-8 && mouseY>=transcriptTop+4 && mouseY<transcriptBottom-4 && !lines.isEmpty()) {
@@ -2353,6 +2386,7 @@ public final class AgentChatScreen extends Screen {
         }
         if(button==0 && selectingText) {
             selectingText=false;
+            if(hasSelection())replyX=(int)mouseX;
             String target=pressedLink;
             pressedLink=null;
             if(target!=null && !hasSelection() && target.equals(linkAt(mouseX,mouseY))) openLink(target);

@@ -21,13 +21,16 @@ import org.commonmark.parser.Parser;
 
 /** CommonMark supplies syntax; Minecraft supplies glyphs, measurements and interaction. */
 final class ChatMarkdown {
-    static final int LINE_HEIGHT = 12;
+    static final int LINE_HEIGHT = 12, QUOTE_BAR = 0xFF5C5C5C;
     static final Style CODE = Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
     private static final Parser PARSER = Parser.builder().extensions(List.of(
         TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
 
     record Run(int x, FormattedCharSequence text) {}
-    record Row(List<Run> runs, int inset, String copyText, Panel panel) {
+    /** Bars are the x of each enclosing quote's bar, relative to the row like its runs. */
+    record Row(List<Run> runs, int inset, String copyText, Panel panel, List<Integer> bars) {
+        Row(List<Run> runs, int inset, String copyText, Panel panel) { this(runs, inset, copyText, panel, List.of()); }
+
         FormattedCharSequence text() {
             var sequences = new ArrayList<FormattedCharSequence>();
             for (var run : runs) {
@@ -52,6 +55,11 @@ final class ChatMarkdown {
             for (var run : runs) if (x >= run.x() && x < run.x() + font.width(run.text()))
                 return font.getSplitter().componentStyleAtWidth(run.text(), x - run.x());
             return null;
+        }
+
+        /** Each bar spans the whole row, so a quote's rows draw one unbroken line. */
+        void drawBars(GuiGraphics graphics, int x, int y) {
+            for (int bar : bars) graphics.fill(x + bar, y - 2, x + bar + 2, y + LINE_HEIGHT - 2, QUOTE_BAR);
         }
 
         void draw(GuiGraphics graphics, Font font, int x, int y, int color) {
@@ -92,7 +100,7 @@ final class ChatMarkdown {
 
     static Layout layout(Font font, String source, int width, ChatImages images, int maxImageHeight) {
         var layout = new ChatMarkdown(font, width, images, maxImageHeight);
-        layout.blocks(PARSER.parse(source), 0, 0);
+        layout.blocks(PARSER.parse(endQuotes(source)), 0, 0);
         // Messages provide their own bottom padding; keep gaps only between blocks.
         if (!layout.rows.isEmpty() && layout.rows.getLast().panel() == null
             && plain(layout.rows.getLast().text()).isEmpty()
@@ -100,6 +108,29 @@ final class ChatMarkdown {
             layout.rows.removeLast();
         return new Layout(layout.rows, layout.panels, layout.media);
     }
+
+    /**
+     * Ends a quote at the first line without a marker, as BB does, rather than continuing it lazily as CommonMark
+     * would: "> quoted" then "reply" becomes a quote followed by a reply.
+     */
+    static String endQuotes(String source) {
+        var result = new StringBuilder();
+        String fence = null;
+        boolean quoted = false;
+        for (String line : source.split("\n", -1)) {
+            var opening = FENCE.matcher(line);
+            if (fence != null) { if (line.strip().startsWith(fence)) fence = null; }
+            else if (opening.lookingAt()) fence = opening.group(1);
+            boolean marked = fence == null && QUOTED.matcher(line).lookingAt();
+            if (quoted && !marked && !line.isBlank()) result.append('\n');
+            quoted = marked;
+            result.append(line).append('\n');
+        }
+        return result.substring(0, result.length() - 1);
+    }
+
+    private static final java.util.regex.Pattern FENCE = java.util.regex.Pattern.compile(" {0,3}(`{3,}|~{3,})");
+    private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile(" {0,3}>");
 
     private void blocks(Node parent, int inset, int depth) {
         // Keep adversarial nesting from exhausting the client stack.
@@ -162,19 +193,21 @@ final class ChatMarkdown {
                     var runs = new ArrayList<Run>();
                     runs.add(new Run(-16, Component.literal(marker).getVisualOrderText()));
                     runs.addAll(row.runs());
-                    rows.set(first, new Row(runs, row.inset(), marker + "\t" + row.copyText(), row.panel()));
+                    rows.set(first, new Row(runs, row.inset(), marker + "\t" + row.copyText(), row.panel(), row.bars()));
                 }
             }
             gap();
         } else if (node instanceof BlockQuote) {
             int first = rows.size();
             blocks(node, Math.min(inset + 12, width / 2), depth + 1);
-            for (int i = first; i < rows.size(); i++) {
+            // The gap after the quote's last block belongs to whatever follows.
+            int end = rows.size();
+            while (end > first && isGap(rows.get(end - 1))) end--;
+            for (int i = first; i < end; i++) {
                 var row = rows.get(i);
-                var runs = new ArrayList<Run>();
-                runs.add(new Run(inset - row.inset(), Component.literal("│").withStyle(ChatFont.PIXEL.withColor(0x6B8C9D)).getVisualOrderText()));
-                for (var run : row.runs()) runs.add(new Run(run.x() + 4, run.text()));
-                rows.set(i, new Row(runs, row.inset(), "│\t" + row.copyText(), row.panel()));
+                var bars = new ArrayList<Integer>(row.bars());
+                bars.add(inset + 2 - row.inset());
+                rows.set(i, new Row(row.runs(), row.inset(), row.copyText(), row.panel(), bars));
             }
         } else if (node instanceof TableBlock) table(node, inset);
         else if (node instanceof ThematicBreak) {
@@ -185,6 +218,8 @@ final class ChatMarkdown {
             paragraph(Component.literal(html.getLiteral()), inset);
         } else blocks(node, inset, depth + 1);
     }
+
+    private static boolean isGap(Row row) { return row.panel() == null && row.copyText().equals("\n") && plain(row.text()).isEmpty(); }
 
     private void gap() {
         if (!rows.isEmpty() && !plain(rows.getLast().text()).isEmpty())
