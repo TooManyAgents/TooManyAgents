@@ -11,6 +11,7 @@ function preview(input: Input) {
         part.type === "text" && part.visibility !== "agent-only" ? [part.text] : [],
       )
       .join(" ")
+      .replace(/^\[bb message from thread:[^\]]*\]/, "")
       .replace(/[\s\u0000-\u001f§]+/g, " ")
       .trim()
       .slice(0, 240) || "[attachment]"

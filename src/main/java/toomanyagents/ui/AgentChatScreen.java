@@ -1407,6 +1407,18 @@ public final class AgentChatScreen extends Screen {
         return (int)(number(attachments,"webImages") + number(attachments,"localImages") + number(attachments,"localFiles"));
     }
 
+    private static final java.util.regex.Pattern SENDER=java.util.regex.Pattern.compile("^\\[bb message from thread:([^;\\]\\s]+)(?:;[^\\]]*)?\\]\\s*");
+
+    // BB marks a message from another agent with its thread; show that agent as a mention, as BB does.
+    private String senderMention(String text) {
+        var match=SENDER.matcher(text);
+        if(!match.find()) return text;
+        String thread=match.group(1),name="Agent";
+        for(var agent:access.list())
+            if(agent.isJsonObject() && AgentModels.text(agent.getAsJsonObject(),"threadId").equals(thread)) name=AgentModels.text(agent.getAsJsonObject(),"name");
+        return "[@"+name.replaceAll("([\\\\\\[\\]`*_<>])","\\\\$1")+"](<"+ComposerMentions.SCHEME+"@thread:"+thread+">) "+text.substring(match.end());
+    }
+
     private void userMessage(JsonObject row) {
         String text=AgentModels.text(row,"text");
         String systemText=text.stripLeading();
@@ -1438,7 +1450,7 @@ public final class AgentChatScreen extends Screen {
         int attachments=attachmentCount(row);
         int maxWidth=Math.max(40,(contentWidth-40)*3/4);
         int textWidth=Math.min(maxWidth,100);
-        String shown=ComposerMentions.markdown(text,AgentModels.array(row,"mentions"));
+        String shown=senderMention(ComposerMentions.markdown(text,AgentModels.array(row,"mentions")));
         // Measure mentions as they are shown.
         for(var line:font.split(Component.literal(shown.replaceAll("\\[(.*?)\\]\\(<"+ComposerMentions.SCHEME+"[^>]*>\\)","$1")),maxWidth))textWidth=Math.max(textWidth,font.width(line));
         if (!context.isEmpty()) {
