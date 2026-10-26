@@ -15,12 +15,11 @@ import net.minecraft.client.gui.GuiGraphics;
 import toomanyagents.screens.ScreenChoices;
 
 /**
- * Visualization cards in the chat. Each names the screen it would show on, and its arrow lists the few best screens
- * with what they show now, so the player always chooses where it goes.
+ * Visualization cards in the chat. One button lists the few nearest screens with what they show now, so the player
+ * always chooses where it goes.
  */
 final class VisualCards {
-    private static final int LIMIT = 5, BUTTON = 16, ARROW = 14, MENU_ROW = 22, MENU_WIDTH = 236;
-    private static final int GOLD = 0xFFE2D4A7, TEXT = 0xFFE6E8EB, DIM = 0xFF9AA0A9, FAINT = 0xFF6B717B;
+    private static final int LIMIT = 5, BUTTON = 14, MENU_ROW = 22, MENU_WIDTH = 236;
 
     interface PagePath { CompletableFuture<JsonObject> resolve(String source); }
 
@@ -33,11 +32,11 @@ final class VisualCards {
     private boolean fetching, fetched;
     /** Where each visualization was last shown, by its source. */
     private final Map<String, ScreenChoices.Choice> shown = new HashMap<>();
-    private record Hit(ChatMarkdown.Panel panel, int x0, int y0, int x1, int y1, boolean arrow) {
+    private record Hit(ChatMarkdown.Panel panel, int x0, int y0, int x1, int y1) {
         boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     }
     private final List<Hit> hits = new ArrayList<>();
-    /** The arrow whose list is open, and where that list was last drawn. */
+    /** The button whose list is open, and where that list was last drawn. */
     private Hit menu;
     private int[] menuBounds;
 
@@ -61,46 +60,26 @@ final class VisualCards {
         }));
     }
 
-    /** The screen the button names: where it was last shown if that screen is still offered, else the best one. */
-    private ScreenChoices.Choice target(ChatMarkdown.Panel panel) {
+    private String label(ChatMarkdown.Panel panel) {
         var last = shown.get(panel.source);
-        if (last != null) for (var choice : choices) if (choice.id().equals(last.id())) return choice;
-        return choices.isEmpty() ? null : choices.getFirst();
-    }
-
-    String label(ChatMarkdown.Panel panel) {
-        var target = target(panel);
-        if (target == null) return fetched ? "No screens" : "Finding screens…";
-        var last = shown.get(panel.source);
-        return (last != null && last.id().equals(target.id()) ? "Showing on " : "Show on ") + target.name();
+        return last == null ? "Show on screen" : "Showing on " + last.name();
     }
 
     void renderCard(GuiGraphics graphics, ChatMarkdown.Panel panel, int x, int y, int bottom, int mouseX, int mouseY) {
         var font = this.font.get();
-        graphics.fill(x, y + 2, x + panel.width, bottom - 2, AgentCard.background());
-        graphics.fill(x, y + 2, x + 2, bottom - 2, GOLD);
+        Composer.panel(graphics, x, y + 2, x + panel.width, bottom - 2, Composer.EDGE);
         String label = label(panel);
-        boolean enabled = target(panel) != null;
-        int by = (y + bottom) / 2 - BUTTON / 2, right = x + panel.width - 6;
-        int arrowX = right - ARROW, mainX = arrowX - font.width(label) - 12;
-        var main = new Hit(panel, mainX, by, arrowX, by + BUTTON, false);
-        var arrow = new Hit(panel, arrowX, by, right, by + BUTTON, true);
-        button(graphics, main, enabled && main.contains(mouseX, mouseY) && menu == null);
-        button(graphics, arrow, arrow.contains(mouseX, mouseY) || menu != null && menu.panel == panel);
-        graphics.fill(arrowX, by + 3, arrowX + 1, by + BUTTON - 3, 0xFF3A3F47);
-        graphics.drawString(font, label, mainX + 6, by + 4, enabled ? TEXT : DIM, false);
-        chevron(graphics, arrowX + ARROW / 2, by + BUTTON / 2 - 1);
-        hits.add(main);
-        hits.add(arrow);
+        int by = (y + bottom) / 2 - BUTTON / 2 - 1, right = x + panel.width - 5;
+        var button = new Hit(panel, right - font.width(label) - 18, by, right, by + BUTTON);
+        if (button.contains(mouseX, mouseY) || menu != null && menu.panel == panel) graphics.fill(button.x0, button.y0, button.x1, button.y1, 0x70000000);
+        graphics.drawString(font, label, button.x0 + 5, by + 3, Composer.WHITE, false);
+        chevron(graphics, right - 7, by + BUTTON / 2 - 1);
+        hits.add(button);
     }
 
     /** A small downward chevron centred on x; the font's ▾ is too small to read. */
     private static void chevron(GuiGraphics graphics, int x, int y) {
-        for (int row = 0; row < 3; row++) graphics.fill(x - 3 + row, y + row, x + 4 - row, y + row + 1, TEXT);
-    }
-
-    private static void button(GuiGraphics graphics, Hit hit, boolean hovered) {
-        graphics.fill(hit.x0, hit.y0, hit.x1, hit.y1, hovered ? 0xFF2E333B : 0xFF22262C);
+        for (int row = 0; row < 3; row++) graphics.fill(x - 2 + row, y + row, x + 3 - row, y + row + 1, Composer.MUTED);
     }
 
     /** The open list, drawn over the transcript within top and bottom. */
@@ -108,31 +87,34 @@ final class VisualCards {
         var font = this.font.get();
         if (menu == null) return;
         var rows = choices;
-        int height = Math.max(1, rows.size()) * MENU_ROW + 4;
-        int x = Math.max(4, menu.x1 - MENU_WIDTH), y = menu.y1 + 2;
-        if (y + height > bottom) y = Math.max(top, menu.y0 - 2 - height);
+        int height = Composer.ROW + Math.max(1, rows.size()) * MENU_ROW + 6;
+        int x = Math.max(4, menu.x1 - MENU_WIDTH), y = menu.y1 + 1;
+        if (y + height > bottom) y = Math.max(top, menu.y0 - 1 - height);
+        int x1 = x + MENU_WIDTH;
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 400);
-        graphics.fill(x - 1, y - 1, x + MENU_WIDTH + 1, y + height + 1, 0xFF3A3F47);
-        graphics.fill(x, y, x + MENU_WIDTH, y + height, 0xFF15171B);
+        graphics.fill(x, y, x1, y + height, 0xFF101010);
+        Composer.panel(graphics, x, y, x1, y + height, Composer.EDGE);
+        graphics.drawString(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);
+        int listY = y + 3 + Composer.ROW;
         if (rows.isEmpty())
-            graphics.drawString(font, fetched ? "No screens in this world" : "Finding screens…", x + 8, y + 8, DIM, false);
+            graphics.drawString(font, fetched ? "No screens in this world" : "Finding screens…", x + 6, listY + 2, Composer.DIM, false);
         var last = shown.get(menu.panel.source);
         for (int i = 0; i < rows.size(); i++) {
             var choice = rows.get(i);
-            int ry = y + 2 + i * MENU_ROW;
-            if (mouseX >= x && mouseX < x + MENU_WIDTH && mouseY >= ry && mouseY < ry + MENU_ROW)
-                graphics.fill(x + 1, ry, x + MENU_WIDTH - 1, ry + MENU_ROW, 0xFF24272D);
-            String tag = choice.station() ? "station" : choice.opened() ? "opened by agent" : "";
+            int ry = listY + i * MENU_ROW;
+            if (Composer.within(mouseX, mouseY, x + 2, ry, x1 - 2, ry + MENU_ROW)) graphics.fill(x + 2, ry, x1 - 2, ry + MENU_ROW, Composer.HOVER);
+            boolean current = last != null && last.id().equals(choice.id());
             String distance = choice.distance() == null ? "elsewhere" : choice.distance() + " m";
-            int nameWidth = MENU_WIDTH - 16 - font.width(distance) - 8;
-            graphics.drawString(font, AgentCard.ellipsis(font, choice.name(), nameWidth), x + 8, ry + 2, TEXT, false);
-            graphics.drawString(font, distance, x + MENU_WIDTH - 8 - font.width(distance), ry + 2, FAINT, false);
-            String detail = (last != null && last.id().equals(choice.id()) ? "Showing this - " : "") + choice.showing() + (tag.isEmpty() ? "" : " - " + tag);
-            graphics.drawString(font, AgentCard.ellipsis(font, detail, MENU_WIDTH - 16), x + 8, ry + 12, choice.station() ? GOLD : DIM, false);
+            int end = x1 - 6, distanceX = end - (current ? font.width("✔") + 6 : 0) - font.width(distance);
+            graphics.drawString(font, AgentCard.ellipsis(font, choice.name(), distanceX - x - 14), x + 6, ry + 2, Composer.WHITE, false);
+            graphics.drawString(font, distance, distanceX, ry + 2, Composer.DIM, false);
+            if (current) graphics.drawString(font, "✔", end - font.width("✔"), ry + 2, Composer.WHITE, false);
+            String tag = choice.station() ? " - station" : choice.opened() ? " - opened by agent" : "";
+            graphics.drawString(font, AgentCard.ellipsis(font, choice.showing() + tag, MENU_WIDTH - 12), x + 6, ry + 12, Composer.MUTED, false);
         }
         graphics.pose().popPose();
-        menuBounds = new int[] {x, y, x + MENU_WIDTH, y + height};
+        menuBounds = new int[] {x, y, x1, y + height, listY};
     }
 
     /** Whether the open list is over this point, hiding what lies beneath it. */
@@ -147,20 +129,17 @@ final class VisualCards {
             menu = null;
             var bounds = menuBounds;
             if (bounds != null && mouseX >= bounds[0] && mouseX < bounds[2] && mouseY >= bounds[1] && mouseY < bounds[3]) {
-                int row = (int) ((mouseY - bounds[1] - 2) / MENU_ROW);
+                int row = (int) Math.floor((mouseY - bounds[4]) / MENU_ROW);
                 var rows = choices;
                 if (row >= 0 && row < rows.size()) show(open.panel, rows.get(row));
                 return true;
             }
-            for (var hit : hits) if (hit.contains(mouseX, mouseY) && hit.arrow && hit.panel == open.panel) return true;
+            if (open.contains(mouseX, mouseY)) return true;
         }
         for (var hit : hits) {
             if (!hit.contains(mouseX, mouseY)) continue;
-            if (hit.arrow) { menu = hit; refresh(); }
-            else {
-                var target = target(hit.panel);
-                if (target != null) show(hit.panel, target);
-            }
+            menu = hit;
+            refresh();
             return true;
         }
         return false;

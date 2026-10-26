@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-import net.minecraft.client.gui.components.EditBox;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -39,8 +38,8 @@ public final class AgentChatScreen extends Screen {
     private Runnable closePanel;
     private Runnable toggleInventory;
     private final AgentModels models = new AgentModels();
-    private JsonObject state = new JsonObject(), request = new JsonObject(), question = new JsonObject(), pointing;
-    private String draft = "", requestKey = "", feedback = "", transcriptKey = "";
+    private JsonObject state = new JsonObject(), pointing;
+    private String draft = "", feedback = "", transcriptKey = "";
     private boolean loadingModels, sending, stopping, bodyChecked;
     private long nextModelRequest;
     // The provider whose models are loaded.
@@ -128,7 +127,6 @@ public final class AgentChatScreen extends Screen {
             if (ChatTimeline.kind(row.getAsJsonObject()).equals("turn")) expandedGroup = AgentModels.text(row.getAsJsonObject(), "id");
         chatImages.close();
         loadedSequence++;
-        readRequest();
         transcriptKey = "";
         rebuildTranscript();
     }
@@ -142,14 +140,6 @@ public final class AgentChatScreen extends Screen {
         return left + 8 + line.inset() - (line.rich() != null && line.rich().panel() != null ? line.rich().panel().scroll : 0);
     }
     private record Disclosure(AbstractWidget button, int line) {}
-    private static final class QuestionAnswer {
-        final Set<String> selected = new java.util.LinkedHashSet<>();
-        EditBox field;
-        boolean other;
-    }
-    private final java.util.Map<String, java.util.Map<String, QuestionAnswer>> questionDrafts = new java.util.HashMap<>();
-    private java.util.Set<String> respondingRequests = new java.util.HashSet<>();
-    private java.util.Map<String, String> requestErrors = new java.util.HashMap<>();
     private record MessageBubble(int firstLine, int endLine, int inset, int width) {}
     private List<MessageBubble> messageBubbles = new ArrayList<>();
     private final List<Disclosure> disclosures = new ArrayList<>();
@@ -175,7 +165,8 @@ public final class AgentChatScreen extends Screen {
     private static final int TIMELINE = 0x9A9A9A, TIMELINE_PAST = 0x6C6C6C, TIMELINE_HOVER = 0xD2D2D2, DETAIL = 0x8E8E8E, INDENT = 10;
     private List<Button> attachmentControls = new ArrayList<>();
     private ChatQueue queue;
-    private int queueHeight;
+    private int queueHeight, requestsHeight;
+    private ChatRequests requests;
     private List<String> draftImages = new ArrayList<>();
     private boolean importingImages;
     private long loadedSequence = -1, nextTranscriptPoll;
@@ -327,7 +318,6 @@ public final class AgentChatScreen extends Screen {
         models.effort = AgentModels.text(draft() ? state : AgentModels.settings(state), "reasoningLevel");
         String serviceTier = AgentModels.text(draft() ? state : AgentModels.settings(state), "serviceTier");
         models.serviceTier = serviceTier.isBlank() ? "default" : serviceTier;
-        readRequest();
     }
 
     public AgentChatScreen(AgentUiAccess access, JsonObject creationSettings, Consumer<String> created) {
@@ -469,7 +459,7 @@ public final class AgentChatScreen extends Screen {
     public Screen returnScreen() { return docked() ? dockParent : this; }
 
     /** True while Esc belongs to the composer: typing, a list, or the name being edited. */
-    public boolean consumesEscape() { return controls != null && controls.busy() || queue().focused(); }
+    public boolean consumesEscape() { return controls != null && controls.busy() || queue().focused() || requests().focused(); }
     /** True while typed keys are text, so the host leaves digits and letters alone. */
     public JsonObject composerDiagnostics() {
         if (controls == null) return new JsonObject();
@@ -490,7 +480,7 @@ public final class AgentChatScreen extends Screen {
         return result;
     }
 
-    public boolean typing() { return controls != null && (controls.typing || controls.editingName) || queue().focused(); }
+    public boolean typing() { return controls != null && (controls.typing || controls.editingName) || queue().focused() || requests().focused(); }
 
     /** Commands, skills and @ mentions in this draft. */
     private ComposerMentions mentions() {
@@ -513,6 +503,16 @@ public final class AgentChatScreen extends Screen {
             () -> !sending && activeAgent() && interactive(), this::steerQueued, message -> feedback = message, this::refit);
         return queue;
     }
+
+    /** Approvals and questions docked above the composer. Number keys reach them while the composer isn't typing. */
+    private ChatRequests requests() {
+        if (requests == null) requests = new ChatRequests(this::respond, () -> activeAgent() && interactive(),
+            () -> !controls.typing && !controls.menuOpen() && !queue().focused(), this::refit);
+        return requests;
+    }
+
+    /** True while the open request takes the number keys, so the host leaves them to the chat. */
+    public boolean claimsNumbers() { return controls != null && requests().claimsNumbers(); }
 
     /** A preview's queued messages, edited in its own state. */
     private final class PreviewQueue implements ChatQueue.Store {
@@ -989,7 +989,6 @@ public final class AgentChatScreen extends Screen {
         // A restored chat can initialize before BB reconnects. Retry only the read-only catalog.
         if (!models.available() && backendAvailable() && System.currentTimeMillis() >= nextModelRequest)
             requestModels(() -> {});
-        readRequest();
         requestTranscript();
         rebuildTranscript();
         if (restoredScroll >= 0 && (draft() || loadedSequence >= 0)) {
@@ -999,24 +998,6 @@ public final class AgentChatScreen extends Screen {
         }
         refreshButtons();
     }
-
-    private void readRequest() {
-        request = new JsonObject();
-        question = new JsonObject();
-        var pendingIds = new java.util.HashSet<String>();
-        for (var item : AgentModels.interactions(state)) {
-            var pending = item.getAsJsonObject();
-            if (!Set.of("pending", "resolving").contains(AgentModels.text(pending,"status"))) continue;
-            pendingIds.add(AgentModels.text(pending, "id"));
-            if (AgentModels.text(AgentModels.object(pending, "payload"), "kind").equals("approval")) {
-                if (request.isEmpty()) request = pending;
-            } else if (question.isEmpty()) question = pending;
-        }
-        requestKey = AgentModels.interactions(state).toString();
-        questionDrafts.keySet().retainAll(pendingIds);
-    }
-
-    private boolean approval() { return !request.isEmpty(); }
 
     /** Set when this screen archives its agent; ClientControls clears the selection and reopens the list. */
     public static volatile String archived;
@@ -1645,7 +1626,7 @@ public final class AgentChatScreen extends Screen {
 
     private void rebuildTranscript() {
         if(font==null)return;
-        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+queryVersion+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+context()+":"+composerFeedback()+":"+requestKey+":"+respondingRequests+":"+requestErrors;
+        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+queryVersion+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+context()+":"+composerFeedback()+":"+AgentModels.interactions(state);
         if(key.equals(transcriptKey))return;
         if(selectingText)return;
         var previousLines=new ArrayList<>(lines);
@@ -1691,7 +1672,6 @@ public final class AgentChatScreen extends Screen {
             gap();
             timelineLine(new ChatTimeline.Title("Working…","",List.of()),0,TIMELINE,true);
         }
-        inlineRequests();
         for (int i = 0; i < Math.min(previousPanels.size(), richPanels.size()); i++) {
             var old = previousPanels.get(i).panel(); var current = richPanels.get(i).panel();
             if (old.source.equals(current.source)) current.scroll = Math.min(old.scroll, current.maxScroll());
@@ -1727,216 +1707,21 @@ public final class AgentChatScreen extends Screen {
         }));
     }
 
-    private void inlineRequests() {
-        for (var item : AgentModels.interactions(state)) {
-            var pending = item.getAsJsonObject();
-            String status=AgentModels.text(pending,"status");
-            if(!status.equals("pending") && !status.equals("resolving"))continue;
-            String id = AgentModels.text(pending, "id");
-            var payload=AgentModels.object(pending,"payload");
-            boolean approval=AgentModels.text(payload,"kind").equals("approval");
-            boolean busy=respondingRequests.contains(id)||status.equals("resolving");
-            lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
-            paragraph(approval?"Approval requested":"Question",0xE3CAA0,0,0);
-            if(approval) {
-                paragraph(AgentInteractions.approvalDetails(pending),0xEEEEEE,0,0);
-                for(var value:AgentModels.array(payload,"availableDecisions")) {
-                    String decision=value.getAsString();
-                    var button=Button.builder(Component.literal(AgentInteractions.decisionLabel(decision)),unused->respondInline(pending,AgentInteractions.approvalResolution(pending,decision)))
-                        .bounds(left+8,0,contentWidth-24,20).build();
-                    button.active=!busy&&activeAgent()&&interactive();inlineWidget(button,24);
-                }
-            } else if(!AgentInteractions.questions(pending).isEmpty()) {
-                inlineQuestions(pending, busy);
-            } else {
-                paragraph(AgentModels.text(payload,"title"),0xEEEEEE,0,0);
-                paragraph("Open this interaction in BB.",0xBBBBBB,0,0);
-            }
-            if(busy)paragraph("Sending…",0xBBBBBB,0,0);
-            String error=requestErrors.getOrDefault(id,"");
-            if(!error.isBlank())paragraph(error,0xFFAAAA,0,0);
-        }
-    }
-
-    private void inlineQuestions(JsonObject pending, boolean busy) {
-        String id = AgentModels.text(pending, "id");
-        var questions = AgentInteractions.questions(pending);
-        var answers = questionDrafts.computeIfAbsent(id, unused -> new java.util.HashMap<>());
-        boolean editable = !busy && activeAgent() && interactive();
-        var submit = Button.builder(Component.literal(questions.size() == 1 ? "Submit answer" : "Submit answers"),
-            unused -> respondInline(pending, questionResolution(pending)))
-            .bounds(left + contentWidth - 120, 0, 104, 20).build();
-        for (var value : questions) {
-            var question = value.getAsJsonObject();
-            String questionId = AgentModels.text(question, "id");
-            var answer = answers.computeIfAbsent(questionId, unused -> new QuestionAnswer());
-            var options = AgentModels.array(question, "options");
-            boolean multi = question.has("multiSelect") && question.get("multiSelect").getAsBoolean();
-            boolean allowsText = question.has("allowFreeText") && question.get("allowFreeText").getAsBoolean();
-            paragraph(AgentModels.text(question, "prompt"), 0xEEEEEE, 0, 0);
-            if (multi) paragraph("Select all that apply", 0xAAAAAA, 0, 0);
-            var available = new java.util.HashSet<String>();
-            for (var item : options) available.add(AgentModels.text(item.getAsJsonObject(), "value"));
-            answer.selected.retainAll(available);
-            for (var item : options) {
-                var option = item.getAsJsonObject();
-                String optionValue = AgentModels.text(option, "value");
-                String label = AgentModels.text(option, "label");
-                String description = AgentModels.text(option, "description");
-                questionChoice(label, description.equals(label) ? "" : description,
-                    () -> answer.selected.contains(optionValue), editable, multi, () -> {
-                        if (answer.selected.contains(optionValue)) answer.selected.remove(optionValue);
-                        else {
-                            if (!multi) { answer.selected.clear(); answer.other = false; }
-                            answer.selected.add(optionValue);
-                        }
-                        submit.active = editable && !questionResolution(pending).isEmpty();
-                        refreshQuestionLayout();
-                    });
-            }
-            if (allowsText) {
-                if (!options.isEmpty()) questionChoice("Other…", "", () -> answer.other, editable, multi, () -> {
-                    answer.other = !answer.other;
-                    if (answer.other && !multi) answer.selected.clear();
-                    refreshQuestionLayout();
-                    if (answer.other && answer.field != null) {
-                        int bottom = answer.field.getY() + answer.field.getHeight();
-                        if (bottom > transcriptBottom - 4) scroll = Math.min(maxScroll, scroll + bottom - transcriptBottom + 4);
-                        positionDisclosures();
-                        setFocused(answer.field);
-                    }
-                });
-                if (answer.other || options.isEmpty()) {
-                    // Reuse the field so polling and resizing preserve the cursor and draft.
-                    if (answer.field == null) {
-                        answer.field = new EditBox(font, left + 8, 0, contentWidth - 24, 20, Component.literal("Your answer")) {
-                            @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-                                if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                                    if (active) respondInline(pending, questionResolution(pending));
-                                    return true;
-                                }
-                                return super.keyPressed(key, scanCode, modifiers);
-                            }
-                        };
-                        answer.field.setMaxLength(16384);
-                        answer.field.setHint(Component.literal("Write an answer…"));
-                    }
-                    answer.field.setX(left + 8);
-                    answer.field.setWidth(contentWidth - 24);
-                    answer.field.active = editable;
-                    answer.field.setEditable(editable);
-                    answer.field.setResponder(text -> submit.active = editable && !questionResolution(pending).isEmpty());
-                    inlineWidget(answer.field, 24);
-                }
-            }
-            lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
-        }
-        submit.active = editable && !questionResolution(pending).isEmpty();
-        inlineWidget(submit, 24);
-    }
-
-    private void refreshQuestionLayout() {
-        preserveScroll = true;
-        transcriptKey = "";
-        rebuildTranscript();
-    }
-
-    private JsonObject questionResolution(JsonObject pending) {
-        var questions = AgentInteractions.questions(pending);
-        var drafts = questionDrafts.getOrDefault(AgentModels.text(pending, "id"), java.util.Map.of());
-        var answers = new JsonObject();
-        for (var value : questions) {
-            var question = value.getAsJsonObject();
-            String id = AgentModels.text(question, "id");
-            var draft = drafts.get(id);
-            if (draft == null) return new JsonObject();
-            boolean allowsText = question.has("allowFreeText") && question.get("allowFreeText").getAsBoolean();
-            String text = allowsText && (draft.other || AgentModels.array(question, "options").isEmpty()) && draft.field != null
-                ? draft.field.getValue().strip() : "";
-            if (draft.selected.isEmpty() && text.isBlank()) return new JsonObject();
-            if (draft.other && text.isBlank()) return new JsonObject();
-            var answer = new JsonObject();
-            var selected = new com.google.gson.JsonArray();
-            for (String option : draft.selected) selected.add(option);
-            answer.add("selected", selected);
-            if (!text.isBlank()) answer.addProperty("freeText", text);
-            answers.add(id, answer);
-        }
-        if (answers.isEmpty()) return new JsonObject();
-        return AgentInteractions.questionAnswer(pending, answers);
-    }
-
-    private void questionChoice(String label, String description, java.util.function.BooleanSupplier selected,
-                                boolean editable, boolean multi, Runnable choose) {
-        var title = font.split(Component.literal(label), contentWidth - 52);
-        var detail = description.isBlank() ? List.<FormattedCharSequence>of()
-            : font.split(Component.literal(description), contentWidth - 52);
-        int height = (title.size() + detail.size() + 1) * LINE_HEIGHT;
-        var button = new QuestionChoice(left + 8, contentWidth - 24, height - 2,
-            Component.literal(label + (description.isBlank() ? "" : ": " + description)), choose) {
-            @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-                boolean checked = selected.getAsBoolean();
-                if (checked || isHoveredOrFocused()) graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
-                    checked ? 0xB0403D34 : 0x80333333);
-                int color = active ? 0xEEEEEE : 0x888888;
-                graphics.renderOutline(getX() + 5, getY() + 7, 8, 8, checked ? 0xFFE3CAA0 : 0xFF888888);
-                if (checked) {
-                    if (multi) graphics.drawString(font, "✓", getX() + 5, getY() + 6, 0xE3CAA0, ChatFont.shadow(font));
-                    else graphics.fill(getX() + 7, getY() + 9, getX() + 11, getY() + 13, 0xFFE3CAA0);
-                }
-                int y = getY() + 6;
-                for (var line : title) { graphics.drawString(font, line, getX() + 22, y, color, ChatFont.shadow(font)); y += LINE_HEIGHT; }
-                for (var line : detail) { graphics.drawString(font, line, getX() + 22, y, active ? 0xAAAAAA : 0x777777, ChatFont.shadow(font)); y += LINE_HEIGHT; }
-            }
-        };
-        button.active = editable;
-        inlineWidget(button, height);
-    }
-
-    /** Choice rows may wrap beyond the viewport; drawing and clicks share the transcript clip. */
-    private class QuestionChoice extends Button {
-        QuestionChoice(int x, int width, int height, Component label, Runnable choose) {
-            super(x, 0, width, height, label, unused -> choose.run(), narration -> narration.get());
-        }
-        @Override public boolean isMouseOver(double x, double y) {
-            return y >= transcriptTop + 4 && y < transcriptBottom - 4 && super.isMouseOver(x, y);
-        }
-        @Override public boolean mouseClicked(double x, double y, int button) {
-            return isMouseOver(x, y) && super.mouseClicked(x, y, button);
-        }
-    }
-
     private void inlineWidget(AbstractWidget widget, int height) {
         disclosures.add(new Disclosure(addWidget(widget), lines.size()));
         for (int i = 0; i < height / LINE_HEIGHT; i++)
             lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
     }
 
-    private void respondInline(JsonObject pending, JsonObject resolution) {
-        String id = AgentModels.text(pending, "id");
-        if (resolution.isEmpty() || !activeAgent() || !interactive() || !respondingRequests.add(id)) return;
-        requestErrors.remove(id);
-        // Disable every choice immediately, before the next render can rebuild the card.
-        rebuildTranscript();
-        CompletableFuture<Void> operation;
-        try {
-            if (preview != null) operation = CompletableFuture.completedFuture(null);
-            else operation = AgentInteractions.respond(access, agentId, pending, resolution);
+    /** Sends an answer; a preview settles it in its own state. */
+    private CompletableFuture<Void> respond(JsonObject pending, JsonObject resolution) {
+        if (preview != null) {
+            pending.addProperty("status", "resolved");
+            refit();
+            return CompletableFuture.completedFuture(null);
         }
-        catch (RuntimeException failure) { inlineResponseCompleted(id, failure); return; }
-        operation.whenComplete((unused, failure) -> executeUi(() -> inlineResponseCompleted(id, failure)));
-    }
-
-    private void inlineResponseCompleted(String id, Throwable failure) {
-        respondingRequests.remove(id);
-        if (failure == null) questionDrafts.remove(id);
-        else requestErrors.put(id, AgentModels.error(failure));
-        if (preview == null) state = access.snapshot(agentId);
-        // A preview has no BB to settle the interaction, so it settles here.
-        else if (failure == null) for (var item : AgentModels.interactions(state))
-            if (AgentModels.text(item.getAsJsonObject(), "id").equals(id)) item.getAsJsonObject().addProperty("status", "resolved");
-        readRequest();
-        rebuildTranscript();
+        return AgentInteractions.respond(access, agentId, pending, resolution)
+            .thenRun(() -> executeUi(() -> { state = access.snapshot(agentId); refit(); }));
     }
 
     private void rebuildQueue() {
@@ -1948,7 +1733,9 @@ public final class AgentChatScreen extends Screen {
         int chipsY = composerTop() - attachmentHeight;
         queueHeight = queue().layout(font, AgentModels.queuedMessages(state), state.has("canSteer") && state.get("canSteer").getAsBoolean(),
             contentWidth - 8, Math.max(0, height - 240));
-        transcriptBottom = chipsY - (queueHeight == 0 ? 0 : queueHeight + 4) - 2;
+        requestsHeight = requests().layout(font, AgentModels.interactions(state), contentWidth - 8);
+        int stack = queueHeight + requestsHeight + (queueHeight > 0 && requestsHeight > 0 ? 4 : 0);
+        transcriptBottom = chipsY - (stack == 0 ? 0 : stack + 4) - 2;
         int chipX = left;
         if (context() != null) {
             int chipWidth = Math.min(96, contentWidth - images().size() * (THUMBNAIL + 4));
@@ -2030,6 +1817,7 @@ public final class AgentChatScreen extends Screen {
 
     private void renderQueue(GuiGraphics graphics,int mouseX,int mouseY,float partialTick) {
         queue().render(graphics,left+4,left+contentWidth-4,transcriptBottom+4,mouseX,mouseY);
+        requests().render(graphics,left+4,left+contentWidth-4,transcriptBottom+4+queueHeight+(queueHeight>0?4:0),mouseX,mouseY);
         for(var button:attachmentControls) {
             button.active=!sending && activeAgent() && backendAvailable();
             button.render(graphics,mouseX,mouseY,partialTick);
@@ -2040,9 +1828,7 @@ public final class AgentChatScreen extends Screen {
         for(var entry:disclosures) {
             int y=transcriptTop+6+entry.line()*LINE_HEIGHT-scroll;
             entry.button().setY(y);
-            entry.button().visible = (entry.button() instanceof QuestionChoice
-                ? y < transcriptBottom - 4 && y + entry.button().getHeight() > transcriptTop + 4
-                : y >= transcriptTop + 4 && y + entry.button().getHeight() <= transcriptBottom - 4);
+            entry.button().visible = y >= transcriptTop + 4 && y + entry.button().getHeight() <= transcriptBottom - 4;
         }
     }
 
@@ -2319,6 +2105,11 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
         if (controls.typing && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
+        if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) {
+            clearSelection();
+            if (requests().focused()) controls.stopTyping();
+            return true;
+        }
         if (!controls.covers(mouseX, mouseY) && queue().mouseClicked(mouseX, mouseY, button)) {
             clearSelection();
             if (queue().focused()) controls.stopTyping();
@@ -2385,6 +2176,7 @@ public final class AgentChatScreen extends Screen {
     @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
         if (details.mouseDragged(mouseX)) return true;
         if (queue().mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
+        if (requests().mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
         pressedMedia=null;
         if(button==0 && selectingText) {
             pressedLink=null;
@@ -2452,6 +2244,7 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (queue().keyPressed(key, scanCode, modifiers)) return true;
+        if (requests().keyPressed(key, scanCode, modifiers)) return true;
         if(key == GLFW.GLFW_KEY_V && ChatInput.shortcut(modifiers)) {
             clearSelection();
             controls.startTyping();
@@ -2466,8 +2259,6 @@ public final class AgentChatScreen extends Screen {
             scroll = Math.clamp(scroll + (key == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1) * Math.max(22, transcriptBottom - transcriptTop - 22), 0, maxScroll);
             return true;
         }
-        // An inline question's own text field keeps its keys.
-        if (getFocused() instanceof EditBox field && field.isFocused() && !controls.busy() && key != GLFW.GLFW_KEY_ESCAPE) return field.keyPressed(key, scanCode, modifiers);
         if (controls.typing && mentions().keyPressed(key, composer)) return true;
         if (controls.keyPressed(key, scanCode, modifiers, this::send)) return true;
         if (key == GLFW.GLFW_KEY_ESCAPE) { onClose(); return true; }
@@ -2476,7 +2267,7 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean charTyped(char character, int modifiers) {
         if (queue().charTyped(character, modifiers)) return true;
-        if (getFocused() instanceof EditBox field && field.isFocused() && !controls.busy()) return field.charTyped(character, modifiers);
+        if (requests().charTyped(character, modifiers)) return true;
         return controls.charTyped(character, modifiers);
     }
 

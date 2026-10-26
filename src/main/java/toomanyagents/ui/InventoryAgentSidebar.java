@@ -46,7 +46,7 @@ public final class InventoryAgentSidebar extends Screen {
     private final Screen parent;
     private final Consumer<String> select, newAgent, editProject;
     private final Runnable openSettings, resolveWorld;
-    private final BooleanSupplier keysShown;
+    private final BooleanSupplier keysShown, numbersShown;
     private final Map<String, JsonObject> projects = new LinkedHashMap<>();
     private final AgentPortraits portraits = new AgentPortraits();
     private ProviderUsagePopup usagePopup;
@@ -66,9 +66,12 @@ public final class InventoryAgentSidebar extends Screen {
     private int usageX0, usageX1;
     private String actionTooltip = "";
 
-    /** editProject receives a project id, or "" to create one. keysShown says when the number and letter keys work. */
+    /**
+     * editProject receives a project id, or "" to create one. keysShown says when the number and letter keys work, and
+     * numbersShown whether the numbers are the strip's rather than an open request's.
+     */
     public InventoryAgentSidebar(AgentUiAccess access, Screen parent, Consumer<String> select, Consumer<String> newAgent, Consumer<String> editProject,
-                                 Runnable openSettings, Runnable resolveWorld, BooleanSupplier keysShown) {
+                                 Runnable openSettings, Runnable resolveWorld, BooleanSupplier keysShown, BooleanSupplier numbersShown) {
         super(Component.literal("Agents"));
         this.access = access;
         this.parent = parent;
@@ -78,6 +81,7 @@ public final class InventoryAgentSidebar extends Screen {
         this.openSettings = openSettings;
         this.resolveWorld = resolveWorld;
         this.keysShown = keysShown;
+        this.numbersShown = numbersShown;
     }
 
     public void selected(String id) {
@@ -312,7 +316,7 @@ public final class InventoryAgentSidebar extends Screen {
         String activity = text(agent, "activity");
         AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), EDGE, y, now);
         if (chosen && e < 1) g.renderOutline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
-        if (keys && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
+        if (keys && numbersShown.getAsBoolean() && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
         if (alpha <= 0) return;
 
         int x = EDGE + CELL + 5 + Math.min(row.depth(), 3) * 6, right = w - 6;

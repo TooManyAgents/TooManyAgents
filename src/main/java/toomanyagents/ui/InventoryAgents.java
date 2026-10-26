@@ -174,7 +174,7 @@ public final class InventoryAgents {
             parent = screen;
             if (sidebar != null) sidebar.closePortraits();
             sidebar = new InventoryAgentSidebar(access.get(), parent, this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
-                () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown);
+                () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown, () -> !chatClaimsNumbers());
             if (form instanceof TooManyAgentsSettingsScreen) form = null;
             if (screen instanceof AgentWorkspaceScreen workspace) {
                 pendingModSettings = workspace.opensModSettings();
@@ -293,6 +293,9 @@ public final class InventoryAgents {
     }
 
     /** The sidebar's keys work whenever the chat isn't taking typed keys. */
+    /** While the chat's open request takes the number keys, the strip's numbers wait. */
+    private boolean chatClaimsNumbers() { return focus == right && chat != null && chat.claimsNumbers(); }
+
     private boolean keysShown() { return form == null && (chat == null || !chat.consumesEscape()); }
 
     public void openStandalone(String id, JsonObject pointing) {
@@ -666,7 +669,7 @@ public final class InventoryAgents {
         int key = event.getKeyCode();
         // The sidebar's letter and number keys, while nothing else takes typed keys; in the inventory only once a pane has focus.
         boolean keys = keysShown() && (focus == left || focus == right || focus == null && standalone());
-        if (keys && sidebar.shortcut(key)) { shortcutCharacter = true; event.setCanceled(true); return; }
+        if (keys && !chatClaimsNumbers() && sidebar.shortcut(key)) { shortcutCharacter = true; event.setCanceled(true); return; }
         if (focus == null) return;
         event.setCanceled(true);
         var focused = focus.screen.getFocused();

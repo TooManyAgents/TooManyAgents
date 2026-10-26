@@ -319,7 +319,7 @@ final class ChatMarkdown {
         panels.add(panel);
         String label = name.isBlank() ? "Visualization" : "Visualization - " + name;
         rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
-        rows.add(new Row(List.of(new Run(10, Component.literal(label).withStyle(s -> s.withColor(0xE2D4A7)).getVisualOrderText())),
+        rows.add(new Row(List.of(new Run(10, Component.literal(label).withStyle(s -> s.withColor(0xFFFFFF)).getVisualOrderText())),
             inset, label + "\n", panel));
         rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
         panel.end = rows.size();
