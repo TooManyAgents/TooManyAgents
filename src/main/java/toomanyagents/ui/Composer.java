@@ -22,7 +22,7 @@ import toomanyagents.TooManyAgentsClientSettings;
  * list, out of typing, then to the host.
  */
 final class Composer {
-    static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, LIT = 0xFFFFDE7A, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
+    static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
     static final int PANEL = 0xC0000000, EDGE = 0x30FFFFFF, HOVER = 0x28FFFFFF, ROW = 12;
     static final AgentPortraits PORTRAITS = new AgentPortraits();
 
@@ -561,7 +561,7 @@ final class Composer {
         if (editingName) {
             int boxW = Math.min(x1 - at + 2, Math.max(font.width(nameDraft), 30) + 6);
             graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
-            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF3A5A9A);
+            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF4A4A4A);
             graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
             graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
             if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
@@ -626,7 +626,7 @@ final class Composer {
         if (editingName) {
             int boxW = Math.max(font.width(nameDraft), 30) + 6;
             graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
-            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF3A5A9A);
+            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF4A4A4A);
             graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
             graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
             if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
@@ -677,7 +677,7 @@ final class Composer {
             graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16));
             at += 9;
         } else if (control.on != null) {
-            color = control.on.getAsBoolean() ? LIT : MUTED;
+            color = control.on.getAsBoolean() ? WHITE : MUTED;
             graphics.fill(at, y + 3, at + 4, y + 7, color);
             at += 7;
         }

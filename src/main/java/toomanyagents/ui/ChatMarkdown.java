@@ -177,7 +177,7 @@ final class ChatMarkdown {
             gap();
         } else if (node instanceof FencedCodeBlock code && code.getInfo().strip().equalsIgnoreCase("inline-vis")) {
             if (code.getClosingFenceLength() == null) {
-                paragraph(Component.literal("Writing visualization…").withStyle(s -> s.withColor(0x8F969F)), inset);
+                paragraph(Component.literal("Writing visualization…").withStyle(s -> s.withColor(0x9A9A9A)), inset);
                 gap();
             } else if (!code.getLiteral().isBlank()) {
                 var title = TITLE.matcher(code.getLiteral());

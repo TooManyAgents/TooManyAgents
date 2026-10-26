@@ -19,9 +19,9 @@ import org.joml.Matrix4f;
 
 /** Draws a screen: its panel, the page, any open dropdown, status, and the navigation bar. */
 final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
-    static final int PANEL = 0xFF08090B, SURFACE = 0xFF0E1013, BAR = 0xFF15171B, FIELD = 0xFF24272D, SELECTION = 0xFF35618F;
+    static final int PANEL = 0xFF080808, SURFACE = 0xFF101010, BAR = 0xFF161616, FIELD = 0xFF262626, SELECTION = 0xFF4A4A4A;
     private static final int BEZEL_HOVER = 0xFF383838, BEZEL_TYPING = 0xFF909090;
-    static final int TEXT = 0xFFE6E8EB, STATUS = 0xFF9AA0A9, DIM = 0xFF6B717B, ID = 0xFFE2D4A7, MENU = 0xFF1C1F24, WARN = 0xFFE8A27C;
+    static final int TEXT = 0xFFE8E8E8, STATUS = 0xFF9A9A9A, DIM = 0xFF6E6E6E, OPEN = 0xFFFFFFFF, MENU = 0xFF1C1C1C, WARN = 0xFFE8A27C;
     private static final int LIGHT = LightTexture.FULL_BRIGHT;
     /** Like vanilla's text type, but filtered smoothly with mipmaps so distant pages don't shimmer. */
     private static final Function<ResourceLocation, RenderType> PAGE = Util.memoize(texture -> RenderType.create(
@@ -197,7 +197,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         boolean[] enabled = {view.canGoBack, view.canGoForward, view.awake(), true};
         for (int i = 0; i < buttons.length; i++) {
             double center = (view.start(buttons[i]) + view.end(buttons[i])) / 2;
-            int color = buttons[i] == ScreenView.Part.MENU && ScreenInput.menuOpen(view) ? ID : enabled[i] ? TEXT : DIM;
+            int color = buttons[i] == ScreenView.Part.MENU && ScreenInput.menuOpen(view) ? OPEN : enabled[i] ? TEXT : DIM;
             icon(buffers, matrix, BAR_ICONS[i], center - BAR_ICON * pixel / 2, iconY, pixel, color, -0.003);
         }
 

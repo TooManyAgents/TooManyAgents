@@ -13,8 +13,8 @@ html, body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #101113;
-  color: #d6d5cf;
+  background: #101010;
+  color: #d8d8d8;
 }
 
 #terminal {
@@ -23,7 +23,7 @@ html, body {
 }
 
 .xterm { height: 100%; }
-.xterm .xterm-viewport { scrollbar-color: #3d3f43 #101113; }
+.xterm .xterm-viewport { scrollbar-color: #3c3c3c #101010; }
 
 #status {
   position: fixed;
@@ -32,8 +32,8 @@ html, body {
   max-width: calc(100% - 24px);
   padding: 2px 4px;
   margin: 0;
-  background: #202226;
-  color: #d6d5cf;
+  background: #202020;
+  color: #d8d8d8;
   font: clamp(9px, 2.5vmin, 14px) "Pixel Code", monospace;
   pointer-events: none;
 }

@@ -57,7 +57,7 @@ public final class AgentChatScreen extends Screen {
     private Composer.Behaviors behaviors;
     private int savingIdentity;
     private static final String[] CONTEXT_RING = {"..####..", ".#....#.", "#......#", "#......#", "#......#", "#......#", ".#....#.", "..####.."};
-    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, LIT = 0xFFFFDE7A;
+    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A;
 
     private record Line(FormattedCharSequence text, int color, long replyVersion, int inset, String copyText, ChatMarkdown.Row rich) {
         Line(FormattedCharSequence text,int color,long replyVersion,int inset,String copyText) {this(text,color,replyVersion,inset,copyText,null);}

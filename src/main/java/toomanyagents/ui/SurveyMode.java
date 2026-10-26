@@ -33,7 +33,7 @@ import toomanyagents.ProjectColor;
 
 /** Shows every station's area as an outline, with its name and occupant. View only; nothing is ever edited here. */
 public final class SurveyMode {
-    static final int ACCENT = 0xE2D4A7;
+    static final int ACCENT = 0xFFFFFF;
     private static SurveyMode instance;
     // Lines and faces draw straight to the main target so they also show under Fabulous graphics.
     private static final RenderType LINES = lines("too_many_agents_survey_lines", RenderStateShard.LEQUAL_DEPTH_TEST);

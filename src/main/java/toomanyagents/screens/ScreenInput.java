@@ -698,7 +698,7 @@ public final class ScreenInput {
         var pose = graphics.pose();
         pose.pushPose();
         pose.translate(graphics.guiWidth() / 2f, graphics.guiHeight() - 52, 0);
-        int x = -width / 2, color = 0xFFE6E8EB;
+        int x = -width / 2, color = 0xFFE8E8E8;
         graphics.fill(x - 5, -4, x + width + 5, 12, 0xB0101114);
         graphics.drawString(font, prefix, x, 0, color, false);
         x += font.width(prefix);

@@ -40,7 +40,7 @@ import org.lwjgl.glfw.GLFW;
  * Render thread only, apart from the placement itself, which runs on the integrated server.
  */
 final class ScreenPlacement {
-    private static final int VALID = 0xE2D4A7, INVALID = 0xE0705A;
+    private static final int VALID = 0xE8E8E8, INVALID = 0xE0705A;
     /** A placement that hasn't started on the server by then is dropped. */
     private static final long EXPIRY_NANOS = 2_000_000_000L;
     private static final RenderType FACES = RenderType.create("too_many_agents_screen_preview", DefaultVertexFormat.POSITION_COLOR,
@@ -240,7 +240,7 @@ final class ScreenPlacement {
         pose.scale(scale, scale, 1);
         int x = -mc.font.width(text) / 2;
         graphics.fill(x - 5, -4, x + mc.font.width(text) + 5, 12, 0xB0101114);
-        graphics.drawString(mc.font, text, x, 0, 0xFFE6E8EB, false);
+        graphics.drawString(mc.font, text, x, 0, 0xFFE8E8E8, false);
         pose.popPose();
     }
 

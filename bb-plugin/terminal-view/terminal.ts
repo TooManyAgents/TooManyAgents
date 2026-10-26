@@ -158,11 +158,11 @@ const term = new Terminal({
   // OSC 8 links stay inert: no prompt, no navigation.
   linkHandler: { activate: () => {}, allowNonHttpProtocols: false },
   theme: {
-    background: "#101113",
-    foreground: "#d6d5cf",
-    cursor: "#e8e6df",
-    cursorAccent: "#101113",
-    selectionBackground: "#3a4a63",
+    background: "#101010",
+    foreground: "#d8d8d8",
+    cursor: "#e8e8e8",
+    cursorAccent: "#101010",
+    selectionBackground: "#4a4a4a",
     black: "#1f2023",
     red: "#c9504b",
     green: "#71a35b",

@@ -1,12 +1,12 @@
-:root { color-scheme: dark; font: 13px/1.5 system-ui, sans-serif; background: #141415; color: #dedee3; }
+:root { color-scheme: dark; font: 13px/1.5 system-ui, sans-serif; background: #141414; color: #e0e0e0; }
 body { margin: 0; }
 body > main { box-sizing: border-box; height: 100vh; display: flex; flex-direction: column; }
-body > main > header { flex: 0 0 auto; display: flex; align-items: baseline; gap: 24px; padding: 10px 14px; border-bottom: 1px solid #303034; }
+body > main > header { flex: 0 0 auto; display: flex; align-items: baseline; gap: 24px; padding: 10px 14px; border-bottom: 1px solid #303030; }
 body > main > header a { color: inherit; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; text-decoration: none; overflow-wrap: anywhere; }
 body > main > header a:hover { text-decoration: underline; }
-#label { margin-left: auto; color: #a9a9b3; font-size: 12px; }
-body > main > header a:focus-visible { outline: 2px solid #91b9f3; outline-offset: 1px; }
-#notice { color: #a9a9b3; font-size: 12px; margin: 0; padding: 0 14px 10px; }
+#label { margin-left: auto; color: #aaaaaa; font-size: 12px; }
+body > main > header a:focus-visible { outline: 2px solid #a0a0a0; outline-offset: 1px; }
+#notice { color: #aaaaaa; font-size: 12px; margin: 0; padding: 0 14px 10px; }
 #notice:empty { display: none; }
 #viewer { flex: 1; min-height: 0; overflow: hidden; }
 @media (max-width: 480px) {
