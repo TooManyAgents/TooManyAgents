@@ -2,6 +2,7 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import java.util.concurrent.CompletableFuture;
 
 /** Client UI access to serialized agent state; implementations own all game-thread scheduling. */
@@ -55,4 +56,8 @@ public interface AgentUiAccess {
     /** Answers a plugin's form, such as a Codex question. */
     CompletableFuture<Void> submitForm(String agentId, String requestId, JsonObject value);
     CompletableFuture<Void> cancelForm(String agentId, String requestId);
+    /** Forks the agent's conversation into a BB side chat at {@code sourceSeqEnd}, or at its latest turn for -1. Replies with {@code threadId}. */
+    CompletableFuture<JsonObject> createSideChat(String agentId, String anchorText, long sourceSeqEnd);
+    /** Runs an agent operation on one of its side chats instead of its own conversation. */
+    CompletableFuture<JsonElement> sideChat(String agentId, String sideChatId, String op, JsonObject arguments);
 }

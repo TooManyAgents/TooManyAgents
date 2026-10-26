@@ -66,6 +66,11 @@ final class ChatDetails {
     // Docked away from the chat, between dockX0 and dockX1 in its coordinates: always open, fixed in place.
     private boolean docked;
     private int dockX0, dockX1;
+    // What shows in the column instead of its sections, such as a side chat.
+    private Cover cover;
+
+    /** Draws between x0 and x1, its first row where the details' first row would be, at top. */
+    interface Cover { void render(GuiGraphics g, int x0, int x1, int top, int bottom, int mouseX, int mouseY); }
 
     /** relayout re-fits the chat to the width the column leaves it; fullHeight runs its edge the screen's height. */
     ChatDetails(Supplier<Composer> composer, Supplier<JsonObject> state, Supplier<JsonObject> transcript,
@@ -120,6 +125,16 @@ final class ChatDetails {
 
     boolean contains(double x, double y) { return x >= x0 && (!docked || x < dockX1); }
 
+    /** Shows cover in the column instead of its sections, or the sections again for null. */
+    void cover(Cover cover) { this.cover = cover; }
+
+    boolean showsCover() { return cover != null && open > 0; }
+
+    /** Whether a point is on the cover rather than the column's edge or toggle. */
+    boolean covering(double x, double y) {
+        return showsCover() && contains(x, y) && !onEdge(x) && hits.stream().noneMatch(hit -> hit.contains(x, y));
+    }
+
     /** Where the column's edge is drawn, for the transcript's scroll thumb to rest against. */
     int edge(int screenWidth) { return docked ? screenWidth : x0 == Integer.MAX_VALUE ? screenWidth - reserved(screenWidth) : x0; }
 
@@ -170,10 +185,11 @@ final class ChatDetails {
         if (narrow && e > 0) g.fill(x0, top, x1, base, 0xF0101010);
         if (open > 0) guiBar(g, x0, top, base, 1, edge ? 0x40FFFFFF : RULE);
 
+        if (open > 0 && cover != null) covered(g, screenWidth - full, x1, bottom, mouseX, mouseY);
         toggleButton(g, x1, e, mouseX, mouseY);
 
         // Collapsed, only the toggle shows.
-        if (open <= 0) return;
+        if (open <= 0 || cover != null) return;
         // While moving, the open column slides in and out from under the edge at its full width.
         content(g, screenWidth - full + 8, screenWidth - 8, x1, bottom, mouseX, mouseY, now);
     }
@@ -183,7 +199,14 @@ final class ChatDetails {
         open = 1;
         hits.clear();
         x0 = dockX0;
-        content(g, dockX0 + 8, dockX1 - 8, dockX1, bottom, mouseX, mouseY, now);
+        if (cover != null) covered(g, dockX0, dockX1, bottom, mouseX, mouseY);
+        else content(g, dockX0 + 8, dockX1 - 8, dockX1, bottom, mouseX, mouseY, now);
+    }
+
+    /** The cover at its full width, sliding in and out from under the edge with the column. */
+    private void covered(GuiGraphics g, int left, int x1, int bottom, int mouseX, int mouseY) {
+        g.enableScissor(x0 + 1, 0, x1, bottom);
+        try { cover.render(g, left, x1, TOP, bottom, mouseX, mouseY); } finally { g.disableScissor(); }
     }
 
     /** The column's rows between left and right, scrolled, with rules across to x1. */

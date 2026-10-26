@@ -216,6 +216,10 @@ final class Composer {
     /** What clicking Enter's hint does. */
     void onSend(Runnable action) { send = action; }
 
+    /** The key that starts typing, shown in the empty bar; the chat key unless set. */
+    private String typeKey;
+    void typeKey(String key) { typeKey = key; }
+
     private List<Control> leftRow() {
         var all = new ArrayList<Control>(left);
         all.addAll(extras);
@@ -419,8 +423,15 @@ final class Composer {
         return java.util.Optional.empty();
     }
 
+    /** Takes the character of the key that just pressed a control, so it isn't typed anywhere. */
+    boolean skipsChar() {
+        boolean skip = skipChar;
+        skipChar = false;
+        return skip;
+    }
+
     boolean charTyped(char character, int modifiers) {
-        if (skipChar) { skipChar = false; return true; }
+        if (skipsChar()) return true;
         if (editingName) {
             if (freshName) nameDraft = "";
             freshName = false;
@@ -490,7 +501,7 @@ final class Composer {
         input.setWidth(sendX - 8 - textX + 4);
         if (input.getValue().isEmpty()) {
             int x = textX;
-            if (!typing) x += KeyBadge.draw(graphics, chatKey(), x, barY0 + 5) + 4;
+            if (!typing) x += KeyBadge.draw(graphics, typeKey == null ? chatKey() : typeKey, x, barY0 + 5) + 4;
             var chat = input.font();
             graphics.drawString(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }

@@ -544,6 +544,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<Void> respond(String id,String requestId,JsonObject resolution) { used(id); return agentRpc("interaction.resolve",id,object("interactionId",requestId,"resolution",resolution)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> submitForm(String id,String requestId,JsonObject value) { used(id); return agentRpc("interaction.respond",id,object("interactionId",requestId,"value",value)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelForm(String id,String requestId) { return agentRpc("interaction.cancel",id,object("interactionId",requestId)).thenApply(done -> null); }
+    @Override public CompletableFuture<JsonObject> createSideChat(String id,String anchorText,long sourceSeqEnd) {
+        var arguments=object("anchorText",anchorText);
+        if(sourceSeqEnd>=0) arguments.addProperty("sourceSeqEnd",sourceSeqEnd);
+        return agentRpc("sidechat.create",id,arguments).thenApply(JsonElement::getAsJsonObject);
+    }
+    @Override public CompletableFuture<JsonElement> sideChat(String id,String sideChatId,String op,JsonObject arguments) {
+        var request=arguments.deepCopy(); request.addProperty("sideChatId",sideChatId);
+        return agentRpc(op,id,request);
+    }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
         var agent=require(id);
         closeScopes(id,"interrupted");

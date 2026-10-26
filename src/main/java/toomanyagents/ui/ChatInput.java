@@ -247,7 +247,7 @@ final class ChatInput extends MultiLineEditBox {
 
     @Override protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         String text = getValue();
-        if (text.isEmpty() && !isFocused()) { super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
+        if (text.isEmpty() && !isFocused()) { if (!bare) super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
         boolean marked = mentions != null && !mentions.placed().isEmpty();
         // Tints go under the text, and the mentions' own letters are drawn again over it in their color.
         if (marked) eachMention(text, (x0, x1, y, segment) -> fill(graphics, null, x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));

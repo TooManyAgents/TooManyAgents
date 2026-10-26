@@ -1,4 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftProjects } from "./projects.js";
 import type { MinecraftWorlds } from "./minecraft.js";
@@ -23,6 +24,14 @@ import {
   type Sdk,
 } from "./protocol.js";
 
+const SIDE_CHAT_PLUGIN = "side-chat";
+// What a side chat's panel does with its fork. Anything that syncs the agent's own view stays with the agent.
+const SIDE_CHAT_OPS = new Set([
+  "agent.message", "agent.stop", "agent.queue.steer", "agent.queue.cancel", "agent.queue.hold", "agent.queue.release",
+  "agent.queue.update", "timeline", "timeline.summary", "chat.asset", "chat.open", "interaction.resolve",
+  "interaction.respond", "interaction.cancel", "composer.commands", "composer.mentions", "sidechat.view", "sidechat.toMain",
+]);
+
 /** The Java UI adapter. BB validates and executes the native operations. */
 export function registerGameApi(
   bb: BbPluginApi,
@@ -45,15 +54,27 @@ export function registerGameApi(
         throw new ApiError("world_session_changed", "Minecraft world session changed");
       return session;
     };
-    const agent =
+    const owner =
       typeof data.agentId === "string" ? await agents.get(live(), data.agentId) : undefined;
-    if (agent?.threadId) {
-      const ownership = await worlds.ownership(live(), agent);
+    if (owner?.threadId) {
+      const ownership = await worlds.ownership(live(), owner);
       if (ownership === "foreign")
         throw new ApiError("thread_not_owned", "This body's conversation belongs to another Too Many Agents plugin instance. Close the game using it there, then reconnect.");
       if (ownership === "missing" && op !== "agent.archive")
         throw new ApiError("thread_missing", "This body's conversation no longer exists in BB.");
     }
+    // A side chat is BB's hidden fork of the agent's conversation; its operations act on the fork instead.
+    const sideChatId = typeof data.sideChatId === "string" ? data.sideChatId : undefined;
+    if (sideChatId !== undefined) {
+      if (!owner?.threadId || !SIDE_CHAT_OPS.has(op))
+        throw new ApiError("invalid_request", `${op} doesn't apply to a side chat`);
+      const side = await bb.sdk.threads.get({ threadId: sideChatId });
+      if (side.lifecycleOwnerThreadId !== owner.threadId || side.visibility !== "hidden")
+        throw new ApiError("invalid_request", "That side chat doesn't belong to this agent.");
+    }
+    else if (op === "sidechat.view" || op === "sidechat.toMain")
+      throw new ApiError("invalid_request", "A side chat is required");
+    const agent = owner && sideChatId ? { ...owner, threadId: sideChatId } : owner;
     const requireAgent = () => {
       if (!agent) throw new ApiError("agent_missing", "A Minecraft agent is required");
       return agent;
@@ -80,6 +101,44 @@ export function registerGameApi(
         return agents.create(live(), object(data.request));
       case "agent.message":
         return agents.send(live(), requireAgent(), object(data.message));
+      // BB's side chat plugin forks the conversation at the message replied to, or at its latest turn.
+      case "sidechat.create":
+        return bb.sdk.plugins.callRpc({
+          pluginId: SIDE_CHAT_PLUGIN,
+          method: "createSideChat",
+          input: {
+            sourceThreadId: threadId(),
+            anchorText: typeof data.anchorText === "string" ? data.anchorText : "",
+            ...(typeof data.sourceSeqEnd === "number" ? { sourceSeqEnd: data.sourceSeqEnd } : {}),
+          },
+          outputSchema: z.object({ threadId: z.string() }),
+        });
+      case "sidechat.view": {
+        const side = await bb.sdk.threads.get({ threadId: threadId() });
+        const [executionOptions, interactions, queuedMessages] = await Promise.all([
+          bb.sdk.threads.defaultExecutionOptions({ threadId: side.id }),
+          bb.sdk.threads.interactions.list({ threadId: side.id }),
+          bb.sdk.threads.queuedMessages.list({ threadId: side.id }),
+        ]);
+        return {
+          threadId: side.id,
+          status: side.status,
+          providerId: side.providerId,
+          executionOptions,
+          interactions,
+          queuedMessages,
+          canSteer: ["active", "pending", "starting", "stopping"].includes(side.status),
+          latestAttentionAt: side.latestAttentionAt,
+          conversationArchived: side.archivedAt != null,
+        };
+      }
+      case "sidechat.toMain":
+        return bb.sdk.threads.send({
+          threadId: string(owner?.threadId, "threadId"),
+          mode: "queue-if-active",
+          input: [{ type: "text", text: string(data.text, "text"), mentions: [] }],
+          senderThreadId: threadId(),
+        });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
       case "agent.queue.steer":
