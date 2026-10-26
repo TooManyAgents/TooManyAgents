@@ -530,15 +530,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return agentRpc("agent.queue.update",id,object("messageId",messageId,"expectedUpdatedAt",expectedUpdatedAt,"input",input)).thenApply(JsonElement::getAsJsonObject);
     }
     @Override public CompletableFuture<JsonObject> transcript(String id,JsonObject query) { return agentRpc("timeline",id,object("query",query)).thenApply(JsonElement::getAsJsonObject); }
-    @Override public CompletableFuture<JsonObject> chatAsset(String id,String kind,String source) {
-        return agentRpc("chat.asset",id,object("kind",kind,"source",source)).thenApply(JsonElement::getAsJsonObject);
+    @Override public CompletableFuture<JsonObject> chatAsset(String id,String kind,String source,int pixels) {
+        return agentRpc("chat.asset",id,object("kind",kind,"source",source,"pixels",pixels)).thenApply(JsonElement::getAsJsonObject);
     }
     @Override public CompletableFuture<Void> openChatLink(String id,String target) {
         return agentRpc("chat.open",id,object("target",target)).thenApply(ignored->null);
     }
-    CompletableFuture<JsonObject> developmentChatAsset(String threadId,String kind,String source) {
+    CompletableFuture<JsonObject> developmentChatAsset(String threadId,String kind,String source,int pixels) {
         if(!DevelopmentWorld.ENABLED)return failed("Development only");
-        return rpc("chat.asset",object("threadId",threadId,"kind",kind,"source",source)).thenApply(JsonElement::getAsJsonObject);
+        return rpc("chat.asset",object("threadId",threadId,"kind",kind,"source",source,"pixels",pixels)).thenApply(JsonElement::getAsJsonObject);
     }
     CompletableFuture<Void> developmentChatLink(String threadId,String target) {
         if(!DevelopmentWorld.ENABLED)return failed("Development only");

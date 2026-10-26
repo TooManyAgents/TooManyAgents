@@ -208,7 +208,7 @@ export function registerGameApi(
         } as Args<Sdk["threads"]["timeline"]>);
       case "chat.asset":
         return data.kind === "mermaid"
-          ? chat.diagram(string(data.source, "source"))
+          ? chat.diagram(string(data.source, "source"), Number(data.pixels))
           : data.kind === "page"
             ? chat.page(threadId(), string(data.source, "source"))
             : chat.image(threadId(), string(data.source, "source"));

@@ -40,7 +40,7 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> updateQueued(String agentId, String messageId, long expectedUpdatedAt, JsonArray input);
     JsonObject snapshot(String agentId);
     CompletableFuture<JsonObject> transcript(String agentId, JsonObject query);
-    CompletableFuture<JsonObject> chatAsset(String agentId, String kind, String source);
+    CompletableFuture<JsonObject> chatAsset(String agentId, String kind, String source, int pixels);
     CompletableFuture<Void> openChatLink(String agentId, String target);
     CompletableFuture<JsonObject> timelineTurnSummaryDetails(String agentId, JsonObject query);
     CompletableFuture<Void> checkBody(String agentId);

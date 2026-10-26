@@ -8,7 +8,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 
 const LIMIT = 5 * 1024 * 1024;
-type Asset = {base64:string; mimeType:string};
+type Asset = {base64:string; mimeType:string; density?:number};
 
 export function chatAssets(bb: BbPluginApi) {
   const workers = new Set<Worker>();
@@ -16,25 +16,28 @@ export function chatAssets(bb: BbPluginApi) {
   let cacheBytes = 0;
   bb.onDispose(async () => { cache.clear(); await Promise.all([...workers].map(worker => worker.terminate())); });
 
-  async function diagram(source: string): Promise<Asset> {
+  /** Renders for the game's screen pixels per chat unit. */
+  async function diagram(source: string, pixels: number): Promise<Asset> {
     if (source.length > 20000) throw new Error('Diagram exceeds 20,000 characters.');
-    const cached = cache.get(source);
-    if (cached) { cache.delete(source); cache.set(source, cached); return cached; }
+    pixels = Number.isInteger(pixels) ? Math.min(Math.max(pixels, 1), 8) : 2;
+    const key = pixels + '\n' + source;
+    const cached = cache.get(key);
+    if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
     if (workers.size >= 2) throw new Error('Diagram renderer is busy. Click Retry shortly.');
     const plugin = (await bb.sdk.plugins.list()).plugins.find(item => item.id === bb.pluginId);
     if (!plugin) throw new Error('Too Many Agents plugin directory is unavailable.');
     return new Promise((accept, reject) => {
-      const worker = new Worker(join(plugin.rootDir, 'diagram-worker.mjs'), {
-        workerData:{source}, resourceLimits:{maxOldGenerationSizeMb:128,stackSizeMb:4},
+      const worker = new Worker(join(plugin.rootDir, 'dist/diagram/worker.mjs'), {
+        workerData:{source, pixels}, resourceLimits:{maxOldGenerationSizeMb:128,stackSizeMb:4},
       });
       workers.add(worker);
       const timeout = setTimeout(() => { reject(new Error('Diagram rendering exceeded 5 seconds.')); void worker.terminate(); }, 5000);
       worker.once('message', (result: Asset & {error?:string}) => {
         if (result.error) reject(new Error(result.error));
         else {
-          cache.set(source, result); cacheBytes += result.base64.length;
+          cache.set(key, result); cacheBytes += result.base64.length;
           while (cache.size > 24 || cacheBytes > 32 * 1024 * 1024) {
-            const key = cache.keys().next().value!; cacheBytes -= cache.get(key)!.base64.length; cache.delete(key);
+            const oldest = cache.keys().next().value!; cacheBytes -= cache.get(oldest)!.base64.length; cache.delete(oldest);
           }
           accept(result);
         }

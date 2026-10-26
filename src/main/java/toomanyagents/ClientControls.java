@@ -393,7 +393,7 @@ public final class ClientControls {
                             var screen=(AgentChatScreen)client.screen;
                             if(request.has("threadId")) {
                                 String threadId=request.get("threadId").getAsString();
-                                screen.developmentAssets((kind,source)->agents.developmentChatAsset(threadId,kind,source),
+                                screen.developmentAssets((kind,source,pixels)->agents.developmentChatAsset(threadId,kind,source,pixels),
                                     target->agents.developmentChatLink(threadId,target));
                             }
                             result.complete(screen.developmentTranscript(request));

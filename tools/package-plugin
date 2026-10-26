@@ -53,13 +53,13 @@ def main():
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'typecheck'], env=env, check=True)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:scripting'], env=env, check=True)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:files-view'], env=env, check=True)
+    subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:diagram'], env=env, check=True)
     subprocess.run([*bb, 'plugin', 'build', str(PLUGIN)], env=bb_env, check=True)
     # Frontend installation scans the package. Avoid shipping accidentally
     # expanded multi-version data as an enormous JavaScript source file.
     if (PLUGIN / 'dist/server.js').stat().st_size > 32 * 1024 * 1024:
         raise RuntimeError('Plugin server bundle exceeds 32 MiB; inspect bundled data/dependencies.')
-    # The diagram worker runs independently of BB's server bundle. Include its
-    # pure-JavaScript dependencies and WASM; installation needs neither npm nor a compiler.
+    # The diagram worker runs independently of BB's server bundle; build:diagram makes it self-contained.
     packages = subprocess.check_output([npm, 'ls', '--omit=dev', '--all', '--parseable'], cwd=PLUGIN, env=env, text=True).splitlines()
     manifest = json.loads((PLUGIN / 'package.json').read_text())
     manifest['bb']['server'] = './server.js'
@@ -67,7 +67,7 @@ def main():
     manifest.pop('scripts', None)
     files = {'package.json': (json.dumps(manifest, indent=2) + '\n').encode(),
              'server.js': (PLUGIN / 'dist/server.js').read_bytes()}
-    for item in ['skills', 'surface', 'assets', 'diagram-worker.mjs', 'scripting', 'dist/scripting']:
+    for item in ['skills', 'surface', 'scripting', 'dist/scripting', 'dist/diagram']:
         path = PLUGIN / item
         for source in sorted(path.rglob('*')) if path.is_dir() else [path]:
             if source.is_file():

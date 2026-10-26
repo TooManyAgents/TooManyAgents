@@ -69,7 +69,7 @@ public final class AgentChatScreen extends Screen {
     private final List<RichPanel> richPanels = new ArrayList<>();
     private record RichMedia(ChatMarkdown.Media media,int lineOffset,int inset) {}
     private final List<RichMedia> richMedia = new ArrayList<>();
-    private final ChatImages chatImages = new ChatImages(this::loadChatAsset);
+    private final ChatImages chatImages = new ChatImages(this::loadChatAsset, this::textPixels);
     private VisualCards visualCards;
     private RichMedia pressedMedia;
     private String pressedLink;
@@ -77,16 +77,18 @@ public final class AgentChatScreen extends Screen {
     private boolean developmentInteractions;
     private JsonObject developmentResolution = new JsonObject();
     private CompletableFuture<Void> developmentResponse;
-    private java.util.function.BiFunction<String,String,CompletableFuture<JsonObject>> developmentAssets;
+    /** Loads a chat image or diagram; diagrams render for this many screen pixels per chat unit. */
+    public interface AssetLoader { CompletableFuture<JsonObject> load(String kind,String source,int pixels); }
+    private AssetLoader developmentAssets;
     private java.util.function.Function<String,CompletableFuture<Void>> developmentLinks;
 
-    public void developmentAssets(java.util.function.BiFunction<String,String,CompletableFuture<JsonObject>> assets,
+    public void developmentAssets(AssetLoader assets,
                                   java.util.function.Function<String,CompletableFuture<Void>> links) {
         if(!Boolean.getBoolean("too_many_agents.devWorld"))throw new IllegalStateException("Development only");
         developmentAssets=assets;developmentLinks=links;chatImages.close();
     }
 
-    private CompletableFuture<JsonObject> loadChatAsset(String kind,String source) {
+    private CompletableFuture<JsonObject> loadChatAsset(String kind,String source,int pixels) {
         // Draft attachments are this screen's own temporary copies, not yet known to BB.
         if(kind.equals("draft"))return images().contains(source) ? CompletableFuture.supplyAsync(()->{
             try {
@@ -95,7 +97,7 @@ public final class AgentChatScreen extends Screen {
                 return result;
             } catch(java.io.IOException failure) {throw new java.util.concurrent.CompletionException(failure);}
         }) : CompletableFuture.failedFuture(new IllegalArgumentException("Not a draft attachment"));
-        return developmentTranscript && developmentAssets!=null ? developmentAssets.apply(kind,source) : access.chatAsset(agentId,kind,source);
+        return developmentTranscript && developmentAssets!=null ? developmentAssets.load(kind,source,pixels) : access.chatAsset(agentId,kind,source,pixels);
     }
 
     /** Called only by the guarded development-world UI controls. Uses the real transcript renderer. */
@@ -162,7 +164,7 @@ public final class AgentChatScreen extends Screen {
             var item=new JsonObject();var m=entry.media();
             int y=transcriptTop+6+(entry.lineOffset()+m.first())*LINE_HEIGHT-scroll;
             item.addProperty("kind",m.kind());item.addProperty("source",m.source());item.addProperty("alt",m.alt());
-            item.addProperty("x",left+8+entry.inset()+m.inset());item.addProperty("y",y);item.addProperty("width",m.width());
+            item.addProperty("x",mediaX(entry));item.addProperty("y",y);item.addProperty("width",m.width());
             item.addProperty("height",m.height());
             if(y<transcriptBottom && y+(m.end()-m.first())*LINE_HEIGHT>transcriptTop) {
                 var image=chatImages.get(m.kind(),m.source());
@@ -547,7 +549,7 @@ public final class AgentChatScreen extends Screen {
 
     private VisualCards visualCards() {
         if (visualCards == null) visualCards = new VisualCards(() -> font, () -> agentId, () -> AgentModels.text(state, "threadId"),
-            source -> loadChatAsset("page", source), message -> feedback = message);
+            source -> loadChatAsset("page", source, textPixels()), message -> feedback = message);
         return visualCards;
     }
 
@@ -2110,7 +2112,7 @@ public final class AgentChatScreen extends Screen {
     private RichMedia mediaAt(double mouseX,double mouseY) {
         if(mouseY<transcriptTop+4 || mouseY>=transcriptBottom-4)return null;
         for(var entry:richMedia) {
-            var media=entry.media();int x=left+8+entry.inset()+media.inset();
+            var media=entry.media();int x=mediaX(entry);
             int y=transcriptTop+6+(entry.lineOffset()+media.first())*LINE_HEIGHT-scroll;
             if(mouseX>=x && mouseX<x+media.width() && mouseY>=y && mouseY<y+media.height())return entry;
         }
@@ -2119,14 +2121,26 @@ public final class AgentChatScreen extends Screen {
 
     private int maxImageHeight() { return Math.max(120,transcriptBottom-transcriptTop-24); }
 
+    /** Media inside a panel scroll sideways with it. */
+    private int mediaX(RichMedia entry) {
+        var media=entry.media();
+        return left+8+entry.inset()+media.inset()-(media.panel()==null?0:media.panel().scroll);
+    }
+
     private void renderRichMedia(GuiGraphics graphics) {
         for(var entry:richMedia) {
-            var media=entry.media();int x=left+8+entry.inset()+media.inset();
+            var media=entry.media();int x=mediaX(entry);
             int y=transcriptTop+6+(entry.lineOffset()+media.first())*LINE_HEIGHT-scroll;
             int height=media.height();
             if(y+height<transcriptTop || y>transcriptBottom)continue;
             var image=chatImages.get(media.kind(),media.source());
-            if(image.texture!=null)ChatImages.draw(graphics,image,x,y,media.width(),height);
+            var panel=media.panel();
+            if(image.texture!=null) {
+                int panelX=left+8+entry.inset()+(panel==null?0:panel.inset);
+                if(panel!=null)graphics.enableScissor(panelX,transcriptTop+4,panelX+panel.width,transcriptBottom-4);
+                ChatImages.draw(graphics,image,x,y,media.width(),height);
+                if(panel!=null)graphics.disableScissor();
+            }
             else {
                 String status=image.loading?"Loading "+(media.kind().equals("mermaid")?"diagram":"image")+"…":"Click to retry - "+image.error;
                 var wrapped=font.split(Component.literal(status),Math.max(24,media.width()));

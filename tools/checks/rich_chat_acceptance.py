@@ -151,7 +151,7 @@ if args.assets:
 
     upload = json.loads(subprocess.check_output(['bb', 'project', 'attachment', 'upload', status['project']['id'],
         '--client-file', str(ROOT / 'scratch/rich-chat/colors.png'), '--filename', 'rich-chat-acceptance.png', '--json'], cwd=ROOT))
-    ui('dev_chat', rows=[{'id': 'attachment', 'role': 'user', 'text': 'Image attachment',
+    ui('dev_chat', rows=[{'id': 'attachment', 'kind': 'conversation', 'role': 'user', 'text': 'Image attachment',
         'attachments': {'localImagePaths': [upload['path']], 'localImages': 1}}], scroll=0)
     assert settled()['media'][0]['ready']
     print('PASS: Real BB-uploaded image through native timeline attachment rendering')

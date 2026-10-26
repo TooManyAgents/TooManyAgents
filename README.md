@@ -202,7 +202,9 @@ are limited to 5 MB, 4096 pixels per side and 4 megapixels. Loading and decoding
 run off the render thread; closing chat releases its textures.
 
 Closed `mermaid` fences render flowcharts, sequence, state, class, ER and XY
-diagrams through a browser-free worker in our BB plugin. Mermaid support is a
+diagrams through a browser-free worker in our BB plugin, in neutral greys and Inter,
+on the code-block panel at the chat's pixel scale. Long left-to-right flowcharts turn top-down;
+diagrams still wider than the chat scroll sideways. Mermaid support is a
 subset of the full language; unsupported or malformed diagrams keep their
 copyable source and show an error. Diagrams are limited to 20,000 characters,
 300 lines and five seconds of rendering. Raw HTML is displayed as text.
@@ -294,5 +296,5 @@ not bundled into the Minecraft mod JAR.
 The JAR bundles CommonMark Java (BSD-2-Clause), the autolink library (MIT),
 TwelveMonkeys ImageIO (BSD-3-Clause), and [Pixel Code 2.2](https://github.com/qwerasd205/PixelCode/tree/v2.2) (OFL-1.1).
 Terminal screens use xterm.js and its fit addon (MIT), with license notices in the bundled assets.
-The plugin uses beautiful-mermaid (MIT) and resvg (MPL-2.0). Their license files remain
-in the bundled JARs, npm packages, and font asset directories.
+The plugin's diagram worker bundles beautiful-mermaid (MIT), elkjs (EPL-2.0), entities (BSD-2-Clause), resvg
+(MPL-2.0) and Inter (OFL-1.1); notices are in its `dist/diagram` directory.

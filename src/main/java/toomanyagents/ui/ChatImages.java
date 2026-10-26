@@ -2,12 +2,13 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.function.BiFunction;
+import java.util.function.IntSupplier;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import net.minecraft.client.Minecraft;
@@ -28,33 +29,40 @@ final class ChatImages implements AutoCloseable {
         int width, height;
         boolean loading = true;
     }
-    private record Pixels(int width, int height, int[] rgba) {}
+    /** Diagrams carry their texels per chat unit; images have none. */
+    private record Pixels(int width, int height, int[] rgba, int density) {}
     private final LinkedHashMap<String, Image> images = new LinkedHashMap<>(16, 0.75f, true);
     private final java.util.Map<String, Size> dimensions = new java.util.HashMap<>();
     private int layoutVersion;
-    private final BiFunction<String, String, CompletableFuture<JsonObject>> load;
+    private final AgentChatScreen.AssetLoader load;
+    private final IntSupplier pixels;
     private int generation;
     private long textureBytes;
 
-    ChatImages(BiFunction<String, String, CompletableFuture<JsonObject>> load) { this.load = load; }
+    /** Diagrams render for the chat's screen pixels per unit, so their texels land 1:1 on the screen. */
+    ChatImages(AgentChatScreen.AssetLoader load, IntSupplier pixels) { this.load = load; this.pixels = pixels; }
 
     record Size(int width, int height) {}
 
+    /** Images shrink to fit. Diagrams keep their size in chat units; the chat scrolls those wider than it. */
     Size size(String kind, String source, int width, int maxHeight) {
-        var size = dimensions.get(kind + "\n" + source);
+        var size = dimensions.get(key(kind, source));
         if (size == null) return new Size(width, 2 * ChatMarkdown.LINE_HEIGHT);
-        // Diagrams arrive at 2x resolution. Cap their labels at 1.5x chat text.
-        double scale = kind.equals("mermaid") ? Math.min(0.75, (double)width / size.width())
-            : Math.min((double)width / size.width(), (double)maxHeight / size.height());
+        if (kind.equals("mermaid")) return size;
+        double scale = Math.min((double)width / size.width(), (double)maxHeight / size.height());
         return new Size(Math.max(1, (int)(size.width() * scale)), Math.max(1, (int)(size.height() * scale)));
     }
 
-    boolean rendered(String kind, String source) { return dimensions.containsKey(kind + "\n" + source); }
+    boolean rendered(String kind, String source) { return dimensions.containsKey(key(kind, source)); }
+
+    private String key(String kind, String source) {
+        return (kind.equals("mermaid") ? kind + "@" + pixels.getAsInt() : kind) + "\n" + source;
+    }
 
     int layoutVersion() { return layoutVersion; }
 
     Image get(String kind, String source) {
-        String key = kind + "\n" + source;
+        String key = key(kind, source);
         Image image = images.get(key);
         if (image != null) return image;
         image = new Image();
@@ -65,7 +73,7 @@ final class ChatImages implements AutoCloseable {
         int requestedGeneration = generation;
         Image target = image;
         CompletableFuture<JsonObject> request;
-        try { request = load.apply(kind, source); }
+        try { request = load.load(kind, source, pixels.getAsInt()); }
         catch (Exception failure) { request = CompletableFuture.failedFuture(failure); }
         request.thenApplyAsync(ChatImages::decode, DECODER).whenComplete((pixels, failure) -> Minecraft.getInstance().execute(() -> {
             pending--;
@@ -80,7 +88,8 @@ final class ChatImages implements AutoCloseable {
                     var texture = new DynamicTexture(nativeImage);
                     target.texture = Minecraft.getInstance().getTextureManager().register("bb_chat", texture);
                     target.width = pixels.width(); target.height = pixels.height();
-                    dimensions.put(key, new Size(target.width, target.height));
+                    int density = Math.max(1, pixels.density());
+                    dimensions.put(key, new Size(target.width / density, target.height / density));
                     layoutVersion++;
                     textureBytes += (long)target.width * target.height * 4;
                     liveTextures++;liveBytes+=(long)target.width*target.height*4;
@@ -92,7 +101,7 @@ final class ChatImages implements AutoCloseable {
     }
 
     void retry(String kind, String source) {
-        var image = images.remove(kind + "\n" + source);
+        var image = images.remove(key(kind, source));
         if (image != null) release(image);
     }
 
@@ -129,8 +138,11 @@ final class ChatImages implements AutoCloseable {
     static void draw(GuiGraphics graphics, Image image, int x, int y, int width, int height) {
         double scale = Math.min((double)width / image.width, (double)height / image.height);
         int w = Math.max(1, (int)(image.width * scale)), h = Math.max(1, (int)(image.height * scale));
+        // Blit doesn't blend by default; without it, translucent texels draw at full strength.
+        RenderSystem.enableBlend();
         graphics.blit(image.texture, x + (width-w)/2, y + (height-h)/2, w, h, 0, 0,
             image.width, image.height, image.width, image.height);
+        RenderSystem.disableBlend();
     }
 
     /** Squishes nearly square images to fill a square; letterboxes the rest on black. */
@@ -170,7 +182,7 @@ final class ChatImages implements AutoCloseable {
                         pixels[i] = color & 0xFF00FF00 | (color >>> 16 & 255) | (color & 255) << 16;
                     }
                     buffered.flush();
-                    return new Pixels(width,height,pixels);
+                    return new Pixels(width,height,pixels,result.has("density") ? result.get("density").getAsInt() : 1);
                 } finally { reader.dispose(); }
             }
         } catch (Exception failure) { throw new java.util.concurrent.CompletionException(failure); }

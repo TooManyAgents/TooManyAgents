@@ -83,7 +83,7 @@ final class ChatMarkdown {
         int maxScroll() { return Math.max(0, contentWidth - width + 12); }
     }
 
-    record Media(int first, int end, int inset, int width, int height, String kind, String source, String alt) {}
+    record Media(int first, int end, int inset, int width, int height, String kind, String source, String alt, Panel panel) {}
     record Layout(List<Row> rows, List<Panel> panels, List<Media> media) {}
     private final Font font;
     private final int width;
@@ -169,14 +169,18 @@ final class ChatMarkdown {
         } else if (node instanceof FencedCodeBlock code) {
             boolean diagram = code.getInfo().strip().equalsIgnoreCase("mermaid") && code.getClosingFenceLength() != null;
             if (diagram && images.rendered("mermaid", code.getLiteral())) {
-                var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), "diagram", code.getLiteral());
+                // The panel hugs the diagram, keeping room for Copy, and scrolls when the diagram is wider than the chat.
+                int available = Math.max(40, width - inset);
+                int fitted = Math.clamp(images.size("mermaid", code.getLiteral(), available, maxImageHeight).width(), Math.min(140, available), available);
+                var panel = new Panel(rows.size(), inset, fitted, "diagram", code.getLiteral());
                 panels.add(panel);
                 rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
-                media("mermaid", code.getLiteral(), "Mermaid diagram", inset + 6);
+                media("mermaid", code.getLiteral(), "Mermaid diagram", inset, panel);
                 panel.end = rows.size();
+                rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), 0, "", null)); // media rows have no text for gap() to see
             } else {
                 code(code.getLiteral(), "code", inset);
-                if (diagram) media("mermaid", code.getLiteral(), "Mermaid diagram", inset);
+                if (diagram) media("mermaid", code.getLiteral(), "Mermaid diagram", inset, null);
             }
         } else if (node instanceof IndentedCodeBlock code) {
             code(code.getLiteral(), "code", inset);
@@ -229,23 +233,25 @@ final class ChatMarkdown {
     private void images(Node parent, int inset, int depth) {
         if(depth>32)return;
         for(Node node=parent.getFirstChild();node!=null;node=node.getNext()) {
-            if(node instanceof Image image) media("image",image.getDestination(),inlines(image,Style.EMPTY,0).getString(),inset);
+            if(node instanceof Image image) media("image",image.getDestination(),inlines(image,Style.EMPTY,0).getString(),inset,null);
             else images(node,inset,depth+1);
         }
     }
 
-    private void media(String kind,String source,String alt,int inset) {
-        int first=rows.size(), available=Math.max(40,width-inset-(kind.equals("mermaid") && images.rendered(kind,source) ? 6 : 0));
+    /** A diagram centres in its panel, or scrolls sideways within it when wider. */
+    private void media(String kind,String source,String alt,int inset,Panel panel) {
+        int first=rows.size(), available=panel!=null ? panel.width : Math.max(40,width-inset);
         var size=images.size(kind,source,available,maxImageHeight);
         int count=(size.height()+LINE_HEIGHT-1)/LINE_HEIGHT;
-        for(int i=0;i<count;i++)rows.add(new Row(List.of(new Run(0,FormattedCharSequence.EMPTY)),inset,i==count-1?"\n":"",null));
-        int centeredInset = kind.equals("mermaid") ? inset + (available-size.width())/2 : inset;
-        media.add(new Media(first,rows.size(),centeredInset,size.width(),size.height(),kind,source,alt));
+        for(int i=0;i<count;i++)rows.add(new Row(List.of(new Run(0,FormattedCharSequence.EMPTY)),inset,i==count-1?"\n":"",panel));
+        if(panel!=null) panel.contentWidth=size.width()-12; // maxScroll() adds a margin for code; diagrams carry their own
+        int x = panel!=null ? inset + Math.max(0,(available-size.width())/2) : inset;
+        media.add(new Media(first,rows.size(),x,size.width(),size.height(),kind,source,alt,panel));
     }
 
     static Layout image(Font font,String source,String alt,int width,ChatImages images,int maxImageHeight) {
         var layout=new ChatMarkdown(font,width,images,maxImageHeight);
-        layout.media("image",source,alt,0);
+        layout.media("image",source,alt,0,null);
         return new Layout(layout.rows,layout.panels,layout.media);
     }
 
