@@ -143,6 +143,14 @@ abstract class SettingsFormScreen extends Screen {
     protected int row(String label) {
         return row(label,"");
     }
+    /** A heading and description for the rows below it. */
+    protected void group(String label,String description) {
+        labels.add(new Text(label,rowY+1,paneled()?INK:0xD4D4D4,false,false));
+        var lines=font.split(Component.literal(description),contentWidth);
+        for(int i=0;i<lines.size();i++)labels.add(new Text(plain(lines.get(i)),rowY+13+i*10,paneled()?FAINT:0x8C8C8C,true,false));
+        rowY+=13+lines.size()*10+6;
+    }
+
     /** A label beside its control. A description wraps under the label in grey, and the control then aligns with the label's top. */
     protected int row(String label,String description) {
         int y=rowY,color=paneled()?INK:0xD4D4D4;
@@ -366,6 +374,8 @@ abstract class SettingsFormScreen extends Screen {
         if(y>=formTop&&y<=formBottom){scroll-=(int)(vertical*28);layout();return true;}
         return super.mouseScrolled(x,y,horizontal,vertical);
     }
+    /** True while the form takes every key itself, such as while a key bind waits for its key. */
+    public boolean capturesKeys() { return false; }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
         if(anchor!=null) {
             if(key==GLFW.GLFW_KEY_ESCAPE){closeDropdown();return true;}

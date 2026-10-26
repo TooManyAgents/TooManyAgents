@@ -52,7 +52,7 @@ public final class ClientControls {
     private final AgentMentions mentions;
     private final toomanyagents.ui.InventoryAgents inventoryAgents;
     private final toomanyagents.ui.SurveyMode survey;
-    private final KeyMapping chatKey = new KeyMapping("Talk to selected agent", KeyConflictContext.IN_GAME,
+    private final KeyMapping chatKey = new KeyMapping("Open chat interface", KeyConflictContext.IN_GAME,
         InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "Too Many Agents");
     private boolean openInventoryOnTick;
     private String openChatOnTick;

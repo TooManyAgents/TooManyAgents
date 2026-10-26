@@ -46,7 +46,7 @@ public final class AgentQuickCard {
     private final AgentAvatars avatars;
     private final KeyMapping chatKey;
     private final Consumer<String> openChat;
-    private final KeyMapping key = new KeyMapping("Quick card", KeyConflictContext.IN_GAME,
+    private final KeyMapping key = new KeyMapping("Quick actions", KeyConflictContext.IN_GAME,
         InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_GRAVE_ACCENT, "Too Many Agents");
 
     // The quick key: a tap, or held while choosing with numbers or the scroll wheel.

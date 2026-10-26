@@ -2,15 +2,18 @@ package toomanyagents.ui;
 
 import java.nio.file.Path;
 import java.util.List;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.network.chat.Component;
 import toomanyagents.TooManyAgentsClientSettings;
 import toomanyagents.BbSetup;
 import toomanyagents.DevelopmentClient;
+import org.lwjgl.glfw.GLFW;
 
 /** Installation-wide preferences; each change saves immediately. */
 public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
@@ -22,6 +25,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private String bbPath = BbSetup.locationLabel(bb.cli());
     private long bbPathApplyAt;
     private boolean confirmInstall;
+    private KeyMapping listening;
 
     public TooManyAgentsSettingsScreen(Screen parent) { this(parent, null); }
     /** With access (from inside a world), the screen also links to this world's archive. */
@@ -43,18 +47,23 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         begin();
         bbConnection();
         gap();
-        toggle("Agent messages in chat", "Show short summaries of delivered agent messages. Full messages stay in their conversations. This does not change who can communicate.",
+        keyBinds();
+        gap();
+        toggle("Agent messages in chat", "Show a short preview in the game chat when one agent messages another.",
             settings.showAgentCommunication(), v -> { settings.setShowAgentCommunication(v); rebuildForm(); }, true);
         gap();
-        toggle("Agent faces", "Show this world's agents along the left edge while you play. The border shows each agent's project and status.",
+        // Name the quick card key as the player has bound it.
+        String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Quick actions"))
+            .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the quick actions key");
+        toggle("Always show agent status bar", "Show agents on the left while playing the game. You can always press " + quickKey + " for quick actions.",
             settings.agentFaces(), v -> { settings.setAgentFaces(v); rebuildForm(); }, true);
-        toggle("Agents in inventory", "Show the agents sidebar and the open chat beside your inventory.",
+        toggle("Show chat UI in inventory", "Show the agents sidebar and the open chat beside your inventory.",
             settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true);
-        toggle("Modern chat font", "Set the chat and the message box in Inter, and code in JetBrains Mono.",
+        toggle("Modern chat font", "Use a smooth sans-serif font for better readability in the chat. Does not apply anywhere else.",
             settings.modernChatFont(), v -> { settings.setModernChatFont(v); rebuildForm(); }, true);
         // Only the sizes that differ at this GUI scale.
         int gui = (int) minecraft.getWindow().getGuiScale(), smallest = gui - Math.min(gui, 2);
-        if (smallest > 0) segments("Panel size", "How many steps below Minecraft's GUI scale the chat and sidebar text draw. Agent faces draw one step larger. Nothing goes below scale 2.",
+        if (smallest > 0) segments("Chat UI shrink", "How many steps below Minecraft's GUI scale the chat and sidebar text draw.",
             java.util.stream.IntStream.rangeClosed(0, smallest).mapToObj(Integer::toString).toList(), Math.min(settings.panelScaleStep(), smallest),
             steps -> { settings.setPanelScaleStep(steps); rebuildForm(); });
         var distance = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(),
@@ -69,16 +78,18 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 if (blocks != settings.agentWorkingDistance()) settings.setAgentWorkingDistance(blocks);
             }
         };
-        place(distance, row("Agent render distance", "How far world agents can see and keep active while working. Higher values use more resources."));
+        place(distance, row("World agent render distance", "Agents that can play Minecraft render their surroundings so they can see and take actions."));
         gap();
-        choice("World agents", settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
+        group("World agent defaults", "Agents under the special project \"This world\" can play the game. Choose the default behavior and game mode for new ones.");
+        dropdown(controlX, controlWidth, row("Behavior"), settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
             v -> { settings.setWorldBehavior(v); rebuildForm(); }, true);
-        choice("World agent game mode", settings.worldMode(),
+        dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
             java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values()).map(m -> new Choice(m.id, m.label)).toList(),
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
-        String stationTip = "Station agents follow their station.";
-        for (String[] state : new String[][] {{"working", "Project agents working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
-            dropdown(controlX, controlWidth, row(state[1], state[0].equals("working") ? stationTip : ""), behaviorType(settings.behaviors(), state[0]), behaviorOptions(), v -> {
+        gap();
+        group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
+        for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
+            dropdown(controlX, controlWidth, row(state[1]), behaviorType(settings.behaviors(), state[0]), behaviorOptions(), v -> {
                 var all = settings.behaviors();
                 // Standing is no behavior.
                 if (v.equals("stand")) all.remove(state[0]); else all.add(state[0], behavior(v));
@@ -86,15 +97,39 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 rebuildForm();
             }, true);
         gap();
-        if (!DevelopmentClient.enabled()) { connectionDetails(); gap(); }
-        int links = access != null ? 2 : 1;
-        place(Button.builder(Component.literal("Key binds"), b -> minecraft.setScreen(new KeyBindsScreen(back(), minecraft.options)))
-            .bounds(column(links, 0), 0, columnWidth(links), 20).build(), rowY);
-        if (access != null) place(Button.builder(Component.literal("Archived agents"), b -> minecraft.setScreen(new ArchiveScreen(access, back())))
-            .bounds(column(links, 1), 0, columnWidth(links), 20).build(), rowY);
-        rowY += 24;
+        if (access != null) {
+            place(Button.builder(Component.literal("Open archive…"), b -> minecraft.setScreen(new ArchiveScreen(access, back())))
+                .bounds(controlX, 0, controlWidth, 20).build(), row("Archived agents", "Bring back agents you have archived."));
+            gap();
+        }
+        if (!DevelopmentClient.enabled()) connectionDetails();
         feedback = settings.error();
         done();
+    }
+
+    // The mod's own keys, set here as in Minecraft's key binds. Escape unbinds.
+    private void keyBinds() {
+        for (var key : minecraft.options.keyMappings) {
+            if (!key.getCategory().equals("Too Many Agents")) continue;
+            Component shown = key == listening
+                ? Component.literal("> ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.UNDERLINE)).append(" <").withStyle(ChatFormatting.YELLOW)
+                : key.getTranslatedKeyMessage();
+            place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(controlX, 0, controlWidth, 20).build(), row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
+                case "Quick actions" -> "Tap to answer the agent that most needs you. Hold and press a number or scroll to pick another, or hold and right-click a block to spawn an agent there.";
+                default -> "";
+            }));
+        }
+    }
+
+    @Override public boolean capturesKeys() { return listening != null; }
+
+    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+        if (listening == null) return super.keyPressed(key, scan, modifiers);
+        minecraft.options.setKey(listening, key == GLFW.GLFW_KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(key, scan));
+        KeyMapping.resetMapping();
+        listening = null;
+        rebuildForm();
+        return true;
     }
 
     private void bbConnection() {

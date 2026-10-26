@@ -294,7 +294,13 @@ public final class InventoryAgents {
         showForm(projectId.isBlank() ? ProjectScreen.create(access.get(), parent) : ProjectScreen.edit(access.get(), parent, projectId));
     }
 
-    private void openModSettings() { showForm(new TooManyAgentsSettingsScreen(parent, access.get())); }
+    private void openModSettings() {
+        if (standalone()) { showForm(new TooManyAgentsSettingsScreen(parent, access.get())); return; }
+        // From the inventory, settings open in the agent view instead.
+        var client = Minecraft.getInstance();
+        if (client.player != null) client.player.closeContainer();
+        client.setScreen(AgentWorkspaceScreen.modSettings());
+    }
 
     private void showForm(SettingsFormScreen next) {
         navigate(() -> showClosedForm(next));
@@ -627,7 +633,8 @@ public final class InventoryAgents {
         if (focus == null) return;
         event.setCanceled(true);
         var focused = focus.screen.getFocused();
-        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null && chat.consumesEscape();
+        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null && chat.consumesEscape()
+            || focus.screen instanceof SettingsFormScreen form && form.capturesKeys();
         // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is being typed.
         boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
         if (!text && leave) navigate(parent::onClose);
