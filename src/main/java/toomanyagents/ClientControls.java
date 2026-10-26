@@ -1,7 +1,6 @@
 package toomanyagents;
 
 import toomanyagents.ui.AgentChatScreen;
-import toomanyagents.ui.AgentApprovalScreen;
 import toomanyagents.ui.AgentInventoryScreen;
 import toomanyagents.ui.TooManyAgentsSettingsScreen;
 import com.google.gson.JsonArray;
@@ -639,7 +638,6 @@ public final class ClientControls {
     private static boolean ours(Screen screen) {
         return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
-            || screen instanceof AgentApprovalScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
 
@@ -664,7 +662,6 @@ public final class ClientControls {
         }
         if (screen instanceof toomanyagents.ui.BlockScreen block) reply.add("stationItems",block.diagnostics());
         if (screen instanceof AgentInventoryScreen inventory) reply.add("inventory", inventory.inventoryState());
-        if (screen instanceof AgentApprovalScreen approval) reply.add("approval", approval.diagnostics());
         if (screen instanceof TooManyAgentsSettingsScreen || screen instanceof toomanyagents.ui.AgentWorkspaceScreen) reply.add("bbSetup", JsonState.object("state", BbSetup.get().view()).get("state"));
         if (inventoryAgents.supports(screen)) reply.add("inventoryAgents", inventoryAgents.diagnostics());
         reply.addProperty("width", client.getWindow().getGuiScaledWidth());

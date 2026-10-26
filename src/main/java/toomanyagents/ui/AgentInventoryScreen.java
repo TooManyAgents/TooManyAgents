@@ -1,5 +1,7 @@
 package toomanyagents.ui;
 
+import net.minecraft.client.gui.screens.Screen;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphics;
@@ -37,13 +39,14 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     public int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
     public int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
 
-    public void closeAgentInventory() {
+    /** Returns to next, or to the player inventory when it is null. */
+    public void closeAgentInventory(Screen next) {
         var player = minecraft.player;
         if (player == null) return;
         // Close the native menu without briefly returning to the game and grabbing the mouse.
         player.connection.send(new net.minecraft.network.protocol.game.ServerboundContainerClosePacket(menu.containerId));
         player.containerMenu = player.inventoryMenu;
-        minecraft.setScreen(new InventoryScreen(player));
+        minecraft.setScreen(next != null ? next : new InventoryScreen(player));
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

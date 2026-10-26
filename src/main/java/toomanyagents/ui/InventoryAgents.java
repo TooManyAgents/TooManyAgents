@@ -37,6 +37,8 @@ public final class InventoryAgents {
     private AgentChatScreen chat;
     private String selected;
     private String inventoryTarget, inventoryPending;
+    // Closing an agent inventory opened from the agent view goes back there, not to the player inventory.
+    private boolean inventoryFromWorkspace;
     private Pane left, right, formPane, focus, pressed;
     // Project or mod settings take the chat's place while open.
     private SettingsFormScreen form;
@@ -194,7 +196,7 @@ public final class InventoryAgents {
                     inventoryPending = null;
                     if (!inventory.agentId().equals(inventoryTarget)) {
                         if (inventoryTarget == null) {
-                            inventory.closeAgentInventory();
+                            closeAgentInventory(inventory);
                             return prepare(client.screen);
                         }
                         requestInventory();
@@ -483,13 +485,18 @@ public final class InventoryAgents {
         inventoryTarget = null;
         // Wait for an outstanding open before closing: native close packets do not carry a checked menu id.
         if (inventoryPending == null && Minecraft.getInstance().screen instanceof AgentInventoryScreen inventory) {
-            inventory.closeAgentInventory();
+            closeAgentInventory(inventory);
             prepare(Minecraft.getInstance().screen);
         }
     }
 
+    private void closeAgentInventory(AgentInventoryScreen inventory) {
+        inventory.closeAgentInventory(inventoryFromWorkspace ? new AgentWorkspaceScreen(selected, null) : null);
+    }
+
     private void requestInventory() {
         if (inventoryPending != null || inventoryTarget == null) return;
+        if (!(parent instanceof AgentInventoryScreen)) inventoryFromWorkspace = parent instanceof AgentWorkspaceScreen;
         String id = inventoryTarget;
         inventoryPending = id;
         Object requestWorld = world;

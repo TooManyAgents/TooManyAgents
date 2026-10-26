@@ -462,7 +462,7 @@ abstract class SettingsFormScreen extends Screen {
             g.fill(scrollX(),formTop,scrollX()+2,formBottom,0xFF8B8B8B);g.fill(scrollX(),yy,scrollX()+2,yy+thumb,0xFF373737);}
         else if(maxScroll()>0){int h=formBottom-formTop,thumb=Math.max(16,h*h/(h+maxScroll()));int yy=formTop+(h-thumb)*scroll/maxScroll();
             g.fill(left+contentWidth+7,formTop,left+contentWidth+9,formBottom,0xFF333333);g.fill(left+contentWidth+6,yy,left+contentWidth+10,yy+thumb,0xFFAAAAAA);}
-        int feedbackY=docked()?height-11:height-43,feedbackWidth=contentWidth;
+        int feedbackY=docked()?(header?height-37:height-11):height-43,feedbackWidth=contentWidth;
         if(paneled) {
             // Saving and errors wrap onto the panel's last two lines, which tabs leave free.
             var lines=font.split(Component.literal(feedback),contentWidth);

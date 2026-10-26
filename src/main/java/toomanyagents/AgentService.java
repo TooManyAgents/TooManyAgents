@@ -362,7 +362,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public synchronized JsonObject projects() { return object("projects",projectRows,"world",worldView()); }
     @Override public CompletableFuture<JsonObject> projectCommand(JsonObject request) { return guarded(() -> {
         String operation=text(request,"operation");
-        if(operation.equals("world-resolve") || operation.equals("world-remove-unowned")) return game.worldCommand(request.deepCopy(),worldSession.get());
+        if(operation.equals("world-remove-unowned")) return game.worldCommand(request.deepCopy(),worldSession.get());
+        // A resolved world can load its agents now rather than at the next poll.
+        if(operation.equals("world-resolve")) return game.worldCommand(request.deepCopy(),worldSession.get()).thenApply(result -> { polling.execute(this::sync); return result; });
         CompletableFuture<JsonElement> response;
         if(operation.equals("remove")) {
             JsonObject removal; String session=loadedSession, project=text(request,"projectId");
