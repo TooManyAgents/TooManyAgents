@@ -86,10 +86,6 @@ public final class InventoryAgents {
         resizeWanted = false;
     }
 
-    public boolean viewing(String id) {
-        return Minecraft.getInstance().screen == parent && right != null && chat != null && chat.agentId().equals(id);
-    }
-
     public boolean standalone() { return parent instanceof AgentWorkspaceScreen; }
 
     public JsonObject developmentState() {

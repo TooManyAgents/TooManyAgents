@@ -14,8 +14,7 @@ public final class TooManyAgentsClientSettings {
     public static final int MAX_PANEL_SCALE_STEP = 4;
     private static TooManyAgentsClientSettings instance;
     private final Path path = FMLPaths.CONFIGDIR.get().resolve("too-many-agents-client.json");
-    private boolean notificationSound;
-    private volatile boolean showAgentCommunication = true;
+    private volatile boolean showAgentCommunication = false;
     private volatile int agentWorkingDistance = 48;
     private boolean sidebarCollapsed, detailsCollapsed;
     // In the sidebar's and the chat's own units, so both follow their scales.
@@ -39,7 +38,6 @@ public final class TooManyAgentsClientSettings {
         if (!Files.exists(path)) return;
         try (var reader = Files.newBufferedReader(path)) {
             var json = JsonParser.parseReader(reader).getAsJsonObject();
-            if (json.has("notificationSound")) notificationSound = json.get("notificationSound").getAsBoolean();
             if (json.has("showAgentCommunication")) showAgentCommunication = json.get("showAgentCommunication").getAsBoolean();
             if (json.has("sidebarCollapsed")) sidebarCollapsed = json.get("sidebarCollapsed").getAsBoolean();
             if (json.has("detailsCollapsed")) detailsCollapsed = json.get("detailsCollapsed").getAsBoolean();
@@ -60,7 +58,6 @@ public final class TooManyAgentsClientSettings {
         }
     }
 
-    public boolean notificationSound() { return notificationSound; }
     public int agentWorkingDistance() { return agentWorkingDistance; }
     public void setAgentWorkingDistance(int blocks) { agentWorkingDistance = Math.clamp(blocks, 16, 96); save(); }
     public boolean showAgentCommunication() { return showAgentCommunication; }
@@ -109,11 +106,9 @@ public final class TooManyAgentsClientSettings {
         if (!request.has("mode")) request.addProperty("mode", worldMode);
     }
     public String error() { return error; }
-    public void setNotificationSound(boolean enabled) { notificationSound = enabled; save(); }
 
     public JsonObject snapshot() {
         var result = new JsonObject();
-        result.addProperty("notificationSound", notificationSound);
         result.addProperty("agentWorkingDistance", agentWorkingDistance);
         result.addProperty("showAgentCommunication", showAgentCommunication);
         result.addProperty("sidebarCollapsed", sidebarCollapsed);
@@ -136,7 +131,6 @@ public final class TooManyAgentsClientSettings {
         try {
             Files.createDirectories(path.getParent());
             var json = new JsonObject();
-            json.addProperty("notificationSound", notificationSound);
             json.addProperty("agentWorkingDistance", agentWorkingDistance);
             json.addProperty("showAgentCommunication", showAgentCommunication);
             json.addProperty("sidebarCollapsed", sidebarCollapsed);

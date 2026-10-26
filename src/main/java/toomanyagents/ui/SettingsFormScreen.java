@@ -22,15 +22,16 @@ abstract class SettingsFormScreen extends Screen {
     }
     private record Placed(AbstractWidget widget, int offset) {}
     // x and width are set only for labels above controls; others start at the form's left edge.
-    private record Text(String value, int offset, int color, boolean fullWidth, boolean rule, String tooltip, int x, int width) {
-        Text(String value,int offset,int color,boolean fullWidth,boolean rule) { this(value,offset,color,fullWidth,rule,""); }
-        Text(String value,int offset,int color,boolean fullWidth,boolean rule,String tooltip) { this(value,offset,color,fullWidth,rule,tooltip,-1,0); }
+    private record Text(String value, int offset, int color, boolean fullWidth, boolean rule, int x, int width) {
+        Text(String value,int offset,int color,boolean fullWidth,boolean rule) { this(value,offset,color,fullWidth,rule,-1,0); }
     }
     protected int left, contentWidth, controlX, controlWidth, formTop, formBottom, rowY;
     protected int scroll;
     protected String feedback = "";
     private final List<Placed> controls = new ArrayList<>();
     private final List<Text> labels = new ArrayList<>();
+    private record Light(int offset, int color) {}
+    private final List<Light> lights = new ArrayList<>();
     private final List<Button> popupButtons = new ArrayList<>();
     private List<Choice> choices = List.of();
     private Consumer<String> choose;
@@ -71,7 +72,7 @@ abstract class SettingsFormScreen extends Screen {
     protected void cancelClose() { afterClose = null; }
 
     protected void begin() {
-        closeDropdown(); controls.clear(); labels.clear(); rowY = 0;
+        closeDropdown(); controls.clear(); labels.clear(); lights.clear(); rowY = 0;
         if (paneled()) {
             panelWidth = Math.min(Panel.WIDTH, width - 16); panelHeight = Math.min(Panel.HEIGHT, height - (tabs.size() > 1 ? 36 : 12));
             panelX = (width - panelWidth) / 2; panelY = Panel.top(height, panelHeight, tabs.size() > 1);
@@ -81,9 +82,20 @@ abstract class SettingsFormScreen extends Screen {
         else { contentWidth = Math.min(600, width - 32); left = (width - contentWidth) / 2; formTop = 34; formBottom = height - 48; }
         int labelWidth = paneled() ? Math.min(84, contentWidth * 2 / 5) : Math.min(164, contentWidth * 2 / 5);
         controlX = left + labelWidth + 12; controlWidth = contentWidth - labelWidth - 12;
-        // The chat's close button sits in the same place.
-        if (header) addRenderableWidget(Button.builder(Component.literal("×"), b -> onClose()).bounds(left+contentWidth-20,7,20,20).build());
+        if (controlColumn() > 0) {
+            // Controls keep to a column on the right, and the form stops growing, so they stay near their labels.
+            contentWidth = Math.min(contentWidth, controlColumn() * 3);
+            controlWidth = Math.min(controlColumn(), contentWidth / 2); controlX = left + contentWidth - controlWidth;
+        }
+        if (header) addRenderableWidget(new Button(left+contentWidth-14,9,14,14,Component.literal("×"),b -> onClose(),n -> n.get()) {
+            @Override protected void renderWidget(GuiGraphics g,int x,int y,float delta) {
+                if (isHoveredOrFocused()) g.fill(getX(),getY(),getRight(),getBottom(),Composer.HOVER);
+                g.drawCenteredString(font,"×",getX()+getWidth()/2,getY()+3,isHoveredOrFocused()?0xFFFFFFFF:0xFF9A9A9A);
+            }
+        });
     }
+    /** The width of a right-hand control column; 0 splits each row between its label and control. */
+    protected int controlColumn() { return 0; }
 
     /** Minecraft's centered Done; screens save as they close. */
     protected void done() {
@@ -113,21 +125,38 @@ abstract class SettingsFormScreen extends Screen {
 
     protected void section(String text) {
         if(rowY>0) rowY+=12;
-        labels.add(new Text(text,rowY+4,paneled()?INK:0xE2D4A7,true,true)); rowY+=20;
+        labels.add(new Text(text,rowY+4,paneled()?INK:0xFFFFFF,true,true)); rowY+=20;
     }
+    /** A row whose label follows a small colored square, like a status light. */
+    protected int status(String label,int color) {
+        int y=rowY; lights.add(new Light(y+6,color)); label(left+11,controlX-left-27,y+6,label,0xD4D4D4); rowY+=24; return y;
+    }
+    /** Space between groups of rows. */
+    protected void gap() { rowY+=16; }
     protected void note(String text) {
+        // Store plain text here; native wrapping has already determined each row.
         for(var line:font.split(Component.literal(text),contentWidth-12)) {
-            // Store plain text here; native wrapping has already determined each row.
-            StringBuilder value=new StringBuilder(); line.accept((i,style,point)->{value.appendCodePoint(point);return true;});
-            labels.add(new Text(value.toString(),rowY,paneled()?FAINT:0xAAAAAA,true,false)); rowY+=12;
+            labels.add(new Text(plain(line),rowY,paneled()?FAINT:0xAAAAAA,true,false)); rowY+=12;
         }
         rowY+=6;
     }
     protected int row(String label) {
         return row(label,"");
     }
-    protected int row(String label,String tooltip) {
-        int y=rowY; labels.add(new Text(label,y+6,paneled()?INK:0xD4D4D4,false,false,tooltip)); rowY+=24; return y;
+    /** A label beside its control. A description wraps under the label in grey, and the control then aligns with the label's top. */
+    protected int row(String label,String description) {
+        int y=rowY,color=paneled()?INK:0xD4D4D4;
+        if(description.isBlank()){labels.add(new Text(label,y+6,color,false,false));rowY+=24;return y;}
+        labels.add(new Text(label,y+1,color,false,false));
+        var lines=font.split(Component.literal(description),labelWidth());
+        for(int i=0;i<lines.size();i++)labels.add(new Text(plain(lines.get(i)),y+13+i*10,paneled()?FAINT:0x8C8C8C,false,false));
+        rowY+=Math.max(24,13+lines.size()*10+8);
+        return y;
+    }
+    private int labelWidth() { return controlX-left-(paneled()?6:16); }
+    private static String plain(net.minecraft.util.FormattedCharSequence line) {
+        StringBuilder value=new StringBuilder(); line.accept((i,style,point)->{value.appendCodePoint(point);return true;});
+        return value.toString();
     }
     protected <T extends AbstractWidget> T place(T widget,int offset) {
         controls.add(new Placed(addWidget(widget),offset)); widget.setY(formTop+offset-scroll); return widget;
@@ -138,17 +167,16 @@ abstract class SettingsFormScreen extends Screen {
         field.setMaxLength(limit);field.setValue(value);field.setResponder(change);field.setEditable(enabled);
         return place(field,y);
     }
-    protected EditBox value(String label,String value) { return value(label,value,""); }
-    protected EditBox value(String label,String value,String tooltip) {
-        int y=row(label,tooltip);
+    protected EditBox value(String label,String value) {
+        int y=row(label);
         boolean paneled=paneled();
         var field=new EditBox(font,controlX,0,controlWidth,12,Component.literal(label)){
-            // Panel text is flat ink; a long value keeps its end, which matters most for paths.
+            // A long value keeps its end, which matters most for paths. Outside panels it aligns right with the other controls.
             @Override public void renderWidget(GuiGraphics g,int x,int y,float delta) {
-                if(!paneled){super.renderWidget(g,x,y,delta);return;}
                 String text=getValue();
                 if(font.width(text)>getWidth())text="…"+font.plainSubstrByWidth(text,getWidth()-font.width("…"),true);
-                g.drawString(font,text,getX(),getY(),INK,false);
+                if(paneled)g.drawString(font,text,getX(),getY(),INK,false);
+                else g.drawString(font,text,getRight()-font.width(text),getY(),0xAAAAAA);
             }
         };
         field.setMaxLength(8192);field.setValue(value);field.setEditable(false);
@@ -156,11 +184,26 @@ abstract class SettingsFormScreen extends Screen {
         if(font.width(value)>controlWidth)field.setTooltip(Tooltip.create(Component.literal(value)));
         return place(field,y+6);
     }
-    protected Checkbox toggle(String label,boolean checked,Consumer<Boolean> change,boolean enabled) {
-        int y=row(label);
-        var widget=Checkbox.builder(Component.literal(checked?"On":"Off"),font).pos(controlX,0).selected(checked)
+    protected Checkbox toggle(String label,String description,boolean checked,Consumer<Boolean> change,boolean enabled) {
+        int y=row(label,description);
+        var widget=Checkbox.builder(Component.empty(),font).pos(left+contentWidth-Checkbox.getBoxSize(font),0).selected(checked)
             .onValueChange((box,v)->change.accept(v)).build();
         widget.active=enabled;return place(widget,y+1);
+    }
+    /** One button per value. The chosen one looks like a button and the rest look disabled, though they stay clickable. */
+    protected void segments(String label,String description,List<String> values,int selected,java.util.function.IntConsumer change) {
+        int y=row(label,description),count=values.size();
+        for(int i=0;i<count;i++) {
+            int index=i,x0=controlX+controlWidth*i/count,x1=controlX+controlWidth*(i+1)/count;
+            var button=new Button(x0,0,x1-x0,20,Component.literal(values.get(i)),b->change.accept(index),n->n.get()) {
+                @Override protected void renderWidget(GuiGraphics g,int x,int y,float delta) {
+                    boolean lit=index==selected||isHoveredOrFocused();
+                    g.blitSprite(SPRITES.get(lit,isHoveredOrFocused()),getX(),getY(),getWidth(),getHeight());
+                    renderString(g,font,lit?0xFFFFFFFF:0xFFA0A0A0);
+                }
+            };
+            place(button,y);
+        }
     }
     protected Button action(String label,String caption,Runnable run,boolean enabled) {
         int y=row(label);
@@ -207,19 +250,25 @@ abstract class SettingsFormScreen extends Screen {
         int y=columns(3,states[0][1],states[1][1],states[2][1]);
         for(int i=0;i<3;i++) {
             String state=states[i][0];
-            String kind=behaviors.get(state) instanceof JsonObject b?AgentModels.text(b,"type"):"";
-            dropdown(column(3,i),columnWidth(3),y,kind.isBlank()?"stand":kind,
-                options("stand","Stand","wander","Wander","follow","Follow me","jump","Jump","spin","Spin","look","Look at me"),v->{
-                    var behavior=new JsonObject();
-                    behavior.addProperty("type",v);if(v.equals("look"))behavior.addProperty("target","player");
-                    set.accept(state,behavior);
-                },enabled);
+            dropdown(column(3,i),columnWidth(3),y,behaviorType(behaviors,state),behaviorOptions(),v->set.accept(state,behavior(v)),enabled);
         }
         next(y);
     }
+    protected String behaviorType(JsonObject behaviors,String state) {
+        String kind=behaviors.get(state) instanceof JsonObject b?AgentModels.text(b,"type"):"";
+        return kind.isBlank()?"stand":kind;
+    }
+    protected List<Choice> behaviorOptions() {
+        return options("stand","Stand","wander","Wander","follow","Follow me","jump","Jump","spin","Spin","look","Look at me");
+    }
+    protected static JsonObject behavior(String type) {
+        var behavior=new JsonObject();
+        behavior.addProperty("type",type);if(type.equals("look"))behavior.addProperty("target","player");
+        return behavior;
+    }
     /** Plain text at a row offset, cut to its width. */
     protected void label(int x,int width,int offset,String value,int color) {
-        labels.add(new Text(value,offset,color,false,false,"",x,width));
+        labels.add(new Text(value,offset,color,false,false,x,width));
     }
     /** − value +, clamped so only valid values can be reached. Returns its width. */
     protected int stepper(int x,int offset,int value,int min,int max,int step,java.util.function.IntConsumer change,boolean enabled) {
@@ -369,18 +418,20 @@ abstract class SettingsFormScreen extends Screen {
         boolean paneled=paneled();
         if (!docked() && !paneled) g.drawCenteredString(font,title,width/2,12,0xFFFFFF);
         if (header) g.drawString(font,heading(),left,12,0xFFFFFF);
-        if (!paneled) g.fill(left-8,formTop-5,left+contentWidth+8,side?height:Math.min(formBottom,formTop+rowY)+3,0xA0101010);
         g.flush();
         g.enableScissor(left-2,formTop,left+contentWidth+2,formBottom);
         for(var label:labels) {
             int yy=formTop+label.offset()-scroll;
             if(yy+9<=formTop||yy>=formBottom)continue;
-            int lx=label.x()<0?left:label.x(),lw=label.x()>=0?label.width():label.fullWidth()?contentWidth:controlX-left-(paneled?6:16);
+            int lx=label.x()<0?left:label.x(),lw=label.x()>=0?label.width():label.fullWidth()?contentWidth:labelWidth();
             g.drawString(font,font.plainSubstrByWidth(label.value(),lw),lx,yy,label.color(),!paneled);
-            if(!label.tooltip().isBlank() && anchor==null && x>=left && x<controlX-12 && y>=yy && y<yy+10 && y>=formTop && y<formBottom)
-                setTooltipForNextRenderPass(font.split(Component.literal(label.tooltip()),Math.min(240,contentWidth)));
             // A faint rule after each section heading.
-            if(label.rule())g.fill(left+font.width(label.value())+8,yy+4,left+contentWidth,yy+5,paneled?0xFF8B8B8B:0x40E2D4A7);
+            if(label.rule())g.fill(left+font.width(label.value())+8,yy+4,left+contentWidth,yy+5,paneled?0xFF8B8B8B:0x30FFFFFF);
+        }
+        for(var light:lights) {
+            int yy=formTop+light.offset()-scroll;
+            g.fill(left+2,yy+1,left+8,yy+7,0xFF000000|(light.color()>>2&0x3F3F3F));
+            g.fill(left+1,yy,left+7,yy+6,0xFF000000|light.color());
         }
         for(var placed:controls)if(placed.widget().visible)placed.widget().render(g,x,y,delta);
         g.flush();

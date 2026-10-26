@@ -84,9 +84,6 @@ public final class ClientControls {
         });
         toomanyagents.ui.SpawnGhost.register();
         new toomanyagents.ui.UnownedBodiesPrompt(service);
-        new AgentNotifications(service, id -> Minecraft.getInstance().isWindowActive()
-            && (Minecraft.getInstance().screen instanceof AgentChatScreen chat && chat.agentId().equals(id)
-                || inventoryAgents.viewing(id)));
     }
 
     /** A station item stores its project id; show that project's current name and color. */
@@ -640,7 +637,7 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProviderSettingsScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
+        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentApprovalScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;

@@ -17,11 +17,11 @@ import static toomanyagents.JsonState.*;
 
 /** Installation preferences and the one selected BB. All setup IO runs off the game thread. */
 public final class BbSetup {
-    public enum Action { WAIT, NONE, ALLOW_UPDATES, RESTORE }
+    public enum Action { WAIT, NONE, RESTORE }
     public record Instance(String id, String url, String version, String label) {}
     public record Connection(String instanceId, URI address, String pluginId, String developmentFingerprint) {}
     public record View(String message, String instanceId, String pluginVersion, boolean ready,
-                       boolean automatic, boolean busy, String cli, List<Instance> instances, boolean bbNotFound,
+                       boolean busy, String cli, List<Instance> instances, boolean bbNotFound,
                        Action action, boolean needsLocation) {}
     private static final BbSetup INSTANCE = new BbSetup();
     public static BbSetup get() { return INSTANCE; }
@@ -39,12 +39,12 @@ public final class BbSetup {
     private String setupPath() { return "/api/v1/plugins/" + pluginId() + "/http/v1/setup"; }
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("minecraft-bb-setup").factory());
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
-    private volatile View view = new View("Checking BB…", "", "", false, false, false, "", List.of(), false, Action.WAIT, false);
+    private volatile View view = new View("Checking BB…", "", "", false, false, "", List.of(), false, Action.WAIT, false);
     private Action action = Action.WAIT;
     private volatile String selected = "";
     private String cli = "", selectedUrl = "";
     private String expectedPluginRoot = "", previousGeneration = "";
-    private boolean automatic, installPending, settingsUnreadable;
+    private boolean installPending, settingsUnreadable;
     private boolean bbNotFound;
     private Connection connection;
     private String error = "";
@@ -59,11 +59,11 @@ public final class BbSetup {
             if (Files.exists(settings)) {
                 var data = JsonParser.parseString(Files.readString(settings)).getAsJsonObject();
                 selected = text(data,"instanceId"); cli = text(data,"cli"); selectedUrl = text(data,"url");
-                automatic = flag(data,"automatic"); installPending = flag(data,"installPending");
+                installPending = flag(data,"installPending");
                 expectedPluginRoot = text(data,"expectedPluginRoot"); previousGeneration = text(data,"previousGeneration");
             }
         } catch (Exception failure) {
-            automatic = false; settingsUnreadable = true;
+            settingsUnreadable = true;
             error = "Could not read BB setup settings. Choose BB again to save a new selection.";
         }
         worker.scheduleWithFixedDelay(() -> check(false), 0, 5, TimeUnit.SECONDS);
@@ -78,7 +78,7 @@ public final class BbSetup {
     public synchronized boolean isCurrent(String instanceId) { return !installing && connection != null && selected.equals(instanceId) && connection.instanceId().equals(instanceId); }
     public void select(String id) { worker.execute(() -> {
         if (development()) return;
-        selected = id; selectedUrl = ""; automatic = false; installPending = false; settingsUnreadable = false; error = "";
+        selected = id; selectedUrl = ""; installPending = false; settingsUnreadable = false; error = "";
         persist(); check(false);
     }); }
     public void chooseCli(String path) { worker.execute(() -> {
@@ -88,21 +88,17 @@ public final class BbSetup {
             cli = resolveCli(path).toString();
             var status = command("", "status", "--json");
             selected = digest(text(status,"dataDir")); selectedUrl = "";
-            automatic = false; installPending = false; settingsUnreadable = false; error = ""; persist();
+            installPending = false; settingsUnreadable = false; error = ""; persist();
         } catch (Exception failure) { cli = previousCli; error = failure.getMessage(); }
         check(false);
-    }); }
-    public void automatic(boolean enabled) { worker.execute(() -> {
-        if (settingsUnreadable || development()) return;
-        automatic = enabled; error = ""; persist(); check(false);
     }); }
     /** Explicit installation also authorizes a downgrade or retry of an uncertain attempt. */
     public void install() { worker.execute(() -> { if (development()) return; if (!settingsUnreadable) error = ""; check(true); }); }
 
     private void persist() {
-        try { JsonState.write(settings, object("instanceId",selected,"url",selectedUrl,"cli",cli,"automatic",automatic,"installPending",installPending,
+        try { JsonState.write(settings, object("instanceId",selected,"url",selectedUrl,"cli",cli,"installPending",installPending,
             "expectedPluginRoot",expectedPluginRoot,"previousGeneration",previousGeneration)); }
-        catch (Exception failure) { automatic = false; error = "Could not save BB setup: " + failure.getMessage(); }
+        catch (Exception failure) { error = "Could not save BB setup: " + failure.getMessage(); }
     }
 
     private void check(boolean explicit) {
@@ -222,12 +218,12 @@ public final class BbSetup {
                 throw new IOException("The previous installation was not verified. Check BB before reinstalling the plugin.");
             }
             boolean older = !installed.isBlank() && compareVersions(installed, version()) < 0;
-            boolean canAuto = automatic && (plugin == null || older);
+            // The mod keeps its own plugin installed and current; anything else needs an explicit restore.
+            boolean canAuto = !settingsUnreadable && (plugin == null || older);
             if (!explicit && !canAuto) {
-                action = plugin == null || older ? Action.ALLOW_UPDATES : Action.RESTORE;
-                String message = plugin == null ? "Allow plugin management to install the Too Many Agents integration."
+                action = Action.RESTORE;
+                String message = plugin == null || older ? "Install the bundled Too Many Agents plugin."
                     : version().equals(installed) ? "The matching plugin is not running. Enable it in BB, or reinstall the bundled plugin."
-                    : older ? "Allow plugin management to update the Too Many Agents integration."
                     : "BB's Too Many Agents plugin is newer or from a different release. Update this mod, or explicitly restore its bundled plugin.";
                 publish(message, installed, false, false, instances); return;
             }
@@ -347,7 +343,7 @@ public final class BbSetup {
 
     private void publish(String message, String installed, boolean ready, boolean busy, List<Instance> instances) {
         if (!ready) synchronized (this) { connection = null; }
-        view = new View(message, selected, installed, ready, automatic, busy, cli, List.copyOf(instances), bbNotFound && !ready,
+        view = new View(message, selected, installed, ready, busy, cli, List.copyOf(instances), bbNotFound && !ready,
             busy ? Action.WAIT : action, !ready && (settingsUnreadable || cli.isBlank() && !bbNotFound));
     }
     private List<Instance> discover() throws IOException {

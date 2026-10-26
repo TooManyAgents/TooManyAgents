@@ -10,7 +10,6 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> catalog(String providerId);
     CompletableFuture<JsonObject> catalog(String providerId, String environmentId);
     CompletableFuture<JsonObject> usage();
-    CompletableFuture<JsonObject> backendStatus();
     CompletableFuture<JsonObject> backendConfig();
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId, boolean station);
