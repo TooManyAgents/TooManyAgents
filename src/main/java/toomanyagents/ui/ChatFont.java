@@ -20,7 +20,7 @@ import toomanyagents.TooManyAgentsClientSettings;
  * while it is in use.
  */
 final class ChatFont {
-    private static final int SCALES = 8;
+    private static final int SCALES = 10, HEADINGS = 2;
     // Inter's letters sit a little tighter than designed, standing in for the kerning Minecraft can't apply. In units of the 9-unit line.
     private static final float TRACKING = 0.1F;
     private static final ResourceLocation CODE = id("code"), SEMIBOLD = id("inter_semibold");
@@ -31,12 +31,20 @@ final class ChatFont {
 
     private ChatFont() {}
 
-    /** The chat's font for text drawn at this many screen pixels per unit. */
+    /** The chat's font for text drawn at this many screen pixels per unit. Headings keep the next sizes up loaded too. */
     static Font get(int scale) {
         int s = Math.clamp(scale, 1, SCALES);
-        for (int other = 1; other <= SCALES; other++) if (other != s || !enabled()) release(other);
+        for (int other = 1; other <= SCALES; other++) if (other < s || other > s + HEADINGS || !enabled()) release(other);
         if (!enabled()) return Minecraft.getInstance().font;
         // Glyphs resolve through this lookup on every draw, so a released or reloaded scale just loads again.
+        if (fonts[s] == null) fonts[s] = new Font(font -> fontSet(s, font), false);
+        return fonts[s];
+    }
+
+    /** The font for text drawn steps pixels per unit larger than the chat's, scaled up to it. */
+    static Font larger(int scale, int steps) {
+        int s = Math.clamp(scale + steps, 1, SCALES);
+        if (!enabled()) return Minecraft.getInstance().font;
         if (fonts[s] == null) fonts[s] = new Font(font -> fontSet(s, font), false);
         return fonts[s];
     }

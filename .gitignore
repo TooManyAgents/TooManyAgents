@@ -11,11 +11,17 @@ bb-plugin/dist/
 bb-plugin/surface/tools.json
 
 # Local agent/editor state
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/minecraft-dev
 .local/
 .idea/
 .vscode/
 *.iml
 .DS_Store
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/minecraft-dev/
 skills-lock.json

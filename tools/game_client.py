@@ -1,4 +1,4 @@
-"""Private local-game transport shared by diagnostics and live acceptance checks."""
+"""Private local-game transport for tools/game and tools/dev."""
 import json
 import os
 from pathlib import Path
@@ -52,31 +52,3 @@ class GameClient:
 
     def redact(self, value):
         return str(value).replace(self.token, '[redacted]')
-
-    def require_fixture(self):
-        """Check the game's own development guard before a test can mutate its world."""
-        self.request('/v1/dev')
-        world = self.request('/v1/agents/projects')['world']
-        expected = self.directory / 'saves/too-many-agents-development'
-        if world.get('directory') != str(expected) or world.get('needsDecision'):
-            raise ValueError('Open the guarded development fixture world in the selected client.')
-        return world
-
-
-def fixture_directory():
-    """Checks get their target only from tools/check or an explicit environment selection."""
-    return game_directory()
-
-
-def plugin_id(directory=None):
-    folder = Path(directory) if directory else fixture_directory()
-    status = folder / 'too-many-agents/development.json'
-    return json.loads(status.read_text())['pluginId'] if status.is_file() else 'tma'
-
-
-def tool_name(name, directory=None):
-    plugin = plugin_id(directory)
-    if plugin in ('tma', 'minecraft'): return name
-    suffix = name.removeprefix('minecraft_')
-    prefix = 'minecraft' + plugin[3:] if plugin == 'tma' or plugin.startswith('tma-') else plugin
-    return prefix.replace('-', '_') + '_' + suffix

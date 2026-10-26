@@ -408,6 +408,19 @@ public final class InventoryAgents {
         }));
     }
 
+    /** Development only: shows a fixture chat in the agent workspace, as an agent's chat would show. */
+    public void showPreview(AgentChatScreen preview) {
+        var client = Minecraft.getInstance();
+        // Always the workspace: an open inventory would otherwise keep its own layout.
+        if (!(client.screen instanceof AgentWorkspaceScreen)) openStandalone(null, null);
+        if (!prepare(client.screen)) throw new IllegalStateException("The agent view isn't ready");
+        navigate(() -> {
+            if (chat != null) chat.removed();
+            chat = preview;
+            showChat();
+        });
+    }
+
     private void openDraft(String key, JsonObject settings, AgentUiAccess draftAccess) {
         if (chat != null) chat.removed();
         chat = drafts.computeIfAbsent(key, unused -> {
@@ -424,6 +437,10 @@ public final class InventoryAgents {
                 }
             });
         });
+        showChat();
+    }
+
+    private void showChat() {
         hideInventory();
         selected = null;
         select.accept(null);

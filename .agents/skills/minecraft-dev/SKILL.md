@@ -1,0 +1,59 @@
+---
+name: minecraft-dev
+description: Run, reload and drive Too Many Agents in a test Minecraft client to see a change working - native UI, agent panels, POV, physical actions, real agent turns. Use whenever a change needs verifying at runtime or the user asks to run or test the mod.
+---
+
+# Testing in Minecraft
+
+The mod has its own test clients and in-game controls, so you can exercise almost anything yourself without desktop automation or asking the user to click.
+
+Test the change you made, the way a player would meet it. Pick the few interactions that would show it working or broken, do them, look at the result. Don't sweep unrelated features.
+
+## Clients
+
+- `tools/dev start alpha` creates or reopens a guarded test world in `run/clients/alpha/`. Each named client has its own plugin, browser profile and logs; use a separate client per concurrent driver. Several worktrees and clients can share one BB.
+- `tools/dev reload alpha` after edits (or Reload changes in the Escape menu). It builds first, reloads only the plugin for plugin changes, and saves/restarts Minecraft for Java, resource or `surface/tools.json` changes. Reloading while the user's game is connected is fine; it only pauses BB briefly.
+- `tools/dev stop alpha` saves and stops. Stop only the dev JVM you identified.
+- `tools/dev` with no arguments is the user's personal game in `run/play/`. Never use it or its worlds for testing.
+
+## Driving the game
+
+Always target a client explicitly: `tools/game --client alpha ...`. `tools/game --help` lists commands; `ClientControls.java` has the `ui` arguments.
+
+- `state` - snapshot of the game, agents and screens.
+- `ui widgets` - native widget bounds of the open screen. `ui screenshot` - the real framebuffer; look at it.
+- `ui click|hover|text|key|scroll --json '{...}'` - real screen event handlers, in the open screen's coordinates. `ui hover` moves Minecraft's own cursor, so tooltips show in screenshots.
+- `ui list` (inventory with agent panels), `ui inventory --agent ID`, `ui vanilla_chat`, `ui mod_settings`, `ui bb_setup` open those views. Setup and lifecycle UI work at the dev title screen without a world.
+- Agents: `spawn`, `send`, `transcript`, `tool` drive real turns and physical tools; confirm their effects with independent observations of the world, not the agent's own report.
+- `dev native-checks` spawns a native interaction fixture body that some `dev` operations need.
+
+Development-world controls (require the dev flag and the guarded world):
+
+- `ui dev_pause`, `ui dev_resume`, `ui dev_leave` - vanilla pause and save-and-disconnect.
+- `ui dev_gui_scale --json '{"scale":3}'` - layout at another GUI scale.
+- `ui dev_key --json '{"key":71}'` - Minecraft's own keyboard handler, for keybinds.
+- `ui dev_switch_world` toggles between the guarded world and the flat `too-many-agents-development-other`; `ui dev_open_world --json '{"name":"too-many-agents-development"}'` opens either from the title screen. Use these for persistence and world-isolation.
+
+## Previewing without an agent
+
+`tools/fixtures/chat.py --client alpha` opens a fixture conversation in the real agent view (dimmed workspace, sidebar, details, composer). It covers every timeline row and work kind, a finished and a live turn, every approval kind, questions and forms, queued messages, mentions, attachments, and the Markdown in `tools/fixtures/chat/reply.md`. Use it to check chat rendering or restyle it without running an agent; then `ui screenshot`.
+
+- `--modern-font` / `--no-modern-font` sets the chat font setting first.
+- `--expanded` opens every row's body.
+- Images and pages resolve by file name from `tools/fixtures/chat/`, whatever path the Markdown uses; a missing file shows the image failure state. Mermaid renders through the plugin. Approvals, questions and queued messages (steer, edit, delete) act on the preview's own state; BB links show what they would open. At the top of the transcript, Reset preview restores the fixture and Modern font toggles the chat font.
+- Add a row or file there when the chat gains something new to show.
+
+`tools/fixtures/files_view.py PARENT` builds a real git repository with staged, unstaged, branch and linked-worktree changes, hostile git config and unsafe preview files. It prints paths and expected changes as JSON. A `HELPER-RAN` marker file appears if anything runs its git helpers.
+
+## Packaged builds
+
+Managed clients run frozen packaged JARs. When packaging matters, confirm the artifact and staged JAR hashes match, the mod is listed once, and the classpath has no project classes. To test ordinary (non-managed) setup: stop the managed `test` client, run `tools/build build`, then separately `tools/build runPackagedClient -PpackagedJarRun -PdevWorld`.
+
+## Rules
+
+- Tokens are read privately from the game's connection descriptor. Never print them.
+- Never use the user's game, worlds or BB instance as fixtures.
+
+## Gotchas
+
+- Client log stops at `Backend library: LWJGL` and `connection.json` never appears: the shell can't open a window (seen under Claude Code's macOS sandbox). Launch outside the sandbox. Access-transformer changes regenerate Minecraft artifacts in the system temp directory and can fail the same way.

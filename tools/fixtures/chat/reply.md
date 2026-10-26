@@ -17,6 +17,19 @@ This paragraph has a [web link](https://example.com/a?b=1&c=2), https://example.
 
 ---
 
+## Headings
+
+# Heading one, long enough that it has to wrap onto a second line
+## Heading two with `code`
+### Heading three
+#### Heading four
+##### Heading five
+###### Heading six
+
+A paragraph right after a heading.
+
+---
+
 ## Code and whitespace
 
 ```java
@@ -48,9 +61,25 @@ still literal
 
 ## Images
 
-![Example image](https://example.invalid/image.png)
+A web image, a workspace image, pixel art, WebP, an animated GIF and a tall chart:
 
-![Missing local image](missing-image.png)
+![Dusk over the hills](https://example.com/photos/photo.jpg?size=large)
+
+![Workspace copy](/Users/agent/project/photo.webp) ![Tree sprite](assets/tree.png)
+
+![Animated](animated.gif)
+
+![Tall chart](tall-chart.png)
+
+Failures: ![Broken file](broken.png) ![Too wide](too-wide.png) ![Missing](missing.png)
+
+## Visualizations
+
+::inline-vis{file="orbit.html"}
+
+```inline-vis
+<!doctype html><title>Inline gauge</title><body style="background:#111;color:#eee">72%</body>
+```
 
 ## Mermaid
 

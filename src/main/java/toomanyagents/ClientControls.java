@@ -386,18 +386,11 @@ public final class ClientControls {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {
-                            if (!(client.screen instanceof AgentChatScreen)) {
-                                var settings=new JsonObject();settings.addProperty("name","Rich chat acceptance");
-                                client.setScreen(new AgentChatScreen(agents,settings,ignored->{}));
-                            }
-                            var screen=(AgentChatScreen)client.screen;
-                            if(request.has("threadId")) {
-                                String threadId=request.get("threadId").getAsString();
-                                screen.developmentAssets((kind,source,pixels)->agents.developmentChatAsset(threadId,kind,source,pixels),
-                                    target->agents.developmentChatLink(threadId,target));
-                            }
-                            result.complete(screen.developmentTranscript(request));
-                            return;
+                            if (request.has("modernFont")) TooManyAgentsClientSettings.get().setModernChatFont(request.get("modernFont").getAsBoolean());
+                            var preview = new AgentChatScreen(agents, "preview", null);
+                            preview.preview(request.getAsJsonObject("fixture"), java.nio.file.Path.of(request.get("folder").getAsString()),
+                                request.has("expanded") && request.get("expanded").getAsBoolean());
+                            inventoryAgents.showPreview(preview);
                         }
                         else if (action.equals("dev_drag")) {
                             var screen=client.screen;

@@ -26,8 +26,19 @@ final class ChatQueue {
         boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     }
 
+    /** Where the queued messages live: BB, or a preview's own state. */
+    interface Store {
+        /** Keeps a message, and those behind it, from sending while it is edited. Replies with {@code leaseMs}. */
+        java.util.concurrent.CompletableFuture<JsonObject> hold(String id);
+        java.util.concurrent.CompletableFuture<Void> release(String id);
+        /** Replaces a message's input, unless it changed since {@code expectedUpdatedAt}. Replies with the message. */
+        java.util.concurrent.CompletableFuture<JsonObject> update(String id, long expectedUpdatedAt, JsonArray input);
+        java.util.concurrent.CompletableFuture<Void> cancel(String id);
+    }
+
     private final AgentUiAccess access;
     private final Supplier<String> agentId;
+    private final Store store;
     private final BooleanSupplier usable;
     private final Consumer<String> steer, feedback;
     private final Runnable relayout;
@@ -48,10 +59,11 @@ final class ChatQueue {
     private boolean held, saving, focused;
     private long renewAt;
 
-    ChatQueue(AgentUiAccess access, Supplier<String> agentId, BooleanSupplier usable, Consumer<String> steer,
+    ChatQueue(AgentUiAccess access, Supplier<String> agentId, Store store, BooleanSupplier usable, Consumer<String> steer,
               Consumer<String> feedback, Runnable relayout) {
         this.access = access;
         this.agentId = agentId;
+        this.store = store;
         this.usable = usable;
         this.steer = steer;
         this.feedback = feedback;
@@ -236,10 +248,10 @@ final class ChatQueue {
 
     private void hold(String id) {
         renewAt = Long.MAX_VALUE;
-        access.holdQueued(agentId.get(), id).whenComplete((reply, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
+        store.hold(id).whenComplete((reply, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             if (editing == null || !id(editing).equals(id)) {
                 // Saved or cancelled before the hold landed; don't leave it holding.
-                if (failure == null) access.releaseQueued(agentId.get(), id).exceptionally(ignored -> null);
+                if (failure == null) store.release(id).exceptionally(ignored -> null);
                 return;
             }
             if (failure != null) {
@@ -285,7 +297,7 @@ final class ChatQueue {
             else if (!editor.getValue().isBlank()) input.add(text);
         }
         saving = true;
-        access.updateQueued(agentId.get(), id, updatedAt(editing), input)
+        store.update(id, updatedAt(editing), input)
             .whenComplete((reply, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
                 if (editing == null || !id(editing).equals(id)) return;
                 saving = false;
@@ -310,7 +322,7 @@ final class ChatQueue {
     private void closeEditor(boolean release) {
         if (release && held) {
             String id = id(editing);
-            access.releaseQueued(agentId.get(), id).exceptionally(failure -> null);
+            store.release(id).exceptionally(failure -> null);
         }
         editing = null;
         editor = null;
@@ -358,7 +370,7 @@ final class ChatQueue {
         String id = id(message);
         if (!deleting.isEmpty()) return;
         deleting = id;
-        access.cancelQueued(agentId.get(), id).whenComplete((unused, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
+        store.cancel(id).whenComplete((unused, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             deleting = "";
             if (failure != null) feedback.accept(AgentModels.error(failure));
         }));

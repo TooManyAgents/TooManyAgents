@@ -27,9 +27,16 @@ final class ChatMarkdown {
         TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
 
     record Run(int x, FormattedCharSequence text) {}
-    /** Bars are the x of each enclosing quote's bar, relative to the row like its runs. */
-    record Row(List<Run> runs, int inset, String copyText, Panel panel, List<Integer> bars) {
-        Row(List<Run> runs, int inset, String copyText, Panel panel) { this(runs, inset, copyText, panel, List.of()); }
+    /**
+     * Bars are the x of each enclosing quote's bar, relative to the row like its runs. A heading draws larger, in its
+     * own font, with the rows before it left empty to make room. A rule is a divider drawn across the row.
+     */
+    record Row(List<Run> runs, int inset, String copyText, Panel panel, List<Integer> bars, Font font, float scale, boolean rule) {
+        Row(List<Run> runs, int inset, String copyText, Panel panel) { this(runs, inset, copyText, panel, List.of(), null, 1, false); }
+
+        Row withBars(List<Integer> bars) { return new Row(runs, inset, copyText, panel, bars, font, scale, rule); }
+
+        private Font font(Font chat) { return font == null ? chat : font; }
 
         FormattedCharSequence text() {
             var sequences = new ArrayList<FormattedCharSequence>();
@@ -40,30 +47,39 @@ final class ChatMarkdown {
             return FormattedCharSequence.composite(sequences);
         }
 
-        int widthAt(Font font, int character) {
+        int widthAt(Font chat, int character) {
+            var font = font(chat);
             int used = 0;
             for (var run : runs) {
                 int length = plain(run.text()).length();
-                if (character <= used + length) return run.x() + prefixWidth(font, run.text(), character - used);
+                if (character <= used + length) return Math.round((run.x() + prefixWidth(font, run.text(), character - used)) * scale);
                 used += length + 1;
             }
             var last = runs.getLast();
-            return last.x() + font.width(last.text());
+            return Math.round((last.x() + font.width(last.text())) * scale);
         }
 
-        Style styleAt(Font font, int x) {
+        Style styleAt(Font chat, int x) {
+            var font = font(chat);
+            x = (int) (x / scale);
             for (var run : runs) if (x >= run.x() && x < run.x() + font.width(run.text()))
                 return font.getSplitter().componentStyleAtWidth(run.text(), x - run.x());
             return null;
         }
 
-        /** Each bar spans the whole row, so a quote's rows draw one unbroken line. */
-        void drawBars(GuiGraphics graphics, int x, int y) {
+        /** Each bar spans the whole row, so a quote's rows draw one unbroken line. A rule matches them, lying down. */
+        void drawBars(GuiGraphics graphics, int x, int y, int width) {
             for (int bar : bars) graphics.fill(x + bar, y - 2, x + bar + 2, y + LINE_HEIGHT - 2, QUOTE_BAR);
+            if (rule) graphics.fill(x, y + 3, x + width, y + 5, QUOTE_BAR);
         }
 
-        void draw(GuiGraphics graphics, Font font, int x, int y, int color) {
-            for (var run : runs) graphics.drawString(font, run.text(), x + run.x(), y, color, ChatFont.shadow(font));
+        void draw(GuiGraphics graphics, Font chat, int x, int y, int color) {
+            var font = font(chat);
+            graphics.pose().pushPose();
+            graphics.pose().translate(x, y, 0);
+            graphics.pose().scale(scale, scale, 1);
+            for (var run : runs) graphics.drawString(font, run.text(), run.x(), 0, color, ChatFont.shadow(font));
+            graphics.pose().popPose();
         }
     }
 
@@ -86,20 +102,21 @@ final class ChatMarkdown {
     record Media(int first, int end, int inset, int width, int height, String kind, String source, String alt, Panel panel) {}
     record Layout(List<Row> rows, List<Panel> panels, List<Media> media) {}
     private final Font font;
-    private final int width;
+    private final int width, pixels;
     private final ChatImages images;
     private final int maxImageHeight;
     private final List<Row> rows = new ArrayList<>();
     private final List<Panel> panels = new ArrayList<>();
     private final List<Media> media = new ArrayList<>();
 
-    private ChatMarkdown(Font font, int width, ChatImages images, int maxImageHeight) {
-        this.font = font; this.width = Math.max(40, width);
+    private ChatMarkdown(Font font, int pixels, int width, ChatImages images, int maxImageHeight) {
+        this.font = font; this.pixels = pixels; this.width = Math.max(40, width);
         this.images = images; this.maxImageHeight = maxImageHeight;
     }
 
-    static Layout layout(Font font, String source, int width, ChatImages images, int maxImageHeight) {
-        var layout = new ChatMarkdown(font, width, images, maxImageHeight);
+    /** Pixels is how many screen pixels the chat draws per unit, which headings grow from. */
+    static Layout layout(Font font, int pixels, String source, int width, ChatImages images, int maxImageHeight) {
+        var layout = new ChatMarkdown(font, pixels, width, images, maxImageHeight);
         layout.blocks(PARSER.parse(endQuotes(source)), 0, 0);
         // Messages provide their own bottom padding; keep gaps only between blocks.
         if (!layout.rows.isEmpty() && layout.rows.getLast().panel() == null
@@ -156,7 +173,7 @@ final class ChatMarkdown {
             if (!(node.getParent() instanceof ListItem item && item.getParent() instanceof ListBlock list && list.isTight())) gap();
         } else if (node instanceof Heading heading) {
             gap();
-            paragraph(inlines(node, ChatFont.bold(font, Style.EMPTY).withColor(heading.getLevel() <= 2 ? 0xF1DCB4 : 0xE5D8BF), 0), inset);
+            heading(heading, inset);
             gap();
         } else if (node instanceof FencedCodeBlock code && code.getInfo().strip().equalsIgnoreCase("inline-vis")) {
             if (code.getClosingFenceLength() == null) {
@@ -197,7 +214,7 @@ final class ChatMarkdown {
                     var runs = new ArrayList<Run>();
                     runs.add(new Run(-16, Component.literal(marker).getVisualOrderText()));
                     runs.addAll(row.runs());
-                    rows.set(first, new Row(runs, row.inset(), marker + "\t" + row.copyText(), row.panel(), row.bars()));
+                    rows.set(first, new Row(runs, row.inset(), marker + "\t" + row.copyText(), row.panel(), row.bars(), row.font(), row.scale(), row.rule()));
                 }
             }
             gap();
@@ -211,12 +228,11 @@ final class ChatMarkdown {
                 var row = rows.get(i);
                 var bars = new ArrayList<Integer>(row.bars());
                 bars.add(inset + 2 - row.inset());
-                rows.set(i, new Row(row.runs(), row.inset(), row.copyText(), row.panel(), bars));
+                rows.set(i, row.withBars(bars));
             }
         } else if (node instanceof TableBlock) table(node, inset);
         else if (node instanceof ThematicBreak) {
-            int dash = Math.max(1, font.width(Component.literal("─").withStyle(ChatFont.PIXEL)));
-            paragraph(Component.literal("─".repeat(Math.max(1, (width - inset) / dash))).withStyle(ChatFont.PIXEL.withColor(0x58636A)), inset);
+            rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "---\n", null, List.of(), null, 1, true));
             gap();
         } else if (node instanceof HtmlBlock html) {
             paragraph(Component.literal(html.getLiteral()), inset);
@@ -250,9 +266,28 @@ final class ChatMarkdown {
     }
 
     static Layout image(Font font,String source,String alt,int width,ChatImages images,int maxImageHeight) {
-        var layout=new ChatMarkdown(font,width,images,maxImageHeight);
+        var layout=new ChatMarkdown(font,1,width,images,maxImageHeight);
         layout.media("image",source,alt,0,null);
         return new Layout(layout.rows,layout.panels,layout.media);
+    }
+
+    /**
+     * The first two levels draw a whole screen pixel or two larger per unit, so both fonts stay crisp; the rest are
+     * bold at the text's size.
+     */
+    private void heading(Heading heading, int inset) {
+        int steps = Math.max(0, 3 - heading.getLevel());
+        var style = ChatFont.bold(font, Style.EMPTY);
+        if (steps == 0) { paragraph(inlines(heading, style, 0), inset); return; }
+        var large = ChatFont.larger(pixels, steps);
+        float scale = (pixels + steps) / (float) pixels;
+        var component = inlines(heading, ChatFont.bold(large, Style.EMPTY), 0);
+        int extra = (int) Math.ceil(scale) - 1;
+        // Each line's room comes before it, so it overhangs only the gap below.
+        for (var line : large.split(component, (int) (Math.max(24, width - inset) / scale))) {
+            for (int i = 0; i < extra; i++) rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", null));
+            rows.add(new Row(List.of(new Run(0, line)), inset, plain(line) + "\n", null, List.of(), large, scale, false));
+        }
     }
 
     private void paragraph(Component component, int inset) {

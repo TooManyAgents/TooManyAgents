@@ -73,20 +73,12 @@ public final class AgentChatScreen extends Screen {
     private VisualCards visualCards;
     private RichMedia pressedMedia;
     private String pressedLink;
-    private boolean developmentTranscript;
-    private boolean developmentInteractions;
-    private JsonObject developmentResolution = new JsonObject();
-    private CompletableFuture<Void> developmentResponse;
+    // A development fixture shown instead of a BB conversation; its images and pages are files in this folder.
+    private java.nio.file.Path preview;
+    private JsonObject previewFixture;
+    private boolean previewExpanded;
     /** Loads a chat image or diagram; diagrams render for this many screen pixels per chat unit. */
     public interface AssetLoader { CompletableFuture<JsonObject> load(String kind,String source,int pixels); }
-    private AssetLoader developmentAssets;
-    private java.util.function.Function<String,CompletableFuture<Void>> developmentLinks;
-
-    public void developmentAssets(AssetLoader assets,
-                                  java.util.function.Function<String,CompletableFuture<Void>> links) {
-        if(!Boolean.getBoolean("too_many_agents.devWorld"))throw new IllegalStateException("Development only");
-        developmentAssets=assets;developmentLinks=links;chatImages.close();
-    }
 
     private CompletableFuture<JsonObject> loadChatAsset(String kind,String source,int pixels) {
         // Draft attachments are this screen's own temporary copies, not yet known to BB.
@@ -97,83 +89,48 @@ public final class AgentChatScreen extends Screen {
                 return result;
             } catch(java.io.IOException failure) {throw new java.util.concurrent.CompletionException(failure);}
         }) : CompletableFuture.failedFuture(new IllegalArgumentException("Not a draft attachment"));
-        return developmentTranscript && developmentAssets!=null ? developmentAssets.load(kind,source,pixels) : access.chatAsset(agentId,kind,source,pixels);
+        return preview!=null ? previewAsset(kind,source,pixels) : access.chatAsset(agentId,kind,source,pixels);
     }
 
-    /** Called only by the guarded development-world UI controls. Uses the real transcript renderer. */
-    public JsonObject developmentTranscript(JsonObject request) {
+    /** Diagrams render through the plugin as usual. Any other source is the fixture file with its name, wherever it points. */
+    private CompletableFuture<JsonObject> previewAsset(String kind,String source,int pixels) {
+        if(kind.equals("mermaid"))return access.diagram(source,pixels);
+        var folder=preview;
+        return CompletableFuture.supplyAsync(()->{
+            String name=source.replaceFirst("[?#].*$","").replaceFirst("^.*[/\\\\:]","");
+            var path=folder.resolve(name);
+            var result=new JsonObject();
+            try {
+                if(name.isBlank() || !java.nio.file.Files.isRegularFile(path))throw new java.io.FileNotFoundException(source+" isn't in the fixture.");
+                if(kind.equals("page"))result.addProperty("path",path.toString());
+                else result.addProperty("base64",java.util.Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(path)));
+            } catch(java.io.IOException failure) {throw new java.util.concurrent.CompletionException(failure);}
+            return result;
+        });
+    }
+
+    /** Development only: shows BB's state and timeline as the plugin would send them, without BB. Expanded opens every row. */
+    public void preview(JsonObject fixture, java.nio.file.Path folder, boolean expanded) {
         if (!Boolean.getBoolean("too_many_agents.devWorld")) throw new IllegalStateException("Development only");
-        developmentTranscript=true;
-        if (request.has("interactions")) {
-            if (!draft()) throw new IllegalStateException("Interaction fixtures require a draft chat");
-            developmentInteractions = true;
-            state.add("interactions", request.getAsJsonArray("interactions").deepCopy());
-            readRequest();
-            transcriptKey = "";
-            rebuildTranscript();
-        }
-        if (request.has("completeResponse") && developmentResponse != null) {
-            String error = AgentModels.text(request, "completeResponse");
-            if (error.isBlank()) {
-                for (var item : AgentModels.interactions(state))
-                    if (AgentModels.text(item.getAsJsonObject(), "id").equals(AgentModels.text(developmentResolution, "interactionId")))
-                        item.getAsJsonObject().addProperty("status", "resolved");
-                developmentResponse.complete(null);
-            } else developmentResponse.completeExceptionally(new IllegalStateException(error));
-            developmentResponse = null;
-        }
-        if (request.has("rows")) {
-            transcript=new JsonObject();
-            transcript.add("rows",request.getAsJsonArray("rows").deepCopy());
-            loadedSequence++;
-            transcriptKey="";
-            rebuildTranscript();
-        }
-        if (request.has("scroll")) scroll=Math.clamp(request.get("scroll").getAsInt(),0,maxScroll);
-        var result=new JsonObject();
-        result.add("submitted", developmentResolution.deepCopy());
-        if(request.has("clipboardEquals")) result.addProperty("clipboardMatches",
-            minecraft.keyboardHandler.getClipboard().equals(request.get("clipboardEquals").getAsString()));
-        result.addProperty("scroll",scroll); result.addProperty("maxScroll",maxScroll);
-        result.addProperty("left",left); result.addProperty("width",contentWidth);
-        result.addProperty("top",transcriptTop); result.addProperty("bottom",transcriptBottom);
-        result.addProperty("selected",selectedText());
-        result.addProperty("feedback",feedback);
-        var rendered=new com.google.gson.JsonArray();
-        for(int i=0;i<lines.size();i++) {
-            var row=new JsonObject(); var line=lines.get(i);
-            row.addProperty("text",lineText(line)); row.addProperty("copy",line.copyText());
-            row.addProperty("x",lineX(line)); row.addProperty("y",transcriptTop+6+i*LINE_HEIGHT-scroll);
-            rendered.add(row);
-        }
-        result.add("lines",rendered);
-        var panels=new com.google.gson.JsonArray();
-        for(var entry:richPanels) {
-            var panel=entry.panel();var item=new JsonObject();
-            item.addProperty("label",panel.label);item.addProperty("source",panel.source);
-            if(!panel.visual.isEmpty()){item.addProperty("visual",panel.visual);item.addProperty("button",visualCards().label(panel));}
-            item.addProperty("x",left+8+entry.inset()+panel.inset);
-            item.addProperty("y",transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll);
-            item.addProperty("width",panel.width);item.addProperty("scroll",panel.scroll);item.addProperty("maxScroll",panel.maxScroll());
-            panels.add(item);
-        }
-        result.add("panels",panels);
-        result.addProperty("textureBytes",chatImages.textureBytes());result.addProperty("imageCacheSize",chatImages.size());
-        var media=new com.google.gson.JsonArray();
-        for(var entry:richMedia) {
-            var item=new JsonObject();var m=entry.media();
-            int y=transcriptTop+6+(entry.lineOffset()+m.first())*LINE_HEIGHT-scroll;
-            item.addProperty("kind",m.kind());item.addProperty("source",m.source());item.addProperty("alt",m.alt());
-            item.addProperty("x",mediaX(entry));item.addProperty("y",y);item.addProperty("width",m.width());
-            item.addProperty("height",m.height());
-            if(y<transcriptBottom && y+(m.end()-m.first())*LINE_HEIGHT>transcriptTop) {
-                var image=chatImages.get(m.kind(),m.source());
-                item.addProperty("loading",image.loading);item.addProperty("error",image.error);item.addProperty("ready",image.texture!=null);
-            }
-            media.add(item);
-        }
-        result.add("media",media);
-        return result;
+        preview = folder;
+        previewFixture = fixture;
+        previewExpanded = expanded;
+        if (queue != null) { queue.close(); queue = null; }
+        state = AgentModels.object(fixture, "state").deepCopy();
+        transcript = AgentModels.object(fixture, "transcript").deepCopy();
+        var execution = AgentModels.execution(state);
+        models.model = AgentModels.text(execution, "model");
+        models.effort = AgentModels.text(execution, "reasoningLevel");
+        models.serviceTier = AgentModels.text(execution, "serviceTier");
+        expansion.clear();
+        expandedGroup = "";
+        if (expanded) for (var row : AgentModels.array(transcript, "rows"))
+            if (ChatTimeline.kind(row.getAsJsonObject()).equals("turn")) expandedGroup = AgentModels.text(row.getAsJsonObject(), "id");
+        chatImages.close();
+        loadedSequence++;
+        readRequest();
+        transcriptKey = "";
+        rebuildTranscript();
     }
 
     private int lineWidthAt(Line line, int character) {
@@ -488,8 +445,11 @@ public final class AgentChatScreen extends Screen {
     }
 
     private boolean backendAvailable() {
-        return !developmentTranscript && !Set.of("disconnected", "unavailable").contains(AgentModels.text(state, "status"));
+        return preview == null && !Set.of("disconnected", "unavailable").contains(AgentModels.text(state, "status"));
     }
+
+    /** Whether choices and queued messages respond: BB is there, or a preview settles them itself. */
+    private boolean interactive() { return backendAvailable() || preview != null; }
 
     /** The host owns this chat's bounds and input while retaining its draft. */
     public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable toggleInventory) {
@@ -542,9 +502,42 @@ public final class AgentChatScreen extends Screen {
     }
 
     private ChatQueue queue() {
-        if (queue == null) queue = new ChatQueue(access, () -> agentId, () -> !sending && activeAgent() && backendAvailable(),
-            this::steerQueued, message -> feedback = message, this::refit);
+        if (queue == null) queue = new ChatQueue(access, () -> agentId, preview != null ? new PreviewQueue() : new ChatQueue.Store() {
+                @Override public CompletableFuture<JsonObject> hold(String id) { return access.holdQueued(agentId, id); }
+                @Override public CompletableFuture<Void> release(String id) { return access.releaseQueued(agentId, id); }
+                @Override public CompletableFuture<JsonObject> update(String id, long expectedUpdatedAt, JsonArray input) {
+                    return access.updateQueued(agentId, id, expectedUpdatedAt, input);
+                }
+                @Override public CompletableFuture<Void> cancel(String id) { return access.cancelQueued(agentId, id); }
+            },
+            () -> !sending && activeAgent() && interactive(), this::steerQueued, message -> feedback = message, this::refit);
         return queue;
+    }
+
+    /** A preview's queued messages, edited in its own state. */
+    private final class PreviewQueue implements ChatQueue.Store {
+        @Override public CompletableFuture<JsonObject> hold(String id) {
+            var reply = new JsonObject();
+            reply.addProperty("leaseMs", 120_000);
+            return CompletableFuture.completedFuture(reply);
+        }
+        @Override public CompletableFuture<Void> release(String id) { return CompletableFuture.completedFuture(null); }
+        @Override public CompletableFuture<JsonObject> update(String id, long expectedUpdatedAt, JsonArray input) {
+            var message = queued(id);
+            message.add("content", input.deepCopy());
+            message.addProperty("updatedAt", System.currentTimeMillis());
+            return CompletableFuture.completedFuture(message.deepCopy());
+        }
+        @Override public CompletableFuture<Void> cancel(String id) {
+            AgentModels.queuedMessages(state).remove(queued(id));
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    private JsonObject queued(String id) {
+        for (var item : AgentModels.queuedMessages(state))
+            if (AgentModels.text(item.getAsJsonObject(), "id").equals(id)) return item.getAsJsonObject();
+        throw new IllegalArgumentException("No queued message " + id);
     }
 
     private VisualCards visualCards() {
@@ -597,7 +590,7 @@ public final class AgentChatScreen extends Screen {
         rebuildTranscript();
         requestTranscript();
         if (!models.available()) requestModels(() -> {});
-        if (!bodyChecked && state.has("currentWorld") && state.get("currentWorld").getAsBoolean()) {
+        if (!bodyChecked && preview == null && state.has("currentWorld") && state.get("currentWorld").getAsBoolean()) {
             bodyChecked = true;
             access.checkBody(agentId).whenComplete((unused, failure) -> executeUi(() -> {
                 if (failure != null) feedback = AgentModels.error(failure);
@@ -975,7 +968,7 @@ public final class AgentChatScreen extends Screen {
         // The modern chat font setting changed while this chat was open.
         if (font != ChatFont.get(textPixels())) rebuildWidgets();
         if (draft()) readCreationProject();
-        else {
+        else if (preview == null) {
             state = access.snapshot(agentId);
             if (!executionEdited && !sending) {
                 var execution = AgentModels.execution(state);
@@ -1137,6 +1130,26 @@ public final class AgentChatScreen extends Screen {
 
     private void steerQueued(String messageId) {
         if(sending)return;
+        if (preview != null) {
+            // It joins the running turn as the user's steer.
+            var message = queued(messageId);
+            AgentModels.queuedMessages(state).remove(message);
+            var row = new JsonObject();
+            row.addProperty("id", messageId);
+            row.addProperty("kind", "conversation");
+            row.addProperty("role", "user");
+            var text = new StringBuilder();
+            for (var item : AgentModels.array(message, "content"))
+                if (AgentModels.text(item.getAsJsonObject(), "type").equals("text")) text.append(AgentModels.text(item.getAsJsonObject(), "text"));
+            row.addProperty("text", text.toString());
+            var request = new JsonObject();
+            request.addProperty("kind", "steer");
+            request.addProperty("status", "pending");
+            row.add("turnRequest", request);
+            AgentModels.array(transcript, "rows").add(row);
+            transcriptKey = "";
+            return;
+        }
         sending=true;
         feedback="Steering…";
         refreshButtons();
@@ -1252,7 +1265,7 @@ public final class AgentChatScreen extends Screen {
 
 
     private void markdown(String text, int color, long replyVersion, int inset, int wrapWidth) {
-        appendMarkdown(ChatMarkdown.layout(font,text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
+        appendMarkdown(ChatMarkdown.layout(font,textPixels(),text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
     }
 
     private void appendMarkdown(ChatMarkdown.Layout layout,int color,long replyVersion,int inset) {
@@ -1565,7 +1578,7 @@ public final class AgentChatScreen extends Screen {
         gap();
     }
 
-    private boolean expanded(String id, boolean auto) { return expansion.getOrDefault(id, auto); }
+    private boolean expanded(String id, boolean auto) { return expansion.getOrDefault(id, auto || previewExpanded); }
 
     private void toggle(String id, boolean open) { changeExpansion(() -> expansion.put(id, !open)); }
 
@@ -1647,6 +1660,12 @@ public final class AgentChatScreen extends Screen {
         disclosures.clear();lines.clear();messageBubbles.clear();richPanels.clear();richMedia.clear();shimmerLines.clear();
         rebuildQueue();
         hasRunningGroup=false;
+        if (preview != null) {
+            var settings = toomanyagents.TooManyAgentsClientSettings.get();
+            disclosure("Reset preview", () -> preview(previewFixture, preview, previewExpanded));
+            // The next tick sees the font change and rebuilds the chat in it.
+            disclosure("Modern font - " + (settings.modernChatFont() ? "on" : "off"), () -> settings.setModernChatFont(!settings.modernChatFont()));
+        }
         var page = AgentModels.object(transcript, "timelinePage");
         if (page.has("hasOlderRows") && page.get("hasOlderRows").getAsBoolean())
             disclosure("↑ Older messages",()->changeTranscript(()->{
@@ -1725,7 +1744,7 @@ public final class AgentChatScreen extends Screen {
                     String decision=value.getAsString();
                     var button=Button.builder(Component.literal(AgentInteractions.decisionLabel(decision)),unused->respondInline(pending,AgentInteractions.approvalResolution(pending,decision)))
                         .bounds(left+8,0,contentWidth-24,20).build();
-                    button.active=!busy&&activeAgent()&&(backendAvailable()||developmentInteractions);inlineWidget(button,24);
+                    button.active=!busy&&activeAgent()&&interactive();inlineWidget(button,24);
                 }
             } else if(!AgentInteractions.questions(pending).isEmpty()) {
                 inlineQuestions(pending, busy);
@@ -1743,7 +1762,7 @@ public final class AgentChatScreen extends Screen {
         String id = AgentModels.text(pending, "id");
         var questions = AgentInteractions.questions(pending);
         var answers = questionDrafts.computeIfAbsent(id, unused -> new java.util.HashMap<>());
-        boolean editable = !busy && activeAgent() && (backendAvailable() || developmentInteractions);
+        boolean editable = !busy && activeAgent() && interactive();
         var submit = Button.builder(Component.literal(questions.size() == 1 ? "Submit answer" : "Submit answers"),
             unused -> respondInline(pending, questionResolution(pending)))
             .bounds(left + contentWidth - 120, 0, 104, 20).build();
@@ -1895,18 +1914,14 @@ public final class AgentChatScreen extends Screen {
 
     private void respondInline(JsonObject pending, JsonObject resolution) {
         String id = AgentModels.text(pending, "id");
-        if (resolution.isEmpty() || !activeAgent() || !(backendAvailable() || developmentInteractions) || !respondingRequests.add(id)) return;
+        if (resolution.isEmpty() || !activeAgent() || !interactive() || !respondingRequests.add(id)) return;
         requestErrors.remove(id);
         // Disable every choice immediately, before the next render can rebuild the card.
         rebuildTranscript();
         CompletableFuture<Void> operation;
         try {
-            if (developmentInteractions) {
-                developmentResolution = new JsonObject();
-                developmentResolution.addProperty("interactionId", id);
-                developmentResolution.add("resolution", resolution.deepCopy());
-                operation = developmentResponse = new CompletableFuture<>();
-            } else operation = AgentInteractions.respond(access, agentId, pending, resolution);
+            if (preview != null) operation = CompletableFuture.completedFuture(null);
+            else operation = AgentInteractions.respond(access, agentId, pending, resolution);
         }
         catch (RuntimeException failure) { inlineResponseCompleted(id, failure); return; }
         operation.whenComplete((unused, failure) -> executeUi(() -> inlineResponseCompleted(id, failure)));
@@ -1916,7 +1931,10 @@ public final class AgentChatScreen extends Screen {
         respondingRequests.remove(id);
         if (failure == null) questionDrafts.remove(id);
         else requestErrors.put(id, AgentModels.error(failure));
-        if (!developmentInteractions) state = access.snapshot(agentId);
+        if (preview == null) state = access.snapshot(agentId);
+        // A preview has no BB to settle the interaction, so it settles here.
+        else if (failure == null) for (var item : AgentModels.interactions(state))
+            if (AgentModels.text(item.getAsJsonObject(), "id").equals(id)) item.getAsJsonObject().addProperty("status", "resolved");
         readRequest();
         rebuildTranscript();
     }
@@ -2063,8 +2081,9 @@ public final class AgentChatScreen extends Screen {
                 if(!minecraft.options.chatLinks().get()){feedback="Web links are disabled in Minecraft chat settings.";return;}
                 net.minecraft.Util.getPlatform().openUri(uri);
             } else if(!target.matches("(?i)^[a-z][\\w+.-]*:.*") || target.matches("(?i)^[a-z]:[\\\\/].*") || target.startsWith("@thread:") || target.matches(".*:\\d+(?::\\d+)?$")) {
+                if(preview!=null){feedback="Would open in BB: "+target;return;}
                 feedback="Opening in BB…";
-                (developmentTranscript && developmentLinks!=null ? developmentLinks.apply(target) : access.openChatLink(agentId,target)).whenComplete((ignored,failure)->executeUi(()->{
+                access.openChatLink(agentId,target).whenComplete((ignored,failure)->executeUi(()->{
                     feedback=failure==null?"Opened in BB":"Could not open link: "+AgentModels.error(failure);
                 }));
             } else feedback="Unsupported link: "+target;
@@ -2205,7 +2224,7 @@ public final class AgentChatScreen extends Screen {
                 if (y >= transcriptTop - 11 && y < transcriptBottom) {
                     var line = lines.get(i);
                     var panel = line.rich() == null ? null : line.rich().panel();
-                    if (line.rich() != null) line.rich().drawBars(graphics, left + 8 + line.inset(), y);
+                    if (line.rich() != null) line.rich().drawBars(graphics, left + 8 + line.inset(), y, contentWidth - 24 - line.inset());
                     if (panel != null) graphics.enableScissor(left+8+line.inset(),transcriptTop+4,
                         left+8+line.inset()+panel.width,transcriptBottom-4);
                     drawSelection(graphics,i,y);
@@ -2248,7 +2267,7 @@ public final class AgentChatScreen extends Screen {
         if (hoverLink != null && !selectingText && !controls.covers(mouseX, mouseY) && !visualCards().covers(mouseX, mouseY))
             renderTooltip(graphics, font.split(Component.literal(hoverLink), Math.max(80, contentWidth-24)), mouseX, mouseY);
         if (minecraft.screen == returnScreen() && minecraft.isWindowActive()) {
-            if (seenReply > markedReply) { markedReply=seenReply;access.markRead(agentId, seenReply); }
+            if (seenReply > markedReply && preview == null) { markedReply=seenReply;access.markRead(agentId, seenReply); }
         }
     }
 
@@ -2415,7 +2434,8 @@ public final class AgentChatScreen extends Screen {
             return true;
         }
         if (queue().mouseScrolled(mouseX, mouseY, vertical, left, left + contentWidth, transcriptBottom + 4, transcriptBottom + 4 + queueHeight)) return true;
-        if (mouseX >= left && mouseX <= left + contentWidth && mouseY >= transcriptTop && mouseY <= transcriptBottom) {
+        // The margins beside the column scroll it too.
+        if (mouseY >= transcriptTop && mouseY <= transcriptBottom) {
             if(horizontal!=0 || hasShiftDown()) for(var entry:richPanels) {
                 var panel=entry.panel();
                 int y=transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll;

@@ -536,13 +536,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<Void> openChatLink(String id,String target) {
         return agentRpc("chat.open",id,object("target",target)).thenApply(ignored->null);
     }
-    CompletableFuture<JsonObject> developmentChatAsset(String threadId,String kind,String source,int pixels) {
-        if(!DevelopmentWorld.ENABLED)return failed("Development only");
-        return rpc("chat.asset",object("threadId",threadId,"kind",kind,"source",source,"pixels",pixels)).thenApply(JsonElement::getAsJsonObject);
-    }
-    CompletableFuture<Void> developmentChatLink(String threadId,String target) {
-        if(!DevelopmentWorld.ENABLED)return failed("Development only");
-        return rpc("chat.open",object("threadId",threadId,"target",target)).thenApply(ignored->null);
+    @Override public CompletableFuture<JsonObject> diagram(String source,int pixels) {
+        return rpc("chat.asset",object("kind","mermaid","source",source,"pixels",pixels)).thenApply(JsonElement::getAsJsonObject);
     }
     @Override public CompletableFuture<JsonObject> timelineTurnSummaryDetails(String id,JsonObject query) { return agentRpc("timeline.summary",id,object("query",query)).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<Void> respond(String id,String requestId,JsonObject resolution) { used(id); return agentRpc("interaction.resolve",id,object("interactionId",requestId,"resolution",resolution)).thenApply(done -> null); }

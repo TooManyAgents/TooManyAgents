@@ -257,18 +257,10 @@ tools/game --client alpha state
 tools/game --client alpha list
 tools/game --client alpha ui widgets
 tools/game --client alpha ui mod_settings
-tools/check --client alpha transport --command
-tools/check --client alpha agents --model gpt-6.1-sol --children
-tools/check --client alpha lifecycle --model gpt-6.1-sol
-tools/check --client alpha boundaries --model gpt-6.1-sol
-tools/check --help
+tools/game --help
 ```
 
-Checks require a guarded test world and retain their fixtures for inspection.
-They exercise the actual mod, native event handlers and BB integration, and never
-stop BB. Choose a client that no other agent is testing. Results are recorded in
-that game's `too-many-agents/checks/` directory. Game runs, caches and generated
-bundles are ignored.
+Game runs, caches and generated bundles are ignored.
 
 `tools/build build` creates the release JAR. Managed clients run that packaged
 form with no project classes on their classpath. To test ordinary packaged setup
@@ -276,17 +268,16 @@ separately, first stop the `test` client, then run
 `tools/build runPackagedClient -PpackagedJarRun -PdevWorld` after the build finishes.
 This uses the default `tma` plugin and the guarded world in `run/`.
 
-For rich-chat acceptance:
+To preview the chat without an agent, open the fixture conversation in a guarded
+test world. It shows every kind of message, work row, approval, question and
+image the chat can display, with images and pages mocked from
+`tools/fixtures/chat/`:
 
 ```sh
-tools/check chat-assets
-tools/check --client alpha chat --assets
+tools/fixtures/chat.py --client alpha --modern-font --expanded
 ```
 
-Run from a BB thread whose workspace is this checkout, or supply `--thread-id`.
-The harness uploads a small test attachment and exercises parsing, streaming,
-copying, images, diagrams, native viewing and texture cleanup. It starts no agent
-turns. Inspect its screenshots as well as its assertions.
+`tools/fixtures/files_view.py` builds a git repository with hostile preview files.
 
 ## License
 
