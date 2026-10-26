@@ -41,7 +41,7 @@ public final class InventoryAgents {
     // Project or mod settings take the chat's place while open.
     private SettingsFormScreen form;
     private boolean pendingModSettings;
-    private String pendingProject = "";
+    private java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> pendingForm;
     private boolean hostOpen;
     private boolean shortcutCharacter;
     private long newAgentRequest;
@@ -176,7 +176,7 @@ public final class InventoryAgents {
             if (form instanceof TooManyAgentsSettingsScreen) form = null;
             if (screen instanceof AgentWorkspaceScreen workspace) {
                 pendingModSettings = workspace.opensModSettings();
-                pendingProject = workspace.opensProject();
+                pendingForm = workspace.opensForm();
                 boolean keepDraft = workspace.initialAgentId().isBlank() && chat != null && chat.draft();
                 selected = workspace.initialAgentId().isBlank() ? null : workspace.initialAgentId();
                 if (!keepDraft) chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
@@ -215,10 +215,10 @@ public final class InventoryAgents {
             openModSettings();
             return true;
         }
-        if (!pendingProject.isBlank()) {
-            String project = pendingProject;
-            pendingProject = "";
-            openProject(project);
+        if (pendingForm != null) {
+            var next = pendingForm.apply(access.get(), parent);
+            pendingForm = null;
+            showForm(next);
             return true;
         }
         if (screen instanceof AgentWorkspaceScreen) {

@@ -127,23 +127,18 @@ public final class SurveyMode {
         String dimension = level.dimension().location().toString();
         var shown=new ArrayList<Box>();
         if(on)shown.addAll(boxes.stream().filter(box -> box.dimension().equals(dimension)).toList());
-        if(Minecraft.getInstance().screen instanceof StationScreen screen) {
-            var row=screen.outline();
-            shown.removeIf(box->AgentModels.text(box.row(),"id").equals(AgentModels.text(row,"id")));
-            if(AgentModels.text(row,"dimension").equals(dimension))shown.add(new Box(row,AgentModels.text(row,"projectId"),dimension,pos(row.getAsJsonArray("min")),pos(row.getAsJsonArray("max"))));
-        }
         return shown;
     }
 
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         if (client.level == null && on) setOn(false);
-        if ((on || client.screen instanceof StationScreen) && ++refreshTicks >= 10) refresh();
+        if (on && ++refreshTicks >= 10) refresh();
     }
 
     private void renderLevel(RenderLevelStageEvent event) {
         var client = Minecraft.getInstance();
-        if ((!on && !(client.screen instanceof StationScreen)) || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || client.level == null) return;
+        if (!on || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || client.level == null) return;
         Vec3 camera = event.getCamera().getPosition();
         var pose = new PoseStack();
         pose.mulPose(event.getModelViewMatrix());

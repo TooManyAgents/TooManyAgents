@@ -80,7 +80,7 @@ abstract class SettingsFormScreen extends Screen {
             panelX = (width - panelWidth) / 2; panelY = Panel.top(height, panelHeight, tabs.size() > 1);
             left = panelX + 8; contentWidth = panelWidth - 16; formTop = panelY + 20; formBottom = panelY + panelHeight - 8;
         }
-        else if (docked()) { left = side ? 4 : 10; contentWidth = Math.max(60, width - left - (side ? 12 : 18)); formTop = header ? 36 : 6; formBottom = height - 16; }
+        else if (docked()) { left = side ? 4 : 10; contentWidth = Math.max(60, width - left - (side ? 12 : 18)); formTop = header ? 36 : 6; formBottom = height - (header ? 38 : 16); }
         else { contentWidth = Math.min(600, width - 32); left = (width - contentWidth) / 2; formTop = 34; formBottom = height - 48; }
         int labelWidth = paneled() ? Math.min(84, contentWidth * 2 / 5) : Math.min(164, contentWidth * 2 / 5);
         controlX = left + labelWidth + 12; controlWidth = contentWidth - labelWidth - 12;
@@ -104,6 +104,8 @@ abstract class SettingsFormScreen extends Screen {
         int w=Math.min(200,contentWidth);
         // A panel closes like a vanilla container, with Escape or the inventory key.
         if (!docked() && !paneled()) addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds((width-w)/2,height-26,w,20).build());
+        // A form in the chat's place keeps Done under its rows, beside the × that does the same.
+        else if (header) addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds(left+(contentWidth-w)/2,height-28,w,20).build());
         layout();
     }
 
@@ -280,23 +282,30 @@ abstract class SettingsFormScreen extends Screen {
     protected void label(int x,int width,int offset,String value,int color) {
         labels.add(new Text(value,offset,color,false,false,x,width));
     }
-    /** − value +, clamped so only valid values can be reached. Returns its width. */
-    protected int stepper(int x,int offset,int value,int min,int max,int step,java.util.function.IntConsumer change,boolean enabled) {
-        var minus=Button.builder(Component.literal("-"),b->change.accept(Math.max(min,value-step))).bounds(x,0,20,20).build();
-        var plus=Button.builder(Component.literal("+"),b->change.accept(Math.min(max,value+step))).bounds(x+48,0,20,20).build();
-        minus.active=enabled&&value>min;plus.active=enabled&&value<max;
-        var shown=new AbstractWidget(x+20,0,28,20,Component.literal(Integer.toString(value))){
-            @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta) {
-                g.fill(getX(),getY(),getX()+getWidth(),getY()+getHeight(),0xFFA0A0A0);
-                g.fill(getX(),getY()+1,getX()+getWidth(),getY()+getHeight()-1,0xFF000000);
-                g.drawCenteredString(font,getMessage(),getX()+getWidth()/2,getY()+6,enabled?0xE0E0E0:0x707070);
+    /** − value +, clamped so only valid values can be reached. The value can also be typed. Returns its width. */
+    protected int stepper(int x,int offset,int value,int min,int max,int step,java.util.function.IntConsumer set,boolean enabled) {
+        var current=new int[]{value};
+        var field=new EditBox(font,x+21,0,26,20,Component.literal(Integer.toString(value))){
+            // Leaving the field shows the nearest valid value, which is what was stored.
+            @Override public void setFocused(boolean focused) {
+                super.setFocused(focused);
+                if(!focused)setValue(Integer.toString(current[0]));
             }
-            @Override protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) { defaultButtonNarrationText(output); }
         };
-        shown.active=false;
-        place(minus,offset);place(shown,offset);place(plus,offset);
+        var minus=Button.builder(Component.literal("-"),b->field.setValue(Integer.toString(Math.max(min,current[0]-step)))).bounds(x,0,20,20).build();
+        var plus=Button.builder(Component.literal("+"),b->field.setValue(Integer.toString(Math.min(max,current[0]+step)))).bounds(x+48,0,20,20).build();
+        // Only digits, and never more than the maximum.
+        field.setFilter(text->text.isEmpty()||text.matches("\\d+")&&text.length()<=Integer.toString(max).length()&&Integer.parseInt(text)<=max);
+        field.setValue(Integer.toString(value));field.setEditable(enabled);
+        field.setResponder(text->{
+            if(!text.isEmpty())set.accept(current[0]=valid(Integer.parseInt(text),min,max,step));
+            minus.active=enabled&&current[0]>min;plus.active=enabled&&current[0]<max;
+        });
+        minus.active=enabled&&value>min;plus.active=enabled&&value<max;
+        place(minus,offset);place(field,offset);place(plus,offset);
         return 68;
     }
+    private static int valid(int value,int min,int max,int step) { return Math.clamp(min+Math.round((value-min)/(float)step)*step,min,max); }
     protected List<Choice> options(String... pairs) {
         var result=new ArrayList<Choice>();for(int i=0;i<pairs.length;i+=2)result.add(new Choice(pairs[i],pairs[i+1]));return result;
     }

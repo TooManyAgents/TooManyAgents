@@ -28,8 +28,6 @@ public final class StationScreen extends SettingsFormScreen {
     private final AgentModels models = new AgentModels();
     // Terminal folders, asked of BB once each; a terminal's address names only its id.
     private final Map<String, String> terminalFolders = new HashMap<>();
-    // Set by a station block, which reopens its own container instead of returning to a parent screen.
-    private Runnable back;
     private static final String[] FIELDS = {"name", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body"};
 
     public StationScreen(AgentUiAccess access, Screen parent, JsonObject station) {
@@ -38,7 +36,6 @@ public final class StationScreen extends SettingsFormScreen {
         var p = station.getAsJsonArray("pos"); pos = new BlockPos(p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt());
         draft = station.deepCopy(); saved = fields();
     }
-    StationScreen returningTo(Runnable back) { this.back = back; return this; }
     public static JsonObject find(AgentUiAccess access, String id) {
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations")) {
             var row = item.getAsJsonObject();
@@ -56,59 +53,54 @@ public final class StationScreen extends SettingsFormScreen {
         return text("agentId");
     }
 
+    @Override protected int controlColumn() { return 140; }
     @Override protected void init() {
         requestCatalog();
         liveLinks = live();
         begin();
         boolean enabled = !busy, choices = enabled && !loadingCatalog;
-        int gap = GAP;
-        // Name, then the area's width and height.
-        int stepper = 68, nameWidth = contentWidth - 2 * (stepper + gap);
-        int y = above(left, nameWidth, "Name");
-        above(left + nameWidth + gap, stepper, "Width");
-        above(left + nameWidth + gap * 2 + stepper, stepper, "Height");
-        var name = new EditBox(font, left, 0, nameWidth, 20, Component.literal("Name"));
-        name.setMaxLength(32); name.setValue(text("name")); name.setResponder(v -> change("name", v)); name.setEditable(enabled);
-        place(name, y);
-        int radius = draft.get("radius").getAsInt();
-        stepper(left + nameWidth + gap, y, radius * 2 + 1, 1, 99, 2, v -> { draft.addProperty("radius", (v - 1) / 2); rebuildForm(); }, enabled);
-        stepper(left + nameWidth + gap * 2 + stepper, y, draft.get("height").getAsInt(), 1, 99, 1, v -> { draft.addProperty("height", v); rebuildForm(); }, enabled);
-        next(y);
 
+        var name = new EditBox(font, controlX, 0, controlWidth, 20, Component.literal("Name"));
+        name.setMaxLength(32); name.setValue(text("name")); name.setResponder(v -> change("name", v)); name.setEditable(enabled);
+        place(name, row("Name"));
+        int radius = draft.get("radius").getAsInt();
+        stepper(controlX + controlWidth - 68, row("Area width", "In blocks. Screens placed inside the area link to this station."), radius * 2 + 1, 1, 99, 2, v -> draft.addProperty("radius", (v - 1) / 2), enabled);
+        stepper(controlX + controlWidth - 68, row("Area height"), draft.get("height").getAsInt(), 1, 99, 1, v -> draft.addProperty("height", v), enabled);
         if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean() && AgentModels.bbConnected(access))
             note("Project unavailable. Choose a project at this station to reconnect it.");
+        gap();
 
-        behaviorRow(AgentModels.object(draft, "behaviors"), (state, behavior) -> {
-            var all = AgentModels.object(draft, "behaviors").deepCopy(); all.add(state, behavior); draft.add("behaviors", all); rebuildForm();
-        }, enabled);
+        group("Behavior", "What agents at this station do in each state.");
+        for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
+            dropdown(controlX, controlWidth, row(state[1]), behaviorType(AgentModels.object(draft, "behaviors"), state[0]), behaviorOptions(), v -> {
+                var all = AgentModels.object(draft, "behaviors").deepCopy(); all.add(state[0], behavior(v)); draft.add("behaviors", all); rebuildForm();
+            }, enabled);
+        gap();
 
-        if (!occupant().isBlank()) note("The agent here keeps its settings. These apply to the next one spawned.");
-        executionRow(choices);
-
-        int quarter = (contentWidth - gap) / 4;
-        y = above(left, quarter, "Body");
-        above(left + quarter + gap, contentWidth - quarter - gap, "Instructions");
+        group("Next agent", occupant().isBlank() ? "Settings for the next agent spawned here." : "Settings for the next agent spawned here. The agent here now keeps its own.");
+        executionRows(choices);
         var bodies = defaults("Random");
         for (var body : AgentModels.array(catalog, "bodies")) bodies.add(new Choice(body.getAsString(), body.getAsString().replace("minecraft:", "")));
-        pinned(left, quarter, y, "body", bodies, choices);
-        var instructions = new MultiLineEditBox(font, left + quarter + gap, 0, contentWidth - quarter - gap, 64, Component.literal("Added before the first task"), Component.literal("Instructions"));
+        pinned(controlX, controlWidth, row("Body"), "body", bodies, choices);
+        row("Instructions", "Added before its first task.");
+        var instructions = new MultiLineEditBox(font, left, 0, contentWidth, 64, Component.literal(""), Component.literal("Instructions"));
         instructions.setCharacterLimit(64000); instructions.setValue(text("instructions")); instructions.setValueListener(v -> change("instructions", v)); instructions.active = enabled;
-        place(instructions, y);
+        place(instructions, rowY);
         // The box counts characters on the line below it.
-        rowY = y + 82;
+        rowY += 82;
+        gap();
 
         screens();
         done();
     }
     // Provider, model, reasoning and approvals; blank is whatever BB would choose.
-    private void executionRow(boolean enabled) {
-        int width = columnWidth(4), y = columns(4, "Provider", "Model", "Reasoning", "Approvals");
+    private void executionRows(boolean enabled) {
         var providers = defaults("BB default");
         for (var item : AgentModels.array(catalog, "providers")) {
             var provider = item.getAsJsonObject();
             providers.add(new Choice(AgentModels.text(provider, "id"), AgentModels.text(provider, "displayName"), provider.has("available") && provider.get("available").getAsBoolean()));
         }
-        pinned(column(4, 0), width, y, "providerId", providers, enabled);
+        pinned(controlX, controlWidth, row("Provider"), "providerId", providers, enabled);
         // A blank model is the one BB would pick, so its reasoning choices apply.
         models.model = text("model").isBlank() ? inheritedModel : text("model"); models.load(catalog);
         var modelChoices = defaults("BB default");
@@ -116,30 +108,22 @@ public final class StationScreen extends SettingsFormScreen {
             String id = AgentModels.text(model, "model"), name = AgentModels.text(model, "displayName");
             modelChoices.add(new Choice(id, name.isBlank() ? id : name));
         }
-        pinned(column(4, 1), width, y, "model", modelChoices, enabled);
+        pinned(controlX, controlWidth, row("Model"), "model", modelChoices, enabled);
         var reasoning = defaults("BB default"); for (String effort : models.efforts()) reasoning.add(new Choice(effort, effort));
-        pinned(column(4, 2), width, y, "reasoningLevel", reasoning, enabled);
+        pinned(controlX, controlWidth, row("Reasoning"), "reasoningLevel", reasoning, enabled);
         var approvals = defaults("BB default");
         for (var item : AgentModels.array(catalog, "providers")) {
             var provider = item.getAsJsonObject(); if (!AgentModels.text(provider, "id").equals(effectiveProvider)) continue;
             for (String mode : AgentModels.permissionModes(provider)) approvals.add(new Choice(mode, AgentModels.permissionLabel(mode)));
         }
-        pinned(column(4, 3), width, y, "permissionMode", approvals, enabled);
-        next(y);
+        pinned(controlX, controlWidth, row("Approvals"), "permissionMode", approvals, enabled);
     }
     private void screens() {
-        int y = above(left, contentWidth, "Screens");
         var links = new ArrayList<JsonObject>();
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "screenLinks"))
             if (AgentModels.text(item.getAsJsonObject(), "stationId").equals(id)) links.add(item.getAsJsonObject());
-        if (links.isEmpty()) { rowY = y; note("None. Screens placed inside the area link to it."); return; }
-        int nameWidth = Math.min(120, contentWidth / 3);
-        for (var link : links) {
-            label(left, nameWidth - 8, y, AgentModels.text(link, "screenName"), 0xE0E0E0);
-            label(left + nameWidth, contentWidth - nameWidth, y, address(AgentModels.text(link, "url")), 0x909090);
-            y += 12;
-        }
-        rowY = y + 6;
+        group("Screens", links.isEmpty() ? "None yet. Screens placed inside the area link to this station." : "Screens inside the area, and what they show.");
+        for (var link : links) value(AgentModels.text(link, "screenName"), address(AgentModels.text(link, "url")));
     }
     /** Built-in pages read as what they show; web pages drop their scheme. */
     private String address(String url) {
@@ -152,7 +136,7 @@ public final class StationScreen extends SettingsFormScreen {
                     terminalFolders.put(terminal, "");
                     access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
                         terminalFolders.put(terminal, error == null ? AgentModels.text(result, "cwd") : "");
-                        if (minecraft != null && minecraft.screen == this) rebuildForm();
+                        if (minecraft != null && (docked() || minecraft.screen == this)) rebuildForm();
                     }));
                 }
                 String folder = terminalFolders.get(terminal);
@@ -192,7 +176,7 @@ public final class StationScreen extends SettingsFormScreen {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
             else feedback = "Choices unavailable: " + AgentModels.error(error);
-            if (minecraft != null && minecraft.screen == this) rebuildForm();
+            if (minecraft != null && (docked() || minecraft.screen == this)) rebuildForm();
         }));
     }
 
@@ -208,10 +192,10 @@ public final class StationScreen extends SettingsFormScreen {
             busy = false; feedback = error == null ? "" : AgentModels.error(error);
             if (error == null) { for (String key : FIELDS) if (result.has(key)) draft.add(key, result.get(key).deepCopy()); saved = fields(); done.run(); }
             else cancelClose();
-            if (minecraft.screen == this) rebuildForm();
+            if (docked() || minecraft.screen == this) rebuildForm();
         }));
     }
-    private void leave() { if (back != null && !docked()) back.run(); else leave(parent); }
+    private void leave() { leave(parent); }
     // Set when closing could not save; an immediate second Escape discards the draft.
     private boolean closing, discardOnEscape;
     @Override public void onClose() { closing = true; saveThen(this::leave); }
@@ -237,12 +221,5 @@ public final class StationScreen extends SettingsFormScreen {
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "screenLinks"))
             if (AgentModels.text(item.getAsJsonObject(), "stationId").equals(id)) live.append('\n').append(item);
         return live.toString();
-    }
-    /** The editor previews its own area without changing the shared linking decision. */
-    public JsonObject outline() {
-        var row = draft.deepCopy(); int radius = draft.get("radius").getAsInt(), height = draft.get("height").getAsInt();
-        var min = new JsonArray(); min.add(pos.getX() - radius); min.add(pos.getY()); min.add(pos.getZ() - radius);
-        var max = new JsonArray(); max.add(pos.getX() + radius); max.add(pos.getY() + height - 1); max.add(pos.getZ() + radius);
-        row.add("min", min); row.add("max", max); return row;
     }
 }

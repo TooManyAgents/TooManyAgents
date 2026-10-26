@@ -176,11 +176,12 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             var row = stationRow();
             if (row.size() == 0) return;
             leaveContainer();
-            minecraft.setScreen(new StationScreen(block.access(), null, row).returningTo(reopen()));
+            minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> new StationScreen(access, parent, row), reopen()));
             return;
         }
         leaveContainer();
-        minecraft.setScreen(AgentWorkspaceScreen.project(projectId, reopen()));
+        var project = projectId;
+        minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> ProjectScreen.edit(access, parent, project), reopen()));
     }
     // The creation chat starts with this station's saved defaults; the agent appears once its first message is sent.
     private void spawn() {

@@ -14,7 +14,7 @@ public final class AgentWorkspaceScreen extends Screen {
     private final JsonObject pointing;
     private Consumer<List<Path>> fileDropHandler;
     private boolean modSettings;
-    private String project = "";
+    private java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> form;
     // Where leaving returns to, such as the project block this was opened from.
     private Runnable back;
     private boolean offeredSetup;
@@ -32,10 +32,10 @@ public final class AgentWorkspaceScreen extends Screen {
         return screen;
     }
 
-    /** Opens with a project's settings in the chat's place; leaving runs back. */
-    public static AgentWorkspaceScreen project(String projectId, Runnable back) {
+    /** Opens with a block's settings form in the chat's place; leaving runs back. */
+    public static AgentWorkspaceScreen form(java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> form, Runnable back) {
         var screen = new AgentWorkspaceScreen(null, null);
-        screen.project = projectId;
+        screen.form = form;
         screen.back = back;
         return screen;
     }
@@ -44,7 +44,7 @@ public final class AgentWorkspaceScreen extends Screen {
     public void stay() { back = null; }
 
     public boolean opensModSettings() { return modSettings; }
-    public String opensProject() { return project; }
+    public java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> opensForm() { return form; }
     @Override protected void init() {
         if (!offeredSetup && !modSettings && !toomanyagents.BbSetup.get().view().ready()) {
             offeredSetup = true;
