@@ -12,7 +12,7 @@ final class ProviderUsagePopup {
     private static final int WINDOW = ROW + 5 + ROW + 2;
     private final AgentUiAccess access;
     private JsonObject report;
-    private boolean open, pinned, fetching, dismissed;
+    private boolean open, fetching;
     private long requestedAt;
     // Laid out at the panels' text size; scale converts the sidebar's coordinates to it.
     private float scale = 1;
@@ -20,8 +20,7 @@ final class ProviderUsagePopup {
 
     ProviderUsagePopup(AgentUiAccess access) { this.access = access; }
 
-    void toggle() { pinned = !pinned; open = pinned; dismissed = !pinned; }
-    void close() { pinned = false; open = false; dismissed = true; }
+    void close() { open = false; }
     boolean visible() { return open; }
     boolean contains(double mx, double my) { return open && inside(mx / scale, my / scale); }
     private boolean inside(double px, double py) { return px >= x && px < x + width && py >= y && py < y + height; }
@@ -31,14 +30,16 @@ final class ProviderUsagePopup {
         return true;
     }
 
-    /** Rises from just above the sidebar's footer, its text at scale like the chat's lists. */
-    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY, boolean hover) {
+    /**
+     * Rises from just above the sidebar's footer, its text at scale like the chat's lists. It shows while the pointer is
+     * on the button, between buttonX0 and buttonX1, on the popup, or crossing from one to the other.
+     */
+    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY, int buttonX0, int buttonX1, boolean hover) {
         this.scale = scale;
         double mx = mouseX / scale, my = mouseY / scale;
         int bottom = (int) ((sidebarHeight - 22) / scale);
-        if (!hover) dismissed = false;
-        boolean bridge = open && mx >= x && mx < x + width && my >= y + height && my < sidebarHeight / scale;
-        open = pinned || !dismissed && hover || open && inside(mx, my) || bridge;
+        boolean bridge = open && mouseX >= buttonX0 && mouseX < buttonX1 && my >= y + height && my < sidebarHeight / scale;
+        open = hover || open && (inside(mx, my) || bridge);
         if (!open) return;
         long now = System.currentTimeMillis();
         if (!fetching && now - requestedAt >= 60_000) {

@@ -33,6 +33,9 @@ public final class InventoryAgentSidebar extends Screen {
     private static final String[] SORT = {"#########", ".........", "#######..", ".........", "#####....", ".........", "###......", ".........", "#........"};
     private static final String[] ARCHIVE = {"#########", "#########", ".#.....#.", ".#.###.#.", ".#.....#.", ".#.....#.", ".#######.", ".........", "........."};
     private static final String[] CONFIRM = {".........", ".......#.", "......##.", ".#...##..", ".##.##...", "..###....", "...#.....", ".........", "........."};
+    private static final String[] GEAR = {"...#.#...", ".#######.", ".##...##.", "##.....##", ".#.....#.", "##.....##", ".##...##.", ".#######.", "...#.#..."};
+    private static final String[] USAGE = {"......##.", "......##.", "...##.##.", "...##.##.", "##.##.##.", "##.##.##.", "##.##.##.", ".........", "........."};
+    private static final String[] UPDATE = {"....#....", "....#....", "....#....", "..#.#.#..", "...###...", "....#....", ".........", "#.......#", "#########"};
     private static final String[] UNREAD = {".........", "...###...", "..#####..", ".#######.", ".#######.", ".#######.", "..#####..", "...###...", "........."};
 
     private record Row(JsonObject agent, String id, int depth, int y, int number) {}
@@ -52,7 +55,10 @@ public final class InventoryAgentSidebar extends Screen {
     private ProviderUsagePopup usagePopup;
     private List<AgentOrder.Group> groups = List.of();
     private String selected = "", order = "", archivePending = "";
-    private long projectsReadMs, frameMs;
+    private long projectsReadMs, updatesReadMs, frameMs;
+    // Provider CLIs BB can update, and its updates page.
+    private List<String> updates = List.of();
+    private String updatesUrl = "";
     // How open the sidebar is, 0 to 1, easing toward the saved setting.
     private float open = TooManyAgentsClientSettings.get().sidebarCollapsed() ? 0 : 1;
     // A change of order slides each face from where it was drawn to its new place.
@@ -63,7 +69,6 @@ public final class InventoryAgentSidebar extends Screen {
     private int preferred = TooManyAgentsClientSettings.get().sidebarWidth();
     private boolean resizing;
     private final List<Hit> hits = new ArrayList<>();
-    private int usageX0, usageX1;
     private String actionTooltip = "";
 
     /**
@@ -94,6 +99,7 @@ public final class InventoryAgentSidebar extends Screen {
     @Override protected void init() {
         projectsReadMs = 0;
         if (usagePopup == null) usagePopup = new ProviderUsagePopup(access);
+        if (System.currentTimeMillis() - updatesReadMs >= 60_000) updatesReadMs = 0;
         refresh();
     }
 
@@ -110,11 +116,12 @@ public final class InventoryAgentSidebar extends Screen {
 
     private int minimumWidth() {
         int header = 22 + width("+ Project") + 8 + width("+ Thread") + 6;
-        int footer = usageEnd() + 8 + 11 + 22;
+        // Four icons and the update chip's arrow, with a little room between.
+        int footer = 6 + 4 * 7 + 13 + 4 * 6 + 6;
         return Math.max(Math.round(ChatDetails.MIN * type()), Math.max(header, footer));
     }
 
-    private int usageEnd() { return 6 + width("Settings") + 6 + width("Usage") + 4; }
+    private int usageX0, usageX1;
 
     private boolean onEdge(int x, int y) { return open >= 1 && !pickerOpen() && x >= width - 3 && x < width + 2 && y >= 0 && y < height; }
 
@@ -128,6 +135,14 @@ public final class InventoryAgentSidebar extends Screen {
             projectsReadMs = now;
             projects.clear();
             for (var value : AgentModels.array(access.projects(), "projects")) projects.put(text(value.getAsJsonObject(), "id"), value.getAsJsonObject());
+        }
+        if (now - updatesReadMs >= 300_000) {
+            updatesReadMs = now;
+            access.updates().whenComplete((value, failure) -> minecraft.execute(() -> {
+                if (failure != null) return;
+                updates = AgentModels.array(value, "providers").asList().stream().map(id -> id.getAsString()).toList();
+                updatesUrl = text(value, "url");
+            }));
         }
         var visible = new ArrayList<JsonObject>();
         for (var value : access.list()) {
@@ -234,7 +249,7 @@ public final class InventoryAgentSidebar extends Screen {
 
         if (text > 0) footer(g, w, text, mouseX, mouseY);
         if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()), e);
-        usagePopup.render(g, font, type(), w, height, mouseX, mouseY, text > 0 && within(mouseX, mouseY, usageX0, height - 15, usageX1, height - 2));
+        usagePopup.render(g, font, type(), w, height, mouseX, mouseY, usageX0, usageX1, text > 0 && within(mouseX, mouseY, usageX0, height - 15, usageX1, height - 2));
         if (!actionTooltip.isBlank()) g.renderTooltip(font, List.of(Component.literal(actionTooltip).getVisualOrderText()),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
@@ -394,26 +409,68 @@ public final class InventoryAgentSidebar extends Screen {
         g.pose().popPose();
     }
 
+    /** Settings, usage, any updates, sort and issues, spread evenly across the footer. */
     private void footer(GuiGraphics g, int w, float alpha, int mouseX, int mouseY) {
         int y = height - 12;
         g.fill(0, height - 19, w - 1, height - 18, alpha(0x14FFFFFF, alpha));
-        quiet(g, "Settings", 6, y, alpha, mouseX, mouseY, openSettings);
-        usageX0 = 6 + width("Settings") + 6;
-        usageX1 = usageX0 + width("Usage") + 4;
-        quiet(g, "Usage", usageX0 + 2, y, alpha, mouseX, mouseY, usagePopup::toggle);
-        boolean overBug = within(mouseX, mouseY, w - 15, y - 3, w - 2, y + 10);
-        AgentCard.pattern(g, BUG, w - 13, y, 7 / 9F, alpha(overBug ? WHITE : MUTED, alpha));
-        hits.add(new Hit(w - 15, y - 3, w - 2, y + 10, () -> net.minecraft.Util.getPlatform().openUri(
-            java.net.URI.create("https://github.com/else-am/too-many-agents/issues"))));
-        String sort = TooManyAgentsClientSettings.get().sortByStatus() ? "Status" : "Project";
-        // A narrow sidebar keeps the sort's icon and names it on hover.
-        boolean named = w - 22 - width(sort) - 11 >= usageEnd() + 8;
-        int labelX = named ? w - 22 - width(sort) : w - 22, iconX = labelX - 11;
-        boolean overSort = within(mouseX, mouseY, iconX - 2, y - 3, named ? labelX + width(sort) + 2 : labelX, y + 10);
-        AgentCard.pattern(g, SORT, iconX, y, 7 / 9F, alpha(overSort ? WHITE : MUTED, alpha));
-        if (named) label(g, sort, labelX, middle(y, type()), alpha(overSort ? WHITE : MUTED, alpha), type(), false);
-        else if (overSort) actionTooltip = "Sorted by " + sort.toLowerCase(java.util.Locale.ROOT);
-        hits.add(new Hit(iconX - 2, y - 3, named ? labelX + width(sort) + 2 : labelX, y + 10, this::toggleSort));
+        var marks = updates.isEmpty() || updatesUrl.isBlank() ? null
+            : updates.stream().filter(id -> ProviderIcon.textureFor(id) != null).limit(2).toList();
+        int room = w - 12, chip = 0;
+        if (marks != null) {
+            chip = chipWidth(marks);
+            // Without room for the marks, the chip keeps just its arrow.
+            if (4 * 7 + chip + 4 * 6 > room) { chip = 13; marks = List.of(); }
+        }
+        int items = marks == null ? 4 : 5;
+        float gap = (room - 4 * 7 - chip) / (float) (items - 1), x = 6;
+        footerIcon(g, GEAR, Math.round(x), y, alpha, mouseX, mouseY, "Settings", openSettings);
+        x += 7 + gap;
+        usageX0 = Math.round(x) - 2;
+        usageX1 = Math.round(x) + 9;
+        // Usage shows its popup on hover instead of a tooltip.
+        footerIcon(g, USAGE, Math.round(x), y, alpha, mouseX, mouseY, "", () -> {});
+        x += 7 + gap;
+        if (marks != null) {
+            updateChip(g, Math.round(x), chip, marks, y, alpha, mouseX, mouseY);
+            x += chip + gap;
+        }
+        footerIcon(g, SORT, Math.round(x), y, alpha, mouseX, mouseY,
+            "Sorted by " + (TooManyAgentsClientSettings.get().sortByStatus() ? "status" : "project"), this::toggleSort);
+        footerIcon(g, BUG, w - 13, y, alpha, mouseX, mouseY, "Report an issue", () -> net.minecraft.Util.getPlatform().openUri(
+            java.net.URI.create("https://github.com/else-am/too-many-agents/issues")));
+    }
+
+    private void footerIcon(GuiGraphics g, String[] icon, int x, int y, float alpha, int mouseX, int mouseY, String tooltip, Runnable action) {
+        boolean over = within(mouseX, mouseY, x - 2, y - 3, x + 9, y + 10);
+        AgentCard.pattern(g, icon, x, y, 7 / 9F, alpha(over ? WHITE : MUTED, alpha));
+        if (over && !tooltip.isEmpty()) actionTooltip = tooltip;
+        hits.add(new Hit(x - 2, y - 3, x + 9, y + 10, action));
+    }
+
+    /** The arrow, up to two marks, and a plus when more providers have updates. */
+    private int chipWidth(List<String> marks) {
+        int width = 13 + marks.size() * 9;
+        return updates.size() > marks.size() ? width + width("+") + 3 : width + (marks.isEmpty() ? 0 : 1);
+    }
+
+    /** A chip with up to two providers' marks, and a plus for more, that opens BB's updates page. */
+    private void updateChip(GuiGraphics g, int x0, int width, List<String> marks, int y, float alpha, int mouseX, int mouseY) {
+        int x1 = x0 + width;
+        boolean over = within(mouseX, mouseY, x0, y - 3, x1, y + 10);
+        g.renderOutline(x0, y - 3, x1 - x0, 13, alpha(over ? 0x60FFFFFF : 0x30FFFFFF, alpha));
+        AgentCard.pattern(g, UPDATE, x0 + 3, y, 7 / 9F, alpha(over ? WHITE : MUTED, alpha));
+        for (int i = 0; i < marks.size(); i++) {
+            g.pose().pushPose();
+            g.pose().translate(x0 + 13 + i * 9, y, 0);
+            g.pose().scale(7 / 9F, 7 / 9F, 1);
+            g.setColor(1, 1, 1, alpha);
+            ProviderIcon.draw(g, ProviderIcon.textureFor(marks.get(i)), 0, 0);
+            g.setColor(1, 1, 1, 1);
+            g.pose().popPose();
+        }
+        if (updates.size() > marks.size()) label(g, "+", x0 + 13 + marks.size() * 9, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
+        if (over) actionTooltip = "Open in BB";
+        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> net.minecraft.Util.getPlatform().openUri(updatesUrl)));
     }
 
     // --- actions
@@ -456,6 +513,7 @@ public final class InventoryAgentSidebar extends Screen {
         result.addProperty("sorting", sorting);
         result.addProperty("archivePending", archivePending);
         result.addProperty("actionTooltip", actionTooltip);
+        result.add("updates", new com.google.gson.Gson().toJsonTree(updates));
         var rows = new com.google.gson.JsonArray();
         for (var row : layout().rows()) {
             var item = new JsonObject();

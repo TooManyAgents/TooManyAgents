@@ -123,6 +123,17 @@ export function registerGameApi(
         return projects.creationOptions(live(), string(data.projectId, "projectId"));
       case "usage":
         return bb.sdk.system.usageLimits(optional(data, "providerId", "hostId"));
+      // Installed provider CLIs with an update, as BB's sidebar badge counts them.
+      case "updates": {
+        const hosts = (await bb.sdk.hosts.list()).filter((host) => host.type !== "ephemeral" && host.status === "connected");
+        const providers = new Set<string>();
+        for (const host of hosts) {
+          const status = await bb.sdk.hosts.providerCliStatus({ hostId: host.id }).catch(() => ({}));
+          for (const [id, cli] of Object.entries(status))
+            if (cli.installed && (cli.needsUpdate || cli.versionUnsupported)) providers.add(id);
+        }
+        return { providers: [...providers], url: new URL("/settings/updates", bb.server.loopbackBaseUrl).href };
+      }
       case "backend.status":
         return {
           protocol: PROTOCOL,
