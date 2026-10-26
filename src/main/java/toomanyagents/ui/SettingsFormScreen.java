@@ -62,14 +62,16 @@ abstract class SettingsFormScreen extends Screen {
     public void side(boolean value) { if (side != value) { side = value; if (minecraft != null) rebuildForm(); } }
     protected void leave(Screen parent) {
         var next = afterClose;
-        afterClose = null;
         if (close != null) close.run();
         else if (minecraft.screen == this) minecraft.setScreen(parent);
+        afterClose = null;
         if (next != null) next.run();
     }
     /** Navigation waits for a successful save; validation errors keep this form visible. */
     void closeThen(Runnable next) { afterClose = next; onClose(); }
     protected void cancelClose() { afterClose = null; }
+    /** Whether this form is closing to show something else, rather than just closing. */
+    boolean navigating() { return afterClose != null; }
 
     protected void begin() {
         closeDropdown(); controls.clear(); labels.clear(); lights.clear(); rowY = 0;

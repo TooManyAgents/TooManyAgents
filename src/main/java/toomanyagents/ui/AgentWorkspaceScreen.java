@@ -14,6 +14,9 @@ public final class AgentWorkspaceScreen extends Screen {
     private final JsonObject pointing;
     private Consumer<List<Path>> fileDropHandler;
     private boolean modSettings;
+    private String project = "";
+    // Where leaving returns to, such as the project block this was opened from.
+    private Runnable back;
     private boolean offeredSetup;
 
     public AgentWorkspaceScreen(String agentId, JsonObject pointing) {
@@ -29,7 +32,19 @@ public final class AgentWorkspaceScreen extends Screen {
         return screen;
     }
 
+    /** Opens with a project's settings in the chat's place; leaving runs back. */
+    public static AgentWorkspaceScreen project(String projectId, Runnable back) {
+        var screen = new AgentWorkspaceScreen(null, null);
+        screen.project = projectId;
+        screen.back = back;
+        return screen;
+    }
+    public boolean returns() { return back != null; }
+    /** Going on to something else in the workspace keeps the player here. */
+    public void stay() { back = null; }
+
     public boolean opensModSettings() { return modSettings; }
+    public String opensProject() { return project; }
     @Override protected void init() {
         if (!offeredSetup && !modSettings && !toomanyagents.BbSetup.get().view().ready()) {
             offeredSetup = true;
@@ -51,4 +66,9 @@ public final class AgentWorkspaceScreen extends Screen {
     }
 
     @Override public boolean isPauseScreen() { return false; }
+
+    // Queued, since the next screen is set only after this one is removed. Only leaving to the game returns.
+    @Override public void removed() {
+        if (back != null) minecraft.tell(() -> { if (minecraft.screen == null && minecraft.player != null) back.run(); });
+    }
 }

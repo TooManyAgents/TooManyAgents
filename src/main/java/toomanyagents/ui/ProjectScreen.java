@@ -64,6 +64,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         for(var item:array(data,"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId))return item.getAsJsonObject();
         return new JsonObject();
     }
+    @Override protected int controlColumn(){return 140;}
     @Override protected String heading(){return projectId.isBlank()?"New project":name.isBlank()?"Project settings":name;}
     public String projectId(){return projectId;}
     // "No project" keeps BB's managed name and folder.
@@ -86,16 +87,21 @@ public final class ProjectScreen extends SettingsFormScreen {
         for(var folder:folders)folderRow(folder,editable);
         String url=text(project(),"url");
         if(creating)submit("Create project",this::save,!busy);
-        else if(!url.isBlank())done("Show in BB",()->net.minecraft.Util.getPlatform().openUri(url),true);
-        else done();
+        else {
+            if(!url.isBlank()){gap();place(Button.builder(Component.literal("Show in BB…"),b->net.minecraft.Util.getPlatform().openUri(url))
+                .bounds(controlX,0,controlWidth,20).build(),row("BB project"));}
+            done();
+        }
     }
     private void colorRow(boolean enabled){
         var dyes=ProjectColor.CHOICES;
-        int y=row("Color"), step=Math.min(20,controlWidth/dyes.size());
+        // Dyes wrap into rows of slots inside the control column.
+        int y=row("Color"), step=20, perRow=Math.max(1,controlWidth/step);
+        rowY+=(dyes.size()-1)/perRow*step;
         for(int i=0;i<dyes.size();i++){
             var dye=dyes.get(i);String name=dye.getSerializedName();
             var icon=new ItemStack(DyeItem.byColor(dye));
-            var swatch=new Button(controlX+i*step,0,step,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
+            var swatch=new Button(controlX+i%perRow*step,0,step,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
                 @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta){
                     int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
                     // The chosen dye sits in an inventory slot; hovering highlights like a slot.
@@ -105,7 +111,7 @@ public final class ProjectScreen extends SettingsFormScreen {
                 }
             };
             swatch.setTooltip(Tooltip.create(swatch.getMessage()));
-            swatch.active=enabled;place(swatch,y);
+            swatch.active=enabled;place(swatch,y+i/perRow*step);
         }
     }
     // A new project takes a dye no other project uses, when one is left.
@@ -115,21 +121,13 @@ public final class ProjectScreen extends SettingsFormScreen {
         var pool=free.isEmpty()?ProjectColor.CHOICES.stream().map(DyeColor::getSerializedName).toList():free;
         return pool.get(new Random().nextInt(pool.size()));
     }
-    // Folders are read-only text; this computer's is changed with the native picker, other machines' in BB.
+    // The path reads as the row's description; this computer's is changed with the native picker, other machines' in BB.
     private void folderRow(Folder folder,boolean enabled){
-        String note=folder.local?"":"Checkout on "+folder.machine+". Change it in BB.";
-        int y=row(folder.local?"Folder":folder.machine,note), width=controlWidth-68;
-        String shown=folder.path.isBlank()?"None":home(folder.path);
-        if(font.width(shown)>width)shown="…"+font.plainSubstrByWidth(shown,width-font.width("…"),true);
-        var path=new net.minecraft.client.gui.components.StringWidget(controlX,0,width,20,Component.literal(shown),font).alignLeft();
-        path.setColor(folder.local&&!folder.path.isBlank()?0xE0E0E0:0x808080);
-        String detail=folder.path.isBlank()?note:note.isBlank()?folder.path:folder.path+"\n"+note;
-        if(!detail.isBlank())path.setTooltip(Tooltip.create(Component.literal(detail)));
-        place(path,y);
-        var choose=Button.builder(Component.literal("Choose…"),b->chooseFolder(folder)).bounds(controlX+controlWidth-60,0,60,20).build();
-        choose.active=folder.local&&enabled&&!choosing;
-        if(!note.isBlank())choose.setTooltip(Tooltip.create(Component.literal(note)));
-        place(choose,y);
+        String path=folder.path.isBlank()?"None chosen":home(folder.path);
+        if(!folder.local){row(folder.machine,path+" - change it in BB.");return;}
+        var choose=Button.builder(Component.literal("Choose…"),b->chooseFolder(folder)).bounds(controlX,0,controlWidth,20).build();
+        choose.active=enabled&&!choosing;
+        place(choose,row("Folder",path));
     }
     // Home folders read as ~ on any machine; the tooltip keeps the full path.
     static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}

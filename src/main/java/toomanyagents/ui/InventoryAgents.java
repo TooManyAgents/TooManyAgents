@@ -41,6 +41,7 @@ public final class InventoryAgents {
     // Project or mod settings take the chat's place while open.
     private SettingsFormScreen form;
     private boolean pendingModSettings;
+    private String pendingProject = "";
     private boolean hostOpen;
     private boolean shortcutCharacter;
     private long newAgentRequest;
@@ -175,6 +176,7 @@ public final class InventoryAgents {
             if (form instanceof TooManyAgentsSettingsScreen) form = null;
             if (screen instanceof AgentWorkspaceScreen workspace) {
                 pendingModSettings = workspace.opensModSettings();
+                pendingProject = workspace.opensProject();
                 boolean keepDraft = workspace.initialAgentId().isBlank() && chat != null && chat.draft();
                 selected = workspace.initialAgentId().isBlank() ? null : workspace.initialAgentId();
                 if (!keepDraft) chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
@@ -211,6 +213,12 @@ public final class InventoryAgents {
         if (pendingModSettings) {
             pendingModSettings = false;
             openModSettings();
+            return true;
+        }
+        if (!pendingProject.isBlank()) {
+            String project = pendingProject;
+            pendingProject = "";
+            openProject(project);
             return true;
         }
         if (screen instanceof AgentWorkspaceScreen) {
@@ -314,6 +322,11 @@ public final class InventoryAgents {
             if (focus == formPane) focus = null;
             formPane = null;
             if (prepare(parent) && focus == null) focus = right;
+            // Closing settings opened from a project block returns there; going on to something else stays.
+            if (parent instanceof AgentWorkspaceScreen workspace && workspace.returns()) {
+                if (next.navigating()) workspace.stay();
+                else Minecraft.getInstance().setScreen(null);
+            }
         });
         form = next;
         if (focus != null) focus.screen.setFocused(null);
