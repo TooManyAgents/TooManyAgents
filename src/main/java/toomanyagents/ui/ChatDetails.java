@@ -278,6 +278,8 @@ final class ChatDetails {
         y = row(g, STATION, station, x, y, x1, at);
         var environment = AgentModels.object(state.get(), "environment");
         y = row(g, MACHINE, AgentModels.text(environment, "machine"), x, y, x1, at);
+        // A world agent's folder is its own scratch space, so its folder, branch and changes stay hidden.
+        if (worldAgent()) return y - ROW + LINE;
         String path = AgentModels.text(environment, "path"), home = System.getProperty("user.home", "");
         if (!home.isBlank() && (path.equals(home) || path.startsWith(home + "/"))) path = "~" + path.substring(home.length());
         if (!path.isBlank()) {
@@ -429,9 +431,11 @@ final class ChatDetails {
     // --- data
 
     private JsonObject changes() {
-        if (draft.getAsBoolean()) return new JsonObject();
+        if (draft.getAsBoolean() || worldAgent()) return new JsonObject();
         return AgentModels.object(AgentModels.object(state.get(), "environment"), "changes");
     }
+
+    private boolean worldAgent() { return flag(state.get(), "minecraftAccess"); }
 
     private List<JsonObject> todos() {
         var items = new ArrayList<JsonObject>();
