@@ -161,7 +161,7 @@ public final class BbSetup {
                     selected = digest(text(command("", "status", "--json"), "dataDir")); persist();
                 } else {
                     if (!instances.isEmpty()) action = Action.NONE;
-                    publish(instances.isEmpty() ? "Open BB, or choose its installed app or CLI." : "Choose the BB instance to use.", "", false, false, instances); return;
+                    publish(instances.isEmpty() ? "Open BB on this computer, or choose its installed app or CLI." : "Choose the BB instance to use.", "", false, false, instances); return;
                 }
             }
             final String id = selected;
@@ -495,7 +495,9 @@ public final class BbSetup {
         // not redirect the user's selected installation or contaminate CLI context.
         builder.environment().keySet().removeIf(key -> key.startsWith("BB_") || key.equals("ELECTRON_RUN_AS_NODE"));
         if (runtime!=null) builder.environment().put("ELECTRON_RUN_AS_NODE","1");
-        if (!url.isBlank()) builder.environment().put("BB_SERVER_URL",loopback(url).toString());
+        // BB must run on this computer. Without a discovered address, name the CLI's own local default so a
+        // CLI configured for another computer's BB never receives the plugin.
+        builder.environment().put("BB_SERVER_URL",loopback(url.isBlank() ? "http://127.0.0.1:38886" : url).toString());
         var process=builder.start();
         var output=CompletableFuture.supplyAsync(() -> {
             try(var stream=process.getInputStream()) { return stream.readNBytes(8*1024*1024); }
@@ -504,7 +506,7 @@ public final class BbSetup {
         if (!process.waitFor(45,TimeUnit.SECONDS)) {
             process.destroyForcibly(); throw new IOException("BB did not finish the setup command. Its outcome is unknown; check BB before retrying.");
         }
-        if (process.exitValue()!=0) throw new IOException("BB could not complete '" + String.join(" ",Arrays.copyOf(args,Math.min(2,args.length))) + "'. Check that the selected BB is running and inspect its plugin status.");
+        if (process.exitValue()!=0) throw new IOException("BB could not complete '" + String.join(" ",Arrays.copyOf(args,Math.min(2,args.length))) + "'. Check that BB is running on this computer and inspect its plugin status.");
         var result=JsonParser.parseString(new String(output.get(5,TimeUnit.SECONDS),java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
         if (result.has("ok") && !flag(result,"ok")) throw new IOException("BB refused the plugin operation. Inspect Minecraft in BB's plugin settings before retrying.");
         return result;

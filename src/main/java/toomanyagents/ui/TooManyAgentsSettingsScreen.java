@@ -149,7 +149,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             action("BB found", "Use detected BB", () -> setup.select(bb.instances().getFirst().id()), enabled);
         }
         if (bb.bbNotFound()) {
-            note("Install and open BB, then return here. Minecraft will connect automatically.");
+            note("Install and open BB on this computer, then return here. Minecraft will connect automatically. Agents can still run on BB's other machines.");
             action("", "Get BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create("https://getbb.app/")), true);
         } else if (bb.action() == BbSetup.Action.RESTORE && !confirmInstall) {
             action("", installLabel, () -> { confirmInstall = true; rebuildForm(); }, enabled);

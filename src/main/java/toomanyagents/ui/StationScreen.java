@@ -162,14 +162,15 @@ public final class StationScreen extends SettingsFormScreen {
         }, enabled);
     }
     private void requestCatalog() {
-        String key = text("providerId") + ":" + text("projectId"); if (key.equals(catalogKey)) return;
-        catalogKey = key; loadingCatalog = true; String pinned = text("providerId"), project = text("projectId");
+        String key = text("providerId") + ":" + text("projectId") + ":" + text("machine"); if (key.equals(catalogKey)) return;
+        catalogKey = key; loadingCatalog = true; String pinned = text("providerId"), project = text("projectId"), machine = text("machine");
         var defaults = project.isBlank() ? java.util.concurrent.CompletableFuture.completedFuture(new JsonObject()) : access.projectExecutionOptions(project, true);
         defaults.thenCompose(options -> {
             String provider = pinned.isBlank() ? AgentModels.text(options, "providerId") : pinned;
             // As at spawn: the project's model is inherited only on the project's own provider.
             String model = provider.equals(AgentModels.text(options, "providerId")) ? AgentModels.text(options, "model") : "";
-            return access.catalog(provider).thenApply(result -> {
+            // Providers not set up on the station's machine show, but can't be chosen.
+            return access.catalog(provider, "", machine).thenApply(result -> {
                 var copy = result.deepCopy(); copy.addProperty("stationCatalogProvider", provider); copy.addProperty("stationInheritedModel", model); return copy;
             });
         }).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {

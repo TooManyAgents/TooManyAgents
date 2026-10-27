@@ -125,6 +125,12 @@ public final class InventoryAgentSidebar extends Screen {
 
     private boolean onEdge(int x, int y) { return open >= 1 && !pickerOpen() && x >= width - 3 && x < width + 2 && y >= 0 && y < height; }
 
+    /** Closes the usage popup, saying whether it was open. */
+    public boolean closeUsage() {
+        if (usagePopup == null || !usagePopup.visible()) return false;
+        usagePopup.close();
+        return true;
+    }
     public boolean pickerOpen() { return !archivePending.isBlank() || usagePopup != null && usagePopup.visible(); }
 
     @Override public void tick() { refresh(); }
@@ -249,7 +255,7 @@ public final class InventoryAgentSidebar extends Screen {
 
         if (text > 0) footer(g, w, text, mouseX, mouseY);
         if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()), e);
-        usagePopup.render(g, font, type(), w, height, mouseX, mouseY, usageX0, usageX1, text > 0 && within(mouseX, mouseY, usageX0, height - 15, usageX1, height - 2));
+        usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
         if (!actionTooltip.isBlank()) g.renderTooltip(font, List.of(Component.literal(actionTooltip).getVisualOrderText()),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
@@ -427,8 +433,8 @@ public final class InventoryAgentSidebar extends Screen {
         x += 7 + gap;
         usageX0 = Math.round(x) - 2;
         usageX1 = Math.round(x) + 9;
-        // Usage shows its popup on hover instead of a tooltip.
-        footerIcon(g, USAGE, Math.round(x), y, alpha, mouseX, mouseY, "", () -> {});
+        // Usage opens its popup on click, and closes it on another click anywhere.
+        footerIcon(g, USAGE, Math.round(x), y, alpha, mouseX, mouseY, usagePopup.visible() ? "" : "Usage", usagePopup::toggle);
         x += 7 + gap;
         if (marks != null) {
             updateChip(g, Math.round(x), chip, marks, y, alpha, mouseX, mouseY);
@@ -528,7 +534,7 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
-        if (usagePopup.contains(x, y)) return true;
+        if (usagePopup.click(x, y)) return true;
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
         if (!onUsage) usagePopup.close();
         if (button == 0 && onEdge((int) x, (int) y)) { resizing = true; return true; }

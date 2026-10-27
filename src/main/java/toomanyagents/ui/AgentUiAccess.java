@@ -9,8 +9,12 @@ import java.util.concurrent.CompletableFuture;
 public interface AgentUiAccess {
     CompletableFuture<JsonObject> catalog();
     CompletableFuture<JsonObject> catalog(String providerId);
-    CompletableFuture<JsonObject> catalog(String providerId, String environmentId);
-    CompletableFuture<JsonObject> usage();
+    /** A thread's catalog by its environment, else a draft's by the machine it will run on: only providers set up there are available. */
+    CompletableFuture<JsonObject> catalog(String providerId, String environmentId, String hostId);
+    /** Provider usage limits on a machine, this computer when blank. */
+    CompletableFuture<JsonObject> usage(String hostId);
+    /** BB's machines, each with its ready {@code providers}. */
+    CompletableFuture<JsonObject> machines();
     /** Ids of provider CLIs with an update, {@code providers}, and BB's updates page, {@code url}. */
     CompletableFuture<JsonObject> updates();
     CompletableFuture<JsonObject> backendConfig();

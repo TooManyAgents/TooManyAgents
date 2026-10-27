@@ -1,19 +1,31 @@
 package toomanyagents.ui;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Account limits share one percent-used scale; opening this never starts an agent turn. */
+/** Account limits share one percent-used scale; opening this never starts an agent turn. Each BB machine has its own accounts. */
 final class ProviderUsagePopup {
     private static final int WHITE = Composer.WHITE, SOFT = Composer.SOFT, MUTED = Composer.MUTED, DIM = Composer.DIM, ROW = Composer.ROW;
     // Each limit: its label and percent, a bar, then when it resets.
     private static final int WINDOW = ROW + 5 + ROW + 2;
     private final AgentUiAccess access;
-    private JsonObject report;
-    private boolean open, fetching;
-    private long requestedAt;
+    private final Map<String, JsonObject> reports = new HashMap<>();
+    private final Map<String, Long> requestedAt = new HashMap<>();
+    private final java.util.Set<String> fetching = new java.util.HashSet<>();
+    private JsonArray machines = new JsonArray();
+    private long machinesAt;
+    // The machine shown, this computer when blank, and where each machine's tab was drawn.
+    private String host = "";
+    private record Tab(int x0, int x1, String id) {}
+    private final List<Tab> tabs = new ArrayList<>();
+    private boolean open;
     // Laid out at the panels' text size; scale converts the sidebar's coordinates to it.
     private float scale = 1;
     private int x, y, width, height, scroll, contentHeight;
@@ -21,37 +33,48 @@ final class ProviderUsagePopup {
     ProviderUsagePopup(AgentUiAccess access) { this.access = access; }
 
     void close() { open = false; }
+    void toggle() { open = !open; }
     boolean visible() { return open; }
     boolean contains(double mx, double my) { return open && inside(mx / scale, my / scale); }
     private boolean inside(double px, double py) { return px >= x && px < x + width && py >= y && py < y + height; }
+    /** A click on the popup, which a machine's tab chooses. */
+    boolean click(double mx, double my) {
+        if (!contains(mx, my)) return false;
+        for (var tab : tabs)
+            if (mx / scale >= tab.x0 && mx / scale < tab.x1 && my / scale < y + 3 + ROW) { host = tab.id; scroll = 0; }
+        return true;
+    }
     boolean scroll(double mx, double my, double amount) {
         if (!contains(mx, my)) return false;
         scroll = Math.clamp(scroll - (int) Math.round(amount * ROW * 2), 0, Math.max(0, contentHeight - height));
         return true;
     }
 
-    /**
-     * Rises from just above the sidebar's footer, its text at scale like the chat's lists. It shows while the pointer is
-     * on the button, between buttonX0 and buttonX1, on the popup, or crossing from one to the other.
-     */
-    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY, int buttonX0, int buttonX1, boolean hover) {
+    /** Rises from just above the sidebar's footer, its text at scale like the chat's lists, until clicked away. */
+    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY) {
         this.scale = scale;
-        double mx = mouseX / scale, my = mouseY / scale;
         int bottom = (int) ((sidebarHeight - 22) / scale);
-        boolean bridge = open && mouseX >= buttonX0 && mouseX < buttonX1 && my >= y + height && my < sidebarHeight / scale;
-        open = hover || open && (inside(mx, my) || bridge);
         if (!open) return;
         long now = System.currentTimeMillis();
-        if (!fetching && now - requestedAt >= 60_000) {
-            requestedAt = now;
-            fetching = true;
-            access.usage().whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
-                report = failure == null ? value : new JsonObject();
-                fetching = false;
+        if (now - machinesAt >= 60_000) {
+            machinesAt = now;
+            access.machines().whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
+                if (failure == null) machines = AgentModels.array(value, "machines");
+            }));
+        }
+        JsonObject machine = machine();
+        boolean offline = machines.size() > 0 && !AgentModels.flag(machine, "connected");
+        if (!offline && !fetching.contains(host) && now - requestedAt.getOrDefault(host, 0L) >= 60_000) {
+            String requested = host;
+            requestedAt.put(requested, now);
+            fetching.add(requested);
+            access.usage(requested).whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
+                reports.put(requested, failure == null ? value : new JsonObject());
+                fetching.remove(requested);
             }));
         }
         contentHeight = 3 + ROW + 4 + 3;
-        if (providers().isEmpty()) contentHeight += ROW;
+        if (offline || providers().isEmpty()) contentHeight += ROW;
         else for (var entry : providers()) {
             int count = AgentModels.array(entry.getValue().getAsJsonObject(), "windows").size();
             contentHeight += ROW + (count == 0 ? ROW : count * WINDOW) + 4;
@@ -70,14 +93,33 @@ final class ProviderUsagePopup {
         Composer.panel(g, x, y, x1, y1, Composer.EDGE);
         g.enableScissor(Math.round(x * scale), Math.round((y + 1) * scale), Math.round(x1 * scale), Math.round((y1 - 1) * scale));
         int left = x + 6, right = x1 - 6, rowY = y + 3 - scroll;
-        g.drawString(font, "Usage", left, rowY + 2, MUTED, false);
         String unit = "% used";
+        tabs.clear();
+        if (machines.size() <= 1) g.drawString(font, "Usage", left, rowY + 2, MUTED, false);
+        else {
+            // One tab per machine, the shown one bright; names are cut short only when they don't all fit beside the unit.
+            int at = left, room = right - font.width(unit) - 8 - left, natural = 0;
+            for (var item : machines) natural += font.width(tabName(item.getAsJsonObject())) + 8;
+            int share = natural <= room ? Integer.MAX_VALUE : Math.max(12, room / machines.size() - 8);
+            for (var item : machines) {
+                var row = item.getAsJsonObject();
+                String id = AgentModels.flag(row, "local") ? "" : AgentModels.text(row, "id");
+                String name = font.plainSubstrByWidth(tabName(row), share);
+                boolean shown = id.equals(host);
+                g.drawString(font, name, at, rowY + 2, shown ? WHITE : AgentModels.flag(row, "connected") ? MUTED : DIM, false);
+                if (shown) g.fill(at, rowY + ROW - 1, at + font.width(name), rowY + ROW, WHITE);
+                tabs.add(new Tab(at - 3, at + font.width(name) + 4, id));
+                at += font.width(name) + 8;
+            }
+        }
         g.drawString(font, unit, right - font.width(unit), rowY + 2, DIM, false);
         rowY += ROW + 1;
         g.fill(x + 4, rowY, x1 - 4, rowY + 1, 0x20FFFFFF);
         rowY += 3;
-        if (providers().isEmpty()) {
-            g.drawString(font, fetching ? "Loading..." : "Usage unavailable", left, rowY + 2, DIM, false);
+        if (offline) {
+            g.drawString(font, "Disconnected - " + AgentModels.lastSeen(machine), left, rowY + 2, DIM, false);
+        } else if (providers().isEmpty()) {
+            g.drawString(font, fetching.contains(host) ? "Loading..." : "Usage unavailable", left, rowY + 2, DIM, false);
         } else for (var entry : providers()) {
             JsonObject provider = entry.getValue().getAsJsonObject();
             String id = entry.getKey();
@@ -119,8 +161,22 @@ final class ProviderUsagePopup {
         g.pose().popPose();
     }
 
-    private java.util.Set<java.util.Map.Entry<String, com.google.gson.JsonElement>> providers() {
-        return report==null?java.util.Set.of():report.entrySet();
+    /** The shown machine's report, without providers that aren't set up there. */
+    private List<Map.Entry<String, com.google.gson.JsonElement>> providers() {
+        var report = reports.get(host);
+        if (report == null) return List.of();
+        var ready = AgentModels.array(machine(), "providers");
+        return report.entrySet().stream().filter(entry -> machines.isEmpty() || ready.contains(new com.google.gson.JsonPrimitive(entry.getKey()))).toList();
+    }
+
+    private static String tabName(JsonObject machine) { return AgentModels.flag(machine, "local") ? "Local" : AgentModels.text(machine, "name"); }
+
+    private JsonObject machine() {
+        for (var item : machines) {
+            var row = item.getAsJsonObject();
+            if (host.isBlank() ? AgentModels.flag(row, "local") : AgentModels.text(row, "id").equals(host)) return row;
+        }
+        return new JsonObject();
     }
 
     private static String reset(JsonObject window, long now) {

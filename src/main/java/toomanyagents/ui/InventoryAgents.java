@@ -405,9 +405,10 @@ public final class InventoryAgents {
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "draftDefaults"), "providerId");
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId");
             if (!provider.isBlank()) draft.addProperty("providerId", provider);
-            // A station keeps its own draft.
+            // A station keeps its own draft until its settings change; then that draft is stale.
             String station = AgentModels.text(draft, "stationId");
-            openDraft((station.isBlank() ? draftProject : "station " + station) + ":" + provider, draft, requestAccess);
+            if (!station.isBlank()) drafts.keySet().removeIf(key -> key.startsWith("station " + station + ":") && !key.equals("station " + station + ":" + draft));
+            openDraft(station.isBlank() ? draftProject + ":" + provider : "station " + station + ":" + draft, draft, requestAccess);
         }));
     }
 
@@ -618,6 +619,8 @@ public final class InventoryAgents {
     private void click(ScreenEvent.MouseButtonPressed.Pre event) {
         if (!prepare(event.getScreen())) return;
         Pane pane = at(event.getMouseX(), event.getMouseY());
+        // A click outside the usage popup only closes it.
+        if (pane != left && sidebar != null && sidebar.closeUsage()) { event.setCanceled(true); return; }
         if (pane == null) {
             if (focus != null) focus.screen.setFocused(null);
             focus = pressed = null;

@@ -182,6 +182,17 @@ final class AgentModels {
         return object.has(key) && object.get(key).isJsonArray() ? object.getAsJsonArray(key) : new JsonArray();
     }
 
+    static boolean flag(JsonObject object, String key) {
+        return object.has(key) && object.get(key).isJsonPrimitive() && object.get(key).getAsBoolean();
+    }
+
+    static String lastSeen(JsonObject machine) {
+        if (!machine.has("lastSeenAt") || !machine.get("lastSeenAt").isJsonPrimitive()) return "disconnected";
+        long minutes = Math.max(0, (System.currentTimeMillis() - machine.get("lastSeenAt").getAsLong()) / 60_000);
+        String ago = minutes < 60 ? minutes + "m" : minutes < 1440 ? minutes / 60 + "h" : minutes < 10080 ? minutes / 1440 + "d" : minutes / 10080 + "w";
+        return "last seen " + ago + " ago";
+    }
+
     static String error(Throwable error) {
         while (error.getCause() != null) error = error.getCause();
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();

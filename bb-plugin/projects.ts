@@ -120,22 +120,102 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     }
   }
 
-  async function creationOptions(live: Session, projectId: string) {
-    const world = await metadata(live);
-    if (!projectId || projectId === "minecraft" || projectId === world.worldProjectId)
-      return { worktreeAvailable: false };
-    const project = await bb.sdk.projects.get({ projectId });
-    const source = project.sources.find((row) => row.isDefault) ?? project.sources[0];
-    if (!source) return { worktreeAvailable: false };
-    const providers = await bb.sdk.environments.listProviders({ projectId, hostId: source.hostId });
+  /** BB's machines, this computer first. A world agent only ever runs on this computer. */
+  async function machines() {
+    const { primaryHostId } = await bb.sdk.system.config();
+    if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+    const hosts = (await bb.sdk.hosts.list({ type: "persistent" })).filter((host) => host.lifecycle.phase === "active");
+    return { primaryHostId, hosts: hosts.sort((a, b) => Number(b.id === primaryHostId) - Number(a.id === primaryHostId)) };
+  }
+
+  /** Providers installed and signed in on a machine, as BB's settings show them; none while it's disconnected. */
+  async function readyProviders(hostId: string) {
+    const { providers } = await bb.sdk.system.providerStates({ hostId });
+    return providers.filter((row) => row.status === "ready").map((row) => row.providerId);
+  }
+
+  /** Every machine with its ready providers, for choices that aren't tied to a project. */
+  async function machineList() {
+    const { primaryHostId, hosts } = await machines();
     return {
-      worktreeAvailable: providers.some((row) =>
-        row.id === "git-worktree" && (!row.availability || row.availability.status === "available"),
-      ),
+      machines: await Promise.all(hosts.map(async (host) => ({
+        id: host.id,
+        name: host.name,
+        local: host.id === primaryHostId,
+        connected: host.status === "connected",
+        lastSeenAt: host.lastSeenAt,
+        providers: host.status === "connected" ? await readyProviders(host.id).catch(() => []) : [],
+      }))),
     };
   }
 
-  async function selection(live: Session, selection: Partial<SpawnOptions>, worktree?: boolean) {
+  /** The machine an agent with this environment runs on. */
+  async function hostOf(projectId: string, environment: NonNullable<SpawnOptions["environment"]>) {
+    const { primaryHostId, hosts } = await machines();
+    const id = (await environmentHost(projectId, environment, primaryHostId)) ?? primaryHostId;
+    return { id, name: hosts.find((row) => row.id === id)?.name ?? "that machine" };
+  }
+
+  /** A project's folder on a machine; without one named, this computer's folder, else the project's default. */
+  function source<T extends { hostId: string; isDefault: boolean }>(sources: T[], primaryHostId: string, hostId?: string) {
+    if (hostId) return sources.find((row) => row.hostId === hostId);
+    return sources.find((row) => row.hostId === primaryHostId) ?? sources.find((row) => row.isDefault) ?? sources[0];
+  }
+
+  async function worktreeAvailable(projectId: string, hostId: string) {
+    const providers = await bb.sdk.environments.listProviders({ projectId, hostId });
+    return providers.some((row) =>
+      row.id === "git-worktree" && (!row.availability || row.availability.status === "available"));
+  }
+
+  /** Every machine with whether this project is set up on it, as BB's own picker shows them. */
+  async function creationOptions(live: Session, projectId: string) {
+    const world = await metadata(live);
+    const own = !projectId || projectId === "minecraft" || projectId === world.worldProjectId;
+    const { primaryHostId, hosts } = await machines();
+    const project = own || !projectId ? null : await bb.sdk.projects.get({ projectId });
+    return {
+      machines: await Promise.all(hosts.filter((host) => !own || host.id === primaryHostId).map(async (host) => {
+        const connected = host.status === "connected";
+        const setUp = own || !!project?.sources.some((row) => row.hostId === host.id);
+        return {
+          id: host.id,
+          name: host.name,
+          local: host.id === primaryHostId,
+          connected,
+          lastSeenAt: host.lastSeenAt,
+          setUp,
+          worktree: !own && setUp && connected && await worktreeAvailable(projectId, host.id).catch(() => false),
+          providers: connected ? await readyProviders(host.id).catch(() => []) : [],
+        };
+      })),
+    };
+  }
+
+  /** The machine an environment runs on, when it names or implies one. */
+  async function environmentHost(projectId: string, environment: NonNullable<SpawnOptions["environment"]>, primaryHostId: string) {
+    switch (environment.type) {
+      case "reuse": return (await bb.sdk.environments.get({ environmentId: environment.environmentId })).hostId;
+      case "host": return environment.hostId;
+      case "provider": return environment.machine?.type === "existing" ? environment.machine.hostId : undefined;
+      case "project-default": return source((await bb.sdk.projects.get({ projectId })).sources, primaryHostId)?.hostId;
+    }
+  }
+
+  /** World agents stay on this computer, and nothing starts on a machine BB can't reach. */
+  async function checkMachine(projectId: string, own: boolean, environment: NonNullable<SpawnOptions["environment"]>) {
+    const { primaryHostId, hosts } = await machines();
+    const hostId = await environmentHost(projectId, environment, primaryHostId);
+    if (!hostId) return;
+    if (own && hostId !== primaryHostId)
+      throw new ApiError("world_agent_remote", "World agents run on this computer. Choose a project to use another machine.");
+    const host = hosts.find((row) => row.id === hostId);
+    if (!host) throw new ApiError("machine_missing", "That machine was removed from BB.");
+    if (host.status !== "connected")
+      throw new ApiError("machine_disconnected", `${host.name} is disconnected. Reconnect it in BB, or choose another machine.`);
+  }
+
+  async function selection(live: Session, selection: Partial<SpawnOptions>, worktree?: boolean, machine?: string) {
     // Drafts arrive as JSON. Reject malformed native selectors before body.begin
     // records a start nonce; after spawn is dispatched its outcome may be unknown.
     if (selection.environment != null) {
@@ -152,16 +232,22 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       selection.projectId === world.worldProjectId;
     const projectId = own ? await ensureWorldProject(live) : selection.projectId!;
     let environment = selection.environment ?? { type: "project-default" as const };
-    if (worktree !== undefined) {
-      const project = await bb.sdk.projects.get({ projectId });
-      const source = project.sources.find((row) => row.isDefault) ?? project.sources[0];
-      if (worktree && (!source || !(await creationOptions(live, projectId)).worktreeAvailable))
+    if (machine && environment.type !== "project-default")
+      throw new ApiError("invalid_environment", "Choose either an environment or a machine.");
+    const { primaryHostId } = await machines();
+    if (own && machine && machine !== primaryHostId)
+      throw new ApiError("world_agent_remote", "World agents run on this computer. Choose a project to use another machine.");
+    const sources = (await bb.sdk.projects.get({ projectId })).sources;
+    const folder = source(sources, primaryHostId, machine);
+    if (machine && !folder) throw new ApiError("machine_not_set_up", "This project isn't set up on that machine. Add its folder in BB's project settings.");
+    if (worktree !== undefined || machine) {
+      if (worktree && (!folder || !(await worktreeAvailable(projectId, folder.hostId))))
         throw new ApiError("worktree_unavailable", "This project cannot create a worktree");
-      if (source)
+      if (folder)
         environment = {
           type: "provider",
           environmentProviderId: worktree ? "git-worktree" : "project-checkout",
-          ...(worktree ? { machine: { type: "existing" as const, hostId: source.hostId } } : {}),
+          ...(worktree ? { machine: { type: "existing" as const, hostId: folder.hostId } } : {}),
           inputs: worktree ? { branch: { kind: "default" } } : {},
         };
     }
@@ -172,19 +258,18 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       environment.environmentProviderId === "project-checkout" &&
       !environment.machine
     ) {
-      const project = await bb.sdk.projects.get({ projectId });
-      const source = project.sources.find((row) => row.isDefault) ?? project.sources[0];
-      if (!source) throw new ApiError("project_folder_missing", "This project has no folder");
+      if (!folder) throw new ApiError("project_folder_missing", "This project has no folder");
       const [existing] = await bb.sdk.environments.list({
         projectId,
         environmentProviderId: "project-checkout",
-        hostId: source.hostId,
-        path: source.path,
+        hostId: folder.hostId,
+        path: folder.path,
       });
       environment = existing
         ? { type: "reuse", environmentId: existing.id }
-        : { ...environment, machine: { type: "existing", hostId: source.hostId } };
+        : { ...environment, machine: { type: "existing", hostId: folder.hostId } };
     }
+    await checkMachine(projectId, own, environment);
     return { ...selection, projectId, environment };
   }
 
@@ -247,6 +332,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, list, metadata, creationOptions, create, configure };
+  return { selection, list, metadata, creationOptions, machineList, readyProviders, hostOf, create, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;

@@ -26,7 +26,15 @@ final class Composer {
     static final int PANEL = 0xC0000000, EDGE = 0x30FFFFFF, HOVER = 0x28FFFFFF, ROW = 12;
     static final AgentPortraits PORTRAITS = new AgentPortraits();
 
-    record Option(String value, String label, int color, boolean isDefault, boolean current) {}
+    /** A row in a list. Headings group the choices below them; neither they nor notes can be picked. */
+    record Option(String value, String label, int color, boolean isDefault, boolean current, Row row, String note) {
+        Option(String value, String label, int color, boolean isDefault, boolean current) { this(value, label, color, isDefault, current, Row.CHOICE, ""); }
+        /** A heading's color is its status dot; 0 draws it hollow. */
+        static Option heading(String label, int dot, String note) { return new Option("", label, dot, false, false, Row.HEADING, note); }
+        static Option note(String label) { return new Option("", label, 0, false, false, Row.NOTE, ""); }
+        boolean choice() { return row == Row.CHOICE; }
+    }
+    enum Row { CHOICE, HEADING, NOTE }
     enum Mark { NONE, PROJECT, PROVIDER, BODY }
 
     /** One lettered setting: a list to pick from, a switch, or an action. Locked ones show without a key. */
@@ -257,12 +265,36 @@ final class Composer {
     // --- picking
 
     private List<Option> visible() {
+        if (filter.isEmpty()) return open.options.get();
         String needle = filter.toLowerCase(Locale.ROOT);
-        return open.options.get().stream().filter(option -> option.label().toLowerCase(Locale.ROOT).contains(needle)).toList();
+        return open.options.get().stream().filter(option -> option.choice() && option.label().toLowerCase(Locale.ROOT).contains(needle)).toList();
     }
 
     /** Lists longer than the number keys reach take typed letters as a filter instead of setting keys. */
-    private boolean searchable(Control control) { return control.options.get().size() > 9; }
+    private boolean searchable(Control control) { return control.options.get().stream().filter(Option::choice).count() > 9; }
+
+    /** The next choice from index in direction, wrapping, skipping headings and notes; -1 when there is none. */
+    private static int nextChoice(List<Option> options, int index, int direction) {
+        for (int step = 1; step <= options.size(); step++) {
+            int at = Math.floorMod(index + step * direction, options.size());
+            if (options.get(at).choice()) return at;
+        }
+        return -1;
+    }
+
+    /** The current choice, else the first. */
+    private static int currentChoice(List<Option> options) {
+        int current = options.stream().map(Option::current).toList().indexOf(true);
+        return current >= 0 ? current : Math.max(0, nextChoice(options, -1, 1));
+    }
+
+    /** Number keys count only choices, from the top of the visible rows. */
+    private int numbered(int key) {
+        var options = visible();
+        for (int at = scroll, n = 0; at < options.size(); at++)
+            if (options.get(at).choice() && n++ == key) return at;
+        return -1;
+    }
 
     /** A letter opens its list, flips a switch, or acts. The same letter again closes the list. */
     void press(Control control) {
@@ -277,13 +309,13 @@ final class Composer {
         open = control;
         filter = "";
         mouseMoved = false;
-        highlight = Math.max(0, options.stream().map(Option::current).toList().indexOf(true));
+        highlight = currentChoice(options);
         scroll = Math.max(0, highlight - visibleRows(control) + 1);
     }
 
     private void pick(int index) {
         var options = visible();
-        if (index < 0 || index >= options.size()) return;
+        if (index < 0 || index >= options.size() || !options.get(index).choice()) return;
         var control = open;
         open = null;
         control.choose.accept(options.get(index).value());
@@ -294,9 +326,8 @@ final class Composer {
         if (!usable(control)) return;
         if (!control.list()) { if (control.on != null) control.action.run(); return; }
         var options = control.options.get();
-        if (options.isEmpty()) return;
-        int at = Math.max(0, options.stream().map(Option::current).toList().indexOf(true));
-        control.choose.accept(options.get(Math.floorMod(at + direction, options.size())).value());
+        int next = nextChoice(options, currentChoice(options), direction);
+        if (next >= 0) control.choose.accept(options.get(next).value());
     }
 
     private void editName() {
@@ -377,10 +408,13 @@ final class Composer {
             boolean search = searchable(open);
             if (search && key == GLFW.GLFW_KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
             else if (search && key == GLFW.GLFW_KEY_ESCAPE && !filter.isEmpty()) refilter("");
-            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) pick(scroll + key - GLFW.GLFW_KEY_1);
+            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) pick(numbered(key - GLFW.GLFW_KEY_1));
             else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-                if (count > 0) highlight = Math.floorMod(highlight + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), count);
-                scroll = Math.clamp(scroll, Math.max(0, highlight - visibleRows(open) + 1), highlight);
+                int next = count > 0 ? nextChoice(visible(), highlight, key == GLFW.GLFW_KEY_DOWN ? 1 : -1) : -1;
+                if (next >= 0) highlight = next;
+                // A heading above the first choice stays in view.
+                int top = highlight > 0 && !visible().get(highlight - 1).choice() ? highlight - 1 : highlight;
+                scroll = Math.clamp(scroll, Math.max(0, highlight - visibleRows(open) + 1), top);
             }
             else if (enter) pick(highlight);
             else if (key == GLFW.GLFW_KEY_ESCAPE) open = null;
@@ -528,11 +562,11 @@ final class Composer {
 
         // Settings, under the composer: where it works on the left, how it thinks on the right.
         int x = x0 + 2;
-        for (var control : leftRow()) if (control.shown.getAsBoolean()) x = chip(graphics, control, x, chipsY - extra, mouseX, mouseY) + 6;
+        for (var control : leftRow()) if (control.shown.getAsBoolean()) x = chip(graphics, control, x, chipsY - extra, mouseX, mouseY) + chipGap();
         var shown = right.stream().filter(control -> control.shown.getAsBoolean()).toList();
-        int widths = shown.stream().mapToInt(this::chipWidth).sum() + 6 * Math.max(0, shown.size() - 1);
+        int widths = shown.stream().mapToInt(this::chipWidth).sum() + chipGap() * Math.max(0, shown.size() - 1);
         x = Math.max(extra > 0 ? x0 + 2 : x + 12, x1 - 2 - font.lineHeight - 6 - widths);
-        for (var control : shown) x = chip(graphics, control, x, chipsY, mouseX, mouseY) + 6;
+        for (var control : shown) x = chip(graphics, control, x, chipsY, mouseX, mouseY) + chipGap();
 
         if (!status.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(status, x1 - x0 - 4), x0 + 2, identityY - 12, error ? ERROR : MUTED, true);
     }
@@ -667,10 +701,13 @@ final class Composer {
         return (typing || control.locked.getAsBoolean() ? 0 : KeyBadge.width(control.letter) + 4) + mark + label;
     }
 
+    /** While typing there are no key badges, so settings keep the same space between them as when there are. */
+    private int chipGap() { return typing ? 6 + KeyBadge.width("W") + 4 : 6; }
+
     /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
     int settingsExtraHeight(int width) {
-        int leftWidth = leftRow().stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
-        int rightWidth = right.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + 6).sum();
+        int leftWidth = leftRow().stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + chipGap()).sum();
+        int rightWidth = right.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + chipGap()).sum();
         return leftWidth + 12 + rightWidth > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
     }
 
@@ -716,7 +753,7 @@ final class Composer {
         boolean header = searchable(control);
         int rows = Math.max(1, Math.min(options.size(), visibleRows(control)));
         int labelWidth = font.width("No matches");
-        for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()));
+        for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()) + (option.note().isEmpty() ? 0 : font.width(option.note()) + 10));
         boolean icons = control.mark != Mark.NONE;
         var drop = dropsFrom(control);
         int minX = popupX0, maxX = drop.isPresent() ? Math.max(popupX1, Math.min(widest, detailsX1 + 3)) : popupX1;
@@ -741,17 +778,33 @@ final class Composer {
             y += ROW;
         }
         if (options.isEmpty()) graphics.drawString(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
+        int number = 0;
         for (int i = 0; i < rows; i++) {
             int index = scroll + i;
             if (index >= options.size()) break;
             var option = options.get(index);
             int rowY = y + i * ROW;
+            if (!option.choice()) {
+                hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, NOTHING, null));
+                if (option.row() == Row.NOTE) {
+                    graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 12), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
+                    continue;
+                }
+                // A machine-style heading: a status dot, its name, and a quiet note at the right.
+                int dotX = x0 + 7, dotY = rowY + 4;
+                if (option.color() != 0) graphics.fill(dotX, dotY, dotX + 4, dotY + 4, option.color());
+                else graphics.renderOutline(dotX, dotY, 4, 4, MUTED);
+                int noteWidth = option.note().isEmpty() ? 0 : font.width(option.note()) + 6;
+                graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 24 - noteWidth), dotX + 8, rowY + 2, MUTED, false);
+                if (noteWidth > 0) graphics.drawString(font, option.note(), x1 - 6 - font.width(option.note()), rowY + 2, DIM, false);
+                continue;
+            }
             // The mouse takes the highlight only when it moves, so a resting cursor doesn't fight the arrow keys.
             if (mouseMoved && within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) highlight = index;
             if (index == highlight) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HOVER);
             hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> pick(index), null));
             int at = x0 + 6;
-            if (i < 9) KeyBadge.draw(graphics, String.valueOf(i + 1), at, rowY + 1);
+            if (number < 9) KeyBadge.draw(graphics, String.valueOf(++number), at, rowY + 1);
             at += KeyBadge.width("9") + 5;
             switch (control.mark) {
                 case BODY -> { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }

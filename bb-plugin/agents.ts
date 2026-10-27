@@ -70,11 +70,11 @@ export function minecraftAgents(
   }
 
   /** Catch invalid pinned or explicit models before a station is claimed. BB remains authoritative at start. */
-  async function validateExecution(choices: Partial<SpawnOptions>) {
+  async function validateExecution(choices: Partial<SpawnOptions>, hostId: string) {
     if (!choices.providerId) return;
     const catalog = await bb.sdk.system.executionOptions({
       providerId: choices.providerId,
-      ...(choices.environment?.type === "reuse" ? { environmentId: choices.environment.environmentId } : {}),
+      ...(choices.environment?.type === "reuse" ? { environmentId: choices.environment.environmentId } : { hostId }),
     });
     const provider = catalog.providers.find((row) => row.id === choices.providerId);
     if (!provider?.available || catalog.modelLoadError)
@@ -118,7 +118,7 @@ export function minecraftAgents(
         ...agent.draft,
         ...request,
       } as Partial<SpawnOptions>);
-      await validateExecution(selection);
+      await validateExecution(selection, (await projects.hostOf(selection.projectId!, selection.environment!)).id);
       const thread = await threads.start(live, agent.agentId, selection as SpawnOptions);
       await bb.storage.kv.delete(`instructions:${agent.agentId}`);
       // Remember what BB accepted, so the next ordinary agent in this project starts with it.
@@ -153,18 +153,24 @@ export function minecraftAgents(
     for (const key of ["role", "minecraftAccess", "notifyInChat"])
       if (request[key] != null)
         throw new ApiError("invalid_request", `${key} is no longer a spawn choice. Minecraft access follows the project.`);
-    const { worktree, stationId, ...choicesRequest } = request;
+    const { worktree, machine, stationId, ...choicesRequest } = request;
     const atStation = typeof stationId === "string" && stationId ? await station(live, stationId) : undefined;
     if (atStation) {
       if (choicesRequest.projectId && choicesRequest.projectId !== atStation.projectId)
         throw new ApiError("station_project", `Station ${atStation.name} belongs to another project.`);
       choicesRequest.projectId = atStation.projectId;
     }
+    // A station's machine applies unless the spawn names its own environment.
+    const pinned = typeof atStation?.machine === "string" && atStation.machine && !choicesRequest.environment ? atStation.machine : undefined;
+    if (pinned && machine && machine !== pinned)
+      throw new ApiError("station_machine", `Station ${atStation!.name} runs its agents on another machine.`);
     const { settings, draft } = split(choicesRequest);
     const selected = await projects.selection(
       live,
       draft as Partial<SpawnOptions>,
-      typeof worktree === "boolean" ? worktree : undefined,
+      // A station's checkout or worktree is the draft's default.
+      typeof worktree === "boolean" ? worktree : typeof atStation?.worktree === "boolean" && !choicesRequest.environment ? atStation.worktree : undefined,
+      typeof machine === "string" && machine ? machine : pinned,
     );
     const { input, prompt, ...choices } = selected as SpawnOptions & ObjectValue;
     const explicit = choices.permissionMode;
@@ -173,8 +179,18 @@ export function minecraftAgents(
     const defaults: ObjectValue = parent
       ? { ...(await bb.sdk.threads.defaultExecutionOptions({ threadId: parent.id })), providerId: parent.providerId }
       : await projectDefaults(selected.projectId);
+    // Only a provider set up on the agent's machine can run it. A chosen one must be; a station's or default gives way.
+    const host = await projects.hostOf(selected.projectId, selected.environment!);
+    const ready = await projects.readyProviders(host.id);
+    const stationReady = !atStation?.providerId || ready.includes(atStation.providerId as string);
     for (const key of executionFields)
-      if (!choices[key] && atStation?.[key]) choices[key] = atStation[key] as never;
+      if (!choices[key] && atStation?.[key] && (stationReady || choices.providerId === atStation.providerId)) choices[key] = atStation[key] as never;
+    if (choices.providerId && !ready.includes(choices.providerId))
+      throw new ApiError("provider_not_set_up", `${choices.providerId} isn't set up on ${host.name}. Choose another provider, or sign in to it there.`);
+    if (!choices.providerId && !ready.includes(defaults.providerId as string)) {
+      if (!ready.length) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
+      choices.providerId = ready[0];
+    }
     // A different provider must choose its own model/effort/tier rather than inherit another provider's values.
     const sameProvider = !choices.providerId || choices.providerId === defaults.providerId;
     for (const key of executionFields)
@@ -189,7 +205,7 @@ export function minecraftAgents(
       if (!choices.permissionMode || permissionModes.indexOf(choices.permissionMode) > permissionModes.indexOf(own))
         choices.permissionMode = own;
     }
-    await validateExecution(choices as Partial<SpawnOptions>);
+    await validateExecution(choices as Partial<SpawnOptions>, host.id);
     const args = {
       settings,
       projectId: selected.projectId,

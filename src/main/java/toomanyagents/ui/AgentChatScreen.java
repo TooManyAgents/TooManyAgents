@@ -25,8 +25,10 @@ public final class AgentChatScreen extends Screen {
     private String agentId;
     private JsonObject creationSettings;
     private String creationProjectName="Choose project";
-    private boolean creationGit;
-    private String environmentProject;
+    /** BB's machines for the draft's project, from project.creationOptions. */
+    private JsonArray creationMachines = new JsonArray();
+    private String environmentProject, stationMachine = "";
+    private long environmentRetryAt;
     private Consumer<String> created;
     private final List<String> bodies = new ArrayList<>();
     private int catalogVersion;
@@ -443,6 +445,7 @@ public final class AgentChatScreen extends Screen {
         this.agentId = "";
         this.creationSettings = creationSettings.deepCopy();
         this.created = created;
+        stationMachine = AgentModels.text(this.creationSettings, "machine");
         readCreationProject();
         if (AgentModels.text(this.creationSettings, "name").isBlank()) {
             var taken = new java.util.HashSet<String>();
@@ -470,15 +473,100 @@ public final class AgentChatScreen extends Screen {
             if(AgentModels.text(project,"id").equals(projectId))creationProjectName=AgentModels.text(project,"name");
         }
         if(AgentModels.worldProject(access.projects(),projectId))creationProjectName="This world";
-        if(projectId.equals(environmentProject))return;
-        environmentProject=projectId;creationGit=false;
+        if(projectId.equals(environmentProject) || System.currentTimeMillis()<environmentRetryAt)return;
+        environmentProject=projectId;creationMachines=new JsonArray();
         if(projectId.isBlank())return;
         access.projectCreationOptions(projectId).whenComplete((options,failure)->net.minecraft.client.Minecraft.getInstance().execute(()->{
             if(!projectId.equals(environmentProject))return;
-            if(failure!=null){feedback="Worktree availability unavailable: "+AgentModels.error(failure);return;}
-            creationGit=options.has("worktreeAvailable") && options.get("worktreeAvailable").getAsBoolean();
+            // Asked again on the next refresh, as when the world is still attaching to BB.
+            if(failure!=null){environmentProject=null;environmentRetryAt=System.currentTimeMillis()+2000;return;}
+            creationMachines=AgentModels.array(options,"machines");
+            // An unchosen machine is this computer when the project is set up here, else the first that is.
+            if(AgentModels.text(creationSettings,"machine").isBlank())
+                for(var item:creationMachines){
+                    var machine=item.getAsJsonObject();
+                    if(AgentModels.flag(machine,"setUp")&&AgentModels.flag(machine,"connected")){creationSettings.addProperty("machine",AgentModels.text(machine,"id"));reloadProviders();break;}
+                }
             if(font!=null)refreshButtons();
         }));
+    }
+
+    /** Where the draft's agent will run: one list of machines, each with its checkout and worktree, as BB shows them. */
+    private List<Composer.Option> environmentOptions() {
+        var result = new ArrayList<Composer.Option>();
+        String machine = AgentModels.text(creationSettings, "machine"), pinned = stationMachine();
+        boolean grouped = creationMachines.size() > 1;
+        for (var item : creationMachines) {
+            var row = item.getAsJsonObject();
+            String id = AgentModels.text(row, "id");
+            if (!pinned.isBlank() && !pinned.equals(id)) continue;
+            boolean connected = AgentModels.flag(row, "connected");
+            if (grouped) result.add(Composer.Option.heading(AgentModels.text(row, "name"), connected ? 0xFF5FD068 : 0,
+                AgentModels.flag(row, "local") ? "this computer" : connected ? "" : AgentModels.lastSeen(row)));
+            if (!AgentModels.flag(row, "setUp")) {
+                // Set up in BB, which opens the project's settings there.
+                if (!projectUrl().isBlank()) result.add(new Composer.Option("setup:" + id, "+ Set up on " + AgentModels.text(row, "name") + "…", 0, false, false));
+                else result.add(Composer.Option.note("Not set up for this project"));
+                continue;
+            }
+            if (!connected) { result.add(Composer.Option.note("Project checkout")); continue; }
+            result.add(new Composer.Option(id + ":checkout", "Project checkout", 0, false, id.equals(machine) && !worktree()));
+            if (AgentModels.flag(row, "worktree")) result.add(new Composer.Option(id + ":worktree", "Worktree", 0, false, id.equals(machine) && worktree()));
+        }
+        return result;
+    }
+
+    private void selectEnvironment(String value) {
+        if (value.startsWith("setup:")) { net.minecraft.Util.getPlatform().openUri(projectUrl()); return; }
+        int split = value.lastIndexOf(':');
+        boolean moved = !value.substring(0, split).equals(AgentModels.text(creationSettings, "machine"));
+        creationSettings.addProperty("machine", value.substring(0, split));
+        creationSettings.addProperty("worktree", value.endsWith(":worktree"));
+        if (moved) reloadProviders();
+    }
+
+    /** Another machine has its own providers; the catalog switches away from one that isn't set up there. */
+    private void reloadProviders() {
+        String model = models.model, effort = models.effort, tier = models.serviceTier;
+        models.load(new JsonObject());
+        models.model = model; models.effort = effort; models.serviceTier = tier;
+        catalogVersion++;
+        loadingModels = false;
+        requestModels(() -> {});
+    }
+
+    private String environmentLabel() {
+        String machine = AgentModels.text(creationSettings, "machine"), kind = worktree() ? "worktree" : "checkout";
+        if (creationMachines.size() <= 1) return worktree() ? "Worktree" : "Checkout";
+        // "Local checkout", or "cachybon worktree" with long machine names cut short.
+        for (var item : creationMachines) {
+            var row = item.getAsJsonObject();
+            if (!AgentModels.text(row, "id").equals(machine)) continue;
+            String name = AgentModels.flag(row, "local") ? "Local" : AgentModels.text(row, "name");
+            return (name.length() > 14 ? name.substring(0, 13).strip() + "…" : name) + " " + kind;
+        }
+        return "Choose machine";
+    }
+
+    /** Shown when there is a choice to make, another machine or a worktree, or a station names its machine. */
+    private boolean environmentChoice() {
+        return !stationMachine().isBlank() || environmentOptions().stream().filter(Composer.Option::choice).count() > 1;
+    }
+
+    /** A station's machine, which its drafts can't change: this computer when it names none. */
+    private String stationMachine() {
+        if (AgentModels.text(creationSettings, "stationId").isBlank()) return "";
+        if (!stationMachine.isBlank()) return stationMachine;
+        for (var item : creationMachines)
+            if (AgentModels.flag(item.getAsJsonObject(), "local") && AgentModels.flag(item.getAsJsonObject(), "setUp")) return AgentModels.text(item.getAsJsonObject(), "id");
+        return "";
+    }
+
+    private String projectUrl() {
+        String projectId = AgentModels.text(creationSettings, "projectId");
+        for (var item : AgentModels.array(access.projects(), "projects"))
+            if (AgentModels.text(item.getAsJsonObject(), "id").equals(projectId)) return AgentModels.text(item.getAsJsonObject(), "url");
+        return "";
     }
 
     public String agentId() { return agentId; }
@@ -776,9 +864,9 @@ public final class AgentChatScreen extends Screen {
             .label(() -> creationProjectName)
             .mark(Composer.Mark.PROJECT, () -> projectColor(AgentModels.text(creationSettings, "projectId")))
             .options(this::projectOptions, this::selectProject);
-        var worktree = new Composer.Control("W", GLFW.GLFW_KEY_W, "Worktree").label(() -> "Worktree")
-            .shown(() -> draft() && creationGit && !worldDraft()).locked(() -> sending)
-            .toggle(this::worktree, () -> creationSettings.addProperty("worktree", !worktree()));
+        var worktree = new Composer.Control("W", GLFW.GLFW_KEY_W, "Where").label(this::environmentLabel)
+            .shown(() -> draft() && !worldDraft() && environmentChoice()).locked(() -> sending)
+            .options(this::environmentOptions, this::selectEnvironment);
         var approvals = new Composer.Control("A", GLFW.GLFW_KEY_A, "Approvals").locked(() -> !editable() || permissionModes().isEmpty())
             .label(() -> {
                 String mode = AgentModels.text(settings(), "permissionMode");
@@ -1005,7 +1093,7 @@ public final class AgentChatScreen extends Screen {
         refreshButtons();
         String provider = AgentModels.text(state, "providerId");
         int version = ++catalogVersion;
-        var catalog = access.catalog(provider, AgentModels.text(AgentModels.object(state,"thread"),"environmentId"));
+        var catalog = access.catalog(provider, AgentModels.text(AgentModels.object(state,"thread"),"environmentId"), draft() ? AgentModels.text(creationSettings,"machine") : "");
         var defaults = draft() ? access.projectExecutionOptions(AgentModels.text(creationSettings,"projectId"),!AgentModels.text(creationSettings,"stationId").isBlank()) : CompletableFuture.completedFuture(new JsonObject());
         catalog.thenCombine(defaults, (result, options) -> {
             var copy = result.deepCopy(); copy.add("draftDefaults",options); return copy;
@@ -1083,7 +1171,7 @@ public final class AgentChatScreen extends Screen {
 
     private void selectProject(String id) {
         if(id.equals(AgentModels.text(creationSettings,"projectId")))return;
-        creationSettings.addProperty("projectId",id);creationSettings.addProperty("worktree",false);
+        creationSettings.addProperty("projectId",id);creationSettings.addProperty("worktree",false);creationSettings.remove("machine");
         readCreationProject();catalogVersion++;loadingModels=false;
         models.model="";models.effort="";models.serviceTier="default";
         for(String field:new String[]{"providerId","model","reasoningLevel","serviceTier","permissionMode"})creationSettings.remove(field);

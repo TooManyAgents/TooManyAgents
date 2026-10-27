@@ -17,12 +17,12 @@ import net.minecraft.util.ExtraCodecs;
  * Blank execution fields and body inherit BB's and the game's defaults. radius and height are always in range here; configure() rejects
  * out-of-range requests instead of clamping them.
  */
-public record Station(String id, String name, String projectId, String projectRef, String providerId, String model, String reasoningLevel,
+public record Station(String id, String name, String projectId, String projectRef, String machine, boolean worktree, String providerId, String model, String reasoningLevel,
     String serviceTier, String permissionMode, String instructions, JsonObject behaviors, int radius, int height,
     String body, String agentId) {
     public static final int MAX_NAME = 32, MAX_RADIUS = 49, MAX_HEIGHT = 99, MAX_INSTRUCTIONS = 64_000;
     private static final int MAX_FIELD = 200;
-    static final Station BLANK = new Station("", "", "", "", "", "", "", "", "", "", new JsonObject(), 1, 3, "", "");
+    static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 3, "", "");
 
     public Station {
         behaviors = behaviors == null ? new JsonObject() : behaviors.deepCopy();
@@ -41,6 +41,8 @@ public record Station(String id, String name, String projectId, String projectRe
         Codec.STRING.optionalFieldOf("id", "").forGetter(Station::id),
         Codec.STRING.optionalFieldOf("name", "").forGetter(Station::name),
         Codec.STRING.optionalFieldOf("projectRef", "").forGetter(Station::projectRef),
+        Codec.STRING.optionalFieldOf("machine", "").forGetter(Station::machine),
+        Codec.BOOL.optionalFieldOf("worktree", false).forGetter(Station::worktree),
         Codec.STRING.optionalFieldOf("providerId", "").forGetter(Station::providerId),
         Codec.STRING.optionalFieldOf("model", "").forGetter(Station::model),
         Codec.STRING.optionalFieldOf("reasoningLevel", "").forGetter(Station::reasoningLevel),
@@ -52,8 +54,8 @@ public record Station(String id, String name, String projectId, String projectRe
         Codec.INT.optionalFieldOf("height", BLANK.height).forGetter(Station::height),
         Codec.STRING.optionalFieldOf("body", "").forGetter(Station::body),
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
-    ).apply(instance, (id, name, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, height, body, agentId) -> new Station(id, name, "", projectRef, providerId, model,
+    ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+            behaviors, radius, height, body, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
                 reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, agentId)));
 
     // Project IDs are synchronized for native UI, but never saved in world or item data.
@@ -67,22 +69,22 @@ public record Station(String id, String name, String projectId, String projectRe
     Station settings() { return withIdentity("", ""); }
 
     Station withIdentity(String id, String agentId) {
-        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
     Station withProject(String projectId) {
-        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
     Station withProjectRef(String projectRef) {
-        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
     Station withName(String name) {
-        return new Station(id, name, projectId, projectRef, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId);
     }
 
@@ -106,6 +108,9 @@ public record Station(String id, String name, String projectId, String projectRe
                 throw new IllegalArgumentException("Unknown body type: " + body + ".");
         }
         return new Station(id, request.has("name") ? validName(text(request, "name", "", MAX_FIELD)) : name, projectId, projectRef,
+            // A machine belongs to its project's setup, so a new project starts on its default.
+            text(request, "machine", projectId.equals(this.projectId) ? machine : "", MAX_FIELD),
+            flag(request, "worktree", projectId.equals(this.projectId) && worktree),
             text(request, "providerId", providerId, MAX_FIELD), text(request, "model", model, MAX_FIELD),
             text(request, "reasoningLevel", reasoningLevel, MAX_FIELD), text(request, "serviceTier", serviceTier, MAX_FIELD),
             text(request, "permissionMode", permissionMode, MAX_FIELD),
@@ -113,7 +118,7 @@ public record Station(String id, String name, String projectId, String projectRe
             number(request, "radius", radius, 0, MAX_RADIUS), number(request, "height", height, 1, MAX_HEIGHT), body, agentId);
     }
 
-    private static final Set<String> SETTINGS = Set.of("name", "projectId", "providerId", "model", "reasoningLevel",
+    private static final Set<String> SETTINGS = Set.of("name", "projectId", "machine", "worktree", "providerId", "model", "reasoningLevel",
         "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body");
 
     static String validName(String name) {
@@ -157,6 +162,13 @@ public record Station(String id, String name, String projectId, String projectRe
         return text;
     }
 
+    private static boolean flag(JsonObject request, String key, boolean fallback) {
+        if (!request.has(key)) return fallback;
+        var value = request.get(key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) throw new IllegalArgumentException("Station " + key + " must be true or false.");
+        return value.getAsBoolean();
+    }
+
     private static int number(JsonObject request, String key, int fallback, int min, int max) {
         if (!request.has(key)) return fallback;
         var value = request.get(key);
@@ -174,6 +186,8 @@ public record Station(String id, String name, String projectId, String projectRe
         result.addProperty("projectId", projectId);
         result.addProperty("projectRef", projectRef);
         result.addProperty("projectMissing", !projectRef.isEmpty() && projectId.isEmpty());
+        result.addProperty("machine", machine);
+        result.addProperty("worktree", worktree);
         result.addProperty("providerId", providerId);
         result.addProperty("model", model);
         result.addProperty("reasoningLevel", reasoningLevel);

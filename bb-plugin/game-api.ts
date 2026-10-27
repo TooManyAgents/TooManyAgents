@@ -89,12 +89,20 @@ export function registerGameApi(
           development,
           runtimeVersion: (await bb.sdk.system.version()).currentVersion,
         };
-      case "catalog":
-        return bb.sdk.providers.models(
+      // A draft's choices: only providers set up on its machine are available.
+      case "catalog": {
+        const catalog = await bb.sdk.providers.models(
           optional(data, "providerId", "hostId", "environmentId") as Args<
             Sdk["providers"]["models"]
           >,
         );
+        if (data.environmentId) return catalog;
+        const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : (await bb.sdk.system.config()).primaryHostId;
+        const ready = hostId ? await projects.readyProviders(hostId).catch(() => null) : null;
+        return ready ? { ...catalog, providers: catalog.providers.map((row) => ({ ...row, available: row.available && ready.includes(row.id) })) } : catalog;
+      }
+      case "machines":
+        return projects.machineList();
       case "world.sync":
         return agents.sync(live());
       case "agent.create":

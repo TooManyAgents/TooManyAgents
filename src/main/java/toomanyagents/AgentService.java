@@ -342,13 +342,18 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId,boolean station) {
         return rpc("project.executionOptions",object("projectId",projectId,"station",station)).thenApply(value -> value.isJsonObject()?value.getAsJsonObject():new JsonObject());
     }
-    @Override public CompletableFuture<JsonObject> usage() { return rpc("usage",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
+    @Override public CompletableFuture<JsonObject> usage(String hostId) {
+        var args=new JsonObject(); if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
+        return rpc("usage",args).thenApply(JsonElement::getAsJsonObject);
+    }
+    @Override public CompletableFuture<JsonObject> machines() { return rpc("machines",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> updates() { return rpc("updates",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> catalog() { return catalog(""); }
-    @Override public CompletableFuture<JsonObject> catalog(String providerId) { return catalog(providerId,""); }
-    @Override public CompletableFuture<JsonObject> catalog(String providerId,String environmentId) {
+    @Override public CompletableFuture<JsonObject> catalog(String providerId) { return catalog(providerId,"",""); }
+    @Override public CompletableFuture<JsonObject> catalog(String providerId,String environmentId,String hostId) {
         var args=new JsonObject(); if(providerId!=null && !providerId.isBlank()) args.addProperty("providerId",providerId);
         if(environmentId!=null && !environmentId.isBlank()) args.addProperty("environmentId",environmentId);
+        else if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
         return rpc("catalog",args).thenCombine(game.bodies(),(value,bodies) -> { var result=value.getAsJsonObject().deepCopy(); var names=new JsonArray(); for(var body:bodies) names.add(text(body.getAsJsonObject(),"id")); result.add("bodies",names); return result; });
     }
     @Override public CompletableFuture<JsonObject> composer(String agentId,String op,JsonObject arguments) {

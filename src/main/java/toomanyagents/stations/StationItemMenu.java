@@ -25,10 +25,10 @@ public final class StationItemMenu extends AbstractContainerMenu {
     /** The client's copy; the server's result arrives as slot updates. */
     public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory) { this(type, id, inventory, () -> true, stack -> ItemStack.EMPTY); }
 
-    /** Both blocks' containers are vanilla's width; a station has one more row of buttons above the slots. */
+    /** Both blocks' containers are vanilla's width; a station has two more rows of buttons above the slots. */
     public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory, BooleanSupplier valid, UnaryOperator<ItemStack> convert) {
         super(type, id);
-        int below = type == Stations.ITEM_MENU.get() ? 23 : 0;
+        int below = type == Stations.ITEM_MENU.get() ? 46 : 0;
         int inX = 62, outX = 114, slotY = 68 + below, invX = 8, invY = 100 + below;
         this.valid = valid;
         this.convert = convert;
