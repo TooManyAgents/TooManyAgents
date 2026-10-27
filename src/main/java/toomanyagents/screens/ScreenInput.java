@@ -495,6 +495,15 @@ public final class ScreenInput {
             }
             return true;
         }
+        if (key == GLFW.GLFW_KEY_ESCAPE && (captured != null || typing != null)
+                && Minecraft.getInstance().screen == null) {
+            if (action == GLFW.GLFW_PRESS) {
+                if (captured != null) stopCapture();
+                else stopTyping(true);
+                consumedKeys.add(key);
+            }
+            return true;
+        }
         if (captured != null) {
             if (field != null || menu != null) {
                 if (action != GLFW.GLFW_RELEASE) {
