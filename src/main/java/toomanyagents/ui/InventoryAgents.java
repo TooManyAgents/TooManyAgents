@@ -415,11 +415,12 @@ public final class InventoryAgents {
     }
 
     /** Development only: shows a fixture chat in the agent workspace, as an agent's chat would show. */
-    public void showPreview(AgentChatScreen preview) {
+    public void showPreview(AgentChatScreen preview, JsonObject updates) {
         var client = Minecraft.getInstance();
         // Always the workspace: an open inventory would otherwise keep its own layout.
         if (!(client.screen instanceof AgentWorkspaceScreen)) openStandalone(null, null);
         if (!prepare(client.screen)) throw new IllegalStateException("The agent view isn't ready");
+        sidebar.previewUpdates(updates);
         navigate(() -> {
             if (chat != null) chat.removed();
             chat = preview;

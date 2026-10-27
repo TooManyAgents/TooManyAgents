@@ -56,9 +56,10 @@ public final class InventoryAgentSidebar extends Screen {
     private List<AgentOrder.Group> groups = List.of();
     private String selected = "", order = "", archivePending = "";
     private long projectsReadMs, updatesReadMs, frameMs;
-    // Provider CLIs BB can update, and its updates page.
+    // BB first, followed by provider CLIs, and the shared updates page.
     private List<String> updates = List.of();
     private String updatesUrl = "";
+    private boolean previewUpdates;
     // How open the sidebar is, 0 to 1, easing toward the saved setting.
     private float open = TooManyAgentsClientSettings.get().sidebarCollapsed() ? 0 : 1;
     // A change of order slides each face from where it was drawn to its new place.
@@ -116,9 +117,23 @@ public final class InventoryAgentSidebar extends Screen {
 
     private int minimumWidth() {
         int header = 22 + width("+ Project") + 8 + width("+ Thread") + 6;
-        // Four icons and the update chip's arrow, with a little room between.
-        int footer = 6 + 4 * 7 + 13 + 4 * 6 + 6;
+        // Keep two updates and the overflow indicator visible at the minimum width.
+        int footer = 6 + 4 * 7 + 13 + Math.max(markWidth("bb") + 9, 18) + width("+") + 3 + 4 * 6 + 6;
         return Math.max(Math.round(ChatDetails.MIN * type()), Math.max(header, footer));
+    }
+
+    private void readUpdates(JsonObject value) {
+        var available = new ArrayList<String>();
+        if (value.has("bb") && value.get("bb").getAsBoolean()) available.add("bb");
+        for (var id : AgentModels.array(value, "providers")) available.add(id.getAsString());
+        updates = List.copyOf(available);
+        updatesUrl = text(value, "url");
+    }
+
+    void previewUpdates(JsonObject value) {
+        previewUpdates = value != null;
+        if (value != null) readUpdates(value);
+        else updatesReadMs = 0;
     }
 
     private int usageX0, usageX1;
@@ -142,12 +157,11 @@ public final class InventoryAgentSidebar extends Screen {
             projects.clear();
             for (var value : AgentModels.array(access.projects(), "projects")) projects.put(text(value.getAsJsonObject(), "id"), value.getAsJsonObject());
         }
-        if (now - updatesReadMs >= 300_000) {
+        if (!previewUpdates && now - updatesReadMs >= 300_000) {
             updatesReadMs = now;
             access.updates().whenComplete((value, failure) -> minecraft.execute(() -> {
-                if (failure != null) return;
-                updates = AgentModels.array(value, "providers").asList().stream().map(id -> id.getAsString()).toList();
-                updatesUrl = text(value, "url");
+                if (failure != null || previewUpdates) return;
+                readUpdates(value);
             }));
         }
         var visible = new ArrayList<JsonObject>();
@@ -420,12 +434,16 @@ public final class InventoryAgentSidebar extends Screen {
         int y = height - 12;
         g.fill(0, height - 19, w - 1, height - 18, alpha(0x14FFFFFF, alpha));
         var marks = updates.isEmpty() || updatesUrl.isBlank() ? null
-            : updates.stream().filter(id -> ProviderIcon.textureFor(id) != null).limit(2).toList();
+            : updates.stream().filter(id -> id.equals("bb") || ProviderIcon.textureFor(id) != null)
+                .limit(2).toList();
         int room = w - 12, chip = 0;
         if (marks != null) {
             chip = chipWidth(marks);
-            // Without room for the marks, the chip keeps just its arrow.
-            if (4 * 7 + chip + 4 * 6 > room) { chip = 13; marks = List.of(); }
+            // A constrained inventory layout sheds provider marks from the right first.
+            while (!marks.isEmpty() && 4 * 7 + chip + 4 * 6 > room) {
+                marks = marks.subList(0, marks.size() - 1);
+                chip = chipWidth(marks);
+            }
         }
         int items = marks == null ? 4 : 5;
         float gap = (room - 4 * 7 - chip) / (float) (items - 1), x = 6;
@@ -453,30 +471,39 @@ public final class InventoryAgentSidebar extends Screen {
         hits.add(new Hit(x - 2, y - 3, x + 9, y + 10, action));
     }
 
-    /** The arrow, up to two marks, and a plus when more providers have updates. */
+    private int markWidth(String id) { return id.equals("bb") ? width("bb") + 3 : 9; }
+
+    /** The arrow, up to two updates with BB first, and a plus for the rest. */
     private int chipWidth(List<String> marks) {
-        int width = 13 + marks.size() * 9;
+        int width = 13 + marks.stream().mapToInt(this::markWidth).sum();
         return updates.size() > marks.size() ? width + width("+") + 3 : width + (marks.isEmpty() ? 0 : 1);
     }
 
-    /** A chip with up to two providers' marks, and a plus for more, that opens BB's updates page. */
+    /** Opens the shared BB and provider updates page. */
     private void updateChip(GuiGraphics g, int x0, int width, List<String> marks, int y, float alpha, int mouseX, int mouseY) {
         int x1 = x0 + width;
         boolean over = within(mouseX, mouseY, x0, y - 3, x1, y + 10);
         g.renderOutline(x0, y - 3, x1 - x0, 13, alpha(over ? 0x60FFFFFF : 0x30FFFFFF, alpha));
         AgentCard.pattern(g, UPDATE, x0 + 3, y, 7 / 9F, alpha(over ? WHITE : MUTED, alpha));
-        for (int i = 0; i < marks.size(); i++) {
+        int markX = x0 + 13;
+        for (String mark : marks) {
+            if (mark.equals("bb")) {
+                label(g, "bb", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
+                markX += markWidth(mark);
+                continue;
+            }
             g.pose().pushPose();
-            g.pose().translate(x0 + 13 + i * 9, y, 0);
+            g.pose().translate(markX, y, 0);
             g.pose().scale(7 / 9F, 7 / 9F, 1);
             g.setColor(1, 1, 1, alpha);
-            ProviderIcon.draw(g, ProviderIcon.textureFor(marks.get(i)), 0, 0);
+            ProviderIcon.draw(g, ProviderIcon.textureFor(mark), 0, 0);
             g.setColor(1, 1, 1, 1);
             g.pose().popPose();
+            markX += markWidth(mark);
         }
-        if (updates.size() > marks.size()) label(g, "+", x0 + 13 + marks.size() * 9, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
+        if (updates.size() > marks.size()) label(g, "+", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
         if (over) actionTooltip = "Open in BB";
-        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> net.minecraft.Util.getPlatform().openUri(updatesUrl)));
+        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) net.minecraft.Util.getPlatform().openUri(updatesUrl); }));
     }
 
     // --- actions

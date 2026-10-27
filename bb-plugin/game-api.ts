@@ -197,7 +197,7 @@ export function registerGameApi(
         return projects.creationOptions(live(), string(data.projectId, "projectId"));
       case "usage":
         return bb.sdk.system.usageLimits(optional(data, "providerId", "hostId"));
-      // Installed provider CLIs with an update, as BB's sidebar badge counts them.
+      // Actionable BB releases and installed provider CLI updates, as BB counts them.
       case "updates": {
         const hosts = (await bb.sdk.hosts.list()).filter((host) => host.type !== "ephemeral" && host.status === "connected");
         const providers = new Set<string>();
@@ -206,7 +206,11 @@ export function registerGameApi(
           for (const [id, cli] of Object.entries(status))
             if (cli.installed && (cli.needsUpdate || cli.versionUnsupported)) providers.add(id);
         }
-        return { providers: [...providers], url: new URL("/settings/updates", bb.server.loopbackBaseUrl).href };
+        const app = await bb.sdk.system.appUpdate().catch(() => undefined);
+        const bbUpdate = app !== undefined
+          && ((app.support.kind === "supported" && app.support.mode === "npm") || ("desktopUpdateSupported" in app && app.desktopUpdateSupported === true))
+          && app.available !== null && app.blocked === null;
+        return { bb: bbUpdate, providers: [...providers], url: new URL("/settings/updates", bb.server.loopbackBaseUrl).href };
       }
       case "backend.status":
         return {

@@ -15,7 +15,7 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> usage(String hostId);
     /** BB's machines, each with its ready {@code providers}. */
     CompletableFuture<JsonObject> machines();
-    /** Ids of provider CLIs with an update, {@code providers}, and BB's updates page, {@code url}. */
+    /** Whether BB has an update, {@code bb}, ids of provider CLIs with an update, {@code providers}, and BB's updates page, {@code url}. */
     CompletableFuture<JsonObject> updates();
     CompletableFuture<JsonObject> backendConfig();
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);

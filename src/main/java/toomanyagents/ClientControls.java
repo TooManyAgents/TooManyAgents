@@ -397,7 +397,7 @@ public final class ClientControls {
                             var preview = new AgentChatScreen(agents, "preview", null);
                             preview.preview(request.getAsJsonObject("fixture"), java.nio.file.Path.of(request.get("folder").getAsString()),
                                 request.has("expanded") && request.get("expanded").getAsBoolean());
-                            inventoryAgents.showPreview(preview);
+                            inventoryAgents.showPreview(preview, request.getAsJsonObject("updates"));
                         }
                         else if (action.equals("dev_drag")) {
                             var screen=client.screen;
