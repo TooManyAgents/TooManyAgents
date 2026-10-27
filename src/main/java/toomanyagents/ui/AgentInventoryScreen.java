@@ -17,6 +17,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     private static final ResourceLocation BACKGROUND = ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
     private boolean inventoryPositioned;
     private int previousHeight;
+    private Runnable close;
 
     public AgentInventoryScreen(AgentInventoryMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -36,6 +37,11 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     }
 
     public String agentId() { return menu.agentId; }
+    void onClose(Runnable close) { this.close = close; }
+    @Override public void onClose() {
+        if (close != null) close.run();
+        else super.onClose();
+    }
     public int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
     public int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
 

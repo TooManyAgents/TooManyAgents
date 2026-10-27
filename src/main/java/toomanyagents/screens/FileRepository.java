@@ -162,7 +162,8 @@ public final class FileRepository {
             Map<String, TreeEntry> before = tree(reader, base.commit(), budget);
             tracked.addAll(before.keySet());
             ObjectId head = resolveRef("HEAD", budget);
-            tracked.addAll(tree(reader, head, budget).keySet());
+            // Uncommitted comparisons already read HEAD above.
+            if (!Objects.equals(head, base.commit())) tracked.addAll(tree(reader, head, budget).keySet());
             IndexState index = readIndex(tracked, budget, notices);
             if (!index.complete()) partial = true;
             var policy = new Policy(config, budget, notices, reader, index.blobs());

@@ -1340,24 +1340,34 @@ function mount(element: HTMLElement, state: State) {
     state.git = true;
     modes.hidden = false;
     setNotices("repository", []);
-    const statuses: GitStatusEntry[] = [];
-    for (const change of data.changes) {
-      if (
-        ["added", "deleted", "modified", "renamed", "untracked"].includes(
-          change.kind,
-        )
-      ) {
-        statuses.push({
-          path: change.path,
-          status: change.kind as GitStatusEntry["status"],
-        });
+    // Content edits need new diffs, but not a rebuilt sidebar when its rows are unchanged.
+    const sameTree =
+      preserveScroll &&
+      tree &&
+      data.changes.length === diffs.size &&
+      data.changes.every(
+        (change) => diffs.get(change.path)?.change.kind === change.kind,
+      );
+    if (!sameTree) {
+      const statuses: GitStatusEntry[] = [];
+      for (const change of data.changes) {
+        if (
+          ["added", "deleted", "modified", "renamed", "untracked"].includes(
+            change.kind,
+          )
+        ) {
+          statuses.push({
+            path: change.path,
+            status: change.kind as GitStatusEntry["status"],
+          });
+        }
       }
+      createTree(
+        data.changes.map((change) => change.path),
+        statuses,
+        preserveScroll,
+      );
     }
-    createTree(
-      data.changes.map((change) => change.path),
-      statuses,
-      preserveScroll,
-    );
     baseSelect.options[0].textContent =
       base === "branch" && data.base === "uncommitted"
         ? "Branch - Uncommitted"

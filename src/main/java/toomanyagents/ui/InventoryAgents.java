@@ -192,6 +192,7 @@ public final class InventoryAgents {
                 });
             }
             if (screen instanceof AgentInventoryScreen inventory) {
+                inventory.onClose(this::hideInventory);
                 if (inventory.agentId().equals(inventoryPending)) {
                     inventoryPending = null;
                     if (!inventory.agentId().equals(inventoryTarget)) {
@@ -202,6 +203,7 @@ public final class InventoryAgents {
                         requestInventory();
                     }
                 } else {
+                    inventoryFromWorkspace = false;
                     selected = inventory.agentId();
                     inventoryTarget = selected;
                     chat = chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
