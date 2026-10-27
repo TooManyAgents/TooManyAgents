@@ -49,10 +49,13 @@ final class TerminalPages {
         return request == null ? CompletableFuture.failedFuture(new IllegalStateException("Minecraft is not connected to BB yet.")) : request;
     }
 
-    static CompletableFuture<JsonObject> create(Path folder) {
-        return FilePages.submit(() -> ConfinedFiles.grant(folder).path()).thenCompose(path -> {
+    /** A shell in a folder on this computer, or on the machine hostId names. */
+    static CompletableFuture<JsonObject> create(Path folder, String hostId) {
+        var path = hostId.isEmpty() ? FilePages.submit(() -> ConfinedFiles.grant(folder).path()) : CompletableFuture.completedFuture(folder.toString());
+        return path.thenCompose(cwd -> {
             var args = new JsonObject();
-            args.addProperty("cwd", path);
+            args.addProperty("cwd", cwd);
+            if (!hostId.isEmpty()) args.addProperty("hostId", hostId);
             args.addProperty("cols", 80);
             args.addProperty("rows", 24);
             return call("terminal.create", args, "");

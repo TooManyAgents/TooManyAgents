@@ -155,7 +155,7 @@ public final class ScreenDiagnostics {
                     screen.add("picker", json);
                 }
                 screen.addProperty("fileError", view.fileError);
-                screen.addProperty("fileGrant", view.access != null && view.access.root() != null);
+                screen.addProperty("fileGrant", view.access != null && (view.access.root() != null || view.access.remote() != null));
                 screen.add("controls", controls);
                 // The menu's rows, where they are whether or not it's open.
                 var rows = new JsonArray();

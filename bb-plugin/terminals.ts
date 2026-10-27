@@ -62,29 +62,28 @@ export function terminalScreens(bb: BbPluginApi) {
   }
 
   return {
-    /** A player's new shell in a local folder. Never retried: a failed create may still have started one. */
+    /** A player's new shell in a folder on any machine, this one by default. Never retried: a failed create may still have started one. */
     async create(live: () => Session, data: ObjectValue) {
       const started = { ...live() };
       noAgent(data);
       const cwd = string(data.cwd, "cwd");
       if (!isAbsolutePath(cwd)) throw new ApiError("invalid_request", "cwd must be an absolute path");
+      const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : await localHost();
       const session = await bb.sdk.terminals.create({
         ...size(data),
-        scope: { kind: "host_path", hostId: await localHost(), cwd },
+        scope: { kind: "host_path", hostId, cwd },
         start: { mode: "shell" },
       });
       grant(live, started, session.id);
       return session;
     },
 
-    /** Players may open any terminal on this computer; an agent only one in its own thread's environment. */
+    /** Players may open any terminal; an agent only one in its own thread's environment. */
     async access(live: () => Session, data: ObjectValue, agent: Agent | undefined) {
       const started = { ...live() };
       if (data.agentId !== undefined && !agent)
         throw new ApiError("agent_missing", "A Minecraft agent is required");
       let session = await bb.sdk.terminals.get({ terminalId: string(data.terminalId, "terminalId") });
-      if (session.hostId !== await localHost())
-        throw new ApiError("terminal_not_local", "Screens can only show terminals on the computer running Minecraft.");
       if (agent) {
         const environmentId = agent.threadId ? await threadEnvironment(agent.threadId) : null;
         // Machine-path terminals have neither an environment nor a thread, so they never match.
@@ -129,13 +128,12 @@ export function terminalScreens(bb: BbPluginApi) {
       return bb.sdk.terminals.input({ terminalId, dataBase64 });
     },
 
-    /** Where a local terminal started, for labeling its screen. Read-only: it grants nothing and never restarts a shell. */
+    /** Where a terminal started, for labeling its screen. Read-only: it grants nothing and never restarts a shell. */
     async describe(data: ObjectValue) {
       noAgent(data);
       const session = await bb.sdk.terminals.get({ terminalId: string(data.terminalId, "terminalId") });
-      if (session.hostId !== await localHost())
-        throw new ApiError("terminal_not_local", "That terminal isn't on this computer.");
-      return { cwd: session.initialCwd, title: session.title, status: session.status };
+      const machine = session.hostId === await localHost() ? "" : (await bb.sdk.hosts.get({ hostId: session.hostId })).name;
+      return { cwd: session.initialCwd, title: session.title, status: session.status, machine };
     },
 
     async resize(live: () => Session, data: ObjectValue) {

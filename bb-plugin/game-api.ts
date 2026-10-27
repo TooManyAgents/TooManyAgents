@@ -7,6 +7,7 @@ import type { MinecraftThreads } from "./threads.js";
 import { chatAssets } from "./chat-assets.js";
 import { composerSuggestions } from "./composer.js";
 import { environmentFolder } from "./screens.js";
+import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
 import { MOD_VERSION, type Development } from "./discovery.js";
 import {
@@ -45,6 +46,7 @@ export function registerGameApi(
   const chat = chatAssets(bb);
   const composer = composerSuggestions(bb);
   const terminals = terminalScreens(bb);
+  const files = remoteFiles(bb);
   async function dispatch(data: ObjectValue): Promise<unknown> {
     checkVersion(data);
     const op = string(data.op, "op");
@@ -80,6 +82,11 @@ export function registerGameApi(
       return agent;
     };
     const threadId = () => string(agent?.threadId ?? data.threadId, "threadId");
+    // Java pins and confines every file screen; agents never call these directly.
+    const player = () => {
+      if (data.agentId !== undefined) throw new ApiError("invalid_request", "File screens are read by Minecraft, not agents.");
+      return data;
+    };
     switch (op) {
       case "hello":
         return {
@@ -265,6 +272,12 @@ export function registerGameApi(
       }
       case "agent.environment":
         return environmentFolder(bb, string(requireAgent().threadId, "threadId"));
+      case "files.open": return files.open(player());
+      case "files.list": return files.list(player());
+      case "files.read": return files.read(player());
+      case "files.search": return files.search(player());
+      case "files.changes": return files.changes(player());
+      case "files.diff": return files.diff(player());
       case "terminal.create":
         return terminals.create(live, data);
       case "terminal.access":

@@ -21,7 +21,10 @@ final class FilePages {
         var thread = new Thread(task, "screen-files-cleanup"); thread.setDaemon(true); return thread;
     });
     static { CLEANUP.scheduleWithFixedDelay(() -> sessions.values().forEach(FileData::expire), 15, 15, TimeUnit.SECONDS); }
-    record Opened(ConfinedFiles.Root root, String url, String notice) {}
+    /** A local grant has a root; a grant on another machine has a remote root instead. */
+    record Opened(ConfinedFiles.Root root, String url, String notice, RemoteFiles.Root remote) {
+        Opened(ConfinedFiles.Root root, String url, String notice) { this(root, url, notice, null); }
+    }
 
     private FilePages() {}
 
@@ -53,7 +56,10 @@ final class FilePages {
     }
 
     static boolean sameRoot(ScreenView.Access access, String url) {
-        try { return access.root() == null || path(url).toString().equals(access.root().path()); }
+        try {
+            if (access.remote() != null) return access.remote().machine().equals(RemoteFiles.machine(url)) && path(url).toString().equals(access.remote().path());
+            return access.root() == null || RemoteFiles.machine(url).isEmpty() && path(url).toString().equals(access.root().path());
+        }
         catch (RuntimeException invalid) { return false; }
     }
 
@@ -81,6 +87,10 @@ final class FilePages {
      */
     static Opened grant(String url, ConfinedFiles.Root environment) throws IOException {
         if (!location(url)) throw new IOException("This is not a files location.");
+        if (!RemoteFiles.machine(url).isEmpty()) {
+            if (environment != null) throw new ConfinedFiles.OutsideRoot(path(url).toString());
+            return RemoteFiles.grant(url);
+        }
         Path wanted = path(url);
         var query = query(URI.create(url));
         if (environment != null) query.remove("pick");
@@ -151,6 +161,7 @@ final class FilePages {
     static void cancel(ScreenView.Access access) {
         if (access == null) return;
         FileWatches.cancel(access);
+        RemoteFiles.cancel(access);
         HtmlPages.forget(access);
         var session = sessions.remove(access);
         if (session != null) session.invalidate();
@@ -161,6 +172,21 @@ final class FilePages {
 
     static CompletableFuture<String> request(ScreenView view, ScreenView.Access access, String url) {
         if (!current(view, access)) return CompletableFuture.failedFuture(new IOException("The page changed."));
+        if (access.remote() != null) {
+            var pending = requests.computeIfAbsent(access, ignored -> ConcurrentHashMap.newKeySet());
+            var result = submit(() -> {
+                if (!current(view, access)) throw new IOException("The page changed.");
+                var value = RemoteFiles.data(access, URI.create(url));
+                if (URI.create(url).getPath().equals("/_api/state")) {
+                    value.addProperty("document", access.document());
+                    value.addProperty("human", access.provenance() == ScreenView.Provenance.HUMAN);
+                }
+                return value.toString();
+            });
+            pending.add(result);
+            result.whenComplete((value, failure) -> pending.remove(result));
+            return result;
+        }
         if (access.root() == null)
             return CompletableFuture.failedFuture(new IOException("This view has no file access. Use the path button or address bar to open a folder yourself."));
         var session = sessions.computeIfAbsent(access, ignored -> new FileData(access.root()));

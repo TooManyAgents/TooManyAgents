@@ -367,6 +367,7 @@ final class Chromium {
                         || access.browser() != browser || view.browser != browser || !FilePages.current(view, access)
                         || !request.equals("screen-files:watch:" + access.document()) || !FilePages.location(frame.getURL()))
                         callback.failure(1, "Only the current files page can watch files.");
+                    else if (access.remote() != null) RemoteFiles.watch(view, access, callback);
                     else FileWatches.subscribe(view, access, id, callback);
                     return true;
                 }

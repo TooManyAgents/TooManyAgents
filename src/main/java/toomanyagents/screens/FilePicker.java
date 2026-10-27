@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import com.google.gson.JsonObject;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
@@ -32,9 +33,9 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 /**
- * The page a screen shows for a files location ending in ?pick: Parent and the folder's path, the folder's contents with
- * folders first, each folder offering Files and Terminal, then Show hidden files, Open this folder and Open terminal.
- * It lists only the folder its pinned human grant names;
+ * The page a screen shows for a files location ending in ?pick: the machine, Parent and the folder's path, the folder's
+ * contents with folders first, each folder offering Files and Terminal, then Show hidden files, Open this folder and Open
+ * terminal. The machine control appears once BB has other machines. It lists only the folder its pinned human grant names;
  * every choice goes back through the view's native grant and history. Drawn with Minecraft's font into one texture that
  * both the panel and screenshots use, redrawn only when what it shows changes. Render thread only, except listing.
  */
@@ -43,16 +44,16 @@ final class FilePicker {
     static final int MAX_NAMES = 50_000;
     /** The path field's longest text, which keeps measuring it cheap. */
     private static final int MAX_FIELD = 4096;
-    private static final long REFRESH_NANOS = 2_000_000_000L, TYPE_AHEAD_NANOS = 1_000_000_000L;
+    private static final long REFRESH_NANOS = 2_000_000_000L, REMOTE_REFRESH_NANOS = 3_000_000_000L, TYPE_AHEAD_NANOS = 1_000_000_000L;
     private static final String PARENT_LABEL = "Parent", HIDDEN_LABEL = "Show hidden files", OPEN_LABEL = "Open this folder",
-        TERMINAL_LABEL = "Open terminal", GONE = "This folder no longer exists.";
+        TERMINAL_LABEL = "Open terminal", LOCAL_LABEL = "This computer", GONE = "This folder no longer exists.";
     /** Sizes in the picker's own units, each scale() pixels of the page. Text is the font's 9 units tall. */
     private static final int BAR = 15, ROW = 12, MAX_WIDTH = 360, TRACK = 5;
     private static final int HOVER = 0xFF1C1C1C, CHOSEN = 0xFF2E2E2E, BUTTON_HOVER = 0xFF333333, FILE = 0xFF9A9A9A;
     private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 16));
     private static int nextId;
 
-    enum Control { BACK, PATH, HIDDEN, OPEN_FOLDER, TERMINAL }
+    enum Control { MACHINE, BACK, PATH, HIDDEN, OPEN_FOLDER, TERMINAL }
     /** A folder row's own buttons: open it in the files view, or open a terminal there. */
     enum Action {
         FILES("Files", FILES_ICON), TERMINAL("Terminal", TERMINAL_ICON);
@@ -88,10 +89,10 @@ final class FilePicker {
     record Box(int x, int y, int width, int height) {
         boolean contains(double px, double py) { return px >= x && py >= y && px < x + width && py < y + height; }
     }
-    record Layout(int scale, int width, int height, Box back, Box path, Box list, Box track, Box status, Box hidden, Box open, Box terminal, int rows) {
+    record Layout(int scale, int width, int height, Box machine, Box back, Box path, Box list, Box track, Box status, Box hidden, Box open, Box terminal, int rows) {
         Box control(Control control) {
             return switch (control) {
-                case BACK -> back; case PATH -> path; case HIDDEN -> hidden; case OPEN_FOLDER -> open; case TERMINAL -> terminal;
+                case MACHINE -> machine; case BACK -> back; case PATH -> path; case HIDDEN -> hidden; case OPEN_FOLDER -> open; case TERMINAL -> terminal;
             };
         }
     }
@@ -99,10 +100,15 @@ final class FilePicker {
     /** Everything drawn; the texture is redrawn only when this changes. */
     private record Look(Control over, int overRow, Action overAction, Action action, Focus focus, boolean typing, boolean caretOn, boolean back, String fileError,
                         List<Row> shown, int scroll, int selected, String field, int caret, int anchor, boolean loading,
-                        String error, String notice, boolean truncated, boolean hidden) {}
+                        String error, String notice, boolean truncated, boolean hidden, boolean menu, List<JsonObject> machines, String machine) {}
 
     private final ScreenView view;
     ConfinedFiles.Root root;
+    /** The machine and folder shown when it isn't this computer; root is then null. */
+    RemoteFiles.Root remote;
+    /** BB's machines, this computer first, and whether their menu covers the list. */
+    List<JsonObject> machines = List.of();
+    boolean menu;
     String folder = "";
     boolean hidden, loading, truncated;
     private List<Row> all = List.of();
@@ -130,10 +136,12 @@ final class FilePicker {
     FilePicker(ScreenView view) { this.view = view; }
 
     /** Shows a folder the view has just granted, from its top, with the keyboard on its list. */
-    void open(ConfinedFiles.Root root, boolean hidden) {
+    void open(ConfinedFiles.Root root, RemoteFiles.Root remote, boolean hidden) {
         this.root = root;
+        this.remote = remote;
         this.hidden = hidden;
-        folder = root.path();
+        folder = remote != null ? remote.path() : root.path();
+        menu = false;
         all = shown = List.of();
         scroll = 0;
         selected = -1;
@@ -142,9 +150,17 @@ final class FilePicker {
         error = notice = "";
         truncated = false;
         focus = Focus.LIST;
-        setField(folder.endsWith(java.io.File.separator) ? folder : folder + java.io.File.separator);
+        setField(folder.endsWith(separator()) ? folder : folder + separator());
         load(false);
+        FilePages.submit(RemoteFiles::machines).whenComplete((rows, failure) -> onRender(() -> {
+            if (closed || failure != null) return;
+            var list = new ArrayList<JsonObject>();
+            rows.forEach(row -> list.add(row.getAsJsonObject()));
+            machines = List.copyOf(list);
+        }));
     }
+
+    private String separator() { return remote != null ? "/" : java.io.File.separator; }
 
     /** Lists the folder again, keeping the selection, scroll and focus where they still apply. */
     void reload() { load(true); }
@@ -164,7 +180,8 @@ final class FilePicker {
         loading = !keep;
         refreshing = true;
         var granted = root;
-        var task = FilePages.submit(() -> list(granted));
+        var far = remote;
+        var task = FilePages.submit(() -> far != null ? new Listing(RemoteFiles.list(far, ""), false) : list(granted));
         listing = task;
         task.whenComplete((result, failure) -> onRender(() -> {
             if (id != loads || closed) return;
@@ -229,13 +246,20 @@ final class FilePicker {
         double[] at = units(x, y);
         view.fileError = "";
         notice = "";
-        if (layout.back.contains(at[0], at[1])) parent();
+        if (menu) {
+            menu = false;
+            int row = menuRowAt(layout, at[0], at[1]);
+            if (row >= 0) chooseMachine(machines.get(row));
+            return false;
+        }
+        if (layout.machine.contains(at[0], at[1])) menu = true;
+        else if (layout.back.contains(at[0], at[1])) parent();
         else if (layout.path.contains(at[0], at[1])) {
             focus = Focus.PATH;
             caret = anchor = caretAt(layout, at[0]);
             return true;
         } else if (layout.hidden.contains(at[0], at[1])) toggleHidden();
-        else if (layout.open.contains(at[0], at[1])) view.choose(Builtin.files(Path.of(folder)));
+        else if (layout.open.contains(at[0], at[1])) view.choose(address(Path.of(folder)));
         else if (layout.terminal.contains(at[0], at[1])) view.terminal(Path.of(folder));
         else if (layout.track.contains(at[0], at[1]) && maxScroll(layout) > 0) {
             // The thumb drags; the track above or below it pages.
@@ -281,6 +305,7 @@ final class FilePicker {
     /** A key while the picker has the keyboard: the path field's editing keys, or the list's movement keys. */
     void key(int key, int mods) {
         view.fileError = "";
+        menu = false;
         if (focus == Focus.PATH) { fieldKey(key, mods); return; }
         int page = Math.max(1, layout().rows - 1);
         boolean shift = (mods & GLFW.GLFW_MOD_SHIFT) != 0;
@@ -416,38 +441,60 @@ final class FilePicker {
     /** A folder opens here; a file, or a link the player follows, opens through the same grant as a typed path. */
     private void activate(int index) {
         var row = shown.get(index);
-        String target = Builtin.files(Path.of(folder).resolve(row.name()));
+        String target = address(Path.of(folder).resolve(row.name()));
         view.choose(row.directory() || row.link() ? target + query() : target);
     }
 
     /** A folder row's button, only ever from the player's own click or key. */
     private void act(int index, Action chosen) {
         Path path = Path.of(folder).resolve(shown.get(index).name());
-        if (chosen == Action.FILES) view.choose(Builtin.files(path));
+        if (chosen == Action.FILES) view.choose(address(path));
         else view.terminal(path);
     }
 
-    private String query() { return hidden ? "?pick&hidden" : "?pick"; }
+    private String query() { return (remote != null ? "&" : "?") + (hidden ? "pick&hidden" : "pick"); }
+
+    /** A files address on the machine shown. */
+    private String address(Path path) { return remote == null ? Builtin.files(path) : RemoteFiles.address(remote.machine(), path.toString()); }
+
+    /** Opens the home folder of a machine chosen from the menu. */
+    private void chooseMachine(JsonObject machine) {
+        boolean local = machine.get("local").getAsBoolean();
+        String name = machine.get("name").getAsString();
+        if (local) { view.choose(Builtin.files(Path.of(System.getProperty("user.home"))) + "?pick"); return; }
+        if (!machine.get("connected").getAsBoolean()) { notice = name + " is offline."; return; }
+        notice = "Opening " + name;
+        String id = machine.get("id").getAsString();
+        FilePages.submit(() -> RemoteFiles.home(id)).whenComplete((home, failure) -> onRender(() -> {
+            if (closed) return;
+            if (failure != null) { notice = message(failure); return; }
+            notice = "";
+            view.choose(RemoteFiles.address(name, home) + "&pick");
+        }));
+    }
+
+    String machineLabel() { return remote == null ? LOCAL_LABEL : remote.machine(); }
 
     boolean hasParent() { return Path.of(folder).getParent() != null; }
 
     /** Opens the containing folder through the same human grant as a typed path. */
     private void parent() {
         Path parent = Path.of(folder).getParent();
-        if (parent != null) view.choose(Builtin.files(parent) + query());
+        if (parent != null) view.choose(address(parent) + query());
     }
 
     /** Opens the typed path: a folder here, a file in the viewer. */
     private void go() {
         var path = typedPath(field.toString());
         if (path == null) { notice = "Type a folder or file path."; return; }
-        view.choose(Builtin.files(path) + query());
+        view.choose(address(path) + query());
     }
 
     private Path typedPath(String text) {
         String value = text.strip();
         if (value.isEmpty()) return null;
-        if (value.equals("~") || value.startsWith("~/") || value.startsWith("~" + java.io.File.separator))
+        // Home is only known here for this computer.
+        if (remote == null && (value.equals("~") || value.startsWith("~/") || value.startsWith("~" + java.io.File.separator)))
             value = System.getProperty("user.home") + value.substring(1);
         try { return Path.of(folder).resolve(value).toAbsolutePath().normalize(); }
         catch (InvalidPathException invalid) { return null; }
@@ -467,7 +514,10 @@ final class FilePicker {
         boolean includeHidden = hidden || prefix.startsWith(".");
         if (completing != null) completing.cancel(true);
         notice = "Completing names";
-        var task = FilePages.submit(() -> list(ConfinedFiles.grant(directory)));
+        var far = remote;
+        var task = FilePages.submit(() -> far != null
+            ? new Listing(RemoteFiles.list(new RemoteFiles.Root(far.hostId(), far.machine(), directory.toString()), ""), false)
+            : list(ConfinedFiles.grant(directory)));
         completing = task;
         task.whenComplete((result, failure) -> onRender(() -> {
             if (id != completions || closed) return;
@@ -484,7 +534,7 @@ final class FilePicker {
             if (count == 0) { notice = "No matching names"; return; }
             // A case-insensitive match with differing case may share no spelling; keep the typed name then.
             String name = shared.isEmpty() ? prefix : shared;
-            setField(head + name + (count == 1 && only.directory() ? java.io.File.separator : ""));
+            setField(head + name + (count == 1 && only.directory() ? separator() : ""));
             notice = count > 1 ? count + " matching names" : result.truncated() ? "Completion is incomplete - type more of the name" : "";
         }));
     }
@@ -529,14 +579,17 @@ final class FilePicker {
             open = new Box(x, last - step, openWidth, BAR);
             hiddenBox = new Box(x, last - 2 * step, hiddenWidth, BAR);
         }
-        int parentWidth = font.width(PARENT_LABEL) + 27;
-        var back = new Box(x, margin, parentWidth, BAR);
-        var path = new Box(x + parentWidth + 4, margin, width - parentWidth - 4, BAR);
+        // The machine control shows only once BB has another machine.
+        int machineWidth = machines.size() > 1 ? Math.min(width / 3, font.width(machineLabel()) + 17) : 0;
+        var machine = new Box(x, margin, machineWidth, BAR);
+        int parentX = x + (machineWidth > 0 ? machineWidth + 4 : 0), parentWidth = font.width(PARENT_LABEL) + 27;
+        var back = new Box(parentX, margin, parentWidth, BAR);
+        var path = new Box(parentX + parentWidth + 4, margin, x + width - parentX - parentWidth - 4, BAR);
         var status = new Box(x, hiddenBox.y() - 13, width, 11);
         int top = margin + BAR + 6;
         var list = new Box(x, top, width, Math.max(0, status.y() - 2 - top));
         var track = new Box(list.x() + list.width() - TRACK, list.y(), TRACK, list.height());
-        return new Layout(s, w, h, back, path, list, track, status, hiddenBox, open, terminal, list.height() / ROW);
+        return new Layout(s, w, h, machine, back, path, list, track, status, hiddenBox, open, terminal, list.height() / ROW);
     }
 
     /** Whether a row shows its Files and Terminal buttons: a folder under the pointer or chosen. */
@@ -594,8 +647,16 @@ final class FilePicker {
         return new double[] {x / view.pageWidth * view.pixelWidth / s, y / view.pageHeight * view.pixelHeight / s};
     }
 
+    /** The machine menu's row under a point in units, or -1. */
+    private int menuRowAt(Layout layout, double x, double y) {
+        if (!layout.list.contains(x, y)) return -1;
+        int row = (int) ((y - layout.list.y()) / ROW);
+        return row < machines.size() && row < layout.rows ? row : -1;
+    }
+
     /** The shown row under a point in units, or -1. */
     private int rowAt(Layout layout, double x, double y) {
+        if (menu) return -1;
         if (!layout.list.contains(x, y) || x >= layout.track.x()) return -1;
         int row = scroll + (int) ((y - layout.list.y()) / ROW);
         return row < shown.size() && row < scroll + layout.rows ? row : -1;
@@ -628,7 +689,8 @@ final class FilePicker {
 
     int hoveredRow() {
         var at = pointer();
-        return at == null ? -1 : rowAt(layout(), at[0], at[1]);
+        if (at == null) return -1;
+        return menu ? menuRowAt(layout(), at[0], at[1]) : rowAt(layout(), at[0], at[1]);
     }
 
     /** Whether the pointer is over something that acts when clicked. */
@@ -636,7 +698,7 @@ final class FilePicker {
         var at = pointer();
         if (at == null) return false;
         var layout = layout();
-        return hovered() != null || rowAt(layout, at[0], at[1]) >= 0 || (layout.track.contains(at[0], at[1]) && maxScroll(layout) > 0);
+        return hovered() != null || rowAt(layout, at[0], at[1]) >= 0 || (menu && menuRowAt(layout, at[0], at[1]) >= 0) || (layout.track.contains(at[0], at[1]) && maxScroll(layout) > 0);
     }
 
     private int caretAt(Layout layout, double x) {
@@ -663,10 +725,10 @@ final class FilePicker {
      */
     boolean render(boolean force) {
         if (closed) return false;
-        if (!refreshing && view.live() && System.nanoTime() - listedAt > REFRESH_NANOS) load(true);
+        if (!refreshing && view.live() && System.nanoTime() - listedAt > (remote != null ? REMOTE_REFRESH_NANOS : REFRESH_NANOS)) load(true);
         boolean typing = ScreenInput.pageTyping(view);
         var look = new Look(hovered(), hoveredRow(), hoveredAction(), action, focus, typing, typing && focus == Focus.PATH && Util.getMillis() / 530 % 2 == 0,
-            hasParent(), view.fileError, shown, scroll, selected, field.toString(), caret, anchor, loading, error, notice, truncated, hidden);
+            hasParent(), view.fileError, shown, scroll, selected, field.toString(), caret, anchor, loading, error, notice, truncated, hidden, menu, machines, machineLabel());
         if (!force && look.equals(drawn) && target != null) {
             // Keep the latest list reference so an unchanged refresh is compared only once.
             drawn = look;
@@ -727,6 +789,15 @@ final class FilePicker {
         g.fill(0, 0, l.width, l.height, ScreenRenderer.SURFACE);
         var over = look.over();
 
+        // The machine, with a small down arrow for its menu.
+        var m = l.machine;
+        if (m.width() > 0) {
+            fill(g, m, menu || over == Control.MACHINE ? BUTTON_HOVER : ScreenRenderer.FIELD);
+            g.drawString(font, font.plainSubstrByWidth(look.machine(), m.width() - 17), m.x() + 5, m.y() + 4, ScreenRenderer.TEXT, false);
+            int ax = m.x() + m.width() - 10, ay = m.y() + 6;
+            for (int j = 0; j < 3; j++) g.fill(ax + j, ay + j, ax + 5 - j, ay + j + 1, ScreenRenderer.TEXT);
+        }
+
         // The picker arrow opens the parent folder; the screen bar keeps navigation history.
         fill(g, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
         var arrow = ScreenRenderer.BAR_ICONS[0];
@@ -757,8 +828,23 @@ final class FilePicker {
             g.fill(at, textY - 1, at + 1, textY + 9, ScreenRenderer.TEXT);
         }
 
+        // The machine menu covers the names: this computer, then the others, offline ones dimmed.
+        if (menu) {
+            for (int row = 0; row < machines.size() && row < l.rows; row++) {
+                var machine = machines.get(row);
+                var box = new Box(l.list.x(), l.list.y() + row * ROW, l.list.width() - TRACK - 2, ROW);
+                boolean local = machine.get("local").getAsBoolean(), connected = machine.get("connected").getAsBoolean();
+                String name = local ? LOCAL_LABEL : machine.get("name").getAsString() + (connected ? "" : " - offline");
+                boolean current = local ? remote == null : remote != null && machine.get("id").getAsString().equals(remote.hostId());
+                if (current) fill(g, box, CHOSEN);
+                else if (row == look.overRow()) fill(g, box, HOVER);
+                g.drawString(font, font.plainSubstrByWidth(name, box.width() - 6), box.x() + 3, box.y() + 2,
+                    local || connected ? ScreenRenderer.TEXT : ScreenRenderer.DIM, false);
+            }
+        }
+
         // The folder's names, left-aligned in the centred column.
-        for (int row = scroll; row < shown.size() && row < scroll + l.rows; row++) {
+        for (int row = scroll; !menu && row < shown.size() && row < scroll + l.rows; row++) {
             var box = rowBox(l, row);
             var entry = shown.get(row);
             if (row == selected) fill(g, box, look.typing() && focus == Focus.LIST ? ScreenRenderer.SELECTION : CHOSEN);
@@ -780,12 +866,12 @@ final class FilePicker {
             int color = entry.directory() ? ScreenRenderer.TEXT : entry.link() ? ScreenRenderer.DIM : FILE;
             g.drawString(font, name, box.x() + 3, box.y() + 2, color, false);
         }
-        if (maxScroll(l) > 0 && l.rows > 0) {
+        if (!menu && maxScroll(l) > 0 && l.rows > 0) {
             var thumb = thumb(l);
             g.fill(thumb.x() + 2, thumb.y(), thumb.x() + thumb.width(), thumb.y() + thumb.height(), grabbed >= 0 ? ScreenRenderer.STATUS : ScreenRenderer.DIM);
         }
         String empty = loading ? "Loading" : !error.isEmpty() ? "" : all.isEmpty() ? "This folder is empty" : shown.isEmpty() ? "Only hidden files here" : "";
-        if (!empty.isEmpty() && l.rows > 0) g.drawString(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM, false);
+        if (!menu && !empty.isEmpty() && l.rows > 0) g.drawString(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM, false);
 
         String status = !look.fileError().isEmpty() ? look.fileError() : !error.isEmpty() ? error : notice;
         int statusColor = !look.fileError().isEmpty() || !error.isEmpty() ? ScreenRenderer.WARN : ScreenRenderer.STATUS;

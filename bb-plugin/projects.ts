@@ -326,6 +326,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         // Only this computer's folder can be chosen here; other machines' checkouts are BB's to change.
         local: source.hostId === primaryHostId,
         machine: hosts.get(source.hostId) ?? "Other computer",
+        hostId: source.hostId,
       })),
       folder: (project.sources.find((row) => row.isDefault) ?? project.sources[0])?.path ?? "",
     }));

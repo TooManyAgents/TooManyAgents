@@ -625,18 +625,18 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
 
     /**
-     * The local environment folder of this world's active agent on threadId, as its own plugin reports it now.
-     * Null until BB is connected. File screens pin and confine themselves to it.
+     * The environment folder of this world's active agent on threadId, as its own plugin reports it now: {path, hostId,
+     * machine}, with hostId blank on this computer. Null until BB is connected. File screens pin and confine themselves to it.
      */
-    synchronized CompletableFuture<String> environment(String threadId) {
+    synchronized CompletableFuture<JsonObject> environment(String threadId) {
         if(!connected) return null;
         var agent=agents.values().stream().filter(row -> !threadId.isBlank() && row.threadId.equals(threadId) && !row.deleted && !row.archived).findFirst().orElse(null);
         if(agent==null) return failed("This agent is no longer active in this world.");
-        return agentRpc("agent.environment",agent.id,new JsonObject()).thenApply(value -> text(value.getAsJsonObject(),"path"));
+        return agentRpc("agent.environment",agent.id,new JsonObject()).thenApply(JsonElement::getAsJsonObject);
     }
 
-    /** Starting folder for a player's workstation screen, using the server's published station links. */
-    synchronized CompletableFuture<String> screenFolder(String screenId) {
+    /** Starting folder for a player's workstation screen, using the server's published station links, on the station's machine. */
+    synchronized CompletableFuture<JsonObject> screenFolder(String screenId) {
         if (!currentSession(loadedSession)) return null;
         var world = game.worldInfo();
         String stationId = "";
@@ -647,13 +647,19 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if (!text(station.getAsJsonObject(), "id").equals(stationId)) continue;
             var agent = agents.get(text(station.getAsJsonObject(), "agentId"));
             if (agent != null && !agent.deleted && !agent.archived && !agent.removed) return environment(agent.threadId);
-            String projectId = text(station.getAsJsonObject(), "projectId");
+            String projectId = text(station.getAsJsonObject(), "projectId"), machine = text(station.getAsJsonObject(), "machine");
             for (var row : projectRows) {
                 var project = row.getAsJsonObject();
                 if (projectId.isBlank() || !text(project, "id").equals(projectId)) continue;
-                for (var folder : array(project, "folders")) {
-                    var local = folder.getAsJsonObject();
-                    if (flag(local, "local")) return CompletableFuture.completedFuture(text(local, "path"));
+                for (var each : array(project, "folders")) {
+                    var folder = each.getAsJsonObject();
+                    boolean local = flag(folder, "local");
+                    if (machine.isBlank() ? !local : !text(folder, "hostId").equals(machine)) continue;
+                    var result = new JsonObject();
+                    result.addProperty("path", text(folder, "path"));
+                    result.addProperty("hostId", local ? "" : text(folder, "hostId"));
+                    result.addProperty("machine", local ? "" : text(folder, "machine"));
+                    return CompletableFuture.completedFuture(result);
                 }
             }
         }
@@ -666,7 +672,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** Terminal transport is called only by the native screen adapter; agent access is a read-only lookup. */
     synchronized CompletableFuture<JsonObject> terminal(String op, JsonObject args, String owner) {
         if (!connected) return null;
-        if (!Set.of("terminal.create", "terminal.access", "terminal.output", "terminal.input", "terminal.resize", "terminal.describe").contains(op))
+        if (!Set.of("terminal.create", "terminal.access", "terminal.output", "terminal.input", "terminal.resize", "terminal.describe",
+                "machines", "files.open", "files.list", "files.read", "files.search", "files.changes", "files.diff").contains(op))
             return failed("Unknown terminal operation.");
         if (owner.isEmpty()) return rpc(op, args).thenApply(JsonElement::getAsJsonObject);
         if (!op.equals("terminal.access")) return failed("Agents cannot drive terminal sessions.");

@@ -58,6 +58,7 @@ final class HtmlPages {
         String open = FilePages.query(URI.create(files.url())).getOrDefault("open", "");
         if (!open.matches("(?i).+\\.html?")) throw new IOException("Only .html and .htm files can be shown as pages.");
         if (hidden(open)) throw new IOException("Hidden files can't be shown as pages.");
+        if (files.remote() != null) throw new IOException("Pages on other machines can't be shown yet.");
         Path file = Path.of(files.root().path()).resolve(open);
         String fragment = URI.create(files.url()).getRawFragment();
         return new FilePages.Opened(ConfinedFiles.grantExact(file.getParent()), url(file) + (fragment == null ? "" : "#" + fragment), files.notice());

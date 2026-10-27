@@ -302,24 +302,36 @@ public final class ScreenTools {
         return wait(waiters, granted, OPEN_SECONDS, "Opening the files didn't finish in " + OPEN_SECONDS + "s.");
     }
 
-    /** Asks the game's agent service for an agent thread's environment folder; null until it can answer. */
-    private static volatile java.util.function.Function<String, CompletableFuture<String>> environments = thread -> null;
+    /**
+     * Asks the game's agent service for an agent thread's environment folder, {path, hostId, machine} with hostId blank on
+     * this computer; null until it can answer.
+     */
+    private static volatile java.util.function.Function<String, CompletableFuture<JsonObject>> environments = thread -> null;
 
-    public static void environments(java.util.function.Function<String, CompletableFuture<String>> resolver) { environments = resolver; }
+    public static void environments(java.util.function.Function<String, CompletableFuture<JsonObject>> resolver) { environments = resolver; }
 
-    private static volatile java.util.function.Function<String, CompletableFuture<String>> screenFolders = screen -> null;
-    public static void screenFolders(java.util.function.Function<String, CompletableFuture<String>> resolver) { screenFolders = resolver; }
+    private static volatile java.util.function.Function<String, CompletableFuture<JsonObject>> screenFolders = screen -> null;
+    public static void screenFolders(java.util.function.Function<String, CompletableFuture<JsonObject>> resolver) { screenFolders = resolver; }
 
-    /** Start in the workstation agent's environment, its empty station's project, or home. */
-    static CompletableFuture<Path> startFolder(String screen) {
-        Path home = Path.of(System.getProperty("user.home"));
+    /** A folder on this computer, or on the machine hostId names. */
+    record Folder(Path path, String hostId, String machine) {}
+
+    /** Start in the workstation agent's environment, its empty station's project, or home, on that machine. */
+    static CompletableFuture<Folder> startFolder(String screen) {
+        var home = new Folder(Path.of(System.getProperty("user.home")), "", "");
         var request = screenFolders.apply(screen);
         if (request == null) return CompletableFuture.completedFuture(home);
         return request.handle((folder, failure) -> {
-            if (failure != null || folder == null || folder.isBlank()) return home;
-            try { return Path.of(folder).isAbsolute() ? Path.of(folder) : home; }
-            catch (RuntimeException invalid) { return home; }
+            if (failure != null || folder == null) return home;
+            try {
+                var path = Path.of(text(folder, "path"));
+                return path.isAbsolute() ? new Folder(path, text(folder, "hostId"), text(folder, "machine")) : home;
+            } catch (RuntimeException invalid) { return home; }
         }).completeOnTimeout(home, 5, TimeUnit.SECONDS);
+    }
+
+    private static String text(JsonObject object, String key) {
+        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
     }
 
     @FunctionalInterface
@@ -336,13 +348,15 @@ public final class ScreenTools {
     static CompletableFuture<FilePages.Opened> agentFiles(String thread, java.util.function.Function<Path, String> address) {
         var folder = environments.apply(thread);
         if (folder == null) return null;
-        return folder.handle((path, failure) -> {
-            if (failure != null || path == null || path.isBlank())
-                throw new ScreenError("no_environment", failure == null ? "This thread has no local environment folder." : reason(failure));
-            return path;
-        }).thenCompose(path -> {
+        return folder.handle((environment, failure) -> {
+            if (failure != null || environment == null || text(environment, "path").isBlank())
+                throw new ScreenError("no_environment", failure == null ? "This thread has no environment folder." : reason(failure));
+            return environment;
+        }).thenCompose(environment -> {
+            String path = text(environment, "path"), hostId = text(environment, "hostId");
             String url = address.apply(Path.of(path));
-            return FilePages.submit(() -> agentGrant(url, path));
+            return FilePages.submit(() -> hostId.isEmpty() ? agentGrant(url, path)
+                : remoteGrant(url, new RemoteFiles.Root(hostId, text(environment, "machine"), path)));
         }).handle((opened, failure) -> {
             if (failure == null) return opened;
             var cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
@@ -365,6 +379,17 @@ public final class ScreenTools {
             throw new ScreenError("outside_environment", "That location is outside your environment folder " + environment.path() + ".");
         } catch (java.nio.file.NoSuchFileException missing) {
             throw new ScreenError("not_found", "Nothing exists at " + FilePages.path(url) + ".");
+        } catch (IOException failure) {
+            throw new ScreenError("unavailable", failure.getMessage() == null ? "Could not open this location." : failure.getMessage());
+        }
+    }
+
+    /** An agent on another machine sees files there, confined to its environment folder by path. */
+    private static FilePages.Opened remoteGrant(String url, RemoteFiles.Root environment) throws IOException {
+        var uri = java.net.URI.create(url);
+        try { return RemoteFiles.grant(environment.hostId(), FilePages.path(url).toString(), FilePages.query(uri), uri.getRawFragment(), environment); }
+        catch (ConfinedFiles.OutsideRoot outside) {
+            throw new ScreenError("outside_environment", "That location is outside your environment folder " + environment.path() + " on " + environment.machine() + ".");
         } catch (IOException failure) {
             throw new ScreenError("unavailable", failure.getMessage() == null ? "Could not open this location." : failure.getMessage());
         }

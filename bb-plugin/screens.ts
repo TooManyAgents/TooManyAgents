@@ -8,18 +8,18 @@ import { saveScreenSnapshot } from "./images.js";
 const CALL_TIMEOUT_MS = 60_000;
 
 /**
- * The local folder a thread's agent may show on screens. Java asks for it through the game API, pins it and confines
- * file views to it; agent arguments never carry it.
+ * The folder a thread's agent may show on screens, and the machine it is on. Java asks for it through the game API, pins
+ * it and confines file views to it; agent arguments never carry it.
  */
 export async function environmentFolder(bb: BbPluginApi, threadId: string) {
   const thread = await bb.sdk.threads.get({ threadId });
   const environment = thread.environmentId ? await bb.sdk.environments.get({ environmentId: thread.environmentId }) : null;
   if (!environment?.path || !isAbsolutePath(environment.path))
-    throw new ApiError("no_environment", "This thread has no local environment folder, so it can't show files on screens.");
+    throw new ApiError("no_environment", "This thread has no environment folder, so it can't show files on screens.");
   const { primaryHostId } = await bb.sdk.system.config();
-  if (environment.hostId !== primaryHostId)
-    throw new ApiError("no_environment", "Screens can only show files on the computer running Minecraft.");
-  return { path: environment.path };
+  if (environment.hostId === primaryHostId) return { path: environment.path, hostId: "", machine: "" };
+  const host = await bb.sdk.hosts.get({ hostId: environment.hostId });
+  return { path: environment.path, hostId: host.id, machine: host.name };
 }
 
 /** Screen tools run in Minecraft's client. Java owns access, leases, paths and screen errors; this adds screenshots and transport errors. */
