@@ -1,4 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { git } from "./git.js";
 import { isAbsolutePath, pathStyle, relativeInside } from "./paths.js";
 import { ApiError, string, type ObjectValue } from "./protocol.js";
 
@@ -11,6 +12,7 @@ const MAX_PATHS = 5000;
  * these calls only read through BB, whose daemon on that machine does the work.
  */
 export function remoteFiles(bb: BbPluginApi) {
+  const gitApi = git(bb);
   async function machine(hostId: string) {
     const host = await bb.sdk.hosts.get({ hostId });
     if (host.status !== "connected") throw new ApiError("machine_offline", `${host.name} is offline.`);
@@ -37,11 +39,11 @@ export function remoteFiles(bb: BbPluginApi) {
 
   /** Branch compares with the default branch, as BB's own diff does; Uncommitted with HEAD. */
   async function target(environmentId: string, base: string) {
-    if (base === "uncommitted") return { target: "uncommitted" as const };
+    if (base === "uncommitted") return { type: "uncommitted" as const };
     if (base !== "branch") throw new ApiError("unsupported_base", "On other machines, changes compare with the branch or uncommitted work only.");
-    const status = await bb.sdk.environments.status({ environmentId });
+    const status = await gitApi.status(environmentId);
     const branch = status.outcome === "available" ? status.workspace.branch?.defaultBranch : null;
-    return branch ? { target: "all" as const, mergeBaseBranch: branch } : { target: "uncommitted" as const };
+    return branch ? { type: "all" as const, mergeBaseBranch: branch } : { type: "uncommitted" as const };
   }
 
   function base64(file: { content: string; contentEncoding: string }) {
@@ -111,7 +113,7 @@ export function remoteFiles(bb: BbPluginApi) {
       await machine(hostId);
       const repo = await repository(hostId, root);
       if (!repo) return { git: false };
-      const diff = await bb.sdk.environments.diffFiles({ environmentId: repo.id, ...(await target(repo.id, base)) });
+      const diff = await gitApi.files(repo.id, await target(repo.id, base));
       if (diff.outcome !== "available") return { git: false };
       const prefix = repo.prefix ? repo.prefix + "/" : "";
       const changes: { path: string; kind: string; notice: string | null }[] = [];
@@ -123,7 +125,7 @@ export function remoteFiles(bb: BbPluginApi) {
         else add(file.path, ["added", "deleted", "modified"].includes(file.changeKind) ? file.changeKind : "modified",
           file.binary ? "Binary file" : null);
       }
-      return { git: true, base: base === "uncommitted" ? "uncommitted" : "branch", changes, trackedPaths: [], partial: false,
+      return { git: true, base: base === "uncommitted" ? "uncommitted" : "branch", changes, trackedPaths: [], partial: diff.truncated,
         notices: [], mergeBaseRef: "mergeBaseRef" in diff ? diff.mergeBaseRef : null };
     },
 
@@ -135,12 +137,14 @@ export function remoteFiles(bb: BbPluginApi) {
       if (!repo) throw new ApiError("no_repository", "Git is unavailable for this folder.");
       const path = (repo.prefix ? repo.prefix + "/" : "") + string(data.path, "path");
       const chosen = await target(repo.id, base);
-      const ref = chosen.target === "all"
+      const ref = chosen.type === "all"
         ? { target: "all" as const, mergeBaseRef: string(data.mergeBaseRef, "mergeBaseRef") }
         : { target: "uncommitted" as const };
       const side = async (which: "old" | "new") => {
         try {
-          const file = await bb.sdk.environments.diffFile({ environmentId: repo.id, ...ref, path, side: which });
+          const result = await gitApi.fileSide(repo.id, { ...ref, path, side: which });
+          if (result.outcome !== "available") return null;
+          const file = result.file;
           return file.sizeBytes > MAX_BYTES ? { size: file.sizeBytes, tooLarge: true } : { size: file.sizeBytes, base64: base64(file) };
         } catch { return null; }
       };

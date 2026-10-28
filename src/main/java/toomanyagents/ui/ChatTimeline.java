@@ -14,6 +14,63 @@ import java.util.Set;
  * bundle summaries, how each row is titled, and which rows open on their own.
  */
 final class ChatTimeline {
+    /** Apply BB's tagged timeline patch without changing the last good snapshot. */
+    static JsonObject applyDelta(JsonObject previous, JsonObject response) {
+        var delta = AgentModels.object(response, "delta");
+        if (!AgentModels.text(previous, "tag").equals(AgentModels.text(delta, "afterTag"))) return null;
+        var oldRows = AgentModels.array(previous, "rows");
+        var upserts = new java.util.HashMap<String, JsonElement>();
+        for (var row : AgentModels.array(delta, "upsertRows"))
+            upserts.put(AgentModels.text(row.getAsJsonObject(), "id"), row);
+        var rows = new JsonArray();
+        int applied = 0;
+        if (!delta.has("rowOrder")) {
+            for (var row : oldRows) {
+                var replacement = upserts.get(AgentModels.text(row.getAsJsonObject(), "id"));
+                rows.add(replacement == null ? row : replacement);
+                if (replacement != null) applied++;
+            }
+        } else {
+            for (var part : delta.getAsJsonArray("rowOrder")) {
+                if (part.isJsonPrimitive()) {
+                    var row = upserts.get(part.getAsString());
+                    if (row == null) return null;
+                    rows.add(row);
+                    applied++;
+                } else {
+                    var run = part.getAsJsonArray();
+                    int start = run.get(0).getAsInt(), length = run.get(1).getAsInt();
+                    if (start < 0 || length <= 0 || start > oldRows.size() - length) return null;
+                    for (int i = start; i < start + length; i++) {
+                        var row = oldRows.get(i);
+                        var replacement = upserts.get(AgentModels.text(row.getAsJsonObject(), "id"));
+                        rows.add(replacement == null ? row : replacement);
+                        if (replacement != null) applied++;
+                    }
+                }
+            }
+        }
+        if (applied != upserts.size()) return null;
+        var result = new JsonObject();
+        previous.entrySet().forEach(entry -> result.add(entry.getKey(), entry.getValue()));
+        for (var entry : AgentModels.object(delta, "fields").entrySet()) {
+            if (entry.getKey().equals("timelinePage")) {
+                var page = AgentModels.object(previous, "timelinePage").deepCopy();
+                entry.getValue().getAsJsonObject().entrySet().forEach(field -> {
+                    if (field.getKey().equals("olderRowUpdates") && field.getValue().isJsonNull()) page.remove(field.getKey());
+                    else page.add(field.getKey(), field.getValue());
+                });
+                result.add("timelinePage", page);
+            } else if (entry.getKey().equals("contextWindowUsage") && entry.getValue().isJsonNull()) {
+                result.remove(entry.getKey());
+            } else result.add(entry.getKey(), entry.getValue());
+        }
+        result.add("rows", rows);
+        result.add("tag", response.get("tag"));
+        result.add("maxSeq", response.get("maxSeq"));
+        return result;
+    }
+
     private ChatTimeline() {}
 
     static final int ADDED = 0x5E9E62, REMOVED = 0xB0605A;

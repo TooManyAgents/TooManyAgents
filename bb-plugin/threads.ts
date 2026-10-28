@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { git } from "./git.js";
 import { imageUploads } from "./images.js";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { agentSpeech } from "./speech.js";
@@ -16,6 +17,7 @@ function activity(thread: Thread, hasPendingInteraction: boolean): "wants_you" |
 export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const withImages = imageUploads(bb);
   const speech = agentSpeech(bb);
+  const gitApi = git(bb);
   const pending = new Map<string, Promise<void>>();
   let disposed = false;
   const environments = new Map<string, { until: number; value: ReturnType<typeof readEnvironment> }>();
@@ -34,20 +36,21 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   async function readEnvironment(environmentId: string) {
     const [environment, status] = await Promise.all([
       bb.sdk.environments.get({ environmentId }),
-      bb.sdk.environments.status({ environmentId }),
+      gitApi.status(environmentId).catch(() => null),
     ]);
     const machine = await hostName(environment.hostId);
-    const isGitRepo = status.outcome === "available";
-    const tree = isGitRepo ? status.workspace.workingTree : null;
+    const workspace = status?.outcome === "available" ? status.workspace : null;
+    const isGitRepo = workspace !== null || environment.isGitRepo;
+    const tree = workspace?.workingTree;
     return {
       id: environment.id, path: environment.path,
       machine,
       isWorktree: environment.isWorktree && isGitRepo,
       isGitRepo,
-      branchName: isGitRepo ? status.workspace.branch.currentBranch : null,
+      branchName: workspace ? workspace.branch.currentBranch : environment.branchName,
       // Uncommitted changes, as BB's details panel lists them.
-      changes: tree && tree.files.length ? {
-        insertions: tree.insertions, deletions: tree.deletions, total: tree.files.length,
+      changes: tree && tree.fileCount ? {
+        insertions: tree.insertions, deletions: tree.deletions, total: tree.fileCount,
         files: tree.files.slice(0, 40).map(({ path, insertions, deletions, status }) => ({ path, insertions, deletions, status })),
       } : null,
     };
@@ -229,6 +232,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     "thread.archived",
     "thread.unarchived",
     "thread.deleted",
+    "experimental_thread.parentChanged",
     "interaction.pending",
   ] as const)
     bb.events.on(event, ({ thread }) => changed(thread.id));

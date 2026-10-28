@@ -146,6 +146,8 @@ public final class AgentChatScreen extends Screen {
     private List<MessageBubble> messageBubbles = new ArrayList<>();
     private final List<Disclosure> disclosures = new ArrayList<>();
     private JsonObject transcript = new JsonObject();
+    private String transcriptTag = "", transcriptThread = "";
+    private int fullTranscriptReads, deltaTranscriptReads, unchangedTranscriptReads, transcriptResets;
     private final ChatDetails details = new ChatDetails(() -> controls, () -> state, () -> transcript,
         () -> draft() ? creationProjectName : AgentModels.text(state, "projectName"),
         () -> draft() ? projectColor(AgentModels.text(creationSettings, "projectId")) : AgentModels.text(state, "projectColor"),
@@ -683,6 +685,14 @@ public final class AgentChatScreen extends Screen {
         execution.addProperty("loading", loadingModels);
         execution.addProperty("feedback", feedback);
         result.add("execution", execution);
+        var timeline = new JsonObject();
+        timeline.addProperty("fullReads", fullTranscriptReads);
+        timeline.addProperty("deltaReads", deltaTranscriptReads);
+        timeline.addProperty("unchangedReads", unchangedTranscriptReads);
+        timeline.addProperty("resets", transcriptResets);
+        timeline.addProperty("older", !olderCursor.isEmpty());
+        timeline.add("snapshot", transcript);
+        result.add("timeline", timeline);
         if (sideChat != null) {
             var sideState = new JsonObject();
             sideState.addProperty("threadId", AgentModels.text(sideChat.state, "threadId"));
@@ -1411,7 +1421,13 @@ public final class AgentChatScreen extends Screen {
         if(transcriptLoading || now<nextTranscriptPoll) return;
         transcriptLoading=true; nextTranscriptPoll=now+750;
         int version=queryVersion;
+        String thread = AgentModels.text(state, "threadId");
+        if (!thread.equals(transcriptThread)) {
+            transcriptThread = thread;
+            transcriptTag = "";
+        }
         var query=new JsonObject();
+        if (!transcriptTag.isBlank()) query.addProperty("afterTag", transcriptTag);
         query.addProperty("segmentLimit", "40");
         if (!olderCursor.isEmpty()) {
             query.addProperty("beforeAnchorSeq", AgentModels.text(olderCursor,"anchorSeq"));
@@ -1419,16 +1435,34 @@ public final class AgentChatScreen extends Screen {
         }
         access.transcript(agentId,query).whenComplete((result,failure)->executeUi(()->{
             transcriptLoading=false;
-            if(version!=queryVersion)return;
+            if(version!=queryVersion || !thread.equals(AgentModels.text(state, "threadId")))return;
             if(failure!=null){feedback="History unavailable: "+AgentModels.error(failure);nextTranscriptPoll=System.currentTimeMillis()+2000;return;}
             if(feedback.startsWith("History unavailable"))feedback="";
-            transcript=result;loadedSequence=number(result,"maxSeq");
+            boolean delta = result.has("delta");
+            if (delta) deltaTranscriptReads++; else fullTranscriptReads++;
+            String tag = AgentModels.text(result, "tag");
+            if (!transcriptTag.isBlank() && transcriptTag.equals(tag)) {
+                unchangedTranscriptReads++;
+                return;
+            }
+            JsonObject next = result;
+            if (delta) {
+                try { next = ChatTimeline.applyDelta(transcript, result); }
+                catch (RuntimeException invalidPatch) { next = null; }
+                if (next == null) {
+                    transcriptTag = "";
+                    transcriptResets++;
+                    nextTranscriptPoll = 0;
+                    return;
+                }
+            }
+            transcript=next;transcriptTag=tag;loadedSequence=number(next,"maxSeq");
             transcriptKey="";rebuildTranscript();
         }));
     }
 
     private void changeTranscript(Runnable change) {
-        change.run();queryVersion++;loadedSequence=-1;nextTranscriptPoll=0;preserveScroll=true;
+        change.run();queryVersion++;transcriptTag="";loadedSequence=-1;nextTranscriptPoll=0;preserveScroll=true;
         requestTranscript();
     }
 
@@ -1964,7 +1998,7 @@ public final class AgentChatScreen extends Screen {
         }
         if (side != null && !side.anchor().isBlank()) replyingTo();
         var page = AgentModels.object(transcript, "timelinePage");
-        if (page.has("hasOlderRows") && page.get("hasOlderRows").getAsBoolean())
+        if (!AgentModels.object(page, "olderCursor").isEmpty())
             disclosure("↑ Older messages",()->changeTranscript(()->{
                 olderCursor = AgentModels.object(page,"olderCursor").deepCopy(); before="older";
                 expandedGroup=""; scroll=0;
