@@ -1,6 +1,10 @@
 {
-  "type": "minecraft:crafting_shapeless",
+  "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "ingredients": [{"item": "minecraft:book"}, {"tag": "minecraft:wool"}, {"item": "minecraft:copper_ingot"}],
+  "pattern": ["S S", "SAS", "SSS"],
+  "key": {
+    "S": {"item": "minecraft:stone_bricks"},
+    "A": {"item": "minecraft:amethyst_shard"}
+  },
   "result": {"id": "too_many_agents:project_block", "count": 1}
 }

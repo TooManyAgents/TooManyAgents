@@ -1,1 +1,3 @@
-{"parent": "too_many_agents:block/project_block"}
+{
+  "parent": "too_many_agents:block/project_block"
+}

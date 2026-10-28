@@ -55,7 +55,10 @@ public final class ProjectBlockEntity extends BlockEntity {
 
     void binding(String projectId, String color) {
         color = ProjectColor.valid(color) ? color : "";
-        if (this.projectId.equals(projectId) && this.color.equals(color)) return;
+        if (this.projectId.equals(projectId) && this.color.equals(color)) {
+            refreshAppearance();
+            return;
+        }
         this.projectId = projectId;
         this.color = color;
         changed();
@@ -63,7 +66,16 @@ public final class ProjectBlockEntity extends BlockEntity {
 
     private void changed() {
         setChanged();
+        refreshAppearance();
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    private void refreshAppearance() {
+        if (!(level instanceof ServerLevel) || !level.isLoaded(worldPosition)) return;
+        var state = getBlockState();
+        boolean linked = !projectId.isEmpty();
+        if (state.getValue(ProjectBlock.LINKED) != linked)
+            level.setBlock(worldPosition, state.setValue(ProjectBlock.LINKED, linked), Block.UPDATE_ALL);
     }
 
     @Override public void onLoad() {

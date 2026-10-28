@@ -34,9 +34,11 @@ public final class Stations {
     private static final DeferredRegister.DataComponents COMPONENTS = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, "too_many_agents");
 
     public static final DeferredBlock<StationBlock> STATION = BLOCKS.register("station", () -> new StationBlock(BlockBehaviour.Properties.of()
-        .mapColor(MapColor.WOOD).strength(2.5F, 3_600_000F).sound(SoundType.WOOD).pushReaction(PushReaction.BLOCK)));
+        .noOcclusion().lightLevel(state -> state.getValue(StationBlock.STATUS) == StationBlock.Status.OCCUPIED ? 7 : 0)
+        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(1.5F, 3_600_000F).sound(SoundType.STONE).pushReaction(PushReaction.BLOCK)));
     public static final DeferredBlock<ProjectBlock> PROJECT = BLOCKS.register("project_block", () -> new ProjectBlock(BlockBehaviour.Properties.of()
-        .mapColor(MapColor.SNOW).strength(1.5F).sound(SoundType.WOOD)));
+        .noOcclusion().lightLevel(state -> state.getValue(ProjectBlock.LINKED) ? 7 : 0)
+        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(1.5F, 6.0F).sound(SoundType.STONE)));
     public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> PROJECT_ITEM = ITEMS.registerSimpleBlockItem(PROJECT);
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<StationBlockEntity>> STATION_ENTITY = BLOCK_ENTITIES.register("station",
@@ -67,9 +69,16 @@ public final class Stations {
             event.accept(STATION_ITEM);
             event.accept(PROJECT_ITEM);
         });
-        modBus.addListener((RegisterColorHandlersEvent.Block event) -> event.register((state, level, pos, tint) ->
-            level != null && pos != null && level.getBlockEntity(pos) instanceof ProjectBlockEntity block && !block.color().isEmpty()
-                ? ProjectColor.rgb(block.color()) : 0xFFFFFF, PROJECT.get()));
+        modBus.addListener((RegisterColorHandlersEvent.Block event) -> {
+            event.register((state, level, pos, tint) -> tint == 0 && state.getValue(ProjectBlock.LINKED)
+                && level != null && pos != null && level.getBlockEntity(pos) instanceof ProjectBlockEntity block && !block.color().isEmpty()
+                    ? ProjectColor.worldRgb(block.color()) : 0x3C3F45, PROJECT.get());
+            event.register((state, level, pos, tint) -> tint == 0 && level != null && pos != null
+                && level.getBlockEntity(pos) instanceof StationBlockEntity block
+                    ? ProjectColor.worldRgb(block.projectColor()) : 0xFFFFFF, STATION.get());
+        });
+        modBus.addListener((RegisterColorHandlersEvent.Item event) ->
+            event.register((stack, tint) -> tint == 0 ? 0x3C3F45 : 0xFFFFFF, PROJECT_ITEM.get()));
         // Players and agents alike break blocks through this event, in every game mode.
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
             if (!StationBlock.occupied(event.getLevel(), event.getPos())) return;

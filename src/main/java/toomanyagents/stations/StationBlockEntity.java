@@ -6,6 +6,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -18,12 +19,14 @@ import net.minecraft.world.level.block.state.BlockState;
 /** A placed station's record. Its settings travel with the item; id and occupant stay with the placed block. */
 public final class StationBlockEntity extends BlockEntity {
     private Station station = Station.BLANK;
+    private String projectColor = "";
 
     public StationBlockEntity(BlockPos pos, BlockState state) {
         super(Stations.STATION_ENTITY.get(), pos, state);
     }
 
     public Station station() { return station; }
+    public String projectColor() { return projectColor; }
 
     /**
      * Server: applies a configuration request. Names must be unique, and a project must be one of BB's, never a
@@ -49,8 +52,19 @@ public final class StationBlockEntity extends BlockEntity {
         // Its record must still change, but neighbor notifications must not load that chunk.
         if (level != null && level.isLoaded(worldPosition)) {
             setChanged();
-            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            refreshAppearance();
         }
+    }
+
+    void refreshAppearance() {
+        if (!(level instanceof ServerLevel) || !level.isLoaded(worldPosition)) return;
+        projectColor = index().color(station.projectId());
+        var status = station.projectId().isEmpty() ? StationBlock.Status.UNLINKED
+            : station.occupied() ? StationBlock.Status.OCCUPIED : StationBlock.Status.LINKED;
+        var state = getBlockState();
+        if (state.getValue(StationBlock.STATUS) != status)
+            level.setBlock(worldPosition, state.setValue(StationBlock.STATUS, status), Block.UPDATE_ALL);
+        level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
     String dimension() { return level.dimension().location().toString(); }
@@ -64,6 +78,7 @@ public final class StationBlockEntity extends BlockEntity {
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        projectColor = tag.getString("projectColor");
         station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK)
             .withProject(tag.getString("projectId"));
     }
@@ -89,7 +104,22 @@ public final class StationBlockEntity extends BlockEntity {
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         var tag = saveCustomOnly(registries);
         tag.putString("projectId", station.projectId());
+        tag.putString("projectColor", projectColor);
         return tag;
+    }
+
+    @Override public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
+        super.handleUpdateTag(tag, registries);
+        redraw();
+    }
+
+    @Override public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
+        super.onDataPacket(connection, packet, registries);
+        redraw();
+    }
+
+    private void redraw() {
+        if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_IMMEDIATE);
     }
 
     @Override public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }

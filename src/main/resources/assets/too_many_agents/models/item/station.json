@@ -1,1 +1,30 @@
-{"parent": "too_many_agents:block/station"}
+{
+  "parent": "too_many_agents:block/station",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "too_many_agents:linked": 1
+      },
+      "model": "too_many_agents:item/station_linked"
+    }
+  ]
+}

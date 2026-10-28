@@ -281,6 +281,8 @@ public final class StationIndex extends SavedData {
                 if (!block.isRemoved() && block.station().id().equals(station.id())) block.adopt(station);
             changed = true;
         }
+        for (var block : java.util.List.copyOf(residentStationBlocks))
+            if (!block.isRemoved()) block.refreshAppearance();
         for (var block : java.util.List.copyOf(loadedProjectBlocks)) if (!block.isRemoved()) resolve(block);
         if (changed) publish(server);
     }

@@ -44,7 +44,9 @@ public final class StationDevelopment {
                 int slot = hotbar(request);
                 player.getInventory().selected = slot;
                 player.connection.send(new ClientboundSetCarriedItemPacket(slot));
-                var hit = new BlockHitResult(Vec3.atCenterOf(require(pos)), Direction.UP, pos, false);
+                var face = request.has("face") ? Direction.byName(text(request, "face")) : Direction.UP;
+                if (face == null) throw new IllegalArgumentException("Unknown placement face");
+                var hit = new BlockHitResult(Vec3.atCenterOf(require(pos)).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)), face, pos, false);
                 result.addProperty("placed", player.gameMode.useItemOn(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND, hit).consumesAction());
             }
             case "break" -> result.addProperty("broken", player.gameMode.destroyBlock(require(pos)));
@@ -72,6 +74,9 @@ public final class StationDevelopment {
         var registries = level.registryAccess();
         if (pos != null) {
             result.addProperty("block", BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).toString());
+            result.addProperty("blockState", level.getBlockState(pos).toString());
+            result.addProperty("lightEmission", level.getBlockState(pos).getLightEmission(level, pos));
+            result.addProperty("neighborLight", level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, pos.north()));
             var block = level.getBlockEntity(pos);
             result.add("blockEntity", block == null ? JsonNull.INSTANCE
                 : NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, block.saveWithFullMetadata(registries)));

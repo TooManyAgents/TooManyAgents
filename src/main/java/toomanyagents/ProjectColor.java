@@ -20,6 +20,11 @@ public final class ProjectColor {
         int color = dye == null ? 0xFFFFFF : dye.getTextureDiffuseColor();
         return FastColor.ARGB32.lerp(0.3F, color, 0xFFFFFFFF) & 0xFFFFFF;
     }
+    /** Raw dye color for block models. */
+    public static int worldRgb(String name) {
+        var dye = dye(name);
+        return dye == null ? 0xFFFFFF : dye.getTextureDiffuseColor() & 0xFFFFFF;
+    }
     public static String of(com.google.gson.JsonObject project) {
         String color = JsonState.text(project, "color");
         return valid(color) ? color : "white";

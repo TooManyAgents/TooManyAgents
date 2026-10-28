@@ -1,1 +1,10 @@
-{"variants": {"": {"model": "too_many_agents:block/project_block"}}}
+{
+  "variants": {
+    "linked=true": {
+      "model": "too_many_agents:block/project_block"
+    },
+    "linked=false": {
+      "model": "too_many_agents:block/project_block_unlinked"
+    }
+  }
+}

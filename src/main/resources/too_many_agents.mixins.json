@@ -16,6 +16,7 @@
     "VehicleMovementMixin"
   ],
   "client": [
+    "ProjectBreakingMixin",
     "RemoteChunkCacheMixin",
     "RemoteEntitiesMixin",
     "KeyboardHandlerMixin",

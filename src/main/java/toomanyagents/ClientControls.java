@@ -64,6 +64,18 @@ public final class ClientControls {
         this.service = service;
         mentions = new AgentMentions(service);
         modBus.addListener(this::registerKeys);
+        modBus.addListener((net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) -> event.enqueueWork(() ->
+            net.minecraft.client.renderer.item.ItemProperties.register(toomanyagents.stations.Stations.STATION_ITEM.get(),
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("too_many_agents", "linked"),
+                (stack, level, entity, seed) -> {
+                    var station = stack.get(toomanyagents.stations.Stations.STATION_DATA.get());
+                    return station != null && !station.projectId().isEmpty() ? 1 : 0;
+                })));
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Item event) ->
+            event.register((stack, tint) -> {
+                var project = tint == 0 ? stationProject(stack) : null;
+                return project == null ? 0xFFFFFFFF : 0xFF000000 | ProjectColor.worldRgb(ProjectColor.of(project));
+            }, toomanyagents.stations.Stations.STATION_ITEM.get()));
         NeoForge.EVENT_BUS.addListener(this::registerCommands);
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::interactSpecific);
@@ -89,14 +101,23 @@ public final class ClientControls {
     private void stationTooltip(net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) {
         var station = event.getItemStack().get(toomanyagents.stations.Stations.STATION_DATA.get());
         if (station == null || station.projectId().isEmpty()) return;
-        var agents = service.get();
-        if (agents != null) for (var item : agents.projects().getAsJsonArray("projects")) {
-            var project = item.getAsJsonObject();
-            if (!project.get("id").getAsString().equals(station.projectId())) continue;
+        var project = stationProject(event.getItemStack());
+        if (project != null) {
             event.getToolTip().add(Component.literal(project.get("name").getAsString()).withColor(ProjectColor.rgb(ProjectColor.of(project))));
-            return;
+        } else {
+            event.getToolTip().add(Component.literal("Unknown project").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         }
-        event.getToolTip().add(Component.literal("Unknown project").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+    }
+
+    private JsonObject stationProject(net.minecraft.world.item.ItemStack stack) {
+        var station = stack.get(toomanyagents.stations.Stations.STATION_DATA.get());
+        var agents = service.get();
+        if (station == null || station.projectId().isEmpty() || agents == null) return null;
+        for (var item : agents.projects().getAsJsonArray("projects")) {
+            var project = item.getAsJsonObject();
+            if (project.get("id").getAsString().equals(station.projectId())) return project;
+        }
+        return null;
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
