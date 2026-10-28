@@ -56,6 +56,7 @@ public final class Screens {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(ENTITY.get(), ScreenRenderer::new));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
         ScreenInput.register(modBus);
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> ScreenMining.tick());
         // After ScreenInput's own frame step, so pickers draw with this frame's pointer.
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) -> views.values().forEach(ScreenView::renderPicker));
         ScreenPlacement.register();
@@ -155,26 +156,23 @@ public final class Screens {
         });
     }
 
-    /**
-     * Takes a screen down as a blank item. The server checks the player can still reach it, and a screen already taken
-     * can't be taken again.
-     */
-    static void pickUp(ScreenView view) {
+    /** Breaks a screen the player finished mining. The server checks the player can still reach it, and only once. */
+    static void mined(ScreenEntity screen) {
         var mc = Minecraft.getInstance();
         MinecraftServer server = mc.getSingleplayerServer();
         if (server == null || mc.level == null || mc.player == null) return;
         var dimension = mc.level.dimension();
-        UUID id = view.entry.entity(), playerId = mc.player.getUUID();
+        UUID id = screen.getUUID(), playerId = mc.player.getUUID();
         long deadline = System.nanoTime() + EXPIRY_NANOS;
         server.execute(() -> {
             if (System.nanoTime() > deadline || !server.isRunning()) return;
             var level = server.getLevel(dimension);
             var player = server.getPlayerList().getPlayer(playerId);
             if (level == null || player == null || player.level() != level || !player.isAlive() || player.isSpectator()) return;
-            if (!(level.getEntity(id) instanceof ScreenEntity screen) || screen.isRemoved()) return;
-            double reach = ScreenInput.REACH + 1;
-            if (screen.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
-            screen.pickUp();
+            if (!(level.getEntity(id) instanceof ScreenEntity placed) || placed.isRemoved()) return;
+            double reach = player.entityInteractionRange() + 1;
+            if (placed.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
+            placed.mined(player);
         });
     }
 

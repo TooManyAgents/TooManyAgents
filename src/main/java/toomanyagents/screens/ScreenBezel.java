@@ -1,0 +1,355 @@
+package toomanyagents.screens;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * A screen's stone body on the 16-per-block pixel grid: the bezel and its sides, the recesses of the page and the
+ * chin's fields, the raised keys with their carved icons, the focus veins and mining cracks. Positions here are in
+ * bezel pixels from the screen's top-left corner; depths are in page space, where -z comes toward the viewer.
+ */
+final class ScreenBezel {
+    private static final double PX = ScreenView.PX;
+    /** The page glass, the bezel's front, a raised key's face and the wall behind. */
+    static final double GLASS = 0, FRONT = -PX, BACK = PX;
+    private static final int LIGHT = LightTexture.FULL_BRIGHT;
+    /** Baked directional shading, as vanilla shades block faces. */
+    private static final float FACING = 0.8F, UP = 1.0F, DOWN = 0.5F, SIDE = 0.6F;
+    private static final float CHIN = 0.94F, KEY_FACE = 1.32F;
+
+    private static final ResourceLocation STONE = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/bezel");
+    /** Each crack texel's strength, 0 to 1, from the 16x16 tile that veins glow through. */
+    private static final float[] CRACK = new float[256];
+    private static boolean loaded;
+
+    private ScreenBezel() {}
+
+    /** Keys' icons as 7x7 masks, carved into the key faces: back, forward, reload and power. */
+    static final String[][] ICONS = {
+        {"...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."},
+        {"...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."},
+        {"..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."},
+        {"...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###.."}};
+    private static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.POWER};
+
+    static void draw(PoseStack pose, MultiBufferSource buffers, ScreenView view, int light, int tint) {
+        load();
+        var p = pose.last();
+        var stone = buffers.getBuffer(RenderType.text(STONE));
+        int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
+        double bandTop = ledge + 1, bandBottom = h - 1;
+        var regions = front(view);
+        for (var r : regions) face(stone, p, r[0], r[1], r[2], r[3], FRONT, gray(r[4] * FACING), light);
+        // The outer sides and back.
+        wall(stone, p, 0, 0, w, 0, FRONT, BACK, gray(UP), light);
+        wall(stone, p, 0, h, w, h, FRONT, BACK, gray(DOWN), light);
+        wall(stone, p, 0, 0, 0, h, FRONT, BACK, gray(SIDE), light);
+        wall(stone, p, w, 0, w, h, FRONT, BACK, gray(SIDE), light);
+        face(stone, p, w, 0, 0, h, BACK, gray(DOWN), light);
+        // The page's recess, then each field's.
+        recess(stone, p, 1, 1, w - 1, ledge, GLASS, 1, light);
+        // A field being typed in lights its walls.
+        for (var part : new ScreenView.Part[] {ScreenView.Part.NAME, ScreenView.Part.ADDRESS})
+            recess(stone, p, column(view.start(part)), bandTop, column(view.end(part)), bandBottom, FRONT + view.relief,
+                ScreenInput.fieldText(view, part) != null ? 1.6F : 1, light);
+        for (int i = 0; i < KEYS.length; i++) key(stone, p, view, KEYS[i], ICONS[i], bandTop, bandBottom, light);
+
+        // The veins glow while the screen takes your input: a little while typing, further while captured.
+        boolean locked = ScreenInput.captured(view);
+        if (locked || ScreenInput.typing(view)) veins(buffers, p, view, locked, tint);
+        int stage = view.screen == null ? -1 : ScreenMining.stage(view.screen);
+        if (stage >= 0) {
+            var crack = buffers.getBuffer(RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage)));
+            // The glass cracks too: the bezel alone is too thin to show it.
+            for (var r : regions) face(crack, p, r[0], r[1], r[2], r[3], FRONT, -1, light);
+            face(crack, p, 1, 1, w - 1, ledge, GLASS, -1, light);
+            wall(crack, p, 0, 0, w, 0, FRONT, BACK, -1, light);
+            wall(crack, p, 0, h, w, h, FRONT, BACK, -1, light);
+            wall(crack, p, 0, 0, 0, h, FRONT, BACK, -1, light);
+            wall(crack, p, w, 0, w, h, FRONT, BACK, -1, light);
+        }
+    }
+
+    /** A control's edge as a bezel column: the page, and so page-space x, starts a pixel in. */
+    static double column(double x) { return x / PX + 1; }
+
+    /**
+     * The front's stone, as {left, top, right, bottom, shade}: lit top and left edges, shaded right and bottom, the
+     * chin a little darker around its fields, and a lit ledge under the glass.
+     */
+    private static List<double[]> front(ScreenView view) {
+        int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
+        var out = new ArrayList<double[]>();
+        out.add(new double[] {1, 0, w - 1, 1, 1.12});
+        out.add(new double[] {0, 0, 1, h - 1, 1.06});
+        out.add(new double[] {w - 1, 0, w, h - 1, 0.86});
+        out.add(new double[] {0, h - 1, w, h, 0.78});
+        out.add(new double[] {1, ledge, w - 1, ledge + 1, 1.10});
+        double[] edges = {1, column(view.start(ScreenView.Part.NAME)), column(view.end(ScreenView.Part.NAME)),
+            column(view.start(ScreenView.Part.ADDRESS)), column(view.end(ScreenView.Part.ADDRESS)), w - 1};
+        for (int i = 0; i < edges.length; i += 2)
+            if (edges[i + 1] > edges[i]) out.add(new double[] {edges[i], ledge + 1, edges[i + 1], h - 1, CHIN});
+        return out;
+    }
+
+    /** The four inner walls of a hole down to its floor, shaded by which way each faces. */
+    private static void recess(VertexConsumer out, PoseStack.Pose p, double left, double top, double right, double bottom, double floor, float lift, int light) {
+        wall(out, p, left, top, right, top, FRONT, floor, gray(DOWN * lift), light);
+        wall(out, p, left, bottom, right, bottom, FRONT, floor, gray(UP * lift), light);
+        wall(out, p, left, top, left, bottom, FRONT, floor, gray(SIDE * lift), light);
+        wall(out, p, right, top, right, bottom, FRONT, floor, gray(SIDE * lift), light);
+    }
+
+    /**
+     * A key stands proud of the chin, cut from its stone but lighter, with its icon carved on a 9x9 grid across the
+     * face. Pressed, it sinks flush for a moment. Disabled, its carving fades.
+     */
+    private static void key(VertexConsumer out, PoseStack.Pose p, ScreenView view, ScreenView.Part part, String[] icon, double top, double bottom, int light) {
+        double left = column(view.start(part)), right = column(view.end(part));
+        boolean pressed = ScreenInput.keyDown(view, part);
+        boolean hovered = !pressed && ScreenInput.hoveredPart(view) == part;
+        boolean enabled = switch (part) {
+            case BACK -> view.canGoBack;
+            case FORWARD -> view.canGoForward;
+            case RELOAD -> view.awake();
+            default -> !view.url.isBlank() || view.picker != null;
+        };
+        double proud = FRONT - view.relief, z = pressed ? FRONT - 0.0005 : proud;
+        // A hovered key lightens as a whole, sides and all.
+        float lift = hovered ? 1.12F : 1, base = CHIN * KEY_FACE * FACING * lift * (pressed ? 0.92F : 1);
+        if (!pressed) {
+            wall(out, p, left, top, right, top, proud, FRONT, gray(UP * lift), light);
+            wall(out, p, left, bottom, right, bottom, proud, FRONT, gray(DOWN * lift), light);
+            wall(out, p, left, top, left, bottom, proud, FRONT, gray(SIDE * lift), light);
+            wall(out, p, right, top, right, bottom, proud, FRONT, gray(SIDE * lift), light);
+        }
+        face(out, p, left, top, right, bottom, z, gray(base), light);
+        // Carving: an enabled glyph is cut nearly black, a disabled one only a little darker than the key. The cell
+        // below a glyph catches light.
+        float cut = enabled ? 0.12F : 0.78F, lip = enabled ? 1.15F : 1.05F;
+        double cw = (right - left) / 9, ch = (bottom - top) / 9;
+        for (int j = 0; j < 9; j++)
+            for (int i = 0; i < 9; i++) {
+                float factor = glyph(icon, i - 1, j - 1) ? cut : glyph(icon, i - 1, j - 2) ? lip : 1;
+                if (factor != 1) face(out, p, left + i * cw, top + j * ch, left + (i + 1) * cw, top + (j + 1) * ch, z - 0.0005, gray(base * factor), light);
+            }
+    }
+
+    private static boolean glyph(String[] icon, int x, int y) {
+        return y >= 0 && y < icon.length && x >= 0 && x < icon[y].length() && icon[y].charAt(x) == '#';
+    }
+
+    // Veins.
+
+    /** A view's cached vein masks, rebuilt when its size or field layout changes. */
+    static final class Veins {
+        private final String layout;
+        private final DynamicTexture[] textures = new DynamicTexture[2];
+        private final ResourceLocation[] ids = new ResourceLocation[2];
+
+        private Veins(String layout) { this.layout = layout; }
+
+        void release() {
+            for (var id : ids) if (id != null) Minecraft.getInstance().getTextureManager().release(id);
+        }
+    }
+
+    private static int nextVeins;
+
+    /** Light from inside the stone glows through its cracks at the corners, reaching further when locked. Full-bright. */
+    private static void veins(MultiBufferSource buffers, PoseStack.Pose p, ScreenView view, boolean locked, int tint) {
+        int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
+        double nameLeft = column(view.start(ScreenView.Part.NAME)), nameRight = column(view.end(ScreenView.Part.NAME));
+        double addressLeft = column(view.start(ScreenView.Part.ADDRESS)), addressRight = column(view.end(ScreenView.Part.ADDRESS));
+        String layout = w + "x" + h + ":" + view.chinPixels + ":" + nameLeft + "-" + nameRight + ":" + addressLeft + "-" + addressRight;
+        if (view.veins == null || !view.veins.layout.equals(layout)) {
+            if (view.veins != null) view.veins.release();
+            view.veins = new Veins(layout);
+        }
+        int state = locked ? 1 : 0;
+        if (view.veins.ids[state] == null) {
+            boolean[] glass = new boolean[w * h];
+            for (int r = 0; r < h; r++)
+                for (int c = 0; c < w; c++) {
+                    boolean page = r >= 1 && r < ledge && c >= 1 && c < w - 1;
+                    boolean band = r >= ledge + 1 && r < h - 1;
+                    boolean field = band && (c + 1 > nameLeft && c < nameRight || c + 1 > addressLeft && c < addressRight);
+                    glass[r * w + c] = page || field;
+                }
+            float[] alpha = mask(w, h, locked, glass);
+            var image = new NativeImage(w, h, false);
+            for (int r = 0; r < h; r++)
+                for (int c = 0; c < w; c++) {
+                    int gray = Math.round((0.75F + 0.25F * CRACK[(r % 16) * 16 + c % 16]) * 255), a = Math.round(alpha[r * w + c] * 255);
+                    image.setPixelRGBA(c, r, a << 24 | gray << 16 | gray << 8 | gray);
+                }
+            var texture = new DynamicTexture(image);
+            var id = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
+            Minecraft.getInstance().getTextureManager().register(id, texture);
+            view.veins.textures[state] = texture;
+            view.veins.ids[state] = id;
+        }
+        var out = buffers.getBuffer(RenderType.text(view.veins.ids[state]));
+        int color = 0xFF000000 | tint, fade = 0xFFFFFF & tint;
+        // The front, just over the stone; glass and field holes are clear in the mask.
+        double e = 0.01, z = FRONT - 0.0004;
+        quad(out, p, new double[][] {{0, 0, z, 0, 0}, {0, h, z, 0, 1}, {w, h, z, 1, 1}, {w, 0, z, 1, 0}}, color, LIGHT, false);
+        // The outer sides carry each edge texel's glow back toward the wall, fading.
+        for (int row = 0; row < 2; row++) {
+            double z0 = row == 0 ? FRONT : GLASS, z1 = row == 0 ? GLASS : BACK;
+            int c2 = (row == 0 ? 0xF2000000 : 0x9E000000) | fade;
+            double top = 0.5 / h, bottom = (h - 0.5) / h, leftU = 0.5 / w, rightU = (w - 0.5) / w;
+            quad(out, p, new double[][] {{0, -e, z0, 0, top}, {w, -e, z0, 1, top}, {w, -e, z1, 1, top}, {0, -e, z1, 0, top}}, c2, LIGHT, true);
+            quad(out, p, new double[][] {{0, h + e, z0, 0, bottom}, {w, h + e, z0, 1, bottom}, {w, h + e, z1, 1, bottom}, {0, h + e, z1, 0, bottom}}, c2, LIGHT, true);
+            quad(out, p, new double[][] {{-e, 0, z0, leftU, 0}, {-e, h, z0, leftU, 1}, {-e, h, z1, leftU, 1}, {-e, 0, z1, leftU, 0}}, c2, LIGHT, true);
+            quad(out, p, new double[][] {{w + e, 0, z0, rightU, 0}, {w + e, h, z0, rightU, 1}, {w + e, h, z1, rightU, 1}, {w + e, 0, z1, rightU, 0}}, c2, LIGHT, true);
+        }
+        // The page recess's lip takes the glow of the bezel texel beside it.
+        int lip = 0xE6000000 | fade;
+        double topV = 0.5 / h, ledgeV = (ledge + 0.5) / h, leftU = 0.5 / w, rightU = (w - 0.5) / w;
+        quad(out, p, new double[][] {{1, 1 + e, FRONT, 1.0 / w, topV}, {w - 1, 1 + e, FRONT, (w - 1.0) / w, topV}, {w - 1, 1 + e, GLASS, (w - 1.0) / w, topV}, {1, 1 + e, GLASS, 1.0 / w, topV}}, lip, LIGHT, true);
+        quad(out, p, new double[][] {{1, ledge - e, FRONT, 1.0 / w, ledgeV}, {w - 1, ledge - e, FRONT, (w - 1.0) / w, ledgeV}, {w - 1, ledge - e, GLASS, (w - 1.0) / w, ledgeV}, {1, ledge - e, GLASS, 1.0 / w, ledgeV}}, lip, LIGHT, true);
+        quad(out, p, new double[][] {{1 + e, 1, FRONT, leftU, 1.0 / h}, {1 + e, ledge, FRONT, leftU, (double) ledge / h}, {1 + e, ledge, GLASS, leftU, (double) ledge / h}, {1 + e, 1, GLASS, leftU, 1.0 / h}}, lip, LIGHT, true);
+        quad(out, p, new double[][] {{w - 1 - e, 1, FRONT, rightU, 1.0 / h}, {w - 1 - e, ledge, FRONT, rightU, (double) ledge / h}, {w - 1 - e, ledge, GLASS, rightU, (double) ledge / h}, {w - 1 - e, 1, GLASS, rightU, 1.0 / h}}, lip, LIGHT, true);
+    }
+
+    /**
+     * Each bezel texel's vein alpha, row 0 at the top: a cosine falloff from every corner, wobbling along the edges,
+     * with a few faint patches mid-edge, all modulated by the crack tile. Ported from the design's reference.
+     */
+    static float[] mask(int w, int h, boolean locked, boolean[] glass) {
+        double reach = (locked ? 0.62 : 0.34) * Math.min(w, h);
+        double rh = Math.min(reach, 0.42 * w), rv = Math.min(reach, 0.42 * h), strength = locked ? 0.86 : 0.5;
+        int[][] corners = {{0, 0}, {0, w - 1}, {h - 1, 0}, {h - 1, w - 1}};
+        // Edges: 0 top and 1 bottom run along x, 2 left and 3 right along y.
+        var patches = List.of(patches(0, w, rh), patches(1, w, rh), patches(2, h, rv), patches(3, h, rv));
+        float[] out = new float[w * h];
+        for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++) {
+                if (glass[r * w + c]) continue;
+                double s = Double.MAX_VALUE;
+                for (var q : corners) s = Math.min(s, Math.abs(c - q[1]) / rh + Math.abs(r - q[0]) / rv);
+                double g = 0.5 * (1 + Math.cos(Math.PI * Math.clamp(s, 0, 1)));
+                double v = CRACK[(r % 16) * 16 + c % 16];
+                int[] ds = {r, h - 1 - r, c, w - 1 - c}, pos = {c, c, r, r};
+                int e = 0;
+                for (int k = 1; k < 4; k++) if (ds[k] < ds[e]) e = k;
+                g *= 1 - 0.2 + 0.4 * wobble(e, pos[e]);
+                double a = strength * g * (0.3 + 0.7 * v);
+                for (int k = 0; k < 4; k++)
+                    for (var patch : patches.get(k)) {
+                        double t = Math.abs(pos[k] - patch[0]) / patch[1];
+                        if (t >= 1 || ds[k] >= patch[3]) continue;
+                        double weight = patch[2] * 0.5 * (1 + Math.cos(Math.PI * t)) * (1 - ds[k] / patch[3]);
+                        a = Math.max(a, strength * weight * (0.25 + 0.75 * v));
+                    }
+                a *= 0.85 + 0.15 * hash(c, r, 9);
+                out[r * w + c] = a < 0.04 ? 0 : (float) Math.min(a, 0.92);
+            }
+        return out;
+    }
+
+    /** Mid-edge patches as {centre, half length, amplitude, depth}, at most one per 16 pixels, kept clear of the corners. */
+    private static List<double[]> patches(int edge, int length, double reach) {
+        var out = new ArrayList<double[]>();
+        for (int i = 0; i < (length + 15) / 16; i++) {
+            if (hash(edge, i, 1) >= 0.5) continue;
+            double half = lerp(2.5, 4.5, hash(edge, i, 2)), centre = 16 * i + 2 + 12 * hash(edge, i, 3);
+            if (centre - half < reach * 0.8 + 1 || centre + half > length - reach * 0.8 - 1) continue;
+            out.add(new double[] {centre, half, lerp(0.5, 0.8, hash(edge, i, 4)), lerp(1.5, 2.5, hash(edge, i, 5))});
+        }
+        return out;
+    }
+
+    /** Smoothed hash noise along an edge, 0 to 1, with a lattice point every 6 pixels. */
+    private static double wobble(int edge, int pos) {
+        double t = pos / 6.0;
+        int i = (int) Math.floor(t);
+        double f = t - i;
+        f = f * f * (3 - 2 * f);
+        return hash(edge, i, 21) + (hash(edge, i + 1, 21) - hash(edge, i, 21)) * f;
+    }
+
+    static double hash(int a, int b, int salt) {
+        int h = a * 374761393 ^ b * 668265263 ^ salt * (int) 2246822519L;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFFFFL) / 4294967296.0;
+    }
+
+    private static double lerp(double from, double to, double t) { return from + (to - from) * t; }
+
+    // Drawing.
+
+    /** The stone tile is stored at double brightness, so vertex colours can brighten it as well as shade it. */
+    private static int gray(float shade) {
+        int v = Math.clamp(Math.round(shade / 2 * 255), 0, 255);
+        return 0xFF000000 | v << 16 | v << 8 | v;
+    }
+    private static int gray(double shade) { return gray((float) shade); }
+
+    /** A face toward the viewer, its texture tiled one texel per pixel. */
+    private static void face(VertexConsumer out, PoseStack.Pose p, double left, double top, double right, double bottom, double z, int color, int light) {
+        quad(out, p, new double[][] {
+            {left, top, z, left / 16, top / 16}, {left, bottom, z, left / 16, bottom / 16},
+            {right, bottom, z, right / 16, bottom / 16}, {right, top, z, right / 16, top / 16}}, color, light, false);
+    }
+
+    /** A wall along a line of pixels between two depths, drawn from both sides. Its texture runs along the line and a texel per pixel of depth. */
+    private static void wall(VertexConsumer out, PoseStack.Pose p, double c0, double r0, double c1, double r1, double z0, double z1, int color, int light) {
+        double depth = Math.abs(z1 - z0) / PX / 16;
+        boolean across = r0 == r1;
+        double[] a = {c0, r0, z0, c0 / 16, r0 / 16}, b = {c1, r1, z0, c1 / 16, r1 / 16};
+        double[] bb = {c1, r1, z1, c1 / 16 + (across ? 0 : depth), r1 / 16 + (across ? depth : 0)};
+        double[] aa = {c0, r0, z1, c0 / 16 + (across ? 0 : depth), r0 / 16 + (across ? depth : 0)};
+        quad(out, p, new double[][] {a, b, bb, aa}, color, light, true);
+    }
+
+    /** Corners as {column, row, z, u, v}. */
+    private static void quad(VertexConsumer out, PoseStack.Pose p, double[][] corners, int color, int light, boolean bothSides) {
+        for (var q : corners) vertex(out, p, q, color, light);
+        if (bothSides) for (int i = corners.length - 1; i >= 0; i--) vertex(out, p, corners[i], color, light);
+    }
+
+    private static void vertex(VertexConsumer out, PoseStack.Pose p, double[] q, int color, int light) {
+        out.addVertex(p.pose(), (float) ((q[0] - 1) * PX), (float) ((q[1] - 1) * PX), (float) q[2])
+            .setColor(color).setUv((float) q[3], (float) q[4]).setLight(light).setNormal(p, 0, 0, -1);
+    }
+
+    private static void load() {
+        if (loaded) return;
+        loaded = true;
+        var stone = read("bezel_16");
+        for (int y = 0; y < stone.getHeight(); y++)
+            for (int x = 0; x < stone.getWidth(); x++) {
+                int pixel = stone.getPixelRGBA(x, y), doubled = 0xFF000000;
+                for (int shift = 0; shift < 24; shift += 8) doubled |= Math.min(255, (pixel >>> shift & 0xFF) * 2) << shift;
+                stone.setPixelRGBA(x, y, doubled);
+            }
+        Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));
+        try (var crack = read("crack_16")) {
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) CRACK[y * 16 + x] = (crack.getPixelRGBA(x, y) & 0xFF) / 255F;
+        }
+    }
+
+    private static NativeImage read(String name) {
+        var location = ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/screen/" + name + ".png");
+        try (var in = Minecraft.getInstance().getResourceManager().open(location)) {
+            return NativeImage.read(NativeImage.Format.RGBA, in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

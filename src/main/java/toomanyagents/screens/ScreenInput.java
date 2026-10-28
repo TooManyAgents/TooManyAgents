@@ -29,8 +29,7 @@ import org.lwjgl.glfw.GLFW;
 /**
  * With an empty hand, the crosshair is the mouse of the screen it points at: hover, click, drag and scroll go to the
  * page. Clicking into a text field starts typing mode, where keys go to the page until Esc or a click elsewhere.
- * The bar's own fields, the screen's name and address, are edited the same way. The bar's ⋯ opens a menu over the
- * page, which takes every click until it closes. Render thread only.
+ * The bar's own fields, the screen's name and address, are edited the same way. Render thread only.
  */
 public final class ScreenInput {
     static final double REACH = 8;
@@ -65,9 +64,11 @@ public final class ScreenInput {
     private static final StringBuilder fieldText = new StringBuilder();
     static final int MAX_NAME = 32;
 
-    /** The screen whose menu is open, and the hotbar slot it opened with. */
-    private static ScreenView menu;
-    private static int menuSlot;
+    /** The bar key last clicked, drawn pressed while the button is held and briefly after. */
+    private static ScreenView keyView;
+    private static ScreenView.Part keyPart;
+    private static long keyUntil;
+    private static final long KEY_NANOS = 150_000_000L;
 
     private ScreenInput() {}
 
@@ -81,7 +82,6 @@ public final class ScreenInput {
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
             if (captured != null && !captureValid()) stopCapture();
             if (typing != null && Minecraft.getInstance().screen != null) stopTyping(false);
-            if (menu != null && !menuStillOpen()) closeMenu();
         });
     }
 
@@ -91,8 +91,17 @@ public final class ScreenInput {
     static String fieldText(ScreenView view, ScreenView.Part part) { return typing == view && field == part ? fieldText.toString() : null; }
     static boolean fieldSelected() { return fieldSelected; }
     static boolean typing(ScreenView view) { return typing == view && Minecraft.getInstance().screen == null; }
-    static boolean pageTyping(ScreenView view) { return typing(view) && field == null && menu != view; }
+    static boolean pageTyping(ScreenView view) { return typing(view) && field == null; }
     static boolean pointing(ScreenView view) { return aim != null && aim.view == view && pointing(); }
+    static boolean captured(ScreenView view) { return captured == view; }
+    /** The bar control under the crosshair on this view, or null. */
+    static ScreenView.Part hoveredPart(ScreenView view) { return aim != null && aim.view == view ? view.barPart(aim.x, aim.y) : null; }
+    static boolean keyDown(ScreenView view, ScreenView.Part part) {
+        if (keyView != view || keyPart != part) return false;
+        long window = Minecraft.getInstance().getWindow().getWindow();
+        boolean held = GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS && hoveredPart(view) == part;
+        return held || System.nanoTime() < keyUntil;
+    }
 
     /** A page is closing under the player: stop typing into it. */
     static void closing(ScreenView view) {
@@ -102,7 +111,7 @@ public final class ScreenInput {
 
     static void forget(ScreenView view) {
         closing(view);
-        if (menu == view) closeMenu();
+        if (keyView == view) keyView = null;
         if (typing == view) typing = null;
         if (hovered == view) hovered = null;
         if (pressed == view) { pressed = null; pressedPicker = false; pressedButtons.clear(); }
@@ -112,7 +121,7 @@ public final class ScreenInput {
 
     /** Where the player points on this view's page, in blocks from its top-left, or null. */
     static double[] pagePoint(ScreenView view) {
-        if (aim == null || aim.view != view || menu != null || !view.onPage(aim.x, aim.y)) return null;
+        if (aim == null || aim.view != view || !view.onPage(aim.x, aim.y)) return null;
         return new double[] {aim.x, aim.y};
     }
 
@@ -121,17 +130,10 @@ public final class ScreenInput {
         if (typing == view && captured != view && field == null) stopTyping(false);
     }
 
-    static boolean menuOpen(ScreenView view) { return menu == view; }
-
-    /** The menu row the crosshair is on, or null. */
-    static ScreenView.Action menuHovered(ScreenView view) {
-        return menu == view && aim != null && aim.view == view ? view.menuAction(aim.x, aim.y) : null;
-    }
-
     /** The page reports a focused field or tree. Only a click of yours starts keyboard input. */
     static void editingChanged(ScreenView view, boolean editable) {
         if (captured != null) return;
-        if (editable && menu == null && clicked == view && System.nanoTime() - lastClickAt < FOCUS_AFTER_CLICK_NANOS && (typing == null || typing == view)) {
+        if (editable && clicked == view && System.nanoTime() - lastClickAt < FOCUS_AFTER_CLICK_NANOS && (typing == null || typing == view)) {
             if (typing == null) KeyMapping.releaseAll();
             typing = view;
             field = null;
@@ -162,7 +164,7 @@ public final class ScreenInput {
         aim = pointing() ? find(eye, look) : null;
         if (pressed != null) {
             // A held button keeps dragging on its own screen, even past the edge.
-            double[] at = pressed.hit(eye, look);
+            double[] at = pressed.hit(eye, look, 0);
             if (at != null) move(pressed, at[0], at[1]);
             return;
         }
@@ -175,7 +177,7 @@ public final class ScreenInput {
             move(pressed, aim.x, aim.y);
             return;
         }
-        boolean onPage = menu == null && aim != null && aim.view.onPage(aim.x, aim.y);
+        boolean onPage = aim != null && aim.view.onPage(aim.x, aim.y);
         if (hovered != null && (!onPage || aim.view != hovered)) {
             if (hovered.browser != null) hovered.browser.mouse(MouseEvent.MOUSE_EXITED, lastX, lastY, MouseEvent.NOBUTTON, 0, 0);
             hovered = null;
@@ -192,9 +194,13 @@ public final class ScreenInput {
         double bestDistance = REACH;
         for (var view : Screens.views()) {
             if (view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
-            double[] at = view.hit(eye, look);
+            double[] at = view.hit(eye, look, 0);
+            if (at != null && !view.onPage(at[0], at[1])) {
+                // The bar's controls sit on the bezel's front, a pixel nearer than the recessed page.
+                at = view.hit(eye, look, ScreenView.PX);
+                if (at != null && view.barPart(at[0], at[1]) == null) at = null;
+            }
             if (at == null || at[2] > bestDistance) continue;
-            if (!view.onPage(at[0], at[1]) && view.barPart(at[0], at[1]) == null) continue;
             best = new Aim(view, at[0], at[1]);
             bestDistance = at[2];
         }
@@ -239,7 +245,7 @@ public final class ScreenInput {
         // Option/Alt-click captures at the crosshair, or releases from anywhere, including a locked pointer.
         int chord = event.getModifiers() & (GLFW.GLFW_MOD_ALT | GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_SUPER);
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && chord == GLFW.GLFW_MOD_ALT && Minecraft.getInstance().screen == null
-                && (captured != null || menu == null && aim != null && aim.view.onPage(aim.x, aim.y)
+                && (captured != null || aim != null && aim.view.onPage(aim.x, aim.y)
                     && aim.view.awake() && !aim.view.crashed && Trust.allowedHere())) {
             event.setCanceled(true);
             consumedButtons.add(button);
@@ -247,18 +253,9 @@ public final class ScreenInput {
             return;
         }
         // Captured clicks bypass vanilla's swing along with its attack/use handling.
-        if (captured == null && (menu != null || aim != null)) {
+        if (captured == null && aim != null) {
             var player = Minecraft.getInstance().player;
             if (player != null) player.swing(InteractionHand.MAIN_HAND);
-        }
-        if (menu != null) {
-            // An open menu takes the click: a row acts, anything else closes it.
-            event.setCanceled(true);
-            consumedButtons.add(button);
-            var action = menuHovered(menu);
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && action != null) choose(menu, action);
-            else closeMenu();
-            return;
         }
         if (field != null && (aim == null || aim.view != typing || aim.view.barPart(aim.x, aim.y) != field)) stopTyping(false);
         // Clicking away from a picker gives the keyboard back to the game.
@@ -285,13 +282,18 @@ public final class ScreenInput {
             // Our own controls; the page never sees these clicks.
             consumedButtons.add(button);
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return;
+            if (part != null && part != ScreenView.Part.NAME && part != ScreenView.Part.ADDRESS) {
+                keyView = view;
+                keyPart = part;
+                keyUntil = System.nanoTime() + KEY_NANOS;
+            }
             if (view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.FILES) view.files();
             else if (view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.TERMINAL) view.terminal();
             else if (part == ScreenView.Part.NAME) startField(view, ScreenView.Part.NAME, view.screen.record().name());
             else if (part == ScreenView.Part.BACK) view.back();
             else if (part == ScreenView.Part.FORWARD) view.forward();
             else if (part == ScreenView.Part.RELOAD) view.reload();
-            else if (part == ScreenView.Part.MENU) openMenu(view);
+            else if (part == ScreenView.Part.POWER) view.powerOff();
             else if (part == ScreenView.Part.ADDRESS || view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
             else if (!Trust.allowedHere()) Trust.allow(Minecraft.getInstance().getSingleplayerServer());
             else if (view.crashed) view.reload();
@@ -319,10 +321,6 @@ public final class ScreenInput {
     private static void scroll(net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent event) {
         if (aim == null) return;
         if (captured != null) event.setCanceled(true);
-        if (menu != null) {
-            event.setCanceled(true);
-            return;
-        }
         if (aim.view.picker != null && aim.view.onPage(aim.x, aim.y)) {
             event.setCanceled(true);
             aim.view.picker.scroll(event.getScrollDeltaY());
@@ -376,7 +374,6 @@ public final class ScreenInput {
         }
         releaseCapturedKeys();
         captured = null;
-        if (menu == view) closeMenu();
         stopTyping(false);
         if (view.browser != null) view.browser.setFocus(false);
         captured = null;
@@ -398,7 +395,6 @@ public final class ScreenInput {
         if (captured != view) { closing(view); return; }
         releaseCapturedKeys();
         lockedFrame = null;
-        if (menu == view) closeMenu();
         stopTyping(false);
     }
 
@@ -431,7 +427,7 @@ public final class ScreenInput {
             if (frame != null) frame.executeJavaScript("window.__screenCapture?.move(" + dx + "," + dy + ")", "", 0);
         } else {
             cursorX = Math.clamp(cursorX + dx, 0, captured.pixelWidth - 1);
-            double height = (captured.pageHeight + captured.barHeight) / captured.pageHeight * captured.pixelHeight;
+            double height = (captured.pageHeight + captured.chin) / captured.pageHeight * captured.pixelHeight;
             cursorY = Math.clamp(cursorY + dy, 0, height - 1);
             updateCapturedAim();
             hover();
@@ -447,42 +443,6 @@ public final class ScreenInput {
     static boolean capturedCursor(ScreenView view) { return captured == view && lockedFrame == null; }
     static double cursorX() { return cursorX; }
     static double cursorY() { return cursorY; }
-
-    // The menu.
-
-    private static void openMenu(ScreenView view) {
-        releaseCapturedKeys();
-        if (typing != null) stopTyping(false);
-        // A page click just before can't start typing once the menu is open.
-        clicked = null;
-        menu = view;
-        menuSlot = Minecraft.getInstance().player.getInventory().selected;
-    }
-
-    private static void closeMenu() {
-        menu = null;
-    }
-
-    /** Opening a GUI, holding an item, changing slot or walking away closes the menu. */
-    private static boolean menuStillOpen() {
-        var mc = Minecraft.getInstance();
-        if (!pointing() || mc.level == null || mc.player.getInventory().selected != menuSlot) return false;
-        if (menu.screen == null || menu.screen.isRemoved() || Screens.existing(menu.screen.getUUID()) != menu) return false;
-        return menu.screen.getBoundingBox().distanceToSqr(mc.player.getEyePosition()) <= REACH * REACH;
-    }
-
-    private static void choose(ScreenView view, ScreenView.Action action) {
-        switch (action) {
-            case OFF -> {
-                closeMenu();
-                view.powerOff();
-            }
-            case PICKUP -> {
-                closeMenu();
-                Screens.pickUp(view);
-            }
-        }
-    }
 
     // Typing.
 
@@ -505,10 +465,9 @@ public final class ScreenInput {
             return true;
         }
         if (captured != null) {
-            if (field != null || menu != null) {
+            if (field != null) {
                 if (action != GLFW.GLFW_RELEASE) {
-                    if (field != null) fieldKey(key, mods);
-                    else if (key == GLFW.GLFW_KEY_ESCAPE) closeMenu();
+                    fieldKey(key, mods);
                     if (field == null) consumedKeys.add(key);
                 }
                 return true;
@@ -523,13 +482,9 @@ public final class ScreenInput {
             return true;
         }
         if (ScreenPlacement.keyPress(key, action)) return true;
-        if (menu != null && key == GLFW.GLFW_KEY_ESCAPE && Minecraft.getInstance().screen == null) {
-            if (action == GLFW.GLFW_PRESS) closeMenu();
-            return true;
-        }
         if (typing == null) {
             // Selecting ordinary page text does not focus an editable field.
-            if (key == GLFW.GLFW_KEY_C && menu == null && pointing() && aim != null
+            if (key == GLFW.GLFW_KEY_C && pointing() && aim != null
                 && aim.view.onPage(aim.x, aim.y) && Trust.allowedHere())
                 return pageShortcut(aim.view, key, action, mods);
             return false;
@@ -568,7 +523,6 @@ public final class ScreenInput {
     /** Called from the keyboard handler for typed text. True when the text went to a screen. */
     public static boolean charTyped(int codePoint, int mods) {
         if (typing == null || Minecraft.getInstance().screen != null) return false;
-        if (menu != null) return true;
         if (captured != null && field == null) {
             if (captured.picker != null) captured.picker.typed(codePoint);
             else ScreenKeys.text(captured, new String(Character.toChars(codePoint)));
@@ -688,7 +642,6 @@ public final class ScreenInput {
         if (aim == null || aim.view != view || pressed != null) return view.cursor;
         var part = view.barPart(aim.x, aim.y);
         if (view.blankAction(aim.x, aim.y) != null) return Cursor.HAND_CURSOR;
-        if (menu != null) return menuHovered(view) != null ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;
         if (part == null && view.picker != null && view.onPage(aim.x, aim.y))
             return view.picker.hovered() == FilePicker.Control.PATH ? Cursor.TEXT_CURSOR : view.picker.overAction() ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;
         if (part == ScreenView.Part.ADDRESS || part == ScreenView.Part.NAME || (part == null && view.url.isBlank())) return Cursor.TEXT_CURSOR;
@@ -786,7 +739,6 @@ public final class ScreenInput {
     /** Status for development checks. */
     static String state() {
         if (captured != null) return lockedFrame == null ? "captured" : "pointer_locked";
-        if (menu != null) return "menu";
         if (typing == null) return aim == null ? "none" : "pointing";
         return field == ScreenView.Part.NAME ? "name" : field == ScreenView.Part.ADDRESS ? "address" : "typing";
     }

@@ -609,12 +609,15 @@ public final class ScreenTools {
 
     /** The station whose area holds any part of the panel, nearest its center, ties going to the lower id. */
     static StationIndex.Entry linked(ScreenIndex.Entry entry, Collection<StationIndex.Entry> stations) {
-        var panel = panel(entry);
+        return linked(entry.dimension(), panel(entry), stations);
+    }
+
+    static StationIndex.Entry linked(String dimension, AABB panel, Collection<StationIndex.Entry> stations) {
         var center = panel.getCenter();
         StationIndex.Entry linked = null;
         double nearest = Double.MAX_VALUE;
         for (var candidate : stations) {
-            if (!candidate.dimension().equals(entry.dimension())) continue;
+            if (!candidate.dimension().equals(dimension)) continue;
             int r = candidate.station().radius();
             var pos = candidate.pos();
             var area = AABB.encapsulatingFullBlocks(pos.offset(-r, 0, -r), pos.offset(r, candidate.station().height() - 1, r));

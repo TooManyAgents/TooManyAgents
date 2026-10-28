@@ -549,10 +549,10 @@ final class FilePicker {
 
     // Layout, in the picker's units.
 
-    /** Font pixels match the bar's text size, at a whole number of page pixels so the font stays crisp. */
+    /** Font pixels follow the screen's size, at a whole number of page pixels so the font stays crisp. */
     int scale() {
         double pixelsPerBlock = view.pixelHeight / view.pageHeight;
-        return Math.max(1, (int) Math.round(view.barHeight * 0.4 * pixelsPerBlock / 8));
+        return Math.max(1, (int) Math.round(view.chin * 0.24 * pixelsPerBlock / 8));
     }
 
     /** A centred column: Parent and the path, the names, a status line, then the options, stacked when they don't fit side by side. */
@@ -800,7 +800,7 @@ final class FilePicker {
 
         // The picker arrow opens the parent folder; the screen bar keeps navigation history.
         fill(g, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
-        var arrow = ScreenRenderer.BAR_ICONS[0];
+        var arrow = PARENT_ICON;
         int arrowColor = look.back() ? ScreenRenderer.TEXT : ScreenRenderer.DIM;
         for (int j = 0; j < arrow.length; j++) for (int i = 0; i < arrow[j].length(); i++)
             if (arrow[j].charAt(i) == '#') g.fill(l.back.x() + 6 + i, l.back.y() + 3 + j, l.back.x() + 7 + i, l.back.y() + 4 + j, arrowColor);
@@ -899,6 +899,9 @@ final class FilePicker {
         icon(g, icon, box.x() + 6, box.y() + 3, ScreenRenderer.TEXT);
         g.drawString(font, font.plainSubstrByWidth(label, box.width() - 25), box.x() + 19, box.y() + 4, ScreenRenderer.TEXT, false);
     }
+
+    private static final String[] PARENT_ICON = {
+        ".........", "....#....", "...#.....", "..#......", ".#######.", "..#......", "...#.....", "....#....", "........."};
 
     private static void icon(GuiGraphics g, String[] mask, int x, int y, int color) {
         for (int j = 0; j < mask.length; j++) for (int i = 0; i < mask[j].length(); i++)

@@ -17,7 +17,6 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -25,6 +24,7 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import toomanyagents.stations.StationIndex;
 
 /**
  * A placed screen: a thin panel attached to a block face. pos is its bottom-left cell as seen from the
@@ -32,7 +32,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ScreenEntity extends HangingEntity {
     public static final int MAX_SIZE = 16;
-    static final double DEPTH = 1 / 16.0;
+    /** Two pixels: the page is recessed one pixel into it. */
+    static final double DEPTH = 2 / 16.0;
 
     private static final EntityDataAccessor<Direction> UP = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.DIRECTION);
     private static final EntityDataAccessor<String> ID = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
@@ -43,6 +44,8 @@ public final class ScreenEntity extends HangingEntity {
     private static final EntityDataAccessor<Integer> HEIGHT = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);
     /** The name of whoever holds the screen's lease, for its bar. Never saved: leases live in memory. */
     private static final EntityDataAccessor<String> HOLDER = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
+    /** The project color of the station the screen is linked to, for its name and veins. Never saved: it follows the stations. */
+    private static final EntityDataAccessor<String> COLOR = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
 
     public ScreenEntity(EntityType<? extends ScreenEntity> type, Level level) {
         super(type, level);
@@ -58,7 +61,7 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(URL, "").define(OPENED_BY, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "");
+        builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(URL, "").define(OPENED_BY, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "").define(COLOR, "");
     }
 
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
@@ -70,6 +73,16 @@ public final class ScreenEntity extends HangingEntity {
     public int height() { return entityData.get(HEIGHT); }
     String holder() { return entityData.get(HOLDER); }
     void setHolder(String holder) { entityData.set(HOLDER, holder); }
+    String color() { return entityData.get(COLOR); }
+
+    @Override public void tick() {
+        super.tick();
+        // Stations and their projects change without telling screens, so each screen looks for its own once a second.
+        if (tickCount % 20 != 1 || !(level() instanceof ServerLevel server)) return;
+        var stations = StationIndex.get(server.getServer());
+        var linked = ScreenTools.linked(server.dimension().location().toString(), getBoundingBox(), stations.entries());
+        entityData.set(COLOR, linked == null ? "" : stations.color(linked.station().projectId()));
+    }
     public Direction facing() { return direction; }
     public Direction up() { return entityData.get(UP); }
     /** Page-right is page-up crossed with the outward normal. */
@@ -134,26 +147,21 @@ public final class ScreenEntity extends HangingEntity {
             axis == Direction.Axis.Y ? DEPTH : cells.getYsize(), axis == Direction.Axis.Z ? DEPTH : cells.getZsize());
     }
 
-    /** Players never break a screen by hitting it: bare hands use the page, and its menu picks it up. */
+    /** Players mine a screen like a block (see ScreenMining); a hit alone never breaks it. */
     @Override public boolean skipAttackInteraction(Entity attacker) {
         return attacker instanceof Player || super.skipAttackInteraction(attacker);
     }
 
-    /** Nor by anything they shoot or throw. */
+    /** Nor does anything a player shoots or throws. */
     @Override public boolean hurt(DamageSource source, float amount) {
         return !(source.getEntity() instanceof Player) && super.hurt(source, amount);
     }
 
-    /** Server: the screen pops off as a blank item. Removing it closes its page, fails waiting calls and ends its lease. */
-    void pickUp() {
-        var stack = new ItemStack(Screens.ITEM.get());
-        var out = Vec3.atLowerCornerOf(direction.getNormal());
-        var at = getBoundingBox().getCenter().add(out.scale(0.3));
-        var item = new ItemEntity(level(), at.x, at.y, at.z, stack, out.x * 0.12, 0.1, out.z * 0.12);
-        item.setDefaultPickUpDelay();
-        playSound(SoundEvents.COPPER_BREAK, 1, 1);
-        discard();
-        level().addFreshEntity(item);
+    /** Server: mined like deepslate, so it drops only for a pickaxe. Removing it closes its page, fails waiting calls and ends its lease. */
+    void mined(Player player) {
+        if (player.hasCorrectToolForDrops(ScreenMining.LIKE)) dropItem(player);
+        else playSound(SoundEvents.COPPER_BREAK, 1, 1);
+        kill();
     }
 
     @Override public void dropItem(@Nullable Entity breaker) {

@@ -225,7 +225,7 @@ public final class StationIndex extends SavedData {
         throw new IllegalArgumentException("Choose one of BB's projects. A world's own project can't be used here.");
     }
 
-    String color(String projectId) { return projects.getOrDefault(projectId, ""); }
+    public String color(String projectId) { return projects.getOrDefault(projectId, ""); }
 
     /** A portable reference lets station items copy a project without carrying a BB ID. Each project has one. */
     String attach(String projectId) {

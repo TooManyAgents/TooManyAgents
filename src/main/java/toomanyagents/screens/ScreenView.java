@@ -24,8 +24,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /** One screen on the client: its browser and the textures its frames land in. Render thread only. */
 final class ScreenView implements ScreenBrowser.View {
-    /** The frame around the page, in blocks. */
-    static final double MARGIN = 1 / 16.0;
+    /** One texel of the bezel, in blocks: screens are laid out on Minecraft's 16-per-block pixel grid. */
+    static final double PX = 1 / 16.0;
     static final int PIXELS_PER_BLOCK = 256;
     static final int MAX_PIXELS = 1920 * 1080;
     private static int nextId;
@@ -35,28 +35,29 @@ final class ScreenView implements ScreenBrowser.View {
     ScreenIndex.Entry entry;
     final Direction facing, right, up;
     final int blocksWide, blocksHigh;
-    /** The navigation bar's height across the bottom of the screen, and the page's size above it, in blocks and pixels. */
-    final double barHeight, pageWidth, pageHeight;
+    /**
+     * The bezel is a pixel wide on top and at the sides. Below the page, the chin holds a ledge pixel, the band of
+     * controls and a bottom pixel. chinPixels is the chin's height; band and chin are in blocks, like the page's size.
+     */
+    final int chinPixels;
+    final double band, chin, pageWidth, pageHeight;
+    /** How far the chin's keys stand out and its fields sink, in blocks: half a pixel on the thinnest chin, where a whole one looks heavy. */
+    final double relief;
     final int pixelWidth, pixelHeight;
-    /** The page's top-left corner in the world, on the panel's front. The bar runs along the page's bottom. */
+    /** The page's top-left corner in the world, on the recessed glass a pixel behind the bezel's front. */
     final Vec3 topLeft;
     final Vec3 normal, rightVector, upVector;
     private final Texture page = new Texture("page"), popup = new Texture("popup");
+    /** The bezel's focus vein masks for this screen's layout, made on first focus. */
+    ScreenBezel.Veins veins;
 
     /** The bar's controls, left to right. */
-    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, MENU }
-    /** The ⋯ menu's rows, top to bottom. It opens upward from the bar. */
-    enum Action {
-        OFF("Turn off (clear page)"), PICKUP("Pick up");
-
-        final String label;
-        Action(String label) { this.label = label; }
-    }
-    /** Each control's left and right edge across the bar, in blocks, and the width of a square button. */
+    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, POWER }
+    /** Each control's left and right edge across the bar, in blocks. The name's width follows its label. */
     private final double[] partStart = new double[Part.values().length], partEnd = new double[Part.values().length];
-    final double unit;
-    /** The menu rises from the bar's right end over the page: its left edge, top, width and row height, in blocks. */
-    final double menuX, menuTop, menuWidth, menuRow;
+    /** The label the bar was laid out for, and what of it fits in the name field. */
+    private String laidOut;
+    String nameShown = "";
 
     volatile ScreenBrowser browser;
     /** Shown instead of a browser for a human-granted ?pick location. */
@@ -135,37 +136,33 @@ final class ScreenView implements ScreenBrowser.View {
         upVector = Vec3.atLowerCornerOf(up.getNormal());
         blocksWide = entry.width();
         blocksHigh = entry.height();
-        pageWidth = blocksWide - 2 * MARGIN;
-        barHeight = barHeight(blocksHigh);
-        pageHeight = blocksHigh - 2 * MARGIN - barHeight;
+        chinPixels = chinPixels(blocksWide, blocksHigh);
+        chin = chinPixels * PX;
+        band = (chinPixels - 2) * PX;
+        relief = (chinPixels == 3 ? 0.5 : 1) * PX;
+        pageWidth = blocksWide - 2 * PX;
+        pageHeight = pageHeight(blocksHigh, chinPixels);
         var pixels = viewport(blocksWide, blocksHigh);
         pixelWidth = pixels[0];
         pixelHeight = pixels[1];
         normal = Vec3.atLowerCornerOf(facing.getNormal());
         rightVector = Vec3.atLowerCornerOf(right.getNormal());
-        // Buttons are bar-height squares, narrowed on small screens so the address field keeps some room.
-        unit = Math.min(barHeight, pageWidth / 8);
-        double x = place(Part.NAME, 0, Math.clamp(pageWidth * 0.2, unit * 1.6, unit * 6));
-        x = place(Part.BACK, x, unit);
-        x = place(Part.FORWARD, x, unit);
-        x = place(Part.RELOAD, x, unit);
-        x = place(Part.ADDRESS, x, pageWidth - x - unit);
-        place(Part.MENU, x, unit);
-        // Rows fit three to the page, even on the smallest screen.
-        menuRow = Math.min(barHeight * 1.2, pageHeight / Action.values().length);
-        menuWidth = Math.min(pageWidth, menuRow * 9);
-        menuX = pageWidth - menuWidth;
-        menuTop = pageHeight - menuRow * Action.values().length;
-        topLeft = Vec3.atCenterOf(entry.pos()).add(normal.scale(-0.5 + ScreenEntity.DEPTH + 0.002))
-            .add(rightVector.scale(-0.5 + MARGIN)).add(upVector.scale(blocksHigh - 0.5 - MARGIN));
+        layout(label(entry.screen().name(), ""));
+        topLeft = Vec3.atCenterOf(entry.pos()).add(normal.scale(-0.5 + ScreenEntity.DEPTH - PX))
+            .add(rightVector.scale(-0.5 + PX)).add(upVector.scale(blocksHigh - 0.5 - PX));
     }
 
-    /** The navigation bar's height in blocks: a thin strip that grows a little on tall screens. */
-    static double barHeight(int blocksHigh) { return Math.clamp((blocksHigh - 2 * MARGIN) * 0.06, 0.11, 0.22); }
+    /** The chin grows a pixel each time the screen's shorter side doubles, from 3 to 7. */
+    static int chinPixels(int blocksWide, int blocksHigh) {
+        int shorter = Math.min(blocksWide, blocksHigh);
+        return Math.min(3 + 31 - Integer.numberOfLeadingZeros(shorter), 7);
+    }
+
+    static double pageHeight(int blocksHigh, int chinPixels) { return blocksHigh - (1 + chinPixels) * PX; }
 
     /** The page's size in pixels for a screen this many blocks across and high. */
     static int[] viewport(int blocksWide, int blocksHigh) {
-        double width = blocksWide - 2 * MARGIN, height = blocksHigh - 2 * MARGIN - barHeight(blocksHigh);
+        double width = blocksWide - 2 * PX, height = pageHeight(blocksHigh, chinPixels(blocksWide, blocksHigh));
         double scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height * PIXELS_PER_BLOCK * PIXELS_PER_BLOCK)));
         return new int[] {(int) Math.round(width * PIXELS_PER_BLOCK * scale), (int) Math.round(height * PIXELS_PER_BLOCK * scale)};
     }
@@ -181,47 +178,117 @@ final class ScreenView implements ScreenBrowser.View {
 
     Vec3 center() { return topLeft.add(rightVector.scale(pageWidth / 2)).add(upVector.scale(-pageHeight / 2)); }
 
-    /** Where a ray meets the page plane, in blocks from the top-left corner, or null if it points away. */
-    double[] hit(Vec3 origin, Vec3 direction) {
+    /** Where a ray meets the page plane, or a plane lifted that far toward the viewer, in blocks from the page's top-left corner, or null if it points away. */
+    double[] hit(Vec3 origin, Vec3 direction, double lift) {
         double facingDot = direction.dot(normal);
         if (facingDot >= -1e-6) return null;
-        double distance = topLeft.subtract(origin).dot(normal) / facingDot;
+        double distance = (topLeft.subtract(origin).dot(normal) + lift) / facingDot;
         if (distance <= 0) return null;
         Vec3 offset = origin.add(direction.scale(distance)).subtract(topLeft);
         return new double[] {offset.dot(rightVector), -offset.dot(upVector), distance};
     }
 
+    /** Places a control at x, in bezel pixels from the screen's left edge, and returns its right edge. */
     private double place(Part part, double x, double width) {
-        partStart[part.ordinal()] = x;
-        partEnd[part.ordinal()] = x + width;
+        partStart[part.ordinal()] = (x - 1) * PX;
+        partEnd[part.ordinal()] = (x + width - 1) * PX;
         return x + width;
     }
 
     double start(Part part) { return partStart[part.ordinal()]; }
     double end(Part part) { return partEnd[part.ordinal()]; }
 
-    /** The bar control under a point, or null when off the bar. */
+    /** The top of the band of controls, below the ledge. */
+    double bandTop() { return pageHeight + PX; }
+
+    /** The bar control under a point, or null when off the band. */
     Part barPart(double x, double y) {
-        if (y < pageHeight || y >= pageHeight + barHeight) return null;
+        if (y < bandTop() || y >= bandTop() + band) return null;
         for (var part : Part.values()) if (x >= start(part) && x < end(part)) return part;
         return null;
     }
 
-    /** The menu row under a point, or null. Only meaningful while the menu is open. */
-    Action menuAction(double x, double y) {
-        if (x < menuX || x >= menuX + menuWidth || y < menuTop) return null;
-        int row = (int) ((y - menuTop) / menuRow);
-        return row < Action.values().length ? Action.values()[row] : null;
-    }
-
-    /** A menu row's centre in the world, for development checks. */
-    Vec3 menuCenter(Action action) {
-        return topLeft.add(rightVector.scale(menuX + menuWidth / 2)).add(upVector.scale(-(menuTop + (action.ordinal() + 0.5) * menuRow)));
-    }
-
-    /** A bar control's centre in the world, for development checks. */
+    /** A bar control's centre in the world, on the bezel's front, for development checks. */
     Vec3 barCenter(Part part) {
-        return topLeft.add(rightVector.scale((start(part) + end(part)) / 2)).add(upVector.scale(-(pageHeight + barHeight / 2)));
+        return topLeft.add(rightVector.scale((start(part) + end(part)) / 2)).add(upVector.scale(-(bandTop() + band / 2))).add(normal.scale(PX));
+    }
+
+    /** The bar's label: the screen's name, which follows its holder's while an agent holds the screen's lease. */
+    static String label(String name, String holder) {
+        name = fit(name, text -> text.codePointCount(0, text.length()) <= NAME_CHARACTERS);
+        return holder.isEmpty() ? name : name.isEmpty() ? holder : name + " - " + holder;
+    }
+    private static final int NAME_CHARACTERS = 12;
+
+    /** The field text's pixel size, in bezel pixels: a share of the band's height, larger on the thinnest bands. */
+    double fontPixel() {
+        int bandPixels = chinPixels - 2;
+        return bandPixels * (bandPixels < 2 ? 0.55 : 0.45) / 7;
+    }
+
+    /** A field's width in bezel pixels for its text: the text with a little padding, rounded up to whole pixels. */
+    private double fieldPixels(String text) {
+        return Math.ceil((Minecraft.getInstance().font.width(text) + 3) * fontPixel());
+    }
+
+    /**
+     * Lays out the bar in bezel pixels, left to right: name, back, forward, reload, the address taking what's left,
+     * then power. Square keys always show; the gaps narrow, then the name shortens, so the address keeps some room.
+     */
+    void layout(String label) {
+        if (label.equals(laidOut)) return;
+        laidOut = label;
+        int keyPixels = chinPixels - 2;
+        double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * keyPixels);
+        double[] gaps = {1, 0.75, 0.5};
+        String shown = null;
+        double gap = 0.5;
+        // Whole words first, narrowing the gaps; then cut mid-word at the narrowest gap.
+        for (int pass = 0; pass < 2 && shown == null; pass++)
+            for (double each : gaps) {
+                if (pass == 1 && each != 0.5) continue;
+                double budget = Math.min(0.3 * avail, avail - 4 * keyPixels - 5 * each - addressMin);
+                for (String candidate : cuts(label, pass == 0))
+                    if (fieldPixels(candidate) <= budget) { shown = candidate; gap = each; break; }
+                if (shown != null) break;
+            }
+        if (shown == null) shown = label.isEmpty() ? "" : label.substring(0, label.offsetByCodePoints(0, 1));
+        nameShown = shown;
+        double x = 1, keyWidth = keyPixels, name = fieldPixels(shown);
+        double address = avail - name - 4 * keyPixels - 5 * gap;
+        x = place(Part.NAME, x, name) + gap;
+        x = place(Part.BACK, x, keyWidth) + gap;
+        x = place(Part.FORWARD, x, keyWidth) + gap;
+        x = place(Part.RELOAD, x, keyWidth) + gap;
+        x = place(Part.ADDRESS, x, address) + gap;
+        place(Part.POWER, x, keyWidth);
+    }
+
+    /** The longest of text's cuts that passes. */
+    static String fit(String text, java.util.function.Predicate<String> fits) {
+        for (String candidate : cuts(text, false)) if (fits.test(candidate)) return candidate;
+        return "";
+    }
+
+    /**
+     * Text and its shorter forms, longest first: whole, then cut at each word with an ellipsis, then (unless only
+     * whole words are wanted) cut mid-word down to one letter and an ellipsis, then the first letter alone.
+     */
+    static java.util.List<String> cuts(String text, boolean words) {
+        var out = new java.util.ArrayList<String>();
+        out.add(text);
+        if (text.isEmpty()) return out;
+        for (int space = text.lastIndexOf(' '); space > 0; space = text.lastIndexOf(' ', space - 1)) {
+            String head = text.substring(0, space).stripTrailing();
+            if (!head.isEmpty()) out.add(head + "…");
+        }
+        if (words) return out;
+        for (int end = text.offsetByCodePoints(text.length(), -1); end > 0; end = text.offsetByCodePoints(end, -1)) {
+            String head = text.substring(0, end);
+            if (!head.endsWith(" ")) out.add(head + "…");
+        }
+        out.add(text.substring(0, text.offsetByCodePoints(0, 1)));
+        return out;
     }
 
     enum BlankAction { TERMINAL, FILES, ADDRESS }
@@ -231,7 +298,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     /** The blank page's buttons, stacked and centred on the page. */
     Bounds blankBounds(BlankAction action) {
-        double width = Math.min(pageWidth * 0.8, barHeight * 9), height = Math.min(pageHeight * 0.2, barHeight * 1.6);
+        double size = chin * 0.6, width = Math.min(pageWidth * 0.8, size * 9), height = Math.min(pageHeight * 0.2, size * 1.6);
         int count = BlankAction.values().length;
         double gap = height * 0.25, top = (pageHeight - count * height - (count - 1) * gap) / 2;
         return new Bounds((pageWidth - width) / 2, top + action.ordinal() * (height + gap), width, height);
@@ -858,6 +925,8 @@ final class ScreenView implements ScreenBrowser.View {
 
     void close() {
         ScreenInput.closing(this);
+        if (veins != null) veins.release();
+        veins = null;
         cancelGrant();
         var current = browser;
         var old = departing;

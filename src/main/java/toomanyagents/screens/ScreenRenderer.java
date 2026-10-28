@@ -1,5 +1,6 @@
 package toomanyagents.screens;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -13,15 +14,16 @@ import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import toomanyagents.ProjectColor;
 
-/** Draws a screen: its panel, the page, any open dropdown, status, and the navigation bar. */
+/** Draws a screen: its stone body, the page, any popup, status, and the chin's fields. */
 final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
-    static final int PANEL = 0xFF080808, SURFACE = 0xFF101010, BAR = 0xFF161616, FIELD = 0xFF262626, SELECTION = 0xFF4A4A4A;
-    private static final int BEZEL_HOVER = 0xFF383838, BEZEL_TYPING = 0xFF909090;
-    static final int TEXT = 0xFFE8E8E8, STATUS = 0xFF9A9A9A, DIM = 0xFF6E6E6E, OPEN = 0xFFFFFFFF, MENU = 0xFF1C1C1C, WARN = 0xFFE8A27C;
+    static final int SURFACE = 0xFF0E1013, SLOT = 0xFF0B0C0E, BAR = 0xFF15171B, FIELD = 0xFF24272D, SELECTION = 0xFF35618F;
+    static final int TEXT = 0xFFE6E8EB, STATUS = 0xFF9A9A9A, DIM = 0xFF6B717B, WARN = 0xFFE8A27C;
     private static final int LIGHT = LightTexture.FULL_BRIGHT;
     /** Like vanilla's text type, but filtered smoothly with mipmaps so distant pages don't shimmer. */
     private static final Function<ResourceLocation, RenderType> PAGE = Util.memoize(texture -> RenderType.create(
@@ -42,6 +44,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     @Override public void render(ScreenEntity screen, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         var view = Screens.view(screen);
         view.prepare();
+        view.layout(ScreenView.label(screen.record().name(), screen.holder()));
         pose.pushPose();
         // Page space: x right and y down across the page in blocks from its top-left corner; -z comes toward the viewer.
         var origin = view.topLeft.subtract(screen.position());
@@ -55,10 +58,11 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         var matrix = pose.last().pose();
         double w = view.pageWidth, h = view.pageHeight;
         boolean trusted = Trust.allowedHere();
-        panel(buffers, matrix, view, light);
+        ScreenBezel.draw(pose, buffers, view, light, ProjectColor.worldRgb(screen.color()));
 
         if (trusted && view.picker != null && view.picker.painted()) texture(buffers, matrix, view.picker.texture(), 0, 0, w, h, 0, true);
         else if (trusted && view.picker == null && view.painted() && view.browser != null && !view.crashed) texture(buffers, matrix, view.pageTexture(), 0, 0, w, h, 0, false);
+        else if (view.url.isBlank()) offGlow(buffers, matrix, view);
         else rect(buffers, matrix, 0, 0, w, h, 0, SURFACE);
         if (trusted && view.popupVisible()) {
             var b = view.popupBounds;
@@ -81,8 +85,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             text(pose, buffers, status, w / 2, y, size, STATUS, true, -0.002);
         }
         if (view.url.isBlank()) blankButtons(pose, buffers, view);
-        bar(pose, buffers, view);
-        if (ScreenInput.menuOpen(view)) menu(pose, buffers, view);
+        fields(pose, buffers, view);
         if (ScreenInput.capturedCursor(view)) {
             double sx = w / view.pixelWidth, sy = h / view.pixelHeight;
             double cx = ScreenInput.cursorX(), cy = ScreenInput.cursorY();
@@ -92,27 +95,37 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         pose.popPose();
     }
 
-    /** The front bezel shows input focus; the edges and back stay black and lit by the world. */
-    private static void panel(MultiBufferSource buffers, Matrix4f m, ScreenView view, int light) {
-        double margin = ScreenView.MARGIN, x0 = -margin, x1 = view.pageWidth + margin;
-        double y0 = -margin, y1 = view.pageHeight + view.barHeight + margin, front = 0.002, back = front + ScreenEntity.DEPTH;
-        var out = buffers.getBuffer(RenderType.textBackground());
-        int bezel = ScreenInput.typing(view) ? BEZEL_TYPING : ScreenInput.pointing(view) ? BEZEL_HOVER : PANEL;
-        double[][] faces = {
-            {x0, y0, front, x0, y1, front, x1, y1, front, x1, y0, front},
-            {x0, y0, front, x1, y0, front, x1, y0, back, x0, y0, back},
-            {x0, y1, front, x0, y1, back, x1, y1, back, x1, y1, front},
-            {x0, y0, front, x0, y0, back, x0, y1, back, x0, y1, front},
-            {x1, y0, front, x1, y1, front, x1, y1, back, x1, y0, back},
-            // The back, so nothing shows through from behind, e.g. a screen hung on glass.
-            {x0, y0, back, x1, y0, back, x1, y1, back, x0, y1, back}};
-        for (var f : faces) {
-            // Edges are drawn both ways round so they show whichever way culling sees them.
-            int color = f == faces[0] ? bezel : PANEL;
-            int faceLight = f == faces[0] && bezel != PANEL ? LIGHT : light;
-            for (int i = 0; i < 12; i += 3) out.addVertex(m, (float) f[i], (float) f[i + 1], (float) f[i + 2]).setColor(color).setLight(faceLight);
-            if (f != faces[0]) for (int i = 9; i >= 0; i -= 3) out.addVertex(m, (float) f[i], (float) f[i + 1], (float) f[i + 2]).setColor(PANEL).setLight(light);
-        }
+    private static final java.util.Map<String, ResourceLocation> OFF_GLOWS = new java.util.HashMap<>();
+
+    /**
+     * A switched-off tube, like an unlinked station's: the glass is faintly lit and darkens over its last few texels
+     * toward the rim, round at the corners. The falloff is a fixed width, so a big screen stays flat across its middle.
+     */
+    private static void offGlow(MultiBufferSource buffers, Matrix4f m, ScreenView view) {
+        int w = view.blocksWide * 16 - 2, h = view.blocksHigh * 16 - 1 - view.chinPixels;
+        var id = OFF_GLOWS.computeIfAbsent(w + "x" + h, key -> {
+            var image = new NativeImage(w, h, false);
+            // Texels from the rim to full light, a step each.
+            int fade = 5;
+            for (int r = 0; r < h; r++)
+                for (int c = 0; c < w; c++) {
+                    double dx = Math.max(0, Math.abs(c + 0.5 - w / 2.0) - (w / 2.0 - fade));
+                    double dy = Math.max(0, Math.abs(r + 0.5 - h / 2.0) - (h / 2.0 - fade));
+                    double t = Math.floor(Math.max(0, fade - Math.hypot(dx, dy)) + 0.5) / fade;
+                    // From the page's surface to a dim blue-gray; ABGR.
+                    int red = (int) Math.round(0x0E + t * (0x1C - 0x0E)), green = (int) Math.round(0x10 + t * (0x1F - 0x10)), blue = (int) Math.round(0x13 + t * (0x22 - 0x13));
+                    image.setPixelRGBA(c, r, 0xFF000000 | blue << 16 | green << 8 | red);
+                }
+            var glow = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/off_" + key);
+            Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(image));
+            return glow;
+        });
+        var out = buffers.getBuffer(RenderType.text(id));
+        float x1 = (float) view.pageWidth, y1 = (float) view.pageHeight;
+        out.addVertex(m, 0, 0, 0).setColor(-1).setUv(0, 0).setLight(LIGHT);
+        out.addVertex(m, 0, y1, 0).setColor(-1).setUv(0, 1).setLight(LIGHT);
+        out.addVertex(m, x1, y1, 0).setColor(-1).setUv(1, 1).setLight(LIGHT);
+        out.addVertex(m, x1, 0, 0).setColor(-1).setUv(1, 0).setLight(LIGHT);
     }
 
     private static String status(ScreenView view, boolean trusted) {
@@ -170,152 +183,52 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         };
     }
 
-    private static void bar(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
-        pose.pushPose();
-        pose.translate(0, view.pageHeight, 0);
-        var matrix = pose.last().pose();
-        double bar = view.barHeight, pad = bar * 0.16, size = bar * TEXT_SIZE;
-        rect(buffers, matrix, 0, 0, view.pageWidth, bar, -0.002, BAR);
+    /** The chin's two fields, sunk into the stone: the screen's name (click to rename) and its address. */
+    private static void fields(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
         var font = Minecraft.getInstance().font;
+        field(pose, buffers, view, ScreenView.Part.NAME, view.nameShown, 0xFF000000 | ProjectColor.rgb(view.screen.color()));
+        double pixel = view.fontPixel() * ScreenView.PX;
+        int room = (int) ((view.end(ScreenView.Part.ADDRESS) - view.start(ScreenView.Part.ADDRESS)) / pixel - 3);
+        String address = view.url.isBlank() ? ScreenView.fit("Enter an address", text -> font.width(text) <= room)
+            : font.width(view.url) <= room ? view.url : font.plainSubstrByWidth(view.url, room - font.width("…")) + "…";
+        field(pose, buffers, view, ScreenView.Part.ADDRESS, address, view.url.isBlank() ? DIM : TEXT);
+    }
 
-        // The screen's unique name: click to rename. Its UUID is only for agent references.
-        var record = view.screen.record();
-        double nameX = view.start(ScreenView.Part.NAME), nameW = view.end(ScreenView.Part.NAME) - nameX;
-        String naming = ScreenInput.fieldText(view, ScreenView.Part.NAME);
-        if (naming != null) field(pose, buffers, nameX + pad, nameW - pad, bar, pad, naming, "", DIM);
-        else {
-            double y = (bar - size) / 2, x = nameX + pad * 1.5;
-            int room = (int) ((nameW - pad * 2.5) / (size / 9));
-            // While an agent holds the screen's lease, its name follows the screen's.
-            String holder = view.screen.holder(), label = holder.isEmpty() ? record.name() : record.name().isEmpty() ? holder : record.name() + " - " + holder;
-            text(pose, buffers, font.plainSubstrByWidth(label, room), x, y, size, TEXT, false, -0.003);
+    /** A field: the text being typed with its caret and selection, or else what it shows at rest. */
+    private static void field(PoseStack pose, MultiBufferSource buffers, ScreenView view, ScreenView.Part part, String resting, int restingColor) {
+        var matrix = pose.last().pose();
+        var font = Minecraft.getInstance().font;
+        String editing = ScreenInput.fieldText(view, part);
+        double left = view.start(part), right = view.end(part), top = view.bandTop(), bottom = top + view.band;
+        // The field's floor, sunk into the chin by its relief.
+        double floor = ScreenBezel.FRONT + view.relief;
+        rect(buffers, matrix, left, top, right, bottom, floor, editing != null ? BAR : SLOT);
+        // Font pixels: capitals are 7 tall, centred, with a pixel and a half before the text.
+        double pixel = view.fontPixel() * ScreenView.PX, x = left + pixel * 1.5, y = top + (view.band - 7 * pixel) / 2;
+        int room = Math.max(0, (int) ((right - left) / pixel - 3));
+        if (editing == null) {
+            fieldText(pose, buffers, resting, x, y, floor - 0.002, pixel, restingColor);
+            return;
         }
+        String shown = font.plainSubstrByWidth(editing, room, true);
+        double end = x + font.width(shown) * pixel;
+        if (ScreenInput.fieldSelected() && !shown.isEmpty()) rect(buffers, matrix, x, y - pixel, end, y + 8 * pixel, floor - 0.001, SELECTION);
+        fieldText(pose, buffers, shown, x, y, floor - 0.002, pixel, TEXT);
+        if (Util.getMillis() / 500 % 2 == 0) rect(buffers, matrix, end, y - pixel, end + pixel, y + 8 * pixel, floor - 0.003, TEXT);
+    }
 
-        // Toolbar icons are BAR_ICON pixels square, centred in their buttons.
-        double pixel = Math.min(bar * 0.5, view.unit * 0.6) / BAR_ICON, iconY = (bar - BAR_ICON * pixel) / 2;
-        var buttons = new ScreenView.Part[] {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.MENU};
-        boolean[] enabled = {view.canGoBack, view.canGoForward, view.awake(), true};
-        for (int i = 0; i < buttons.length; i++) {
-            double center = (view.start(buttons[i]) + view.end(buttons[i])) / 2;
-            int color = buttons[i] == ScreenView.Part.MENU && ScreenInput.menuOpen(view) ? OPEN : enabled[i] ? TEXT : DIM;
-            icon(buffers, matrix, BAR_ICONS[i], center - BAR_ICON * pixel / 2, iconY, pixel, color, -0.003);
-        }
-
-        double addressX = view.start(ScreenView.Part.ADDRESS), addressW = view.end(ScreenView.Part.ADDRESS) - addressX;
-        String typed = ScreenInput.fieldText(view, ScreenView.Part.ADDRESS);
-        if (view.url.isBlank()) field(pose, buffers, addressX, addressW, bar, pad, typed, "Enter an address", DIM);
-        else field(pose, buffers, addressX, addressW, bar, pad, typed, view.url, TEXT);
+    private static void fieldText(PoseStack pose, MultiBufferSource buffers, String text, double x, double y, double z, double pixel, int color) {
+        pose.pushPose();
+        pose.translate(x, y, z);
+        pose.scale((float) pixel, (float) pixel, (float) pixel);
+        Minecraft.getInstance().font.drawInBatch(text, 0, 0, color, false, pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0, LIGHT);
         pose.popPose();
     }
-
-    /** The open menu, rising from the bar's right end over the page: an icon and a label per row. */
-    private static void menu(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
-        var m = pose.last().pose();
-        var font = Minecraft.getInstance().font;
-        double x0 = view.menuX, row = view.menuRow, width = view.menuWidth, pad = row * 0.25, z = -0.006;
-        var actions = ScreenView.Action.values();
-        rect(buffers, m, x0, view.menuTop, x0 + width, view.pageHeight, z, MENU);
-        var hovered = ScreenInput.menuHovered(view);
-        // One text size for every row, narrowed so the longest label and its icon fit. Icons are drawn in the font's
-        // own pixels, ICON wide with a gap after.
-        int longest = 0;
-        for (var action : actions) longest = Math.max(longest, font.width(action.label));
-        double size = Math.min(row * 0.38, (width - pad * 2) * 9 / (longest + ICON + 4)), pixel = size / 9;
-        for (var action : actions) {
-            double top = view.menuTop + action.ordinal() * row, textY = top + (row - size) / 2;
-            if (action == hovered) rect(buffers, m, x0, top, x0 + width, top + row, z - 0.001, FIELD);
-            // Glyphs' capitals span font pixels 1 to 8, so the icon sits on the same rows.
-            icon(buffers, m, ICONS[action.ordinal()], x0 + pad, textY + pixel, pixel, TEXT, z - 0.002);
-            String label = action.label;
-            double labelX = x0 + pad + (ICON + 4) * pixel;
-            text(pose, buffers, font.plainSubstrByWidth(label, (int) ((x0 + width - pad - labelX) / pixel)), labelX, textY, size, TEXT, false, z - 0.002);
-        }
-    }
-
-    /** Bar text's capital height, as a share of the bar. */
-    private static final double TEXT_SIZE = 0.4;
-
-    /** The bar's icons as pixel art, in button order: back, forward, reload, and the menu's three dots. */
-    private static final int BAR_ICON = 9;
-    static final String[][] BAR_ICONS = {
-        {".........",
-         "....#....",
-         "...#.....",
-         "..#......",
-         ".#######.",
-         "..#......",
-         "...#.....",
-         "....#....",
-         "........."},
-        {".........",
-         "....#....",
-         ".....#...",
-         "......#..",
-         ".#######.",
-         "......#..",
-         ".....#...",
-         "....#....",
-         "........."},
-        {".........",
-         "...###.#.",
-         "..#...##.",
-         ".#...###.",
-         ".#.......",
-         ".#.....#.",
-         "..#...#..",
-         "...###...",
-         "........."},
-        {".........",
-         ".........",
-         ".........",
-         ".........",
-         "#...#...#",
-         ".........",
-         ".........",
-         ".........",
-         "........."}};
-
-    /** The menu's icons as pixel art, in the menu's row order: power and an arrow rising out of a tray. */
-    private static final int ICON = 7;
-    private static final String[][] ICONS = {
-        {"...#...",
-         ".#.#.#.",
-         "#..#..#",
-         "#.....#",
-         "#.....#",
-         ".#...#.",
-         "..###.."},
-        {"...#...",
-         "..###..",
-         ".#.#.#.",
-         "...#...",
-         "#..#..#",
-         "#.....#",
-         "#######"}};
 
     private static void icon(MultiBufferSource buffers, Matrix4f m, String[] mask, double x, double y, double pixel, int color, double z) {
         for (int j = 0; j < mask.length; j++)
             for (int i = 0; i < mask[j].length(); i++)
                 if (mask[j].charAt(i) == '#') rect(buffers, m, x + i * pixel, y + j * pixel, x + (i + 1) * pixel, y + (j + 1) * pixel, z, color);
-    }
-
-    /** A bar text field: the text being typed with its caret, or else what it shows at rest. */
-    private static void field(PoseStack pose, MultiBufferSource buffers, double fieldX, double fieldW, double bar, double pad, String editing, String resting, int restingColor) {
-        var matrix = pose.last().pose();
-        rect(buffers, matrix, fieldX, pad, fieldX + fieldW, bar - pad, -0.003, FIELD);
-        double size = bar * TEXT_SIZE, inset = pad * 1.5, textY = (bar - size) / 2;
-        var font = Minecraft.getInstance().font;
-        int room = Math.max(0, (int) ((fieldW - 2 * inset) / (size / 9)));
-        if (editing != null) {
-            String shown = font.plainSubstrByWidth(editing, room, true);
-            double end = fieldX + inset + font.width(shown) * size / 9;
-            if (ScreenInput.fieldSelected() && !shown.isEmpty())
-                rect(buffers, matrix, fieldX + inset, textY - size * 0.1, end, textY + size * 1.05, -0.004, SELECTION);
-            text(pose, buffers, shown, fieldX + inset, textY, size, TEXT, false, -0.005);
-            if (Util.getMillis() / 530 % 2 == 0) rect(buffers, matrix, end + size * 0.05, textY - size * 0.1, end + size * 0.15, textY + size * 1.05, -0.005, TEXT);
-        } else {
-            text(pose, buffers, font.plainSubstrByWidth(resting, room), fieldX + inset, textY, size, restingColor, false, -0.004);
-        }
     }
 
     /** flipped is for textures drawn by OpenGL, whose first row is the bottom; Chromium's frames start at the top. */

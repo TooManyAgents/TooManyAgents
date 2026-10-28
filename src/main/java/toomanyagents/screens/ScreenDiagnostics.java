@@ -55,6 +55,7 @@ public final class ScreenDiagnostics {
             screen.addProperty("up", placed.up().getName());
             screen.addProperty("blocks", placed.width() + "x" + placed.height());
             screen.addProperty("holder", placed.holder());
+            screen.addProperty("crack", ScreenMining.stage(placed));
             var view = Screens.views().stream().filter(candidate -> candidate.screen == placed).findFirst().orElse(null);
             screen.addProperty("view", view != null);
             screen.addProperty("browser", view != null && view.browser != null);
@@ -62,7 +63,7 @@ public final class ScreenDiagnostics {
                 screen.addProperty("pixels", view.pixelWidth + "x" + view.pixelHeight);
                 screen.addProperty("pageWidth", view.pageWidth);
                 screen.addProperty("pageHeight", view.pageHeight);
-                screen.addProperty("barHeight", view.barHeight);
+                screen.addProperty("chinPixels", view.chinPixels);
                 screen.addProperty("viewUrl", view.url);
                 screen.addProperty("browserUrl", view.browser == null ? "" : view.browser.getURL());
                 screen.addProperty("painted", view.painted());
@@ -157,19 +158,6 @@ public final class ScreenDiagnostics {
                 screen.addProperty("fileError", view.fileError);
                 screen.addProperty("fileGrant", view.access != null && (view.access.root() != null || view.access.remote() != null));
                 screen.add("controls", controls);
-                // The menu's rows, where they are whether or not it's open.
-                var rows = new JsonArray();
-                for (var action : ScreenView.Action.values()) {
-                    var center = view.menuCenter(action);
-                    var row = new JsonObject();
-                    row.addProperty("action", switch (action) { case OFF -> "turn_off"; case PICKUP -> "pick_up"; });
-                    row.addProperty("label", action.label);
-                    row.addProperty("x", center.x);
-                    row.addProperty("y", center.y);
-                    row.addProperty("z", center.z);
-                    rows.add(row);
-                }
-                screen.add("menuRows", rows);
                 var page = view.center();
                 screen.addProperty("pageCenter", page.x + "," + page.y + "," + page.z);
             }
@@ -200,13 +188,6 @@ public final class ScreenDiagnostics {
         result.addProperty("deniedNavigations", Chromium.deniedNavigations());
         result.addProperty("deniedRequests", Chromium.deniedRequests());
         result.add("placement", ScreenPlacement.state());
-        var menu = new JsonObject();
-        var open = Screens.views().stream().filter(ScreenInput::menuOpen).findFirst().orElse(null);
-        menu.addProperty("screen", open == null ? "" : open.screen.record().id());
-        menu.addProperty("entity", open == null ? "" : open.screen.getUUID().toString());
-        var hovered = open == null ? null : ScreenInput.menuHovered(open);
-        menu.addProperty("hovered", hovered == null ? -1 : hovered.ordinal());
-        result.add("menu", menu);
         // The server's index, as last published from its own thread.
         var server = mc.getSingleplayerServer();
         var index = server == null ? null : ScreenIndex.snapshot(server);
