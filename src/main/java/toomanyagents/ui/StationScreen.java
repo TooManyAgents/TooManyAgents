@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -28,7 +27,7 @@ public final class StationScreen extends SettingsFormScreen {
     private final AgentModels models = new AgentModels();
     // Terminal folders, asked of BB once each; a terminal's address names only its id.
     private final Map<String, String> terminalFolders = new HashMap<>();
-    private static final String[] FIELDS = {"name", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body"};
+    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body"};
 
     public StationScreen(AgentUiAccess access, Screen parent, JsonObject station) {
         super(Component.literal("Station settings"));
@@ -60,9 +59,6 @@ public final class StationScreen extends SettingsFormScreen {
         begin();
         boolean enabled = !busy, choices = enabled && !loadingCatalog;
 
-        var name = new EditBox(font, controlX, 0, controlWidth, 20, Component.literal("Name"));
-        name.setMaxLength(32); name.setValue(text("name")); name.setResponder(v -> change("name", v)); name.setEditable(enabled);
-        place(name, row("Name"));
         int radius = draft.get("radius").getAsInt();
         stepper(controlX + controlWidth - 68, row("Area width", "In blocks. Screens placed inside the area link to this station."), radius * 2 + 1, 1, 99, 2, v -> draft.addProperty("radius", (v - 1) / 2), enabled);
         stepper(controlX + controlWidth - 68, row("Area height"), draft.get("height").getAsInt(), 1, 99, 1, v -> draft.addProperty("height", v), enabled);

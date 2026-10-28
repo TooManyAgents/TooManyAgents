@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
@@ -50,6 +51,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private JsonArray machines = new JsonArray();
     private String machinesProject = "";
     private int scroll;
+    /** A station's name, at the top in place of the title. It saves on Enter or when the screen closes. */
+    private EditBox name;
 
     /** Asks the server to open the block's container; the screen appears when it does. A project block has no station id. */
     public static void open(AgentUiAccess access, BlockPos pos, String dimension, String stationId) {
@@ -73,7 +76,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         super(menu, inventory, title);
         block = opening; opening = null;
         readProject();
-        imageWidth = 176; imageHeight = station() ? 228 : 182;
+        imageWidth = 176; imageHeight = station() ? 245 : 182;
         titleLabelX = 8; titleLabelY = 6; inventoryLabelX = 8; inventoryLabelY = imageHeight - 94;
     }
     @Override protected void containerTick() {
@@ -98,6 +101,32 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
 
     private boolean station() { return block != null && block.station(); }
+    private String stationName() {
+        return Minecraft.getInstance().level.getBlockEntity(block.pos()) instanceof StationBlockEntity station ? station.station().name() : "";
+    }
+    /** Saves the typed name; a blank or taken one goes back to the station's. */
+    private void rename() {
+        if (name == null) return;
+        String typed = name.getValue().strip(), current = stationName();
+        if (typed.equals(current)) return;
+        if (typed.isEmpty()) { name.setValue(current); return; }
+        var fields = new JsonObject(); fields.addProperty("name", typed);
+        var field = name;
+        action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
+            if (error == null) return;
+            var client = Minecraft.getInstance();
+            if (client.player != null) client.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
+            if (client.screen == this) field.setValue(stationName());
+        }));
+    }
+    @Override public void removed() {
+        rename();
+        super.removed();
+    }
+    @Override protected void renderLabels(GuiGraphics g, int x, int y) {
+        if (!station()) { super.renderLabels(g, x, y); return; }
+        g.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0x404040, false);
+    }
     private void readMachines() {
         if (!station() || projectId.equals(machinesProject)) return;
         String project = machinesProject = projectId;
@@ -193,7 +222,16 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         boolean ready = block != null && !busy;
         String agent = occupant();
         readMachines();
-        var project = addRenderableWidget(new Button(leftPos + 7, topPos + 17, 162, 20, Component.literal("Project"), b -> open(false), n -> n.get()) {
+        if (station()) {
+            // Rebuilding keeps what you've typed.
+            var typed = name;
+            name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, 162, 20, Component.literal("Name")));
+            name.setMaxLength(32);
+            name.setValue(typed != null ? typed.getValue() : stationName());
+            name.setFocused(typed != null && typed.isFocused());
+            name.setEditable(block != null);
+        }
+        var project = addRenderableWidget(new Button(leftPos + 7, projectY(), 162, 20, Component.literal("Project"), b -> open(false), n -> n.get()) {
             @Override public void renderString(GuiGraphics g, Font font, int color) {
                 var choice = current();
                 int x = getX() + 6, y = getY() + (getHeight() - 8) / 2;
@@ -206,7 +244,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (!connected) project.setTooltip(Tooltip.create(Component.literal("Connect BB to change the project.")));
         else if (projectMissing) project.setTooltip(Tooltip.create(Component.literal("Choose a project to reconnect this block. Its settings are kept.")));
         else if (!agent.isBlank() && !projectId.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
-        int y = topPos + 40;
+        int y = projectY() + 23;
         if (station()) {
             // Where the station's agents run: a machine, and its checkout or a worktree.
             var where = addRenderableWidget(new Button(leftPos + 7, y, 162, 20, Component.literal("Where"), b -> open(true), n -> n.get()) {
@@ -368,7 +406,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
 
     // A dark list over the container, as tall as the screen allows.
     private int dropdownX() { return leftPos + 7; }
-    private int dropdownY() { return topPos + (choosingMachine ? 60 : 37); }
+    /** The project button's top: under the title, or under a station's name. */
+    private int projectY() { return topPos + (station() ? 34 : 17); }
+    private int dropdownY() { return projectY() + (choosingMachine ? 43 : 20); }
     private int rowAt(double x, double y) {
         int rx = dropdownX(), ry = dropdownY();
         if (x < rx || x >= rx + 162 || y < ry + 1 || y >= ry + 1 + visibleRows() * ROW) return -1;
@@ -419,6 +459,11 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (choosing && key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { choosing = false; return true; }
+        // Typing a name takes every key but Escape, so the inventory key doesn't close the screen.
+        if (name != null && name.isFocused() && key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) { rename(); name.setFocused(false); setFocused(null); return true; }
+            return name.keyPressed(key, scan, modifiers) || name.canConsumeInput();
+        }
         return super.keyPressed(key, scan, modifiers);
     }
     public JsonObject diagnostics() {

@@ -23,6 +23,8 @@ public final class TooManyAgentsClientSettings {
     private int panelScaleStep = 1;
     private boolean agentFaces = true, inventoryAgents = true, modernChatFont;
     private boolean sortByStatus;
+    // Which kinds of block and screen always show their names; the rest show them only while you look at them.
+    private boolean stationNames, projectNames, screenNames;
     private JsonObject behaviors = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
@@ -48,6 +50,9 @@ public final class TooManyAgentsClientSettings {
             if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
             if (json.has("modernChatFont")) modernChatFont = json.get("modernChatFont").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
+            if (json.has("stationNames")) stationNames = json.get("stationNames").getAsBoolean();
+            if (json.has("projectNames")) projectNames = json.get("projectNames").getAsBoolean();
+            if (json.has("screenNames")) screenNames = json.get("screenNames").getAsBoolean();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
@@ -82,6 +87,12 @@ public final class TooManyAgentsClientSettings {
     /** The sidebar and the face strip sort by status instead of project. */
     public boolean sortByStatus() { return sortByStatus; }
     public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
+    public boolean stationNames() { return stationNames; }
+    public void setStationNames(boolean always) { stationNames = always; save(); }
+    public boolean projectNames() { return projectNames; }
+    public void setProjectNames(boolean always) { projectNames = always; save(); }
+    public boolean screenNames() { return screenNames; }
+    public void setScreenNames(boolean always) { screenNames = always; save(); }
     /** When you last did something in a project, or 0; projects sort by it. */
     public synchronized long projectUsed(String projectId) {
         return projectsUsed.get(projectId) instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
@@ -120,6 +131,9 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("inventoryAgents", inventoryAgents);
         result.addProperty("modernChatFont", modernChatFont);
         result.addProperty("sortByStatus", sortByStatus);
+        result.addProperty("stationNames", stationNames);
+        result.addProperty("projectNames", projectNames);
+        result.addProperty("screenNames", screenNames);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
         result.addProperty("worldMode", worldMode);
@@ -142,6 +156,9 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("inventoryAgents", inventoryAgents);
             json.addProperty("modernChatFont", modernChatFont);
             json.addProperty("sortByStatus", sortByStatus);
+            json.addProperty("stationNames", stationNames);
+            json.addProperty("projectNames", projectNames);
+            json.addProperty("screenNames", screenNames);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
             json.addProperty("worldBehavior", worldBehavior);

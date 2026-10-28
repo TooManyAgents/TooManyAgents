@@ -88,6 +88,7 @@ public final class ClientControls {
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         var speech = new toomanyagents.ui.SpeechBubbles(() -> service.get());
         new toomanyagents.ui.OverheadAgentCards(() -> service.get(), speech);
+        new toomanyagents.ui.BlockLabels(modBus, () -> service.get());
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
         new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, chatKey, id -> {
             selectedAgent = id;

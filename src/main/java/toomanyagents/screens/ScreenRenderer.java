@@ -19,11 +19,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import toomanyagents.ProjectColor;
+import toomanyagents.TooManyAgentsClientSettings;
 
 /** Draws a screen: its stone body, the page, any popup, status, and the chin's fields. */
 final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     static final int SURFACE = 0xFF0E1013, SLOT = 0xFF0B0C0E, BAR = 0xFF15171B, FIELD = 0xFF24272D, SELECTION = 0xFF35618F;
     static final int TEXT = 0xFFE6E8EB, STATUS = 0xFF9A9A9A, DIM = 0xFF6B717B, WARN = 0xFFE8A27C;
+    /** A nametag's backdrop. */
+    static final int LABEL = 0x40000000;
     private static final int LIGHT = LightTexture.FULL_BRIGHT;
     /** Like vanilla's text type, but filtered smoothly with mipmaps so distant pages don't shimmer. */
     private static final Function<ResourceLocation, RenderType> PAGE = Util.memoize(texture -> RenderType.create(
@@ -44,7 +47,6 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     @Override public void render(ScreenEntity screen, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         var view = Screens.view(screen);
         view.prepare();
-        view.layout(ScreenView.label(screen.record().name(), screen.holder()));
         pose.pushPose();
         // Page space: x right and y down across the page in blocks from its top-left corner; -z comes toward the viewer.
         var origin = view.topLeft.subtract(screen.position());
@@ -85,7 +87,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             text(pose, buffers, status, w / 2, y, size, STATUS, true, -0.002);
         }
         if (view.url.isBlank()) blankButtons(pose, buffers, view);
-        fields(pose, buffers, view);
+        address(pose, buffers, view);
+        label(pose, buffers, view);
         if (ScreenInput.capturedCursor(view)) {
             double sx = w / view.pixelWidth, sy = h / view.pixelHeight;
             double cx = ScreenInput.cursorX(), cy = ScreenInput.cursorY();
@@ -183,10 +186,30 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         };
     }
 
-    /** The chin's two fields, sunk into the stone: the screen's name (click to rename) and its address. */
-    private static void fields(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
+    /**
+     * The screen's name on the wall, like a nametag in its project's color, while you look at the screen or always if
+     * you choose. Click it to rename the screen.
+     */
+    private static void label(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
+        String editing = ScreenInput.fieldText(view, ScreenView.Part.NAME);
+        var mc = Minecraft.getInstance();
+        boolean looking = ScreenInput.aimed(view) || mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit && hit.getEntity() == view.screen;
+        boolean shown = editing != null || looking || TooManyAgentsClientSettings.get().screenNames();
+        view.placeLabel(!shown || mc.options.hideGui ? null
+            : editing != null ? editing : ScreenView.label(view.screen.record().name(), view.screen.holder()));
+        if (view.labelText == null) return;
+        var matrix = pose.last().pose();
+        double pixel = ScreenView.LABEL_PIXEL, x = view.labelLeft + pixel, y = view.labelTop + pixel, z = ScreenView.LABEL_Z;
+        rect(buffers, matrix, view.labelLeft, view.labelTop, view.labelRight, view.labelBottom, z, LABEL);
+        double end = x + Minecraft.getInstance().font.width(view.labelText) * pixel;
+        if (editing != null && ScreenInput.fieldSelected() && !editing.isEmpty()) rect(buffers, matrix, x, y - pixel, end, y + 8 * pixel, z - 0.001, SELECTION);
+        fieldText(pose, buffers, view.labelText, x, y, z - 0.002, pixel, 0xFF000000 | ProjectColor.rgb(view.screen.color()));
+        if (editing != null && Util.getMillis() / 500 % 2 == 0) rect(buffers, matrix, end, y - pixel, end + pixel, y + 8 * pixel, z - 0.003, TEXT);
+    }
+
+    /** The chin's address field, sunk into the stone. */
+    private static void address(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
         var font = Minecraft.getInstance().font;
-        field(pose, buffers, view, ScreenView.Part.NAME, view.nameShown, 0xFF000000 | ProjectColor.rgb(view.screen.color()));
         double pixel = view.fontPixel() * ScreenView.PX;
         int room = (int) ((view.end(ScreenView.Part.ADDRESS) - view.start(ScreenView.Part.ADDRESS)) / pixel - 3);
         String address = view.url.isBlank() ? ScreenView.fit("Enter an address", text -> font.width(text) <= room)

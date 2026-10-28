@@ -76,10 +76,11 @@ public final class ScreenDiagnostics {
                 screen.addProperty("crashed", view.crashed);
                 screen.addProperty("editable", view.editable);
                 screen.addProperty("cursor", view.cursor);
+                screen.addProperty("label", view.labelText == null ? "" : view.labelText);
                 // Each bar control's local span and world-space centre, for aiming real clicks at it.
                 var controls = new JsonObject();
                 for (var part : ScreenView.Part.values()) {
-                    var center = view.barCenter(part);
+                    var center = view.partCenter(part);
                     var control = new JsonObject();
                     control.addProperty("start", view.start(part));
                     control.addProperty("end", view.end(part));

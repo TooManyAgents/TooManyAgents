@@ -37,6 +37,8 @@ public final class ScreenInput {
 
     private record Aim(ScreenView view, double x, double y) {}
     private static Aim aim;
+    /** What the crosshair is on, whatever you hold. Using a screen takes a free hand, but its name shows either way. */
+    private static Aim looked;
     private static ScreenView hovered, pressed;
     /** The held press went to a file picker rather than a browser. */
     private static boolean pressedPicker;
@@ -94,8 +96,10 @@ public final class ScreenInput {
     static boolean pageTyping(ScreenView view) { return typing(view) && field == null; }
     static boolean pointing(ScreenView view) { return aim != null && aim.view == view && pointing(); }
     static boolean captured(ScreenView view) { return captured == view; }
+    /** The crosshair is on the screen or its name. */
+    static boolean aimed(ScreenView view) { return aim != null && aim.view == view || looked != null && looked.view == view; }
     /** The bar control under the crosshair on this view, or null. */
-    static ScreenView.Part hoveredPart(ScreenView view) { return aim != null && aim.view == view ? view.barPart(aim.x, aim.y) : null; }
+    static ScreenView.Part hoveredPart(ScreenView view) { return aim != null && aim.view == view ? view.part(aim.x, aim.y) : null; }
     static boolean keyDown(ScreenView view, ScreenView.Part part) {
         if (keyView != view || keyPart != part) return false;
         long window = Minecraft.getInstance().getWindow().getWindow();
@@ -117,6 +121,7 @@ public final class ScreenInput {
         if (pressed == view) { pressed = null; pressedPicker = false; pressedButtons.clear(); }
         if (clicked == view) clicked = null;
         if (aim != null && aim.view == view) aim = null;
+        if (looked != null && looked.view == view) looked = null;
     }
 
     /** Where the player points on this view's page, in blocks from its top-left, or null. */
@@ -157,11 +162,12 @@ public final class ScreenInput {
             stopCapture();
         }
         if (mc.level == null || mc.player == null) {
-            aim = null;
+            aim = looked = null;
             return;
         }
         Vec3 eye = mc.player.getEyePosition(partialTick), look = mc.player.getViewVector(partialTick);
-        aim = pointing() ? find(eye, look) : null;
+        looked = mc.screen == null && !mc.player.isSpectator() ? find(eye, look) : null;
+        aim = pointing() ? looked : null;
         if (pressed != null) {
             // A held button keeps dragging on its own screen, even past the edge.
             double[] at = pressed.hit(eye, look, 0);
@@ -196,9 +202,13 @@ public final class ScreenInput {
             if (view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
             double[] at = view.hit(eye, look, 0);
             if (at != null && !view.onPage(at[0], at[1])) {
-                // The bar's controls sit on the bezel's front, a pixel nearer than the recessed page.
+                // The bar's controls sit on the bezel's front, a pixel nearer than the recessed page; the name sits on the wall.
                 at = view.hit(eye, look, ScreenView.PX);
-                if (at != null && view.barPart(at[0], at[1]) == null) at = null;
+                if (at != null && view.part(at[0], at[1]) == null) at = null;
+                if (at == null && view.labelText != null) {
+                    at = view.hit(eye, look, -ScreenView.LABEL_Z);
+                    if (at != null && !view.onLabel(at[0], at[1])) at = null;
+                }
             }
             if (at == null || at[2] > bestDistance) continue;
             best = new Aim(view, at[0], at[1]);
@@ -257,13 +267,13 @@ public final class ScreenInput {
             var player = Minecraft.getInstance().player;
             if (player != null) player.swing(InteractionHand.MAIN_HAND);
         }
-        if (field != null && (aim == null || aim.view != typing || aim.view.barPart(aim.x, aim.y) != field)) stopTyping(false);
+        if (field != null && (aim == null || aim.view != typing || aim.view.part(aim.x, aim.y) != field)) stopTyping(false);
         // Clicking away from a picker gives the keyboard back to the game.
         if (aim == null && typing != null && captured == null && typing.picker != null) stopTyping(false);
         if (aim == null) return;
         event.setCanceled(true);
         var view = aim.view;
-        var part = view.barPart(aim.x, aim.y);
+        var part = view.part(aim.x, aim.y);
         if (part == null && view.picker != null && Trust.allowedHere()) {
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !pressedButtons.isEmpty()) { consumedButtons.add(button); return; }
             if (typing != null && typing != view) stopTyping(false);
@@ -326,7 +336,7 @@ public final class ScreenInput {
             aim.view.picker.scroll(event.getScrollDeltaY());
             return;
         }
-        if (aim.view.browser == null || aim.view.barPart(aim.x, aim.y) != null) return;
+        if (aim.view.browser == null || aim.view.part(aim.x, aim.y) != null) return;
         event.setCanceled(true);
         double delta = event.getScrollDeltaY() != 0 ? event.getScrollDeltaY() : event.getScrollDeltaX();
         int mods = modifiers() | (event.getScrollDeltaY() == 0 ? InputEvent.SHIFT_DOWN_MASK : 0);
@@ -640,7 +650,7 @@ public final class ScreenInput {
 
     static int cursorShape(ScreenView view) {
         if (aim == null || aim.view != view || pressed != null) return view.cursor;
-        var part = view.barPart(aim.x, aim.y);
+        var part = view.part(aim.x, aim.y);
         if (view.blankAction(aim.x, aim.y) != null) return Cursor.HAND_CURSOR;
         if (part == null && view.picker != null && view.onPage(aim.x, aim.y))
             return view.picker.hovered() == FilePicker.Control.PATH ? Cursor.TEXT_CURSOR : view.picker.overAction() ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;

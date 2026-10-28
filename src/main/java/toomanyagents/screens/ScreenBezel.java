@@ -58,12 +58,11 @@ final class ScreenBezel {
         wall(stone, p, 0, 0, 0, h, FRONT, BACK, gray(SIDE), light);
         wall(stone, p, w, 0, w, h, FRONT, BACK, gray(SIDE), light);
         face(stone, p, w, 0, 0, h, BACK, gray(DOWN), light);
-        // The page's recess, then each field's.
+        // The page's recess, then the address's, whose walls light while it's typed in.
         recess(stone, p, 1, 1, w - 1, ledge, GLASS, 1, light);
-        // A field being typed in lights its walls.
-        for (var part : new ScreenView.Part[] {ScreenView.Part.NAME, ScreenView.Part.ADDRESS})
-            recess(stone, p, column(view.start(part)), bandTop, column(view.end(part)), bandBottom, FRONT + view.relief,
-                ScreenInput.fieldText(view, part) != null ? 1.6F : 1, light);
+        var address = ScreenView.Part.ADDRESS;
+        recess(stone, p, column(view.start(address)), bandTop, column(view.end(address)), bandBottom, FRONT + view.relief,
+            ScreenInput.fieldText(view, address) != null ? 1.6F : 1, light);
         for (int i = 0; i < KEYS.length; i++) key(stone, p, view, KEYS[i], ICONS[i], bandTop, bandBottom, light);
 
         // The veins glow while the screen takes your input: a little while typing, further while captured.
@@ -87,7 +86,7 @@ final class ScreenBezel {
 
     /**
      * The front's stone, as {left, top, right, bottom, shade}: lit top and left edges, shaded right and bottom, the
-     * chin a little darker around its fields, and a lit ledge under the glass.
+     * chin a little darker around its address, and a lit ledge under the glass.
      */
     private static List<double[]> front(ScreenView view) {
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
@@ -97,8 +96,7 @@ final class ScreenBezel {
         out.add(new double[] {w - 1, 0, w, h - 1, 0.86});
         out.add(new double[] {0, h - 1, w, h, 0.78});
         out.add(new double[] {1, ledge, w - 1, ledge + 1, 1.10});
-        double[] edges = {1, column(view.start(ScreenView.Part.NAME)), column(view.end(ScreenView.Part.NAME)),
-            column(view.start(ScreenView.Part.ADDRESS)), column(view.end(ScreenView.Part.ADDRESS)), w - 1};
+        double[] edges = {1, column(view.start(ScreenView.Part.ADDRESS)), column(view.end(ScreenView.Part.ADDRESS)), w - 1};
         for (int i = 0; i < edges.length; i += 2)
             if (edges[i + 1] > edges[i]) out.add(new double[] {edges[i], ledge + 1, edges[i + 1], h - 1, CHIN});
         return out;
@@ -171,9 +169,8 @@ final class ScreenBezel {
     /** Light from inside the stone glows through its cracks at the corners, reaching further when locked. Full-bright. */
     private static void veins(MultiBufferSource buffers, PoseStack.Pose p, ScreenView view, boolean locked, int tint) {
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
-        double nameLeft = column(view.start(ScreenView.Part.NAME)), nameRight = column(view.end(ScreenView.Part.NAME));
         double addressLeft = column(view.start(ScreenView.Part.ADDRESS)), addressRight = column(view.end(ScreenView.Part.ADDRESS));
-        String layout = w + "x" + h + ":" + view.chinPixels + ":" + nameLeft + "-" + nameRight + ":" + addressLeft + "-" + addressRight;
+        String layout = w + "x" + h + ":" + view.chinPixels + ":" + addressLeft + "-" + addressRight;
         if (view.veins == null || !view.veins.layout.equals(layout)) {
             if (view.veins != null) view.veins.release();
             view.veins = new Veins(layout);
@@ -185,7 +182,7 @@ final class ScreenBezel {
                 for (int c = 0; c < w; c++) {
                     boolean page = r >= 1 && r < ledge && c >= 1 && c < w - 1;
                     boolean band = r >= ledge + 1 && r < h - 1;
-                    boolean field = band && (c + 1 > nameLeft && c < nameRight || c + 1 > addressLeft && c < addressRight);
+                    boolean field = band && c + 1 > addressLeft && c < addressRight;
                     glass[r * w + c] = page || field;
                 }
             float[] alpha = mask(w, h, locked, glass);

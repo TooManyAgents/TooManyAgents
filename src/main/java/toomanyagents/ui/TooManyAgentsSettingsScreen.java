@@ -61,6 +61,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true);
         toggle("Modern chat font", "Use a smooth sans-serif font for better readability in the chat. Does not apply anywhere else.",
             settings.modernChatFont(), v -> { settings.setModernChatFont(v); rebuildForm(); }, true);
+        // Otherwise a nametag shows only while you look at its thing.
+        toggle("Always show screen nametags", "", settings.screenNames(), v -> { settings.setScreenNames(v); rebuildForm(); }, true);
+        toggle("Always show station nametags", "", settings.stationNames(), v -> { settings.setStationNames(v); rebuildForm(); }, true);
+        toggle("Always show project nametags", "", settings.projectNames(), v -> { settings.setProjectNames(v); rebuildForm(); }, true);
         // Only the sizes that differ at this GUI scale.
         int gui = (int) minecraft.getWindow().getGuiScale(), smallest = gui - Math.min(gui, 2);
         if (smallest > 0) segments("Chat UI shrink", "How many steps below Minecraft's GUI scale the chat and sidebar text draw.",

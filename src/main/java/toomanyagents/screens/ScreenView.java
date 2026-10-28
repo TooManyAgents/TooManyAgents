@@ -51,13 +51,20 @@ final class ScreenView implements ScreenBrowser.View {
     /** The bezel's focus vein masks for this screen's layout, made on first focus. */
     ScreenBezel.Veins veins;
 
-    /** The bar's controls, left to right. */
+    /** The screen's controls: its name label, then the bar's, left to right. */
     enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, POWER }
-    /** Each control's left and right edge across the bar, in blocks. The name's width follows its label. */
+    /** Each bar control's left and right edge across the bar, in blocks. */
     private final double[] partStart = new double[Part.values().length], partEnd = new double[Part.values().length];
-    /** The label the bar was laid out for, and what of it fits in the name field. */
-    private String laidOut;
-    String nameShown = "";
+    /** A nametag's font pixel, in blocks, so screen names match the names over stations. */
+    static final double LABEL_PIXEL = 0.025;
+    /**
+     * The name label's text, or null while it's hidden, and its bounds in page space: on the wall below the
+     * screen, else above it. It hides when blocks leave no room for it.
+     */
+    String labelText;
+    double labelLeft, labelTop, labelRight, labelBottom;
+    /** The label's depth: on the wall, just off it. */
+    static final double LABEL_Z = ScreenBezel.BACK - 0.003;
 
     volatile ScreenBrowser browser;
     /** Shown instead of a browser for a human-granted ?pick location. */
@@ -147,7 +154,7 @@ final class ScreenView implements ScreenBrowser.View {
         pixelHeight = pixels[1];
         normal = Vec3.atLowerCornerOf(facing.getNormal());
         rightVector = Vec3.atLowerCornerOf(right.getNormal());
-        layout(label(entry.screen().name(), ""));
+        layout();
         topLeft = Vec3.atCenterOf(entry.pos()).add(normal.scale(-0.5 + ScreenEntity.DEPTH - PX))
             .add(rightVector.scale(-0.5 + PX)).add(upVector.scale(blocksHigh - 0.5 - PX));
     }
@@ -201,24 +208,61 @@ final class ScreenView implements ScreenBrowser.View {
     /** The top of the band of controls, below the ledge. */
     double bandTop() { return pageHeight + PX; }
 
-    /** The bar control under a point, or null when off the band. */
-    Part barPart(double x, double y) {
+    /** The control under a point: the name label, or one of the bar's, or null. */
+    Part part(double x, double y) {
+        if (onLabel(x, y)) return Part.NAME;
         if (y < bandTop() || y >= bandTop() + band) return null;
-        for (var part : Part.values()) if (x >= start(part) && x < end(part)) return part;
+        for (var part : Part.values()) if (part != Part.NAME && x >= start(part) && x < end(part)) return part;
         return null;
     }
 
-    /** A bar control's centre in the world, on the bezel's front, for development checks. */
-    Vec3 barCenter(Part part) {
+    /** A control's centre in the world, on its face, for development checks. */
+    Vec3 partCenter(Part part) {
+        if (part == Part.NAME) return topLeft.add(rightVector.scale((labelLeft + labelRight) / 2))
+            .add(upVector.scale(-(labelTop + labelBottom) / 2)).add(normal.scale(-LABEL_Z));
         return topLeft.add(rightVector.scale((start(part) + end(part)) / 2)).add(upVector.scale(-(bandTop() + band / 2))).add(normal.scale(PX));
     }
 
-    /** The bar's label: the screen's name, which follows its holder's while an agent holds the screen's lease. */
+    /** The label's text: the screen's name, which follows its holder's while an agent holds the screen's lease. */
     static String label(String name, String holder) {
-        name = fit(name, text -> text.codePointCount(0, text.length()) <= NAME_CHARACTERS);
         return holder.isEmpty() ? name : name.isEmpty() ? holder : name + " - " + holder;
     }
-    private static final int NAME_CHARACTERS = 12;
+
+    /** Shows the name label with this text, sized like a nametag and placed where the wall leaves room, or hides it with null. */
+    void placeLabel(String text) {
+        labelText = text;
+        if (text == null) return;
+        double width = (Minecraft.getInstance().font.width(text) + 2) * LABEL_PIXEL, height = 10 * LABEL_PIXEL;
+        labelLeft = (pageWidth - width) / 2;
+        labelRight = labelLeft + width;
+        if (clear(false)) labelTop = pageHeight + chin + PX;
+        else if (clear(true)) labelTop = -2 * PX - height;
+        else labelText = null;
+        labelBottom = labelTop + height;
+    }
+
+    /** Whether the row of cells just below, or above, the screen is free of blocks under the label's span. */
+    private boolean clear(boolean above) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return true;
+        int first = Math.max(0, (int) Math.floor(labelLeft + PX)), last = Math.min(blocksWide - 1, (int) Math.floor(labelRight + PX));
+        for (int i = first; i <= last; i++) {
+            var cell = entry.pos().relative(right, i).relative(up, above ? blocksHigh : -1);
+            if (!level.getBlockState(cell).getCollisionShape(level, cell).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether a point is on the label, the gap between it and the bezel, or a font pixel around it, so moving from the
+     * screen to its name doesn't cross a strip that hides the name.
+     */
+    boolean onLabel(double x, double y) {
+        if (labelText == null) return false;
+        boolean below = labelTop > pageHeight;
+        double top = below ? pageHeight + chin : labelTop - LABEL_PIXEL, bottom = below ? labelBottom + LABEL_PIXEL : -PX;
+        return x >= labelLeft - LABEL_PIXEL && x < labelRight + LABEL_PIXEL && y >= top && y < bottom;
+    }
 
     /** The field text's pixel size, in bezel pixels: a share of the band's height, larger on the thinnest bands. */
     double fontPixel() {
@@ -226,42 +270,21 @@ final class ScreenView implements ScreenBrowser.View {
         return bandPixels * (bandPixels < 2 ? 0.55 : 0.45) / 7;
     }
 
-    /** A field's width in bezel pixels for its text: the text with a little padding, rounded up to whole pixels. */
-    private double fieldPixels(String text) {
-        return Math.ceil((Minecraft.getInstance().font.width(text) + 3) * fontPixel());
-    }
-
     /**
-     * Lays out the bar in bezel pixels, left to right: name, back, forward, reload, the address taking what's left,
-     * then power. Square keys always show; the gaps narrow, then the name shortens, so the address keeps some room.
+     * Lays out the bar in bezel pixels, left to right: back, forward, reload, the address taking what's left, then
+     * power. The gaps narrow on small screens so the address keeps some room.
      */
-    void layout(String label) {
-        if (label.equals(laidOut)) return;
-        laidOut = label;
+    private void layout() {
         int keyPixels = chinPixels - 2;
-        double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * keyPixels);
-        double[] gaps = {1, 0.75, 0.5};
-        String shown = null;
-        double gap = 0.5;
-        // Whole words first, narrowing the gaps; then cut mid-word at the narrowest gap.
-        for (int pass = 0; pass < 2 && shown == null; pass++)
-            for (double each : gaps) {
-                if (pass == 1 && each != 0.5) continue;
-                double budget = Math.min(0.3 * avail, avail - 4 * keyPixels - 5 * each - addressMin);
-                for (String candidate : cuts(label, pass == 0))
-                    if (fieldPixels(candidate) <= budget) { shown = candidate; gap = each; break; }
-                if (shown != null) break;
-            }
-        if (shown == null) shown = label.isEmpty() ? "" : label.substring(0, label.offsetByCodePoints(0, 1));
-        nameShown = shown;
-        double x = 1, keyWidth = keyPixels, name = fieldPixels(shown);
-        double address = avail - name - 4 * keyPixels - 5 * gap;
-        x = place(Part.NAME, x, name) + gap;
-        x = place(Part.BACK, x, keyWidth) + gap;
-        x = place(Part.FORWARD, x, keyWidth) + gap;
-        x = place(Part.RELOAD, x, keyWidth) + gap;
+        double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * keyPixels), gap = 0.5;
+        for (double each : new double[] {1, 0.75})
+            if (avail - 4 * keyPixels - 4 * each >= addressMin) { gap = each; break; }
+        double x = 1, address = avail - 4 * keyPixels - 4 * gap;
+        x = place(Part.BACK, x, keyPixels) + gap;
+        x = place(Part.FORWARD, x, keyPixels) + gap;
+        x = place(Part.RELOAD, x, keyPixels) + gap;
         x = place(Part.ADDRESS, x, address) + gap;
-        place(Part.POWER, x, keyWidth);
+        place(Part.POWER, x, keyPixels);
     }
 
     /** The longest of text's cuts that passes. */
