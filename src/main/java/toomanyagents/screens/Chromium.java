@@ -38,6 +38,10 @@ import org.cef.handler.CefResourceRequestHandlerAdapter;
 import org.cef.misc.BoolRef;
 import org.cef.network.CefRequest;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.system.JNI;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.linux.DynamicLinkLoader;
 import org.slf4j.Logger;
 
 /**
@@ -162,6 +166,7 @@ final class Chromium {
                 builder.addJcefArgs("--no-first-run");
                 // The desktop keyring would otherwise prompt outside the game for the profile's cookie key.
                 builder.addJcefArgs("--password-store=basic");
+                separateTempDir();
             }
             builder.setAppHandler(new MavenCefAppHandlerAdapter() {
                 // Standard, so pages have an origin; display-isolated, so only tma: pages can link, frame or embed tma:
@@ -222,6 +227,26 @@ final class Chromium {
             progress = "Browser failed to start";
             phase = Phase.FAILED;
             LOG.error("Could not start Chromium for screens", e);
+        }
+    }
+
+    /**
+     * jcef passes custom schemes to Chromium's helper processes in a file whose name it appends to the temp directory
+     * without a separator. Linux's default /tmp makes that /tmpjcef-p..., which can't be written, so helpers never learn
+     * tma: is standard: the network service rejects every tma: origin and tma: pages never load. Helpers inherit this
+     * process's environment, and Chromium has not started yet.
+     */
+    private static void separateTempDir() {
+        String dir = System.getenv("TMPDIR");
+        if (dir == null || dir.isEmpty()) dir = "/tmp";
+        if (dir.endsWith("/")) return;
+        long setenv = DynamicLinkLoader.dlsym(DynamicLinkLoader.dlopen((CharSequence) null, DynamicLinkLoader.RTLD_LAZY), "setenv");
+        if (setenv == 0) {
+            LOG.warn("Could not find setenv; built-in screens will not load");
+            return;
+        }
+        try (var stack = MemoryStack.stackPush()) {
+            JNI.invokePPI(MemoryUtil.memAddress(stack.ASCII("TMPDIR")), MemoryUtil.memAddress(stack.UTF8(dir + "/")), 1, setenv);
         }
     }
 
