@@ -9,7 +9,8 @@ Use `bb tma spawn --help` for current options. The command runs from a
 Too Many Agents thread and gives the new thread a visible presence.
 `--parent-self` creates a BB child; omit it for an independent BB thread.
 `--environment` reuses an environment. Otherwise BB and the project
-selection resolve the workspace. Other execution options use BB defaults.
+selection resolve the workspace. Omitted execution options come from the station,
+then BB: a child's from its parent, an independent thread's from project defaults.
 
 ```sh
 bb tma stations --json
@@ -57,18 +58,50 @@ bb tma spawn --parent-self --station desk --prompt 'Fix the small issue' --json
 
 `--station` accepts a UUID or name and implies its project; a conflicting
 `--project` is rejected. Listing shows all stations to world agents and only their
-project's stations to project agents. Stations are optional for project agents
-and unavailable to world agents. A station holds one body, claimed only at spawn
+project's stations to project agents. Only project agents occupy stations; a world
+agent can spawn a project agent at one. A station holds one body, claimed only at spawn
 and released only by archiving or deleting it. An occupied station cannot be
 broken or change project. Breaking a free station carries its settings in the item.
 
 Station instructions precede the first task. Blank provider/model/reasoning/tier/
 approval fields inherit BB's project defaults; set a field to pin it. Explicit
-spawn flags override them, but approvals cannot exceed the caller's permissions.
+spawn flags override them.
 Execution settings, body and instructions apply to future spawns. Area and behavior
-edits apply immediately to the occupant. Without a station, children inherit live
-parent execution settings and independent spawns use BB project defaults.
+edits apply immediately to the occupant. Without a station, BB resolves a child's
+blank choices from its parent and independent spawns use BB project defaults.
 Worktrees are chosen at spawn (`--new-environment worktree`).
+
+## Bodies
+
+You can choose how a new agent looks and behaves. Omitted choices come from the
+station, then the parent; otherwise behaviors and mode come from Mod settings and
+the body is random. `--body` takes any spawnable mob type, such as `minecraft:fox`
+or `minecraft:allay`.
+
+The new agent's project decides its kind, and each kind takes different choices.
+A spawn defaults to your own project, so a world agent's spawn is a world agent
+unless it names another `--project`; a project agent's is always a project agent.
+
+A world agent plays Minecraft. It takes one `--behavior` (`stand`, `wander` or
+`follow`) and a `--mode` (`survival`, `creative` or `creative_commands`), which
+cannot exceed your own:
+
+```sh
+bb tma spawn --parent-self --body minecraft:fox --behavior follow --mode survival --prompt 'Gather wood'
+```
+
+A project agent works in its project and does not act in Minecraft. It takes `--behaviors`, one behavior
+per status: `working`, `wants_you` and `idle`. Each is `{"type": ...}` with `stand`,
+`wander`, `follow`, `jump`, `spin` or `look` (`"target":"player"` is optional); a
+missing status stands still:
+
+```sh
+bb tma spawn --parent-self --body minecraft:axolotl \
+  --behaviors '{"working":{"type":"spin"},"idle":{"type":"look","target":"player"}}' \
+  --prompt 'Review the diff'
+```
+
+Choices for the other kind are ignored.
 
 ## Screens
 
@@ -87,8 +120,8 @@ Use one to show the user something, or to work on a page together; they can take
   or unique name. Keep the UUID for future calls: renaming preserves it, but
   picking up and replacing a screen creates a new identity. `choose_screen` lists the candidates.
 - `screen_open` shows a URL, file/folder or Git changes. File and changes views
-  are read-only and confined to your local environment folder, including symlink
-  targets. Relative paths resolve from that folder. You can reopen a shared
+  are read-only and confined to your environment folder on whichever machine you
+  run, including symlink targets. Relative paths resolve from your working directory. You can reopen a shared
   `tma://files/…?open=relative/file#L20-L40` location within that boundary.
   Use `kind: changes` and optional `base` for a Git comparison.
   Use `kind: page` to show your own `.html` file as a live page; it reloads when you save the file or its assets.

@@ -234,6 +234,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private void settleKind(Agent agent,JsonObject settings) {
         if(!ownWorldProject(agent).isBlank() && !agent.projectId.equals("minecraft")) BodySettings.forProject(settings,minecraftAccess(agent));
     }
+    private synchronized Agent agentForThread(String threadId) {
+        if(threadId.isBlank()) return null;
+        return agents.values().stream().filter(agent -> agent.threadId.equals(threadId)).findFirst().orElse(null);
+    }
     /** The station this agent occupies, from the index's published snapshot, or "". */
     private String stationId(Agent agent) {
         for(var row:array(game.worldInfo(),"stations")) if(text(row.getAsJsonObject(),"agentId").equals(agent.id)) return text(row.getAsJsonObject(),"id");
@@ -424,13 +428,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         if(caller!=null && !minecraftAccess(caller) && !caller.projectId.equals(projectId)) return failed("A project agent can spawn only in its own project.");
         if(world && !stationId.isBlank()) return failed("Stations are for project agents. Spawn a world agent without a station.");
-        var requested=BodySettings.copy(obj(request,"settings"));
-        // Delegated loose bodies start from their caller's body; a station supplies its own.
-        var settings=caller==null || !stationId.isBlank()?requested:BodySettings.copy(caller.settings);
-        if(settings!=requested) {
-            settings.remove("name");
-            for(var entry:requested.entrySet()) settings.add(entry.getKey(),entry.getValue());
-        }
+        // Explicit choices win. A station supplies its own body; a loose body starts from its parent's,
+        // then the mod's defaults fill what the parent lacks, such as a world parent's project child's behaviors.
+        var parent=stationId.isBlank() ? agentForThread(text(obj(request,"draft"),"parentThreadId")) : null;
+        var settings=parent!=null ? BodySettings.copy(parent.settings) : new JsonObject();
+        settings.remove("name");
+        if(stationId.isBlank()) TooManyAgentsClientSettings.get().addSpawnDefaults(settings);
+        for(var entry:BodySettings.copy(obj(request,"settings")).entrySet()) settings.add(entry.getKey(),entry.getValue());
         // Only world agents have a game mode; project agents keep their behaviors alone.
         BodySettings.forProject(settings,world);
         if(world && !settings.has("mode")) settings.addProperty("mode","survival");

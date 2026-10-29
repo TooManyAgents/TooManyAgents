@@ -56,7 +56,7 @@ item, while creative can use creative items.
   include `pos` (a `Vec3`) and `dimension`. Stations include their settings, `id` and `agentId`
   (empty when free); project blocks include `projectId` and `color`.
 - `await bot.configureStation(posOrIdOrName, patch)` updates a nearby station.
-  Optional patch fields: `name`, `projectId`, `providerId`, `model`,
+  Optional patch fields: `name`, `projectId`, `machine`, `worktree`, `providerId`, `model`,
   `reasoningLevel`, `serviceTier`, `permissionMode`, `instructions`, `behaviors`,
   `radius`, `height`, `body`. Radius is 0–49; height 1–99.
 - `await bot.configureProjectBlock(pos, { projectId })` updates a nearby project
@@ -288,12 +288,12 @@ Station radius is 0–49 (square width `2r+1`), height 1–99 upwards from the b
 defaults are radius 1 and height 3. Only stationed project agents are confined,
 except while following. **B** toggles view-only station-area outlines.
 
-World agents use `--behavior stand|wander|follow`, default stand. Wander stays near
+World agents use `--behavior stand|wander|follow`. Wander stays near
 where it began. `minecraft_behavior` changes it; the first script or physical
 action pauses it until the turn ends, and it resumes from where the body is. Project agents use per-status `behaviors`
 (`working`, `wants_you`, `idle`), each with a `type` of stand, wander, follow, jump,
-spin or look (at the player). A station supplies these for its occupant; otherwise
-use the agent's settings or `--behaviors` at spawn.
+spin or look (at the player). A station supplies these for its occupant. Omitted at
+spawn, behaviors and mode come from the parent, then Mod settings.
 
 World-agent `--mode` accepts `survival`, `creative`, or `creative_commands`
 (Creative + commands). Only `creative_commands` allows Minecraft commands; both

@@ -18,7 +18,6 @@ import {
 // The UI sends body choices alongside BB choices; keep that translation out of Java.
 const bodyFields = new Set(["name", "body", "mode", "behavior", "behaviors"]);
 const executionFields = ["providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"] as const;
-const permissionModes = ["accept-edits", "auto", "full"];
 function split(request: ObjectValue) {
   const settings: ObjectValue = {},
     draft: ObjectValue = {};
@@ -142,8 +141,8 @@ export function minecraftAgents(
 
   /**
    * A stationed body takes the station's project, body, behaviors, instructions and pinned BB choices; BB's project
-   * defaults fill the rest. Other children inherit their parent's execution; independent spawns use project defaults.
-   * Explicit choices win, and an agent caller can never grant a stronger permission mode than its own.
+   * defaults fill the rest. BB resolves other children's blank choices from their parent; independent spawns use
+   * project defaults. Explicit choices win.
    */
   async function create(
     live: Session,
@@ -173,12 +172,8 @@ export function minecraftAgents(
       typeof machine === "string" && machine ? machine : pinned,
     );
     const { input, prompt, ...choices } = selected as SpawnOptions & ObjectValue;
-    const explicit = choices.permissionMode;
-    const parent = !atStation && choices.parentThreadId
-      ? await bb.sdk.threads.get({ threadId: choices.parentThreadId }) : undefined;
-    const defaults: ObjectValue = parent
-      ? { ...(await bb.sdk.threads.defaultExecutionOptions({ threadId: parent.id })), providerId: parent.providerId }
-      : await projectDefaults(selected.projectId);
+    // BB resolves a loose child's blank choices from its parent, as for any child thread.
+    const inherits = !atStation && !!choices.parentThreadId;
     // Only a provider set up on the agent's machine can run it. A chosen one must be; a station's or default gives way.
     const host = await projects.hostOf(selected.projectId, selected.environment!);
     const ready = await projects.readyProviders(host.id);
@@ -187,25 +182,21 @@ export function minecraftAgents(
       if (!choices[key] && atStation?.[key] && (stationReady || choices.providerId === atStation.providerId)) choices[key] = atStation[key] as never;
     if (choices.providerId && !ready.includes(choices.providerId))
       throw new ApiError("provider_not_set_up", `${choices.providerId} isn't set up on ${host.name}. Choose another provider, or sign in to it there.`);
-    if (!choices.providerId && !ready.includes(defaults.providerId as string)) {
-      if (!ready.length) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
-      choices.providerId = ready[0];
+    if (!inherits) {
+      const defaults = await projectDefaults(selected.projectId);
+      if (!choices.providerId && !ready.includes(defaults.providerId as string)) {
+        if (!ready.length) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
+        choices.providerId = ready[0];
+      }
+      // A different provider must choose its own model/effort/tier rather than inherit another provider's values.
+      const sameProvider = !choices.providerId || choices.providerId === defaults.providerId;
+      for (const key of executionFields)
+        if (!choices[key] && defaults[key] && (sameProvider || key === "permissionMode" || key === "providerId"))
+          choices[key] = defaults[key] as never;
     }
-    // A different provider must choose its own model/effort/tier rather than inherit another provider's values.
-    const sameProvider = !choices.providerId || choices.providerId === defaults.providerId;
-    for (const key of executionFields)
-      if (!choices[key] && defaults[key] && (sameProvider || key === "permissionMode" || key === "providerId"))
-        choices[key] = defaults[key] as never;
     if (atStation && settings.behaviors === undefined) settings.behaviors = atStation.behaviors;
-    if (caller) {
-      const own = (await bb.sdk.threads.defaultExecutionOptions({ threadId: caller.threadId }))?.permissionMode;
-      if (!own) throw new ApiError("caller_permissions_unavailable", "Cannot read the caller's current permission mode.");
-      if (explicit && permissionModes.indexOf(explicit) > permissionModes.indexOf(own))
-        throw new ApiError("permission_exceeds_caller", "A spawned agent cannot exceed the caller's BB permission mode.");
-      if (!choices.permissionMode || permissionModes.indexOf(choices.permissionMode) > permissionModes.indexOf(own))
-        choices.permissionMode = own;
-    }
-    await validateExecution(choices as Partial<SpawnOptions>, host.id);
+    // Validate a child's explicit choices without filling its blanks.
+    await validateExecution((inherits ? { ...choices } : choices) as Partial<SpawnOptions>, host.id);
     const args = {
       settings,
       projectId: selected.projectId,

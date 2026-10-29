@@ -154,8 +154,8 @@ such as creating an agent or choosing a worktree.
 
 Spawn at a station by its UUID or name; its project is implicit. A conflicting
 `--project` is rejected. Project agents spawn only in their own project; world
-agents can also spawn into other non-world projects. A station is optional for
-project agents and unavailable to world agents. Occupancy begins at spawn and
+agents can also spawn into other non-world projects. Only project agents occupy
+stations, optionally; a world agent can spawn a project agent at one. Occupancy begins at spawn and
 lasts until archive or deletion.
 
 ```sh
@@ -163,10 +163,12 @@ bb tma stations --json
 bb tma spawn --parent-self --station desk --prompt 'Fix the issue'
 ```
 
-Explicit spawn flags override station execution choices, subject to the caller's
-permission cap. Without a station, children inherit their parent's live execution
-settings; independent spawns use BB project defaults. Worktrees are a spawn-time
-choice (`--new-environment worktree`). Existing threads keep their BB settings.
+Explicit spawn flags override station execution choices. Without a station, BB
+resolves a child's blank choices from its parent as for any child thread;
+independent spawns use BB project defaults. Body, behaviors and game mode come
+from the station, then the parent; otherwise behaviors and mode come from Mod
+settings and the body is random. Worktrees are a spawn-time choice
+(`--new-environment worktree`). Existing threads keep their BB settings.
 
 World-agent modes combine physical abilities and command access: `survival` uses
 inventory and tools; `creative` grants Creative physical actions; `creative_commands`

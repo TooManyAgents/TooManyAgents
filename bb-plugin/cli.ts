@@ -54,7 +54,7 @@ export function registerTmaCli(
             },
             "prompt-file": text("UTF-8 task file on the calling thread's host; relative to the invoking directory. Preserves newlines."),
             project: text("BB project ID; defaults to the station's project, else the calling thread's."),
-            provider: text("BB provider ID. Omitted choices come from the station, then BB's project defaults; a child without a station inherits its parent's."),
+            provider: text("BB provider ID. Omitted choices come from the station, then BB's project defaults; without a station, BB takes a child's from its parent."),
             model: text("BB model ID."),
             "reasoning-level": {
               type: "enum",
@@ -65,7 +65,7 @@ export function registerTmaCli(
             "permission-mode": {
               type: "enum",
               values: ["accept-edits", "auto", "full"],
-              description: "BB permission mode; cannot exceed the caller's mode.",
+              description: "BB permission mode.",
             },
             title: text("BB thread title."),
             "parent-self": {
@@ -99,8 +99,8 @@ export function registerTmaCli(
             name: text("Body display name; generated when omitted."),
             mode: { type: "enum", values: ["survival", "creative", "creative_commands"], description: "Game mode for a world agent; it cannot exceed your own." },
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "Ambient behavior for a world agent." },
-            behaviors: text("JSON per-status behavior settings for a loose project agent."),
-            body: text("Minecraft entity type, e.g. minecraft:fox; defaults to the station's body."),
+            behaviors: text(names.rewrite("JSON behaviors per status for a loose project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see the tma-agents skill.")),
+            body: text("Minecraft entity type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),
             station: text(names.rewrite("Free station ID or name from bb tma stations; the agent joins its project.")),
             json: {
               type: "boolean",
