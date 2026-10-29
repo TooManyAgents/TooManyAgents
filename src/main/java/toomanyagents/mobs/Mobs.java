@@ -29,6 +29,9 @@ public final class Mobs {
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> HAIKU = TYPES.register("haiku",
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
             .build("too_many_agents:haiku"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
+        () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)
+            .build("too_many_agents:codex"));
 
     private Mobs() {}
 
@@ -39,18 +42,21 @@ public final class Mobs {
             event.put(CLAWD.get(), Clawd.attributes().build());
             event.put(CLAUDE.get(), Claude.attributes().build());
             event.put(HAIKU.get(), Claude.attributes().build());
+            event.put(CODEX.get(), Codex.attributes().build());
         });
         modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
             event.registerLayerDefinition(HackerDolphinRenderer.GEAR, HackerDolphinRenderer::gear);
             event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
             event.registerLayerDefinition(ClaudeRenderer.LAYER, ClaudeRenderer::layer);
             event.registerLayerDefinition(ClaudeRenderer.BABY_LAYER, ClaudeRenderer::babyLayer);
+            event.registerLayerDefinition(CodexRenderer.LAYER, CodexRenderer::layer);
         });
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(HACKER_DOLPHIN.get(), HackerDolphinRenderer::new);
             event.registerEntityRenderer(CLAWD.get(), ClawdRenderer::new);
             event.registerEntityRenderer(CLAUDE.get(), context -> new ClaudeRenderer(context, false));
             event.registerEntityRenderer(HAIKU.get(), context -> new ClaudeRenderer(context, true));
+            event.registerEntityRenderer(CODEX.get(), CodexRenderer::new);
         });
     }
 }

@@ -43,7 +43,7 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
     static LayerDefinition layer() {
         var mesh = new MeshDefinition();
         var root = mesh.getRoot();
-        // The body pivots at its bottom centre so it can squash and waddle without lifting off its legs.
+        // The body pivots at its bottom centre so it can waddle without lifting off its legs.
         var body = root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 0).addBox(-6, -8, -4, 12, 8, 8), PartPose.offset(0, 21, 0));
         body.addOrReplaceChild("right_arm", CubeListBuilder.create()
@@ -94,11 +94,8 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
             body.zRot = Mth.sin(step) * 0.07F * stride;
             body.y -= Math.abs(Mth.sin(step)) * 1.0F * stride;
 
-            // Breathing, and the arms bobbing a little behind it.
-            float breath = Mth.sin(age * 0.08F);
-            body.yScale = 1 + breath * 0.02F;
-            body.xScale = body.zScale = 1 - breath * 0.01F;
-            float arms = Mth.sin(age * 0.08F - 0.8F) * 0.25F;
+            // The arms bob a little while idle.
+            float arms = Mth.sin(age * 0.08F) * 0.25F;
             rightArm.y += arms;
             leftArm.y += arms;
             rightArm.zRot = Mth.sin(step) * 0.5F * stride;
