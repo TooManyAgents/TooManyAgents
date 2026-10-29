@@ -96,7 +96,7 @@ final class AmbientBehavior {
         var from = mob.position();
         float yaw = mob.getYRot(), pitch = mob.getXRot();
         try {
-            GameAccess.placeNear((ServerLevel) mob.level(), mob, mob, box);
+            GameAccess.placeNear((ServerLevel) mob.level(), mob, mob.blockPosition(), mob, box);
             mob.setDeltaMovement(Vec3.ZERO);
             mob.fallDistance = 0;
             returning = 0;
