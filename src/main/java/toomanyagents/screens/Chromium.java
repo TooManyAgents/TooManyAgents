@@ -157,6 +157,12 @@ final class Chromium {
             // Disable only those metrics; retain native OSR input routing, including select popups.
             if (System.getProperty("os.name", "").startsWith("Mac"))
                 builder.addJcefArgs("--disable-features=SoftNavigationDetection");
+            if (System.getProperty("os.name", "").startsWith("Linux")) {
+                // Linux first-run handling on a new profile ends CEF initialization with exit code 28.
+                builder.addJcefArgs("--no-first-run");
+                // The desktop keyring would otherwise prompt outside the game for the profile's cookie key.
+                builder.addJcefArgs("--password-store=basic");
+            }
             builder.setAppHandler(new MavenCefAppHandlerAdapter() {
                 // Standard, so pages have an origin; display-isolated, so only tma: pages can link, frame or embed tma:
                 // URLs; not local, so tma: pages can't reach file: URLs. jcef passes this to every Chromium process.
@@ -164,6 +170,11 @@ final class Chromium {
                     registrar.addCustomScheme(Builtin.SCHEME, true, false, true, true, true, false, true);
                 }
                 @Override public void onContextInitialized() { contextReady.complete(null); }
+                // Otherwise a failed initialization would only show as the timeout below; browser.log has the cause.
+                @Override public void stateHasChanged(CefApp.CefAppState state) {
+                    if (state == CefApp.CefAppState.INITIALIZATION_FAILED || state == CefApp.CefAppState.TERMINATED)
+                        contextReady.completeExceptionally(new IllegalStateException("Chromium " + state + ", see browser.log"));
+                }
                 // macOS: Cmd+Q reaches Chromium first. Quit through Minecraft so the world saves.
                 @Override public boolean onBeforeTerminate() {
                     Minecraft.getInstance().execute(() -> Minecraft.getInstance().stop());
@@ -430,7 +441,8 @@ final class Chromium {
         // Startup may still be waiting on this thread.
         while (phase == Phase.STARTING && System.nanoTime() < deadline) pump();
         phase = Phase.STOPPED;
-        if (app == null) return;
+        // CefApp.dispose ignores a failed initialization, so the wait for TERMINATED below would run out.
+        if (app == null || CefApp.getState() == CefApp.CefAppState.INITIALIZATION_FAILED) return;
         views.keySet().forEach(browser -> browser.close(true));
         views.clear();
         client.dispose();
