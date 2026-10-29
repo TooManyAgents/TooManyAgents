@@ -505,6 +505,11 @@ final class ScreenView implements ScreenBrowser.View {
         // A page is granted as a files view of its own file, which must still resolve to the same page.
         boolean page = HtmlPages.location(target);
         String files = page ? HtmlPages.files(target) : target;
+        // Like a terminal, a location on another machine waits for BB before it is granted.
+        if (owner.isEmpty() && !RemoteFiles.machine(files).isEmpty() && !ScreenTools.bbConnected.getAsBoolean()) {
+            if (takeover) fileError = "Minecraft is not connected to BB yet.";
+            return CompletableFuture.failedFuture(new IllegalStateException("Minecraft is not connected to BB yet."));
+        }
         var agent = owner.isEmpty() ? null : ScreenTools.agentFiles(owner, environment -> files);
         if (!owner.isEmpty() && agent == null) return CompletableFuture.failedFuture(new IllegalStateException("This view's owner is unavailable."));
         var request = (agent == null ? FilePages.submit(() -> FilePages.grant(files)) : agent.thenApply(opened -> {

@@ -6,6 +6,9 @@ import { ApiError, string, type ObjectValue } from "./protocol.js";
 // Matches the Java viewer's display cap.
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PATHS = 5000;
+// Pages poll up to this many of their files for changes, and the reload that follows reads them from memory.
+const WATCHED = 64;
+const RECENT_MS = 5000;
 
 /**
  * File screens for folders on BB's other machines. Java pins each screen to a {hostId, root} and confines agents' roots;
@@ -46,6 +49,12 @@ export function remoteFiles(bb: BbPluginApi) {
     return branch ? { type: "all" as const, mergeBaseBranch: branch } : { type: "uncommitted" as const };
   }
 
+  // BB's daemon refuses reads whose real path leaves rootPath, so symlinks can't escape the viewed folder.
+  function readFile(hostId: string, root: string, path: string) {
+    return bb.sdk.files.read({ hostId, rootPath: root, path: inside(root, path) });
+  }
+  const recent = new Map<string, { at: number; size: number; sha256: string; base64: string }>();
+
   function base64(file: { content: string; contentEncoding: string }) {
     return file.contentEncoding === "base64" ? file.content : Buffer.from(file.content, "utf8").toString("base64");
   }
@@ -79,14 +88,35 @@ export function remoteFiles(bb: BbPluginApi) {
     async read(data: ObjectValue) {
       const hostId = string(data.hostId, "hostId"), root = string(data.root, "root");
       await machine(hostId);
+      const path = string(data.path, "path"), key = `${hostId}\0${root}\0${path}`;
+      const cached = recent.get(key);
+      if (cached && Date.now() - cached.at <= RECENT_MS) return { size: cached.size, sha256: cached.sha256, base64: cached.base64 };
       try {
-        const file = await bb.sdk.files.read({ hostId, rootPath: root, path: inside(root, string(data.path, "path")) });
+        const file = await readFile(hostId, root, path);
         if (file.sizeBytes > MAX_BYTES) return { size: file.sizeBytes, tooLarge: true };
-        return { size: file.sizeBytes, base64: base64(file) };
+        return { size: file.sizeBytes, sha256: file.sha256, base64: base64(file) };
       } catch (error) {
         if ((error as { code?: string }).code === "ENOENT" || /does not exist/.test(String((error as Error).message))) return { deleted: true };
         throw error;
       }
+    },
+
+    /** Each path's current sha256, or "" when it can't be read. Their contents are kept briefly for the reload a change causes. */
+    async versions(data: ObjectValue) {
+      const hostId = string(data.hostId, "hostId"), root = string(data.root, "root");
+      await machine(hostId);
+      const paths = (Array.isArray(data.paths) ? data.paths : []).filter((path): path is string => typeof path === "string").slice(0, WATCHED);
+      const versions: Record<string, string> = {};
+      for (const [key, entry] of recent) if (Date.now() - entry.at > RECENT_MS) recent.delete(key);
+      await Promise.all(paths.map(async (path) => {
+        try {
+          const file = await readFile(hostId, root, path);
+          versions[path] = file.sha256;
+          if (file.sizeBytes <= MAX_BYTES)
+            recent.set(`${hostId}\0${root}\0${path}`, { at: Date.now(), size: file.sizeBytes, sha256: file.sha256, base64: base64(file) });
+        } catch { versions[path] = ""; }
+      }));
+      return { versions };
     },
 
     /** Paths under root, from its repository's index when it has one. */

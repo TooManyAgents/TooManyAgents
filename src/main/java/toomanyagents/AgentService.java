@@ -676,10 +676,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return result == null ? failed("BB is not connected.") : result;
     }
     /** Terminal transport is called only by the native screen adapter; agent access is a read-only lookup. */
+    synchronized boolean bbConnected() { return connected; }
+
     synchronized CompletableFuture<JsonObject> terminal(String op, JsonObject args, String owner) {
         if (!connected) return null;
         if (!Set.of("terminal.create", "terminal.access", "terminal.output", "terminal.input", "terminal.resize", "terminal.describe",
-                "machines", "files.open", "files.list", "files.read", "files.search", "files.changes", "files.diff").contains(op))
+                "machines", "files.open", "files.list", "files.read", "files.versions", "files.search", "files.changes", "files.diff").contains(op))
             return failed("Unknown terminal operation.");
         if (owner.isEmpty()) return rpc(op, args).thenApply(JsonElement::getAsJsonObject);
         if (!op.equals("terminal.access")) return failed("Agents cannot drive terminal sessions.");

@@ -279,6 +279,7 @@ export function registerGameApi(
       case "files.open": return files.open(player());
       case "files.list": return files.list(player());
       case "files.read": return files.read(player());
+      case "files.versions": return files.versions(player());
       case "files.search": return files.search(player());
       case "files.changes": return files.changes(player());
       case "files.diff": return files.diff(player());

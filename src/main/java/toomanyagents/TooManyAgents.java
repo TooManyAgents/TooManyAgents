@@ -175,7 +175,7 @@ public final class TooManyAgents {
                 agents = new AgentService(game, this::currentSession);
                 ScreenTools.environments(agents::environment);
                 ScreenTools.screenFolders(agents::screenFolder);
-                ScreenTools.terminals(agents::terminal);
+                ScreenTools.terminals(agents::terminal, agents::bbConnected);
                 var bridge = new LocalBridge(directory, () -> snapshot, this::command, this::agentRoute);
                 agents.bridgeConnection(bridge.url(),bridge.token());
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {

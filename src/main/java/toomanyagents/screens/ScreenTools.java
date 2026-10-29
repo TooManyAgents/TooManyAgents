@@ -339,7 +339,9 @@ public final class ScreenTools {
         CompletableFuture<JsonObject> call(String op, JsonObject args, String owner);
     }
     static volatile TerminalRpc terminalRpc = (op, args, owner) -> CompletableFuture.failedFuture(new IllegalStateException("BB is not connected."));
-    public static void terminals(TerminalRpc rpc) { terminalRpc = rpc; }
+    /** Whether BB is connected, so other machines' screens can be restored. */
+    static volatile java.util.function.BooleanSupplier bbConnected = () -> false;
+    public static void terminals(TerminalRpc rpc, java.util.function.BooleanSupplier connected) { terminalRpc = rpc; bbConnected = connected; }
 
     /**
      * Grants an agent's files location inside its environment folder, freshly reported by its plugin. address builds the
@@ -707,7 +709,7 @@ public final class ScreenTools {
 
     // Arguments.
 
-    /** A page is a local .html or .htm file, given as a path or its tma://page address. */
+    /** A page is an .html or .htm file in the environment, given as a path or its tma://page address. */
     private static String pageTarget(String target) {
         String path = target.strip();
         if (HtmlPages.location(path)) path = FilePages.path(path).toString();

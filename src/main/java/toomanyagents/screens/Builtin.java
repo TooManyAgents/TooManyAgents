@@ -46,7 +46,9 @@ final class Builtin {
         return new CefResourceRequestHandlerAdapter() {
             @Override public CefResourceHandler getResourceHandler(CefBrowser browser, CefFrame requesting, CefRequest request) {
                 if (HtmlPages.location(request.getURL())) return new HtmlPages.Response(view, access, request.getURL());
-                if (URI.create(request.getURL()).getPath().startsWith("/_api/"))
+                // Only the files page has a data API; a page's scripts must not reach its grant through it.
+                var uri = URI.create(request.getURL());
+                if ("files".equals(uri.getHost()) && uri.getPath().startsWith("/_api/"))
                     return new Data(view, access, main, request.getURL());
                 return new Response(request.getURL());
             }
