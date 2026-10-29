@@ -1,11 +1,11 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "pattern": ["SS", "CG", "SS"],
+  "pattern": ["GC", "SS"],
   "key": {
     "S": {"item": "minecraft:stone_bricks"},
-    "C": {"item": "minecraft:copper_ingot"},
-    "G": {"item": "minecraft:tinted_glass"}
+    "G": {"item": "minecraft:glass_pane"},
+    "C": {"item": "minecraft:copper_ingot"}
   },
   "result": {"id": "too_many_agents:station", "count": 1}
 }

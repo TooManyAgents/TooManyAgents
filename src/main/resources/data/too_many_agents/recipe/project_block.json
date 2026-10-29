@@ -1,10 +1,10 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "pattern": ["S S", "SAS", "SSS"],
+  "pattern": ["S S", "SCS", "SSS"],
   "key": {
     "S": {"item": "minecraft:stone_bricks"},
-    "A": {"item": "minecraft:amethyst_shard"}
+    "C": {"item": "minecraft:copper_ingot"}
   },
   "result": {"id": "too_many_agents:project_block", "count": 1}
 }
