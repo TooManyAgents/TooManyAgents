@@ -14,17 +14,24 @@ import toomanyagents.TooManyAgentsClientSettings;
 /**
  * The one order of this world's agents, shared by the sidebar and the face strip.
  * By project: this world's first, the rest by name, no project last. By status: wants you, working, idle.
- * Either way a subagent follows its parent, and agents otherwise keep the order they were created in.
+ * Either way a child thread follows its parent, and agents otherwise keep the order they were created in.
+ * A collapsed parent hides its child threads, except those blocked on you.
  */
 final class AgentOrder {
     private AgentOrder() {}
 
     /** A group's key is its project id, or "status:" and the activity. */
     record Group(String key, String title, boolean project, List<Member> members) {}
-    record Member(JsonObject agent, int depth) {}
+    /** parent: whether it has child threads, shown or not. */
+    record Member(JsonObject agent, int depth, boolean parent) {}
 
     private static final List<String> ACTIVITIES = List.of("wants_you", "working", "idle");
     private static final Map<String, String> TITLES = Map.of("wants_you", "Wants you", "working", "Working", "idle", "Idle");
+    // Whether each parent is collapsed, until the game quits. A parent takes the setting when its first child thread appears.
+    private static final Map<String, Boolean> collapsed = new HashMap<>();
+
+    static boolean collapsed(String id) { return collapsed.getOrDefault(id, false); }
+    static void toggle(String id) { collapsed.put(id, !collapsed(id)); }
 
     static List<Group> groups(List<JsonObject> agents, Map<String, JsonObject> projects, boolean byStatus) {
         var byId = new LinkedHashMap<String, JsonObject>();
@@ -33,7 +40,7 @@ final class AgentOrder {
             byId.put(text(agent, "id"), agent);
             if (!text(agent, "threadId").isBlank()) byThread.put(text(agent, "threadId"), text(agent, "id"));
         }
-        // Families: each top-level agent with its subagents beneath it.
+        // Families: each top-level agent with its child threads beneath it.
         var children = new LinkedHashMap<String, List<JsonObject>>();
         var roots = new ArrayList<JsonObject>();
         for (var agent : agents) {
@@ -99,9 +106,21 @@ final class AgentOrder {
     }
 
     private static void append(JsonObject agent, int depth, Map<String, List<JsonObject>> children, Set<String> added, List<Member> members) {
+        String id = text(agent, "id");
+        if (!added.add(id)) return;
+        var own = children.getOrDefault(id, List.of());
+        members.add(new Member(agent, depth, !own.isEmpty()));
+        if (own.isEmpty()) collapsed.remove(id);
+        else collapsed.putIfAbsent(id, TooManyAgentsClientSettings.get().collapseNewChildThreads());
+        boolean folded = collapsed(id);
+        for (var child : own) if (folded) fold(child, depth + 1, children, added, members); else append(child, depth + 1, children, added, members);
+    }
+
+    /** Under a collapsed parent, only the child threads blocked on you show, all just beneath it. */
+    private static void fold(JsonObject agent, int depth, Map<String, List<JsonObject>> children, Set<String> added, List<Member> members) {
         if (!added.add(text(agent, "id"))) return;
-        members.add(new Member(agent, depth));
-        for (var child : children.getOrDefault(text(agent, "id"), List.of())) append(child, depth + 1, children, added, members);
+        if (blocked(agent)) members.add(new Member(agent, depth, false));
+        for (var child : children.getOrDefault(text(agent, "id"), List.of())) fold(child, depth, children, added, members);
     }
 
     /** A family is as urgent as its most urgent member. */

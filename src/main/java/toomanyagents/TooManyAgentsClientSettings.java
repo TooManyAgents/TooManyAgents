@@ -23,6 +23,8 @@ public final class TooManyAgentsClientSettings {
     private int panelScaleStep = 1;
     private boolean agentFaces = true, inventoryAgents = true, modernChatFont;
     private boolean sortByStatus;
+    // Whether a thread's child threads start folded under it when its first one appears.
+    private boolean collapseNewChildThreads = true;
     // Which kinds of block and screen always show their names; the rest show them only while you look at them.
     private boolean stationNames, projectNames, screenNames;
     private JsonObject behaviors = new JsonObject();
@@ -50,6 +52,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
             if (json.has("modernChatFont")) modernChatFont = json.get("modernChatFont").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
+            if (json.has("collapseNewChildThreads")) collapseNewChildThreads = json.get("collapseNewChildThreads").getAsBoolean();
             if (json.has("stationNames")) stationNames = json.get("stationNames").getAsBoolean();
             if (json.has("projectNames")) projectNames = json.get("projectNames").getAsBoolean();
             if (json.has("screenNames")) screenNames = json.get("screenNames").getAsBoolean();
@@ -87,6 +90,8 @@ public final class TooManyAgentsClientSettings {
     /** The sidebar and the face strip sort by status instead of project. */
     public boolean sortByStatus() { return sortByStatus; }
     public void setSortByStatus(boolean status) { sortByStatus = status; save(); }
+    public boolean collapseNewChildThreads() { return collapseNewChildThreads; }
+    public void setCollapseNewChildThreads(boolean collapse) { collapseNewChildThreads = collapse; save(); }
     public boolean stationNames() { return stationNames; }
     public void setStationNames(boolean always) { stationNames = always; save(); }
     public boolean projectNames() { return projectNames; }
@@ -131,6 +136,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("inventoryAgents", inventoryAgents);
         result.addProperty("modernChatFont", modernChatFont);
         result.addProperty("sortByStatus", sortByStatus);
+        result.addProperty("collapseNewChildThreads", collapseNewChildThreads);
         result.addProperty("stationNames", stationNames);
         result.addProperty("projectNames", projectNames);
         result.addProperty("screenNames", screenNames);
@@ -156,6 +162,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("inventoryAgents", inventoryAgents);
             json.addProperty("modernChatFont", modernChatFont);
             json.addProperty("sortByStatus", sortByStatus);
+            json.addProperty("collapseNewChildThreads", collapseNewChildThreads);
             json.addProperty("stationNames", stationNames);
             json.addProperty("projectNames", projectNames);
             json.addProperty("screenNames", screenNames);

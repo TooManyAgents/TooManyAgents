@@ -214,9 +214,11 @@ public final class AgentQuickCard {
         var current = access.get();
         if (current == null) return List.of();
         var rows = new ArrayList<JsonObject>();
+        // Not child threads folded under a collapsed parent.
+        var shown = avatars.order();
         for (var value : current.worldAgents()) {
             var agent = value.getAsJsonObject();
-            if (AgentModels.text(agent, "activity").equals("wants_you")) rows.add(agent);
+            if (AgentModels.text(agent, "activity").equals("wants_you") && shown.contains(AgentModels.text(agent, "id"))) rows.add(agent);
         }
         rows.sort(AgentOrder.NEEDS_YOU);
         return rows.stream().map(agent -> AgentModels.text(agent, "id")).toList();

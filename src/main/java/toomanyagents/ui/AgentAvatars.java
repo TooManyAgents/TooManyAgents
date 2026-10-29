@@ -47,7 +47,8 @@ public final class AgentAvatars {
     private int scroll;
 
     // headers: how many group headers the sidebar puts directly above this face, counting empty groups.
-    private record Face(String id, String group, int headers, String body, String activity, int color) {}
+    // stacked: a collapsed parent, its child threads folded behind it.
+    private record Face(String id, String group, int headers, String body, String activity, int color, boolean stacked) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -73,7 +74,8 @@ public final class AgentAvatars {
             for (var member : group.members()) {
                 var agent = member.agent();
                 next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
-                    AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor"))));
+                    AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
+                    member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id"))));
                 headers = 0;
             }
         }
@@ -134,6 +136,7 @@ public final class AgentAvatars {
         for (var face : visible) {
             y += headers(previous, face) * HEADER;
             previous = face;
+            if (face.stacked) stack(graphics, face.color, EDGE, y);
             face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
             centers.put(face.id, Math.round((y + CELL / 2f) * scale));
             if (outline && face.id.equals(focus)) {
@@ -216,6 +219,15 @@ public final class AgentAvatars {
             outline(graphics, x, y, 0xFF000000 | rgb);
         }
         portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
+    }
+
+    /** Two darker cells behind a face, standing for the child threads folded under it. */
+    static void stack(GuiGraphics graphics, int color, int x, int y) {
+        int dim = 0xFF000000 | (color >> 17 & 0x7F) << 16 | (color >> 9 & 0x7F) << 8 | (color >> 1 & 0x7F);
+        for (int offset = 4; offset > 0; offset -= 2) {
+            graphics.fill(x + offset, y + offset, x + offset + CELL, y + offset + CELL, 0xFF1A1A1A);
+            outline(graphics, x + offset, y + offset, dim);
+        }
     }
 
     /** Clockwise from the top-left corner around the cell's one-pixel border. */

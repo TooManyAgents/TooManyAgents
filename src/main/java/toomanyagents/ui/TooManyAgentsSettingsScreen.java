@@ -61,6 +61,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true);
         toggle("Modern chat font", "Use a smooth sans-serif font for better readability in the chat. Does not apply anywhere else.",
             settings.modernChatFont(), v -> { settings.setModernChatFont(v); rebuildForm(); }, true);
+        toggle("Collapse new child threads", "", settings.collapseNewChildThreads(), v -> { settings.setCollapseNewChildThreads(v); rebuildForm(); }, true);
         // Otherwise a nametag shows only while you look at its thing.
         toggle("Always show screen nametags", "", settings.screenNames(), v -> { settings.setScreenNames(v); rebuildForm(); }, true);
         toggle("Always show station nametags", "", settings.stationNames(), v -> { settings.setStationNames(v); rebuildForm(); }, true);

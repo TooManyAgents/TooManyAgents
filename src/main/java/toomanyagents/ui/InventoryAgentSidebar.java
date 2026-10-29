@@ -36,9 +36,11 @@ public final class InventoryAgentSidebar extends Screen {
     private static final String[] GEAR = {"...#.#...", ".#######.", ".##...##.", "##.....##", ".#.....#.", "##.....##", ".##...##.", ".#######.", "...#.#..."};
     private static final String[] USAGE = {"......##.", "......##.", "...##.##.", "...##.##.", "##.##.##.", "##.##.##.", "##.##.##.", ".........", "........."};
     private static final String[] UPDATE = {"....#....", "....#....", "....#....", "..#.#.#..", "...###...", "....#....", ".........", "#.......#", "#########"};
+    private static final String[] FOLDED = {".........", "..##.....", "...##....", "....##...", ".....##..", "....##...", "...##....", "..##.....", "........."};
+    private static final String[] UNFOLDED = {".........", ".........", ".#.....#.", ".##...##.", "..##.##..", "...###...", "....#....", ".........", "........."};
     private static final String[] UNREAD = {".........", "...###...", "..#####..", ".#######.", ".#######.", ".#######.", "..#####..", "...###...", "........."};
 
-    private record Row(JsonObject agent, String id, int depth, int y, int number) {}
+    private record Row(JsonObject agent, String id, int depth, boolean parent, int y, int number) {}
     private record Header(AgentOrder.Group group, int y) {}
     private record Layout(List<Row> rows, List<Header> headers, int bottom) {}
     private record Hit(int x0, int y0, int x1, int y1, Runnable action) {
@@ -201,7 +203,7 @@ public final class InventoryAgentSidebar extends Screen {
             y += AgentAvatars.HEADER;
             headers.add(new Header(group, y));
             for (var member : group.members()) {
-                rows.add(new Row(member.agent(), text(member.agent(), "id"), member.depth(), y, ++number));
+                rows.add(new Row(member.agent(), text(member.agent(), "id"), member.depth(), member.parent(), y, ++number));
                 y += AgentAvatars.ROW;
             }
         }
@@ -352,7 +354,9 @@ public final class InventoryAgentSidebar extends Screen {
         else if (over && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x0CFFFFFF, alpha));
         hits.add(new Hit(0, y - 1, w, y + CELL + 1, () -> select.accept(row.id())));
         String activity = text(agent, "activity");
-        AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), EDGE, y, now);
+        int color = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
+        if (row.parent() && AgentOrder.collapsed(row.id())) AgentAvatars.stack(g, color, EDGE, y);
+        AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, color, EDGE, y, now);
         if (chosen && e < 1) g.renderOutline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
         if (keys && numbersShown.getAsBoolean() && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
         if (alpha <= 0) return;
@@ -381,6 +385,17 @@ public final class InventoryAgentSidebar extends Screen {
             g.fill(right - 4, y + 3, right, y + 7, alpha(DONE, alpha));
             actionsX = right - 8;
         } else actionsX = right;
+        if (row.parent()) {
+            // As BB's sidebar does it: a chevron before the row's marks folds its child threads away.
+            // It keeps one place, clear of the hover actions, so it never moves under the pointer.
+            boolean collapsed = AgentOrder.collapsed(row.id());
+            int foldX = right - 31;
+            boolean overFold = within(mouseX, mouseY, foldX - 2, y - 1, foldX + 9, y + 10);
+            AgentCard.pattern(g, collapsed ? FOLDED : UNFOLDED, foldX, y + 1, 7 / 9F, alpha(overFold ? WHITE : over ? MUTED : DIM, alpha));
+            if (overFold) actionTooltip = collapsed ? "Show child threads" : "Hide child threads";
+            hits.add(new Hit(foldX - 2, y - 1, foldX + 9, y + 10, () -> { AgentOrder.toggle(row.id()); refresh(); }));
+            actionsX = foldX - 3;
+        }
         String provider = text(agent, "providerId");
         float type = type();
         int iconW = ProviderIcon.textureFor(provider) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type);
