@@ -35,17 +35,59 @@ final class ScriptRegistryData {
         return result;
     }
 
-    /** Our two blocks have no state properties and both have a full cube collision shape. */
+    /**
+     * Our two blocks with their native state IDs, properties and per-state collision boxes. Guests decode a state as
+     * minStateId plus a mixed-radix index over the properties, last property fastest, so check that it holds.
+     */
     static JsonArray ownBlocks(ServerLevel level) {
         var result = new JsonArray();
         for (var block : java.util.List.of(toomanyagents.stations.Stations.STATION.get(), toomanyagents.stations.Stations.PROJECT.get())) {
-            if (block.getStateDefinition().getPossibleStates().size() != 1) throw new IllegalStateException("station_block_schema_changed");
+            var properties = block.getStateDefinition().getProperties();
+            var states = new JsonArray();
+            for (var property : properties) {
+                var descriptor = new JsonObject();
+                descriptor.addProperty("name", property.getName());
+                descriptor.addProperty("num_values", property.getPossibleValues().size());
+                if (property instanceof net.minecraft.world.level.block.state.properties.BooleanProperty) {
+                    descriptor.addProperty("type", "bool");
+                } else {
+                    descriptor.addProperty("type", "enum");
+                    var values = new JsonArray();
+                    for (var value : property.getPossibleValues()) values.add(valueName(property, value));
+                    descriptor.add("values", values);
+                }
+                states.add(descriptor);
+            }
+            var possible = block.getStateDefinition().getPossibleStates();
+            int min = net.minecraft.world.level.block.Block.getId(possible.getFirst());
+            var shapes = new JsonArray[possible.size()];
+            for (var state : possible) {
+                int index = 0;
+                for (var property : properties)
+                    index = index * property.getPossibleValues().size() + java.util.List.copyOf(property.getPossibleValues()).indexOf(state.getValue(property));
+                if (net.minecraft.world.level.block.Block.getId(state) != min + index)
+                    throw new IllegalStateException("station_block_state_ids_not_contiguous: " + state);
+                var boxes = new JsonArray();
+                for (var box : state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).toAabbs()) {
+                    var row = new JsonArray();
+                    for (double value : new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}) row.add(value);
+                    boxes.add(row);
+                }
+                shapes[index] = boxes;
+            }
             result.add(JsonState.object("id",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getId(block),
                 "name",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).toString(),
-                "stateId",net.minecraft.world.level.block.Block.getId(block.defaultBlockState()),
+                "minStateId",min, "maxStateId",min + possible.size() - 1,
+                "defaultState",net.minecraft.world.level.block.Block.getId(block.defaultBlockState()),
+                "states",states, "shapes",java.util.List.of(shapes),
                 "hardness",block.defaultBlockState().getDestroySpeed(level,net.minecraft.core.BlockPos.ZERO)));
         }
         return result;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static String valueName(net.minecraft.world.level.block.state.properties.Property property, Object value) {
+        return property.getName((Comparable) value);
     }
 
     private static <T> JsonObject encode(ServerLevel level, RegistryDataLoader.RegistryData<T> data,

@@ -8,27 +8,33 @@ export function ownItems(vanilla) {
   }));
 }
 
-// The two stateless cube blocks use observed native state IDs, not guessed load-order IDs.
+// Our two blocks use the native state IDs, properties and per-state collision boxes observed at script begin.
 export function withOwnBlocks(data, observed) {
   const names = new Set(['too_many_agents:station', 'too_many_agents:project_block']);
   if (!Array.isArray(observed) || observed.length !== names.size) throw new Error('Missing native station block registry');
   const blocksArray = data.blocksArray.slice();
   const shapes = { ...data.blockCollisionShapes.shapes };
   const blocks = { ...data.blockCollisionShapes.blocks };
+  let nextShape = Math.max(...Object.keys(shapes).map(Number)) + 1;
   for (const row of observed) {
-    if (!names.delete(row.name) || !Number.isInteger(row.id) || !Number.isInteger(row.stateId)
-      || row.id < 0 || row.stateId < 0 || blocksArray.some(block => block.id === row.id
-        || row.stateId >= block.minStateId && row.stateId <= block.maxStateId))
+    const ids = [row.id, row.minStateId, row.maxStateId, row.defaultState];
+    if (!names.delete(row.name) || ids.some(id => !Number.isInteger(id) || id < 0)
+      || row.maxStateId < row.minStateId || row.defaultState < row.minStateId || row.defaultState > row.maxStateId
+      || !Array.isArray(row.states) || !Array.isArray(row.shapes) || row.shapes.length !== row.maxStateId - row.minStateId + 1
+      || row.states.reduce((count, state) => count * state.num_values, 1) !== row.shapes.length
+      || blocksArray.some(block => block.id === row.id
+        || row.minStateId <= block.maxStateId && row.maxStateId >= block.minStateId))
       throw new Error('Invalid native station block registry');
     const item = data.itemsArray.find(item => item.name === row.name);
-    const shape = Math.max(...Object.keys(shapes).map(Number)) + 1;
-    shapes[shape] = [[0, 0, 0, 1, 1, 1]];
-    blocks[row.name] = shape;
+    blocks[row.name] = row.shapes.map(boxes => {
+      shapes[nextShape] = boxes;
+      return nextShape++;
+    });
     blocksArray.push({
       id: row.id, name: row.name, displayName: item.displayName, hardness: row.hardness,
-      minStateId: row.stateId, maxStateId: row.stateId, defaultState: row.stateId,
-      states: [], drops: [item.id], diggable: true, material: 'mineable/axe',
-      transparent: false, filterLight: 15, emitLight: 0, boundingBox: 'block', stackSize: 64,
+      minStateId: row.minStateId, maxStateId: row.maxStateId, defaultState: row.defaultState,
+      states: row.states, drops: [item.id], diggable: true, material: 'mineable/pickaxe',
+      transparent: true, filterLight: 0, emitLight: 0, boundingBox: 'block', stackSize: 64,
     });
   }
   return { ...data, blocksArray, blockCollisionShapes: { shapes, blocks } };
