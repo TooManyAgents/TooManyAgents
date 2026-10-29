@@ -12,6 +12,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -19,13 +20,17 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import toomanyagents.ProjectColor;
+import toomanyagents.SpawnSpot;
 
 /**
  * Where a new agent will stand. Holding the quick key outlines the block a right-click would spawn on; while a draft
- * shows, its body stands as a ghost where it will appear: at its station, or where the player is looking.
+ * shows, its body stands as a ghost where it will appear: at its station, or beside the player where the server will put it.
  */
 public final class SpawnGhost {
     private static final Map<String, Entity> GHOSTS = new HashMap<>();
+    private static long spotTick = -1;
+    private static Entity spotGhost;
+    private static BlockPos nearPlayer;
 
     private SpawnGhost() {}
 
@@ -55,9 +60,9 @@ public final class SpawnGhost {
             return;
         }
         var draft = InventoryAgents.shownDraft();
-        var spot = draft == null ? null : spot(draft);
-        var ghost = spot == null ? null : ghost(AgentModels.text(draft, "body"));
-        if (ghost == null) return;
+        var ghost = draft == null ? null : ghost(AgentModels.text(draft, "body"));
+        var spot = ghost == null ? null : spot(draft, ghost);
+        if (spot == null) return;
         Vec3 at = Vec3.atBottomCenterOf(spot);
         // Face the player, as the spawned body will.
         float yaw = (float) Math.toDegrees(Math.atan2(client.player.getZ() - at.z, client.player.getX() - at.x)) - 90;
@@ -71,10 +76,19 @@ public final class SpawnGhost {
         buffers.endBatch();
     }
 
-    /** On its station's block, in this dimension, or where the player is looking. */
-    private static BlockPos spot(JsonObject draft) {
+    /** On its station's block, in this dimension, or the spot the server would choose near the player, found once a tick. */
+    private static BlockPos spot(JsonObject draft, Entity ghost) {
         String stationId = AgentModels.text(draft, "stationId");
-        if (stationId.isBlank()) return lookedAt();
+        if (stationId.isBlank()) {
+            var client = Minecraft.getInstance();
+            long tick = client.level.getGameTime();
+            if (tick != spotTick || ghost != spotGhost) {
+                spotTick = tick;
+                spotGhost = ghost;
+                nearPlayer = ghost instanceof Mob mob && SpawnSpot.find(client.level, client.player, lookedAt(), mob) ? mob.blockPosition() : null;
+            }
+            return nearPlayer;
+        }
         var access = InventoryAgents.access();
         if (access == null) return null;
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations")) {
