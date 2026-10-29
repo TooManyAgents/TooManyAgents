@@ -37,7 +37,7 @@ public record Station(String id, String name, String projectId, String projectRe
     private static final Codec<JsonObject> BEHAVIORS = ExtraCodecs.JSON.xmap(
         json -> json.isJsonObject() ? json.getAsJsonObject() : new JsonObject(), json -> json);
 
-    static final Codec<Station> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+    static final Codec<Station> CODEC = toomanyagents.TooManyAgents.tolerant(RecordCodecBuilder.create(instance -> instance.group(
         Codec.STRING.optionalFieldOf("id", "").forGetter(Station::id),
         Codec.STRING.optionalFieldOf("name", "").forGetter(Station::name),
         Codec.STRING.optionalFieldOf("projectRef", "").forGetter(Station::projectRef),
@@ -56,7 +56,7 @@ public record Station(String id, String name, String projectId, String projectRe
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
     ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
             behaviors, radius, height, body, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
-                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, agentId)));
+                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, agentId))));
 
     // Project IDs are synchronized for native UI, but never saved in world or item data.
     private static final Codec<Station> NETWORK_CODEC = RecordCodecBuilder.create(instance -> instance.group(

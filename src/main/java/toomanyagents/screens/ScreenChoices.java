@@ -5,12 +5,17 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
+import org.slf4j.Logger;
 import toomanyagents.LocalState;
 import toomanyagents.stations.StationIndex;
 
@@ -19,6 +24,7 @@ public final class ScreenChoices {
     /** A screen to offer: what it shows now, whether it is the agent's (by station or by having opened it), and how far it is. */
     public record Choice(String id, String name, String showing, boolean station, boolean opened, Integer distance) {}
 
+    private static final Logger LOG = LogUtils.getLogger();
     private static final Path SAVED = LocalState.root().resolve("visualizations");
 
     private ScreenChoices() {}
@@ -87,8 +93,34 @@ public final class ScreenChoices {
             var temporary = Files.createTempFile(file.getParent(), "index", ".tmp");
             Files.writeString(temporary, html, StandardCharsets.UTF_8);
             Files.move(temporary, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        } else Files.setLastModifiedTime(file, FileTime.from(Instant.now()));
+        CompletableFuture.runAsync(ScreenChoices::prune);
         return file;
+    }
+
+    /** Removes visualizations unused for a month that no screen shows in any world. A reply can always save its own again. */
+    private static void prune() {
+        LocalState.flush();
+        var cutoff = Instant.now().minus(Duration.ofDays(30));
+        try (var folders = Files.list(SAVED)) {
+            var screens = new StringBuilder();
+            var worlds = LocalState.root().resolve("worlds");
+            if (Files.isDirectory(worlds)) try (var each = Files.list(worlds)) {
+                for (var world : each.toList()) {
+                    var file = world.resolve("screens.json");
+                    if (Files.isRegularFile(file)) screens.append(Files.readString(file));
+                }
+            }
+            for (var folder : folders.toList()) {
+                var file = folder.resolve("index.html");
+                if (!Files.isRegularFile(file) || Files.getLastModifiedTime(file).toInstant().isAfter(cutoff)
+                    || screens.indexOf(folder.getFileName().toString()) >= 0) continue;
+                Files.delete(file);
+                Files.deleteIfExists(folder);
+            }
+        } catch (IOException | RuntimeException failure) {
+            LOG.warn("Could not remove old visualizations", failure);
+        }
     }
 
     /** The player's own choice: shows the file as a page on that screen, like typing its address there. */

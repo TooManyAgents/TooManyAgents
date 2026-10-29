@@ -19,6 +19,8 @@ final class AgentLocations extends SavedData {
         BlockPos center() { return chunk.getMiddleBlockPosition(0); }
     }
     final Map<UUID, Location> entries = new HashMap<>();
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
 
     static AgentLocations get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, AgentLocations::load), "too_many_agents_locations");
@@ -34,6 +36,7 @@ final class AgentLocations extends SavedData {
     void remove(UUID id) { if (entries.remove(id) != null) setDirty(); }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        if (newer != null) return newer.copy();
         var rows = new ListTag();
         entries.forEach((id, location) -> {
             var row = new CompoundTag();
@@ -45,11 +48,13 @@ final class AgentLocations extends SavedData {
             rows.add(row);
         });
         tag.put("bodies", rows);
+        tag.putInt("format", TooManyAgents.SAVE_FORMAT);
         return tag;
     }
 
     private static AgentLocations load(CompoundTag tag, HolderLookup.Provider registries) {
         var result = new AgentLocations();
+        if (TooManyAgents.newer(tag)) result.newer = tag.copy();
         for (var value : tag.getList("bodies", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) value;
             if (row.hasUUID("id")) result.entries.put(row.getUUID("id"), new Location(row.getString("agent"),

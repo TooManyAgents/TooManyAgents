@@ -17,7 +17,13 @@ final class JsonState {
         for(int i=0;i<pairs.length;i+=2) result.add((String)pairs[i],JSON.toJsonTree(pairs[i+1]));
         return result;
     }
+    /** Whether a record was saved by a newer version of this mod. */
+    static boolean newer(JsonObject row) {
+        return row.get("format") instanceof JsonPrimitive format && format.isNumber() && format.getAsInt() > TooManyAgents.SAVE_FORMAT;
+    }
+    /** Writes atomically, stamped with the save format. */
     static void write(Path file,JsonObject data) throws IOException {
+        data=data.deepCopy(); data.addProperty("format",TooManyAgents.SAVE_FORMAT);
         Files.createDirectories(file.getParent());
         var temp=Files.createTempFile(file.getParent(),"state-",".tmp");
         try {

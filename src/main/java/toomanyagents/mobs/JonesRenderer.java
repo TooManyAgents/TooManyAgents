@@ -16,13 +16,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.animal.Dolphin;
 
 /** A vanilla dolphin wearing Jones's rig from Johnny Mnemonic. */
-final class HackerDolphinRenderer extends DolphinRenderer {
+final class JonesRenderer extends DolphinRenderer {
     static final ModelLayerLocation GEAR = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "hacker_dolphin"), "gear");
+        ResourceLocation.fromNamespaceAndPath("too_many_agents", "jones"), "gear");
     private static final ResourceLocation GEAR_TEXTURE =
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/hacker_dolphin_gear.png");
+        ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/jones_gear.png");
 
-    HackerDolphinRenderer(EntityRendererProvider.Context context) {
+    JonesRenderer(EntityRendererProvider.Context context) {
         super(context);
         var gear = new DolphinModel<Dolphin>(context.bakeLayer(GEAR));
         addLayer(new RenderLayer<>(this) {

@@ -503,6 +503,7 @@ final class GameAccess {
 
     String currentWorldId() {
         var current = publishedWorld;
+        if (JsonState.flag(worldInfo,"newerFormat")) throw new IllegalStateException(TooManyAgents.NEWER_FORMAT);
         if (worldInfo.has("needsDecision") && worldInfo.get("needsDecision").getAsBoolean()) throw new IllegalStateException("This world was moved or copied. Choose how to open it in Projects.");
         return current != null && Objects.equals(current.session(),worldSession.get()) ? current.path() : null;
     }
@@ -1538,6 +1539,8 @@ final class GameAccess {
             dropInventory(mob, controller.hands);
             var tag = new net.minecraft.nbt.CompoundTag();
             if (!mob.save(tag)) throw error("body_save_failed");
+            // Minecraft never upgrades this snapshot, so this lets a later port upgrade it itself.
+            tag.putInt("DataVersion", net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion());
             return tag.toString();
         }));
     }

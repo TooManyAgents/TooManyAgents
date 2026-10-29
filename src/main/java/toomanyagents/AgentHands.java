@@ -1514,6 +1514,8 @@ public final class AgentHands extends FakePlayer {
             }
             saved.put("externalCrafting", recovery);
         }
+        // Minecraft upgrades only the item data it knows about, so this lets a later port upgrade these stacks itself.
+        saved.putInt("DataVersion", net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion());
         body.getPersistentData().put("too_many_agents_hands", saved);
     }
 

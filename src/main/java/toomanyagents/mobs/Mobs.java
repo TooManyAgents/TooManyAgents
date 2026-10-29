@@ -17,9 +17,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class Mobs {
     private static final DeferredRegister<EntityType<?>> TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, "too_many_agents");
 
-    public static final DeferredHolder<EntityType<?>, EntityType<Dolphin>> HACKER_DOLPHIN = TYPES.register("hacker_dolphin",
+    public static final DeferredHolder<EntityType<?>, EntityType<Dolphin>> JONES = TYPES.register("jones",
         () -> EntityType.Builder.of(Dolphin::new, MobCategory.WATER_CREATURE).sized(0.9F, 0.6F).eyeHeight(0.3F)
-            .build("too_many_agents:hacker_dolphin"));
+            .build("too_many_agents:jones"));
     public static final DeferredHolder<EntityType<?>, EntityType<Clawd>> CLAWD = TYPES.register("clawd",
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
             .build("too_many_agents:clawd"));
@@ -38,21 +38,21 @@ public final class Mobs {
     public static void register(IEventBus modBus) {
         TYPES.register(modBus);
         modBus.addListener((EntityAttributeCreationEvent event) -> {
-            event.put(HACKER_DOLPHIN.get(), Dolphin.createAttributes().build());
+            event.put(JONES.get(), Dolphin.createAttributes().build());
             event.put(CLAWD.get(), Clawd.attributes().build());
             event.put(CLAUDE.get(), Claude.attributes().build());
             event.put(HAIKU.get(), Claude.attributes().build());
             event.put(CODEX.get(), Codex.attributes().build());
         });
         modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
-            event.registerLayerDefinition(HackerDolphinRenderer.GEAR, HackerDolphinRenderer::gear);
+            event.registerLayerDefinition(JonesRenderer.GEAR, JonesRenderer::gear);
             event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
             event.registerLayerDefinition(ClaudeRenderer.LAYER, ClaudeRenderer::layer);
             event.registerLayerDefinition(ClaudeRenderer.BABY_LAYER, ClaudeRenderer::babyLayer);
             event.registerLayerDefinition(CodexRenderer.LAYER, CodexRenderer::layer);
         });
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
-            event.registerEntityRenderer(HACKER_DOLPHIN.get(), HackerDolphinRenderer::new);
+            event.registerEntityRenderer(JONES.get(), JonesRenderer::new);
             event.registerEntityRenderer(CLAWD.get(), ClawdRenderer::new);
             event.registerEntityRenderer(CLAUDE.get(), context -> new ClaudeRenderer(context, false));
             event.registerEntityRenderer(HAIKU.get(), context -> new ClaudeRenderer(context, true));

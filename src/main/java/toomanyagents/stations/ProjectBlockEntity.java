@@ -18,6 +18,8 @@ import toomanyagents.ProjectColor;
 /** A portable project marker. The BB project binding belongs to this computer. */
 public final class ProjectBlockEntity extends BlockEntity {
     private String id = "", projectRef = "", projectId = "", color = "";
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
 
     public ProjectBlockEntity(BlockPos pos, BlockState state) {
         super(Stations.PROJECT_ENTITY.get(), pos, state);
@@ -90,6 +92,7 @@ public final class ProjectBlockEntity extends BlockEntity {
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         id = tag.getString("id");
         projectRef = tag.getString("projectRef");
         projectId = tag.getString("projectId");
@@ -98,9 +101,11 @@ public final class ProjectBlockEntity extends BlockEntity {
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        if (newer != null) { tag.merge(newer); return; }
         tag.putString("id", id);
         tag.putString("projectRef", projectRef);
         tag.putString("color", color);
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {

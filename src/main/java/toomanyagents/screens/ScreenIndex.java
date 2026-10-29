@@ -37,6 +37,8 @@ final class ScreenIndex extends SavedData {
     private Path contentFile;
     private JsonObject contents = new JsonObject();
     private boolean loadingContents;
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
     private static final String[] ADJECTIVES = {"slim", "quiet", "bright", "swift", "gentle", "calm", "bold", "clever",
         "little", "merry", "nimble", "patient", "silver", "golden", "snowy", "sunny"};
     private static final String[] ANIMALS = {"dolphin", "otter", "fox", "owl", "heron", "badger", "robin", "panda",
@@ -353,6 +355,7 @@ final class ScreenIndex extends SavedData {
     }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        if (newer != null) return newer.copy();
         var list = new ListTag();
         for (var entry : entries.values()) {
             var row = new CompoundTag();
@@ -367,11 +370,13 @@ final class ScreenIndex extends SavedData {
             list.add(row);
         }
         tag.put("screens", list);
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         return tag;
     }
 
     private static ScreenIndex load(CompoundTag tag, HolderLookup.Provider registries) {
         var index = new ScreenIndex();
+        if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
         for (var item : tag.getList("screens", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
             var screen = Screen.CODEC.parse(NbtOps.INSTANCE, row.get("screen")).result().orElse(null);

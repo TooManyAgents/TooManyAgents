@@ -234,7 +234,10 @@ public final class InventoryAgentSidebar extends Screen {
         g.fill(4, 10, 4 + Math.round(lerp(3, 5, e)), 19, ink);
         hits.add(new Hit(2, 6, 20, 21, this::toggle));
         if (text > 0) {
-            if (WorldLocationScreen.needed(access)) quiet(g, "Resolve world location", w - 6 - width("Resolve world location"), 10, text, mouseX, mouseY, resolveWorld);
+            if (WorldLocationScreen.needed(access)) {
+                String label = WorldLocationScreen.newer(AgentModels.object(access.projects(), "world")) ? "Update needed" : "Resolve world location";
+                quiet(g, label, w - 6 - width(label), 10, text, mouseX, mouseY, resolveWorld);
+            }
             else {
                 int threadX = w - 6 - width("+ Thread");
                 quiet(g, "+ Thread", threadX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));

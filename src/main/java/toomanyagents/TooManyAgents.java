@@ -3,7 +3,12 @@ package toomanyagents;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Decoder;
+import com.mojang.serialization.DynamicOps;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -34,6 +39,7 @@ import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.UUID;
@@ -46,6 +52,27 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Mod(value = "too_many_agents", dist = Dist.CLIENT)
 public final class TooManyAgents {
+    /**
+     * The format of everything this mod saves, in worlds and on this computer. Raise it only when a saved shape
+     * changes in a way older versions can't read, and upgrade older records when loading them.
+     */
+    public static final int SAVE_FORMAT = 1;
+    /** A record saved by a newer version. It is written back as it was, so a downgrade can't strip what it doesn't know. */
+    public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return tag.getInt("format") > SAVE_FORMAT; }
+    public static final String NEWER_FORMAT = "A newer version of Too Many Agents saved this world's agents. Update the mod to use them here.";
+
+    /** Decodes a saved record whose bad fields fall back to their defaults, with a warning, instead of losing the whole record. */
+    public static <A> Codec<A> tolerant(Codec<A> codec) {
+        return Codec.of(codec, new Decoder<A>() {
+            @Override public <T> DataResult<Pair<A, T>> decode(DynamicOps<T> ops, T input) {
+                var result = codec.decode(ops, input);
+                var partial = result.isError() ? result.resultOrPartial() : Optional.<Pair<A, T>>empty();
+                if (partial.isEmpty()) return result;
+                LOG.warn("Reset unreadable saved fields to their defaults: {}", result.error().orElseThrow().message());
+                return DataResult.success(partial.get());
+            }
+        });
+    }
     private static final Logger LOG = LogUtils.getLogger();
     private static final Gson JSON = new Gson();
     /** Long enough for a screen call's own limits to answer first. */

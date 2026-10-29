@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
@@ -50,6 +51,11 @@ public final class LocalState {
         return state.needsDecision() ? null : world(state.id());
     }
 
+    /** Any thread: this world's ID once it is open and resolved, otherwise null. */
+    public static String openWorldId(MinecraftServer server) {
+        return WorldState.resolvedId(server);
+    }
+
     /** A missing file is empty. An unreadable one is set aside, never overwritten, and also reads as empty. */
     public static JsonObject read(Path file) {
         flush();
@@ -70,6 +76,15 @@ public final class LocalState {
         try { Files.move(file, aside); }
         catch (IOException failure) { throw new IllegalStateException("Could not set aside unreadable local state: " + file, failure); }
         LOG.warn("Set aside unreadable local state {} as {}", file, aside.getFileName(), reason);
+    }
+
+    /** Keeps records that failed to load beside the file, which then saves without them. */
+    public static void setAside(Path file, JsonArray rows, Exception reason) {
+        var aside = file.resolveSibling(file.getFileName() + ".unreadable-" + System.currentTimeMillis());
+        var data = new JsonObject();
+        data.add("records", rows);
+        write(aside, data);
+        LOG.warn("Set aside {} unreadable records from local state {} as {}", rows.size(), file, aside.getFileName(), reason);
     }
 
     public static void write(Path file, JsonObject data) {

@@ -68,6 +68,8 @@ public final class StationIndex extends SavedData {
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private boolean orphansReleased;
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
 
     private record Published(MinecraftServer server, JsonObject snapshot) {}
     private static volatile Published published;
@@ -238,7 +240,7 @@ public final class StationIndex extends SavedData {
         binding.addProperty("instanceId", instanceId);
         binding.addProperty("projectId", projectId);
         attachments.add(reference, binding);
-        LocalState.writeLater(attachmentFile, attachments);
+        saveAttachments();
         return reference;
     }
 
@@ -261,9 +263,16 @@ public final class StationIndex extends SavedData {
         var directory = LocalState.world(server);
         Path file = directory == null ? null : directory.resolve("stations.json");
         if (java.util.Objects.equals(file, attachmentFile)) return false;
-        attachments = file == null ? new JsonObject() : LocalState.read(file);
+        var saved = file == null ? new JsonObject() : LocalState.read(file);
+        attachments = saved.get("projects") instanceof JsonObject projects ? projects : new JsonObject();
         attachmentFile = file;
         return true;
+    }
+
+    private void saveAttachments() {
+        var data = new JsonObject();
+        data.add("projects", attachments);
+        LocalState.writeLater(attachmentFile, data);
     }
 
     private static String text(JsonObject object, String key) {
@@ -298,7 +307,7 @@ public final class StationIndex extends SavedData {
         if (projectId.isEmpty() || instanceId.isEmpty() || attachmentFile == null) return;
         var removed = attachments.entrySet().stream().filter(entry -> bound(entry.getValue(), projectId)).map(Map.Entry::getKey).toList();
         removed.forEach(attachments::remove);
-        if (!removed.isEmpty()) LocalState.writeLater(attachmentFile, attachments);
+        if (!removed.isEmpty()) saveAttachments();
         var allowed = new java.util.HashMap<>(projects);
         allowed.remove(projectId);
         projects = Map.copyOf(allowed);
@@ -369,6 +378,7 @@ public final class StationIndex extends SavedData {
     }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        if (newer != null) return newer.copy();
         var list = new ListTag();
         for (var entry : entries.values()) {
             var row = new CompoundTag();
@@ -378,11 +388,13 @@ public final class StationIndex extends SavedData {
             list.add(row);
         }
         tag.put("stations", list);
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         return tag;
     }
 
     private static StationIndex load(CompoundTag tag, HolderLookup.Provider registries) {
         var index = new StationIndex();
+        if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
         for (var item : tag.getList("stations", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
             var station = Station.CODEC.parse(NbtOps.INSTANCE, row.get("station")).result().orElse(null);

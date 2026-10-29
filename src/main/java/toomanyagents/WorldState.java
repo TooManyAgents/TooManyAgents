@@ -11,23 +11,29 @@ import net.minecraft.world.level.storage.LevelResource;
 final class WorldState {
     private static final Map<MinecraftServer,WorldState> OPEN = new WeakHashMap<>();
     private final Path folder, file;
-    private JsonObject data;
+    // Volatile for resolvedId, the one reader off the server thread.
+    private volatile JsonObject data;
     private String previousPath = "";
-    private boolean needsDecision, locationUnreadable;
+    private volatile boolean needsDecision;
+    private boolean locationUnreadable, newerFormat;
 
     boolean needsDecision() { return needsDecision; }
 
     private WorldState(MinecraftServer server) throws IOException {
         folder = server.getWorldPath(LevelResource.ROOT).toRealPath();
         file = folder.resolve("too-many-agents/world.json");
-        data = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+        var record = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonObject()
             : JsonState.object("id",UUID.randomUUID().toString());
+        // Every version rewrites both records on opening, so they carry the newest format that used this world.
+        newerFormat = JsonState.newer(record);
+        data = JsonState.object("id",JsonState.text(record,"id"));
         UUID.fromString(id());
         var location = LocalState.world(id()).resolve("location.json");
         if (!Files.notExists(location)) {
             // This record protects ownership. Never treat corrupt data as a first visit to this computer.
             try {
                 var saved = JsonParser.parseString(Files.readString(location)).getAsJsonObject();
+                newerFormat |= JsonState.newer(saved);
                 var directory = saved.get("directory");
                 if (directory == null || !directory.isJsonPrimitive() || !directory.getAsJsonPrimitive().isString()
                     || directory.getAsString().isBlank() || !Path.of(directory.getAsString()).isAbsolute())
@@ -37,8 +43,9 @@ final class WorldState {
                 locationUnreadable = true;
             }
         }
-        if (locationUnreadable || !previousPath.isBlank() && !previousPath.equals(folder.toString())) {
+        if (newerFormat || locationUnreadable || !previousPath.isBlank() && !previousPath.equals(folder.toString())) {
             // A different path might be a moved original or a separate copy. Never guess conversation ownership.
+            // A newer version's records stay untouched until that version opens the world again.
             needsDecision = true;
         } else register();
     }
@@ -48,6 +55,11 @@ final class WorldState {
             catch (IOException failure) { throw new IllegalStateException("Could not load world identity; saved files were preserved.",failure); }
         });
     }
+    /** Any thread: the opened world's ID, or null before it opens or while it waits for a decision. */
+    static synchronized String resolvedId(MinecraftServer server) {
+        var state = OPEN.get(server);
+        return state == null || state.needsDecision ? null : state.id();
+    }
     String id() { return JsonState.text(data,"id"); }
     String activeId() { return needsDecision ? "unresolved:" + folder : id(); }
     JsonObject snapshot() {
@@ -56,6 +68,7 @@ final class WorldState {
         result.addProperty("name",folder.getFileName().toString());
         result.addProperty("needsDecision",needsDecision);
         result.addProperty("locationUnreadable",locationUnreadable);
+        result.addProperty("newerFormat",newerFormat);
         result.addProperty("previousDirectory",previousPath);
         return result;
     }
@@ -65,6 +78,7 @@ final class WorldState {
     }
     JsonObject resolve(String choice) throws IOException {
         if (!needsDecision) return snapshot();
+        if (newerFormat) throw new IllegalArgumentException(TooManyAgents.NEWER_FORMAT);
         if (choice.equals("move")) {
             if (locationUnreadable) throw new IllegalArgumentException("Restore the local location.json record and reopen the world before reconnecting it as the original. You can still open it as a separate copy.");
             Path previousMarker = Path.of(previousPath).resolve("too-many-agents/world.json");

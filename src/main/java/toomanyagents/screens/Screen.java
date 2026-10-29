@@ -10,8 +10,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 public record Screen(String id, String name, String url, String openedBy) {
     static final Screen BLANK = new Screen("", "", "", "");
 
-    static final Codec<Screen> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+    static final Codec<Screen> CODEC = toomanyagents.TooManyAgents.tolerant(RecordCodecBuilder.create(instance -> instance.group(
         Codec.STRING.optionalFieldOf("id", "").forGetter(Screen::id),
         Codec.STRING.optionalFieldOf("name", "").forGetter(Screen::name)
-    ).apply(instance, (id, name) -> new Screen(id, name, "", "")));
+    ).apply(instance, (id, name) -> new Screen(id, name, "", ""))));
 }

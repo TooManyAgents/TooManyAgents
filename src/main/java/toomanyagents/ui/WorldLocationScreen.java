@@ -11,16 +11,20 @@ public final class WorldLocationScreen extends SettingsFormScreen {
     private final Screen parent;
     private boolean busy;
     public WorldLocationScreen(AgentUiAccess access,Screen parent) {
-        super(Component.literal("Resolve world location"));this.access=access;this.parent=parent;
+        super(Component.literal(newer(AgentModels.object(access.projects(),"world")) ? "Update needed" : "Resolve world location"));this.access=access;this.parent=parent;
     }
     static boolean needed(AgentUiAccess access) {
         var world=AgentModels.object(access.projects(),"world");
         return world.has("needsDecision")&&world.get("needsDecision").getAsBoolean();
     }
+    static boolean newer(JsonObject world) {return world.has("newerFormat")&&world.get("newerFormat").getAsBoolean();}
     @Override protected void init() {
+        var world=AgentModels.object(access.projects(),"world");
+        if(newer(world)) {
+            begin();section("Saved by a newer version");note(toomanyagents.TooManyAgents.NEWER_FORMAT);done();return;
+        }
         begin();section("World location changed");
         if(needed(access)) {
-            var world=AgentModels.object(access.projects(),"world");
             boolean unreadable=world.has("locationUnreadable")&&world.get("locationUnreadable").getAsBoolean();
             note(unreadable ? "The local location record is unreadable. Restore it and reopen this world to reconnect the original, or open a separate copy."
                 : "Is this the original world in a new location, or a separate copy?");

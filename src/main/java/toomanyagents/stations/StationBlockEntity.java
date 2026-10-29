@@ -20,6 +20,8 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class StationBlockEntity extends BlockEntity {
     private Station station = Station.BLANK;
     private String projectColor = "";
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
 
     public StationBlockEntity(BlockPos pos, BlockState state) {
         super(Stations.STATION_ENTITY.get(), pos, state);
@@ -78,6 +80,7 @@ public final class StationBlockEntity extends BlockEntity {
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         projectColor = tag.getString("projectColor");
         station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK)
             .withProject(tag.getString("projectId"));
@@ -85,7 +88,9 @@ public final class StationBlockEntity extends BlockEntity {
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        if (newer != null) { tag.merge(newer); return; }
         Station.CODEC.encodeStart(NbtOps.INSTANCE, station).ifSuccess(value -> tag.put("station", value));
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 
     // A placed item brings its settings; the id and occupant come from the index once the block joins the level.

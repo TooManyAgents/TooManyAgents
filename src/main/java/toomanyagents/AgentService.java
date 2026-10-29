@@ -143,10 +143,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         records=LocalState.world(worldId).resolve("agents.json");
         var saved=LocalState.read(records);
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
+        // One invalid agent sets aside only its own record.
         if(saved.size()>0) try {
             if(!text(saved,"worldId").equals(worldId) || !(saved.get("agents") instanceof JsonArray))
                 throw new IllegalStateException("Local agent records belong to another world or have no agents.");
-            for(var value:array(saved,"agents")) loadAgent(value.getAsJsonObject(),worldId);
+            var invalid=new JsonArray(); RuntimeException reason=null;
+            for(var value:array(saved,"agents")) {
+                try { loadAgent(value.getAsJsonObject(),worldId); }
+                catch(RuntimeException failure) { invalid.add(value); reason=failure; }
+            }
+            if(reason!=null) LocalState.setAside(records,invalid,reason);
         } catch(RuntimeException invalid) {
             agents.clear();
             LocalState.setAside(records,invalid);

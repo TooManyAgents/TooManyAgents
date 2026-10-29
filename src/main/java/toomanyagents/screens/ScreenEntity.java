@@ -46,6 +46,8 @@ public final class ScreenEntity extends HangingEntity {
     private static final EntityDataAccessor<String> HOLDER = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     /** The project color of the station the screen is linked to, for its name and veins. Never saved: it follows the stations. */
     private static final EntityDataAccessor<String> COLOR = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
 
     public ScreenEntity(EntityType<? extends ScreenEntity> type, Level level) {
         super(type, level);
@@ -175,15 +177,18 @@ public final class ScreenEntity extends HangingEntity {
     @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
 
     @Override public void addAdditionalSaveData(CompoundTag tag) {
+        if (newer != null) { tag.merge(newer); return; }
         Screen.CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
         tag.putString("face", direction.getName());
         tag.putString("up", up().getName());
         tag.putInt("width", width());
         tag.putInt("height", height());
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         super.addAdditionalSaveData(tag);
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
+        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
         entityData.set(WIDTH, Math.clamp(tag.getInt("width"), 1, MAX_SIZE));
         entityData.set(HEIGHT, Math.clamp(tag.getInt("height"), 1, MAX_SIZE));
