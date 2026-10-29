@@ -190,6 +190,8 @@ public final class ScreenEntity extends HangingEntity {
     @Override public void readAdditionalSaveData(CompoundTag tag) {
         newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
+        // Vanilla rejects an anchor more than 16 blocks from the entity's center, which a large screen's corner can be.
+        pos = new BlockPos(tag.getInt("TileX"), tag.getInt("TileY"), tag.getInt("TileZ"));
         entityData.set(WIDTH, Math.clamp(tag.getInt("width"), 1, MAX_SIZE));
         entityData.set(HEIGHT, Math.clamp(tag.getInt("height"), 1, MAX_SIZE));
         direction = Direction.byName(tag.getString("face"));
@@ -197,7 +199,6 @@ public final class ScreenEntity extends HangingEntity {
         var up = Direction.byName(tag.getString("up"));
         if (up == null || up.getAxis() == direction.getAxis()) up = direction.getAxis().isHorizontal() ? Direction.UP : Direction.NORTH;
         entityData.set(UP, up);
-        super.readAdditionalSaveData(tag);
         setDirection(direction);
     }
 
