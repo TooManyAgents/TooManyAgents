@@ -561,12 +561,12 @@ final class Composer {
         if (inline) identityLine(graphics, x0 + 3, identityY, x1 - 3, mouseX, mouseY);
 
         // Settings, under the composer: where it works on the left, how it thinks on the right.
+        var left = shown(leftRow());
         int x = x0 + 2;
-        for (var control : leftRow()) if (control.shown.getAsBoolean()) x = chip(graphics, control, x, chipsY - extra, mouseX, mouseY) + chipGap();
-        var shown = right.stream().filter(control -> control.shown.getAsBoolean()).toList();
-        int widths = shown.stream().mapToInt(this::chipWidth).sum() + chipGap() * Math.max(0, shown.size() - 1);
-        x = Math.max(extra > 0 ? x0 + 2 : x + 12, x1 - 2 - font.lineHeight - 6 - widths);
-        for (var control : shown) x = chip(graphics, control, x, chipsY, mouseX, mouseY) + chipGap();
+        for (int i = 0; i < left.size(); i++) x = chip(graphics, left.get(i), x + (i == 0 ? 0 : gapBefore(left.get(i))), chipsY - extra, mouseX, mouseY);
+        var shown = shown(right);
+        x = Math.max(extra > 0 ? x0 + 2 : x + between(shown), x1 - 2 - font.lineHeight - 6 - rowWidth(shown));
+        for (int i = 0; i < shown.size(); i++) x = chip(graphics, shown.get(i), x + (i == 0 ? 0 : gapBefore(shown.get(i))), chipsY, mouseX, mouseY);
 
         if (!status.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(status, x1 - x0 - 4), x0 + 2, identityY - 12, error ? ERROR : MUTED, true);
     }
@@ -701,14 +701,26 @@ final class Composer {
         return (typing || control.locked.getAsBoolean() ? 0 : KeyBadge.width(control.letter) + 4) + mark + label;
     }
 
-    /** While typing there are no key badges, so settings keep the same space between them as when there are. */
-    private int chipGap() { return typing ? 6 + KeyBadge.width("W") + 4 : 6; }
+    /** While typing a chip's key badge is hidden and its space goes before the chip, so settings keep their places. */
+    private int gapBefore(Control control) {
+        return 6 + (typing && !control.locked.getAsBoolean() ? KeyBadge.width(control.letter) + 4 : 0);
+    }
+
+    private static List<Control> shown(List<Control> controls) { return controls.stream().filter(control -> control.shown.getAsBoolean()).toList(); }
+
+    private int rowWidth(List<Control> shown) {
+        int width = 0;
+        for (int i = 0; i < shown.size(); i++) width += chipWidth(shown.get(i)) + (i == 0 ? 0 : gapBefore(shown.get(i)));
+        return width;
+    }
+
+    /** The least space between the two groups. */
+    private int between(List<Control> right) { return 12 + (right.isEmpty() ? 0 : gapBefore(right.get(0))); }
 
     /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
     int settingsExtraHeight(int width) {
-        int leftWidth = leftRow().stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + chipGap()).sum();
-        int rightWidth = right.stream().filter(control -> control.shown.getAsBoolean()).mapToInt(control -> chipWidth(control) + chipGap()).sum();
-        return leftWidth + 12 + rightWidth > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
+        var right = shown(this.right);
+        return rowWidth(shown(leftRow())) + between(right) + rowWidth(right) > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
     }
 
     private int chip(GuiGraphics graphics, Control control, int x, int y, int mouseX, int mouseY) {
