@@ -44,9 +44,9 @@ export function minecraftAgents(
     return agent;
   }
 
-  /** BB's own defaults for a project: its saved choices, else the default provider's default model. */
-  async function projectDefaults(projectId: string): Promise<ObjectValue> {
-    const saved = await bb.sdk.projects.defaultExecutionOptions({ projectId });
+  /** BB's own defaults for a project: the choices BB remembers there, else the default provider's default model. Without a project, just the latter. */
+  async function projectDefaults(projectId?: string): Promise<ObjectValue> {
+    const saved = projectId ? await bb.sdk.projects.defaultExecutionOptions({ projectId }) : undefined;
     const configured = saved?.providerId || (await bb.sdk.system.config()).generalSettings.defaultProviderId;
     const catalog = await bb.sdk.system.executionOptions(configured ? { providerId: configured } : {});
     const providerId = configured || catalog.providers.find((row) => row.available)?.id;
@@ -60,12 +60,6 @@ export function minecraftAgents(
       serviceTier: saved?.serviceTier || "default",
       permissionMode: saved?.permissionMode || "auto",
     };
-  }
-
-  /** The UI's starting choices for a project: BB's defaults, then the choices of its last ordinary UI agent. */
-  async function draftDefaults(projectId: string) {
-    const remembered = await bb.storage.kv.get<ObjectValue>(`last-execution:${projectId}`);
-    return { ...(await projectDefaults(projectId)), ...remembered };
   }
 
   /** Catch invalid pinned or explicit models before a station is claimed. BB remains authoritative at start. */
@@ -120,19 +114,6 @@ export function minecraftAgents(
       await validateExecution(selection, (await projects.hostOf(selection.projectId!, selection.environment!)).id);
       const thread = await threads.start(live, agent.agentId, selection as SpawnOptions);
       await bb.storage.kv.delete(`instructions:${agent.agentId}`);
-      // Remember what BB accepted, so the next ordinary agent in this project starts with it.
-      if (await bb.storage.kv.get<boolean>(`remember:${agent.agentId}`)) {
-        const execution = await bb.sdk.threads.defaultExecutionOptions({ threadId: thread.id });
-        if (execution)
-          await bb.storage.kv.set(`last-execution:${selection.projectId}`, {
-            providerId: thread.providerId,
-            model: execution.model,
-            reasoningLevel: execution.reasoningLevel,
-            serviceTier: execution.serviceTier,
-            permissionMode: execution.permissionMode,
-          });
-        await bb.storage.kv.delete(`remember:${agent.agentId}`);
-      }
       return thread;
     } finally {
       starting.delete(agent.agentId);
@@ -152,7 +133,8 @@ export function minecraftAgents(
     for (const key of ["role", "minecraftAccess", "notifyInChat"])
       if (request[key] != null)
         throw new ApiError("invalid_request", `${key} is no longer a spawn choice. Minecraft access follows the project.`);
-    const { worktree, machine, stationId, ...choicesRequest } = request;
+    // spawnAt is where a summoning rod's cast landed.
+    const { worktree, machine, stationId, spawnAt, ...choicesRequest } = request;
     const atStation = typeof stationId === "string" && stationId ? await station(live, stationId) : undefined;
     if (atStation) {
       if (choicesRequest.projectId && choicesRequest.projectId !== atStation.projectId)
@@ -201,6 +183,7 @@ export function minecraftAgents(
       settings,
       projectId: selected.projectId,
       ...(atStation ? { stationId: atStation.id as string } : {}),
+      ...(spawnAt && !atStation ? { spawnAt } : {}),
       draft: choices as ObjectValue,
     };
     const agent = (
@@ -213,8 +196,6 @@ export function minecraftAgents(
     ) as Agent;
     if (typeof atStation?.instructions === "string" && atStation.instructions)
       await bb.storage.kv.set(`instructions:${agent.agentId}`, atStation.instructions);
-    // Only the player's ordinary agents shape the next draft's choices.
-    if (!caller && !atStation && !choices.parentThreadId) await bb.storage.kv.set(`remember:${agent.agentId}`, true);
     caller?.signal.throwIfAborted();
     const task = typeof request.initialTask === "string" ? request.initialTask : prompt;
     const first = input ?? (task ? [inputText(task)] : []);
@@ -312,6 +293,6 @@ export function minecraftAgents(
     }));
     return { projects: rows };
   }
-  return { get, create, send, settings, archive, sync, draftDefaults, projectDefaults, station };
+  return { get, create, send, settings, archive, sync, projectDefaults, station };
 }
 export type MinecraftAgents = ReturnType<typeof minecraftAgents>;

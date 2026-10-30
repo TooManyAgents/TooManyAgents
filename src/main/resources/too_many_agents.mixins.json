@@ -23,7 +23,8 @@
     "ScreenMixin",
     "ScreenTypingMixin",
     "ScreenMouseMixin",
-    "MinecraftCloseMixin"
+    "MinecraftCloseMixin",
+    "MinecraftGlowMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -24,7 +24,8 @@ import toomanyagents.SpawnSpot;
 
 /**
  * Where a new agent will stand. Holding the quick key outlines the block a right-click would spawn on; while a draft
- * shows, its body stands as a ghost where it will appear: at its station, or beside the player where the server will put it.
+ * shows, its body stands as a ghost where it will appear: at its station, where a summoning rod's cast landed, or beside the
+ * player where the server will put it.
  */
 public final class SpawnGhost {
     private static final Map<String, Entity> GHOSTS = new HashMap<>();
@@ -76,7 +77,7 @@ public final class SpawnGhost {
         buffers.endBatch();
     }
 
-    /** On its station's block, in this dimension, or the spot the server would choose near the player, found once a tick. */
+    /** On its station's block, in this dimension, or the spot the server would choose near the cast or the player, found once a tick. */
     private static BlockPos spot(JsonObject draft, Entity ghost) {
         String stationId = AgentModels.text(draft, "stationId");
         if (stationId.isBlank()) {
@@ -85,7 +86,9 @@ public final class SpawnGhost {
             if (tick != spotTick || ghost != spotGhost) {
                 spotTick = tick;
                 spotGhost = ghost;
-                nearPlayer = ghost instanceof Mob mob && SpawnSpot.find(client.level, client.player, lookedAt(), mob) ? mob.blockPosition() : null;
+                var target = draft.get("spawnAt") instanceof JsonObject at
+                    ? new BlockPos(at.get("x").getAsInt(), at.get("y").getAsInt(), at.get("z").getAsInt()) : lookedAt();
+                nearPlayer = ghost instanceof Mob mob && SpawnSpot.find(client.level, client.player, target, mob) ? mob.blockPosition() : null;
             }
             return nearPlayer;
         }

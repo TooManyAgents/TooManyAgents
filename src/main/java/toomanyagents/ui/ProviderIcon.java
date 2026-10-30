@@ -7,14 +7,6 @@ import net.minecraft.resources.ResourceLocation;
 /** Pixel provider marks sized to Minecraft's 9px text line. */
 final class ProviderIcon {
     static final int SIZE = 9;
-    private static final ResourceLocation CLAUDE = texture("claude");
-    private static final ResourceLocation OPENAI = texture("openai");
-    private static final ResourceLocation HERMES = texture("hermes");
-    private static final ResourceLocation CURSOR = texture("cursor");
-    private static final ResourceLocation PI = texture("pi");
-    private static final ResourceLocation OPENCODE = texture("opencode");
-    private static final ResourceLocation OMP = texture("omp");
-    private static final ResourceLocation GROK = texture("grok");
 
     private ProviderIcon() {}
 
@@ -33,21 +25,23 @@ final class ProviderIcon {
         RenderSystem.disableBlend();
     }
 
-    static ResourceLocation textureFor(String providerId) {
-        return switch (providerId) {
-            case "claude-code" -> CLAUDE;
-            case "codex" -> OPENAI;
-            case "acp-hermes-agent" -> HERMES;
-            case "acp-cursor" -> CURSOR;
-            case "pi" -> PI;
-            case "acp-opencode" -> OPENCODE;
-            case "acp-omp" -> OMP;
-            case "acp-grok" -> GROK;
+    static ResourceLocation textureFor(String providerId) { return texture("provider", providerId); }
+
+    /** The same marks with a dark outline, 11px square, for slots. */
+    static ResourceLocation outlinedFor(String providerId) { return texture("provider_outlined", providerId); }
+
+    private static ResourceLocation texture(String folder, String providerId) {
+        String name = switch (providerId) {
+            case "claude-code" -> "claude";
+            case "codex" -> "openai";
+            case "acp-hermes-agent" -> "hermes";
+            case "acp-cursor" -> "cursor";
+            case "pi" -> "pi";
+            case "acp-opencode" -> "opencode";
+            case "acp-omp" -> "omp";
+            case "acp-grok" -> "grok";
             default -> null;
         };
-    }
-
-    private static ResourceLocation texture(String name) {
-        return ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/provider/" + name + ".png");
+        return name == null ? null : ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/" + folder + "/" + name + ".png");
     }
 }

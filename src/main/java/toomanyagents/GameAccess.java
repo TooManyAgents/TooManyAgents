@@ -764,11 +764,12 @@ final class GameAccess {
         SpawnRejected() { super("spawn_rejected"); }
     }
 
-    CompletableFuture<Body> spawn(String name, String entityType, String agentId, String expectedSession, long expiresAt,
+    /** Spawns beside the player: at target when given, otherwise where they look. */
+    CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                   java.util.function.Consumer<Body> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current);
-            var mob = createBody(player.serverLevel(), player, lookedAt(player), name, entityType, agentId);
+            var mob = createBody(player.serverLevel(), player, target != null ? target : lookedAt(player), name, entityType, agentId);
             // Face the player who spawned it.
             float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - mob.getZ(), player.getX() - mob.getX())) - 90);
             mob.moveTo(mob.getX(), mob.getY(), mob.getZ(), yaw, 0);

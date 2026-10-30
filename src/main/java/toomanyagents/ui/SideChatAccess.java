@@ -134,7 +134,6 @@ final class SideChatAccess implements AgentUiAccess {
     @Override public CompletableFuture<JsonObject> updates() { return agent.updates(); }
     @Override public CompletableFuture<JsonObject> backendConfig() { return agent.backendConfig(); }
     @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId) { return agent.projectExecutionOptions(projectId); }
-    @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId, boolean station) { return agent.projectExecutionOptions(projectId, station); }
     @Override public JsonObject projects() { return agent.projects(); }
     @Override public CompletableFuture<JsonObject> projectCreationOptions(String projectId) { return agent.projectCreationOptions(projectId); }
     @Override public CompletableFuture<JsonObject> projectCommand(JsonObject request) { return agent.projectCommand(request); }

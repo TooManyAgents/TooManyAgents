@@ -160,7 +160,7 @@ public final class StationScreen extends SettingsFormScreen {
     private void requestCatalog() {
         String key = text("providerId") + ":" + text("projectId") + ":" + text("machine"); if (key.equals(catalogKey)) return;
         catalogKey = key; loadingCatalog = true; String pinned = text("providerId"), project = text("projectId"), machine = text("machine");
-        var defaults = project.isBlank() ? java.util.concurrent.CompletableFuture.completedFuture(new JsonObject()) : access.projectExecutionOptions(project, true);
+        var defaults = project.isBlank() ? java.util.concurrent.CompletableFuture.completedFuture(new JsonObject()) : access.projectExecutionOptions(project);
         defaults.thenCompose(options -> {
             String provider = pinned.isBlank() ? AgentModels.text(options, "providerId") : pinned;
             // As at spawn: the project's model is inherited only on the project's own provider.

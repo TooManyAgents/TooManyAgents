@@ -347,10 +347,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     public CompletableFuture<JsonObject> backendStatus() { return rpc("backend.status",new JsonObject()).thenApply(value -> { var status=value.getAsJsonObject(); status.addProperty("connected",connected); status.addProperty("error",error); return status; }).exceptionally(failure -> object("connected",false,"error",message(failure))); }
     @Override public CompletableFuture<JsonObject> backendConfig() { return rpc("system.config",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId) {
-        return projectExecutionOptions(projectId,false);
-    }
-    @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId,boolean station) {
-        return rpc("project.executionOptions",object("projectId",projectId,"station",station)).thenApply(value -> value.isJsonObject()?value.getAsJsonObject():new JsonObject());
+        return rpc("project.executionOptions",object("projectId",projectId)).thenApply(value -> value.isJsonObject()?value.getAsJsonObject():new JsonObject());
     }
     @Override public CompletableFuture<JsonObject> usage(String hostId) {
         var args=new JsonObject(); if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
@@ -416,6 +413,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      * Creates and saves a physical body. BB choices are opaque draft data owned by the plugin. A world agent's own
      * project gives Minecraft access; any other project is a project agent's, which may start at one of its stations.
      */
+    /** Where a summoning rod's cast landed, or null to spawn where the player looks. */
+    private static net.minecraft.core.BlockPos spawnAt(JsonObject request) {
+        if(!(request.get("spawnAt") instanceof JsonObject at)) return null;
+        try { return new net.minecraft.core.BlockPos(at.get("x").getAsInt(),at.get("y").getAsInt(),at.get("z").getAsInt()); }
+        catch(RuntimeException malformed) { return null; }
+    }
+
     private CompletableFuture<Agent> createBody(JsonObject request,Agent caller,String session,GameAccess.ToolScope scope,long expiresAt) {
         String id=UUID.randomUUID().toString(), stationId=text(request,"stationId"), requestedProject=text(request,"projectId");
         // "minecraft" names this world's project only in requests; the plugin normally resolves it first.
@@ -470,7 +474,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String fallback=TooManyAgentsClientSettings.get().fallbackBody(text(obj(request,"draft"),"providerId"));
         var spawned=!stationId.isBlank()
             ? game.spawnAtStation(name,body,fallback,id,projectId,stationId,session,scope,expiresAt,remember)
-            : caller==null ? game.spawn(name,body.isBlank()?fallback:body,id,session,expiresAt,remember)
+            : caller==null ? game.spawn(name,body.isBlank()?fallback:body,id,spawnAt(request),session,expiresAt,remember)
             : game.spawnNear(name,body.isBlank()?fallback:body,id,caller.body,session,scope,expiresAt,remember);
         return spawned.exceptionallyCompose(failure -> {
             Throwable cause=failure;

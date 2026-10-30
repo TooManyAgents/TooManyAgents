@@ -19,7 +19,6 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> updates();
     CompletableFuture<JsonObject> backendConfig();
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
-    CompletableFuture<JsonObject> projectExecutionOptions(String projectId, boolean station);
     JsonObject projects();
     CompletableFuture<JsonObject> projectCreationOptions(String projectId);
     /** BB's composer suggestions: {@code composer.commands} or {@code composer.mentions}. A draft has no agent id. */

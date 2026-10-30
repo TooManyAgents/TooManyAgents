@@ -410,7 +410,10 @@ public final class InventoryAgents {
             // A station keeps its own draft until its settings change; then that draft is stale.
             String station = AgentModels.text(draft, "stationId");
             if (!station.isBlank()) drafts.keySet().removeIf(key -> key.startsWith("station " + station + ":") && !key.equals("station " + station + ":" + draft));
-            openDraft(station.isBlank() ? draftProject + ":" + provider : "station " + station + ":" + draft, draft, requestAccess);
+            // Each summoning rod cast is a fresh draft where it landed, replacing the last cast's.
+            boolean cast = draft.has("spawnAt");
+            if (cast) drafts.remove("cast");
+            openDraft(cast ? "cast" : station.isBlank() ? draftProject + ":" + provider : "station " + station + ":" + draft, draft, requestAccess);
         }));
     }
 

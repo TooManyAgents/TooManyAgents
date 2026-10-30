@@ -89,11 +89,14 @@ public final class ClientControls {
         var speech = new toomanyagents.ui.SpeechBubbles(() -> service.get());
         new toomanyagents.ui.OverheadAgentCards(() -> service.get(), speech);
         new toomanyagents.ui.BlockLabels(modBus, () -> service.get());
+        new toomanyagents.ui.RodPicker(modBus, () -> service.get());
+        toomanyagents.ui.RodModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
         new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, chatKey, id -> {
             selectedAgent = id;
             inventoryAgents.openStandalone(id, capturePointing());
         });
+        new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
         new toomanyagents.ui.UnownedBodiesPrompt(service);
     }
@@ -199,6 +202,8 @@ public final class ClientControls {
         var block=event.getLevel().getBlockState(event.getPos()).getBlock();
         if (!(block instanceof toomanyagents.stations.StationBlock || block instanceof toomanyagents.stations.ProjectBlock)) return;
         if (event.getEntity().isShiftKeyDown()) return;
+        // A summoning rod dips into project blocks instead.
+        if (block instanceof toomanyagents.stations.ProjectBlock && event.getItemStack().getItem() instanceof toomanyagents.stations.SummoningRod) return;
         event.setCancellationResult(InteractionResult.SUCCESS);event.setCanceled(true);
         var client=Minecraft.getInstance();
         if(event.getLevel().isClientSide && event.getHand()==InteractionHand.MAIN_HAND && event.getEntity()==client.player
@@ -239,6 +244,7 @@ public final class ClientControls {
 
     private void openChat(PlayerInteractEvent event, String agent) {
         if (!event.getLevel().isClientSide || event.getHand() != InteractionHand.MAIN_HAND) return;
+        toomanyagents.ui.RodCasting.disarm();
         var client = Minecraft.getInstance();
         var agents = service.get();
         if (agents != null && event.getEntity() == client.player && client.hasSingleplayerServer()) {

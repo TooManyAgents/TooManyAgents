@@ -1108,7 +1108,7 @@ public final class AgentChatScreen extends Screen {
         String provider = AgentModels.text(state, "providerId");
         int version = ++catalogVersion;
         var catalog = access.catalog(provider, AgentModels.text(AgentModels.object(state,"thread"),"environmentId"), draft() ? AgentModels.text(creationSettings,"machine") : "");
-        var defaults = draft() ? access.projectExecutionOptions(AgentModels.text(creationSettings,"projectId"),!AgentModels.text(creationSettings,"stationId").isBlank()) : CompletableFuture.completedFuture(new JsonObject());
+        var defaults = draft() ? access.projectExecutionOptions(AgentModels.text(creationSettings,"projectId")) : CompletableFuture.completedFuture(new JsonObject());
         catalog.thenCombine(defaults, (result, options) -> {
             var copy = result.deepCopy(); copy.add("draftDefaults",options); return copy;
         }).whenComplete((result, failure) -> executeUi(() -> {
