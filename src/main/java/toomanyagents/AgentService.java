@@ -334,6 +334,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         var live=agent.body==null?new JsonObject():game.cached(agent.body);
         state.addProperty("bodyLoaded",!live.isEmpty());
+        var position=agent.body==null?null:game.position(agent.body);
+        if(position!=null) state.add("position",position);
         if(live.has("action")) state.add("action",live.get("action"));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();
         state.addProperty("pendingWorldTools",pending); state.addProperty("waitingForGame",game.isPaused() && pending>0);

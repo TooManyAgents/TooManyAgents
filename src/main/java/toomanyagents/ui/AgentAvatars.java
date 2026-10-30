@@ -40,6 +40,8 @@ public final class AgentAvatars {
     // Set by the quick card: the agent it's about, whether to outline it, and whether to number the faces.
     private String focus;
     private boolean outline, numbered;
+    // Set by the locator: this face has left the strip, its slot kept empty.
+    private String located;
     // Last frame's layout, for the quick card to anchor to.
     private final Map<String, Integer> centers = new HashMap<>();
     private List<String> numberedIds = List.of();
@@ -86,6 +88,19 @@ public final class AgentAvatars {
         this.focus = focus;
         this.outline = outline;
         this.numbered = numbered;
+    }
+
+    void locating(String id) { located = id; }
+
+    /** Draws an agent's face centered on x, y in GUI units at the strip's scale, whether or not the strip shows it. */
+    void drawFace(GuiGraphics graphics, JsonObject agent, float x, float y) {
+        float scale = InventoryAgents.faceScale();
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y, 0);
+        graphics.pose().scale(scale, scale, 1);
+        face(graphics, portraits, AgentModels.text(agent, "bodyType"), AgentModels.text(agent, "activity"),
+            0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), -CELL / 2, -CELL / 2, System.currentTimeMillis());
+        graphics.pose().popPose();
     }
 
     /** Every agent in strip order, including those folded into "+N". */
@@ -136,8 +151,10 @@ public final class AgentAvatars {
         for (var face : visible) {
             y += headers(previous, face) * HEADER;
             previous = face;
-            if (face.stacked) stack(graphics, face.color, EDGE, y);
-            face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
+            if (!face.id.equals(located)) {
+                if (face.stacked) stack(graphics, face.color, EDGE, y);
+                face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
+            }
             centers.put(face.id, Math.round((y + CELL / 2f) * scale));
             if (outline && face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);

@@ -149,6 +149,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 : key.getTranslatedKeyMessage();
             place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(controlX, 0, controlWidth, 20).build(), row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
                 case "Quick actions" -> "Tap to answer the agent that most needs you. Hold and press a number or scroll to pick another, or hold and right-click a block to spawn an agent there.";
+                case "Locate agent" -> "In an agent's quick card, show where it is: its face leaves the strip and points the way. Press again to stop.";
                 default -> "";
             }));
         }

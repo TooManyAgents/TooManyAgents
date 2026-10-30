@@ -88,6 +88,8 @@ final class GameAccess {
     private record StationCatalog(String instanceId, Map<String, String> colors) {}
     private volatile StationCatalog stationCatalog = new StationCatalog("", Map.of());
     private final ConcurrentHashMap<Body, JsonObject> bodySnapshots = new ConcurrentHashMap<>();
+    // Where each active body is, by entity UUID, for finding it from the HUD.
+    private volatile Map<String, JsonObject> bodyPositions = Map.of();
     private String actionSession;
     private ScriptScoreboard scriptScoreboard;
     private Set<UUID> failedBodyCleanup;
@@ -358,6 +360,19 @@ final class GameAccess {
     void setPov(PovCapture capture) { pov = capture; }
     JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
 
+    /** A body's dimension and position, its top when loaded; an unloaded body has only its last chunk's x and z. */
+    JsonObject position(Body body) { var value = bodyPositions.get(body.entityUuid()); return value == null ? null : value.deepCopy(); }
+
+    private static JsonObject position(AgentLocations.Location location, Entity entity) {
+        var result = new JsonObject();
+        result.addProperty("dimension", location.dimension());
+        var center = location.center();
+        result.addProperty("x", entity == null ? center.getX() + 0.5 : entity.getX());
+        if (entity != null) result.addProperty("y", entity.getY() + entity.getBbHeight());
+        result.addProperty("z", entity == null ? center.getZ() + 0.5 : entity.getZ());
+        return result;
+    }
+
     JsonObject settings(Body body) {
         var state = cached(body);
         state.remove("action");
@@ -606,7 +621,7 @@ final class GameAccess {
     private AgentActions actions(Body ref, Mob mob) {
         if (!Objects.equals(actionSession, worldSession.get())) {
             actions.values().forEach(a -> a.close("world_session_changed"));
-            actions.clear(); bodySnapshots.clear(); behaviorHolds.clear(); actionSession = worldSession.get();
+            actions.clear(); bodySnapshots.clear(); bodyPositions = Map.of(); behaviorHolds.clear(); actionSession = worldSession.get();
         }
         var existing = actions.get(ref);
         if (existing != null && existing.mob != mob) { existing.close("body_reloaded"); actions.remove(ref); }
@@ -689,7 +704,7 @@ final class GameAccess {
         scopes.forEach(scope -> scope.close("world_closed"));
         actionStops.clear();
         actions.values().forEach(a -> a.close("world_closed"));
-        actions.clear(); bodySnapshots.clear(); actionSession = null;
+        actions.clear(); bodySnapshots.clear(); bodyPositions = Map.of(); actionSession = null;
         scriptScoreboard = null;
     }
 
@@ -1265,14 +1280,16 @@ final class GameAccess {
         String world = world(current);
         var locations = AgentLocations.get(current);
         var chunks = RemoteChunks.get(current);
+        var positions = new HashMap<String, JsonObject>();
         for (var state : agentStates.values()) {
-            if (!state.minecraftAccess() || state.body() == null || !state.body().world().equals(world)
-                || !state.active()) continue;
+            if (state.body() == null || !state.body().world().equals(world)) continue;
             var location = locations.entries.get(UUID.fromString(state.body().entityUuid()));
             if (location == null || !location.world().equals(world)) continue;
             var level = current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(location.dimension())));
             if (level == null) continue;
             var entity = level.getEntity(UUID.fromString(state.body().entityUuid()));
+            positions.put(state.body().entityUuid(), position(location, entity));
+            if (!state.minecraftAccess() || !state.active()) continue;
             try {
                 chunks.retain("body:" + state.body().entityUuid(), level,
                     entity == null ? location.center() : entity.blockPosition(), workingRadius());
@@ -1280,6 +1297,7 @@ final class GameAccess {
                 // Tool preparation reports the limit; existing owners keep their area until its grace period ends.
             }
         }
+        bodyPositions = Map.copyOf(positions);
         for (var level : current.getAllLevels()) {
             // Actions add/remove entities (fishing hooks, loot, orphaned bodies).
             // Snapshot bodies before running them; the live entity iterator is not mutation-safe.

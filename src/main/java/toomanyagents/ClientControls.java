@@ -92,10 +92,8 @@ public final class ClientControls {
         new toomanyagents.ui.RodPicker(modBus, () -> service.get());
         toomanyagents.ui.RodModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
-        new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, chatKey, id -> {
-            selectedAgent = id;
-            inventoryAgents.openStandalone(id, capturePointing());
-        });
+        var locator = new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, speech, survey::on);
+        new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey);
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
         new toomanyagents.ui.UnownedBodiesPrompt(service);
@@ -170,6 +168,8 @@ public final class ClientControls {
             var agents = service.get();
             if (agents == null || !client.hasSingleplayerServer() || client.level == null) continue;
             JsonObject pointing = capturePointing();
+            String card = toomanyagents.ui.AgentQuickCard.openAgent();
+            if (card != null) selectedAgent = card;
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
             String lifecycle = selected.has("lifecycle") ? selected.get("lifecycle").getAsString() : "";
             boolean hidden = lifecycle.equals("removed") || lifecycle.equals("archived");

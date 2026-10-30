@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -44,8 +43,8 @@ public final class AgentQuickCard {
 
     private final Supplier<? extends AgentUiAccess> access;
     private final AgentAvatars avatars;
+    private final AgentLocator locator;
     private final KeyMapping chatKey;
-    private final Consumer<String> openChat;
     private final KeyMapping key = new KeyMapping("Quick actions", KeyConflictContext.IN_GAME,
         InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_GRAVE_ACCENT, "Too Many Agents");
 
@@ -80,11 +79,11 @@ public final class AgentQuickCard {
 
     private record Choice(String label, String detail, Runnable pick) {}
 
-    public AgentQuickCard(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, KeyMapping chatKey, Consumer<String> openChat) {
+    public AgentQuickCard(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentLocator locator, KeyMapping chatKey) {
         this.access = access;
         this.avatars = avatars;
+        this.locator = locator;
         this.chatKey = chatKey;
-        this.openChat = openChat;
         instance = this;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CHAT,
@@ -92,6 +91,7 @@ public final class AgentQuickCard {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::scroll);
         NeoForge.EVENT_BUS.addListener(this::use);
+        NeoForge.EVENT_BUS.addListener(this::mouse);
     }
 
     /** Called before Minecraft handles a key; true keeps the key from the game. */
@@ -103,19 +103,10 @@ public final class AgentQuickCard {
 
     private boolean key(long window, int code, int scanCode, int action, int modifiers) {
         var client = Minecraft.getInstance();
-        if (window != client.getWindow().getWindow() || client.level == null || client.screen != null || access.get() == null) {
-            held = false;
-            choosing = null;
-            return false;
-        }
+        if (window != client.getWindow().getWindow() || !playing()) return false;
         long now = System.currentTimeMillis();
         if (key.matches(code, scanCode)) {
-            if (action == GLFW.GLFW_PRESS) { held = true; other = false; pressedAt = now; }
-            else if (action == GLFW.GLFW_RELEASE && held) {
-                held = false;
-                if (choosing != null) { show(choosing); choosing = null; }
-                else if (!other && now - pressedAt < TAP_MS) tap();
-            }
+            quickKey(action);
             return false;
         }
         if (action == GLFW.GLFW_RELEASE) return false;
@@ -138,13 +129,6 @@ public final class AgentQuickCard {
         if (code == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
         if (code == GLFW.GLFW_KEY_LEFT || code == GLFW.GLFW_KEY_RIGHT) { show(step(open, code == GLFW.GLFW_KEY_RIGHT ? 1 : -1)); return true; }
         if (code == GLFW.GLFW_KEY_TAB) { nextWaiting((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1); return true; }
-        if (chatKey.matches(code, scanCode)) {
-            // Like compose, open after this input poll so the key's character isn't typed into the chat.
-            String id = open;
-            close();
-            client.tell(() -> openChat.accept(id));
-            return true;
-        }
         if (code == GLFW.GLFW_KEY_R && finished(access.get().snapshot(open))) { markRead(); return true; }
         if (busy || result != null) return code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER || slot >= 0;
         var choices = choices(access.get().snapshot(open));
@@ -161,6 +145,33 @@ public final class AgentQuickCard {
         }
         return false;
     }
+
+    /** The quick key may be a mouse button, which Minecraft would only count as clicks. */
+    private void mouse(InputEvent.MouseButton.Pre event) {
+        if (key.matchesMouse(event.getButton()) && playing()) quickKey(event.getAction());
+    }
+
+    /** In game with agents; otherwise the quick key lets go. */
+    private boolean playing() {
+        var client = Minecraft.getInstance();
+        if (client.level != null && client.screen == null && access.get() != null) return true;
+        held = false;
+        choosing = null;
+        return false;
+    }
+
+    private void quickKey(int action) {
+        long now = System.currentTimeMillis();
+        if (action == GLFW.GLFW_PRESS) { held = true; other = false; pressedAt = now; }
+        else if (action == GLFW.GLFW_RELEASE && held) {
+            held = false;
+            if (choosing != null) { show(choosing); choosing = null; }
+            else if (!other && now - pressedAt < TAP_MS) tap();
+        }
+    }
+
+    /** The agent the card is open on, which the chat key opens instead of the selected one. */
+    public static String openAgent() { return instance == null ? null : instance.open; }
 
     private static int hotbarSlot(Minecraft client, int code, int scanCode) {
         var slots = client.options.keyHotbarSlots;
@@ -435,6 +446,15 @@ public final class AgentQuickCard {
             else open = null;
         }
         if (pill != null && System.currentTimeMillis() > pillUntil) pill = null;
+        // The card leaves the locate key to the game, so a mouse button bound to it works too.
+        while (locator.key.consumeClick()) {
+            if (open == null) locator.stop();
+            else if (AgentLocator.locatable(current.snapshot(open))) {
+                // Locating is for going to look, so the card gets out of the way.
+                locator.toggle(open);
+                close();
+            }
+        }
         avatars.quick(choosing != null ? choosing : open != null ? open : pill, choosing != null, held);
         if (ticks++ % 5 == 0) watch(current);
     }
@@ -573,8 +593,10 @@ public final class AgentQuickCard {
         if (armed()) return "X again to archive " + AgentModels.text(agent, "name") + " - any other key cancels";
         String talk = client.options.keyChat.getTranslatedKeyMessage().getString();
         String chat = chatKey.getTranslatedKeyMessage().getString();
+        String locate = locator.key.isUnbound() || !AgentLocator.locatable(agent) ? ""
+            : " - " + locator.key.getTranslatedKeyMessage().getString() + (open.equals(locator.target()) ? " stop locating" : " locate");
         return talk + (choices.isEmpty() ? " reply" : " say something else") + " - " + chat + " chat"
-            + (finished(agent) ? " - R mark read" : "") + (archivable(agent) ? " - X archive" : "") + " - Tab next - Esc close";
+            + (finished(agent) ? " - R mark read" : "") + (archivable(agent) ? " - X archive" : "") + locate + " - Tab next - Esc close";
     }
 
     /** The mod's speech bubble: a text background, a white border without corners, and a stepped tail pointing left. */
@@ -609,6 +631,7 @@ public final class AgentQuickCard {
         var waiting = new JsonArray();
         waiting().forEach(waiting::add);
         result.add("waiting", waiting);
+        result.add("locate", locator.diagnostics());
         if (open != null) {
             var choices = new JsonArray();
             choices(access.get().snapshot(open)).forEach(choice -> choices.add(choice.label()));
