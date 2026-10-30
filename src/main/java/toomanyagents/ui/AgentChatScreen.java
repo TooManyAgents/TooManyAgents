@@ -1823,6 +1823,23 @@ public final class AgentChatScreen extends Screen {
                 x+=step;
             }
         }
+        // Code panels keep their copy icon showing, at the panel's top right.
+        for(var entry:richPanels) {
+            var panel=entry.panel();
+            if(panel.table() || !panel.visual.isEmpty())continue;
+            int line=entry.lineOffset()+panel.first;
+            int x=left+8+entry.inset()+panel.inset+panel.width-11,y=transcriptTop+6+line*LINE_HEIGHT-scroll;
+            if(y<transcriptTop+4 || y+7>transcriptBottom-4)continue;
+            boolean copied=line==copiedLine && now<copiedUntil;
+            var hit=new ActionHit(x-2,y-2,x+9,y+9,()->{
+                minecraft.keyboardHandler.setClipboard(panel.source);
+                copiedLine=line;copiedUntil=System.currentTimeMillis()+2000;
+            });
+            boolean over=hit.contains(mouseX,mouseY);
+            AgentCard.pattern(graphics,copied?COPIED:COPY,x,y,1,over?0xFFFFFFFF:0xFF8E8E8E);
+            if(over)hovered="Copy code";
+            actionHits.add(hit);
+        }
         if(!hovered.equals(actionHover)){actionHover=hovered;actionHoverSince=now;}
         return !hovered.isEmpty() && now-actionHoverSince>=300?hovered:"";
     }
@@ -2250,7 +2267,6 @@ public final class AgentChatScreen extends Screen {
             }
             if (!panel.table()) {
                 graphics.fill(x,y-2,x+panel.width,bottom-2,AgentCard.background());
-                graphics.drawString(font,"Copy",x+panel.width-30,y,0xCCCCCC, ChatFont.shadow(font));
             }
             graphics.enableScissor(x,transcriptTop+4,x+panel.width,transcriptBottom-4);
             if (panel.table()) {
@@ -2349,7 +2365,8 @@ public final class AgentChatScreen extends Screen {
         graphics.enableScissor(left + 4, transcriptTop + 4, left + contentWidth - 8, transcriptBottom - 4);
         for(var bubble:messageBubbles) {
             int top=transcriptTop+6+bubble.firstLine()*LINE_HEIGHT-scroll+4;
-            int bottom=transcriptTop+6+bubble.endLine()*LINE_HEIGHT-scroll-4;
+            // As much below the last baseline as above the first line's capitals.
+            int bottom=transcriptTop+6+bubble.endLine()*LINE_HEIGHT-scroll-9;
             if(bottom>transcriptTop && top<transcriptBottom) {
                 int x=left+8+bubble.inset();
                 graphics.fill(x,top,x+bubble.width(),bottom,0x24FFFFFF);
@@ -2506,17 +2523,6 @@ public final class AgentChatScreen extends Screen {
         if(button==0 && mouseX>=left+4 && mouseX<left+contentWidth-8 && mouseY>=transcriptTop+4 && mouseY<transcriptBottom-4 && !lines.isEmpty()) {
             pressedMedia=mediaAt(mouseX,mouseY);
             if(pressedMedia!=null){clearSelection();return true;}
-            for (var entry : richPanels) {
-                var panel=entry.panel();
-                int x=left+8+entry.inset()+panel.inset;
-                int y=transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll;
-                if(!panel.table() && panel.visual.isEmpty() && mouseY>=y && mouseY<y+LINE_HEIGHT && mouseX>=x+panel.width-36 && mouseX<x+panel.width) {
-                    minecraft.keyboardHandler.setClipboard(panel.source);
-                    feedback="Copied "+panel.label;
-                    clearSelection();
-                    return true;
-                }
-            }
             for(var entry:List.copyOf(disclosures))if(entry.button().isMouseOver(mouseX,mouseY)) {
                 clearSelection();
                 // A choice can rebuild the card; don't refocus its removed button afterwards.

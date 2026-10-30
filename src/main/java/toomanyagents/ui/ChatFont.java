@@ -23,7 +23,9 @@ final class ChatFont {
     private static final int SCALES = 10, HEADINGS = 2;
     // Inter's letters sit a little tighter than designed, standing in for the kerning Minecraft can't apply. In units of the 9-unit line.
     private static final float TRACKING = 0.1F;
-    private static final ResourceLocation CODE = id("code"), SEMIBOLD = id("inter_semibold");
+    // A touch over Minecraft's 7-unit capitals; Inter at the 9-unit line height draws noticeably smaller than Minecraft's font.
+    private static final float SIZE = 10F;
+    private static final ResourceLocation CODE = id("code"), CODE_BOLD = id("code_bold"), BOLD = id("inter_bold");
     private static final Font[] fonts = new Font[SCALES + 1];
     private static final Loaded[] loaded = new Loaded[SCALES + 1];
     /** Box-drawing ornaments keep Minecraft's glyphs, which span the whole line. */
@@ -49,8 +51,11 @@ final class ChatFont {
         return fonts[s];
     }
 
-    /** Minecraft fakes bold by drawing twice a pixel apart, which smears Inter; it has a real semibold. */
-    static Style bold(Font font, Style style) { return modern(font) ? style.withFont(SEMIBOLD) : style.withBold(true); }
+    /** Minecraft fakes bold by drawing twice a pixel apart, which smears Inter; it has a real bold. */
+    static Style bold(Font font, Style style) { return modern(font) ? style.withFont(BOLD) : style.withBold(true); }
+
+    /** Inline code in bold text, such as a heading, stays bold. */
+    static Style code(Style style) { return style.withFont(BOLD.equals(style.getFont()) ? CODE_BOLD : CODE); }
 
     /** Minecraft's hard one-pixel shadow suits its pixel font but blurs Inter. */
     static boolean shadow(Font font) { return !modern(font); }
@@ -68,8 +73,8 @@ final class ChatFont {
         // A resource reload replaces Minecraft's fonts, whose glyphs ours fall back to.
         if (loaded[s] != null && loaded[s].fallback != fallback) release(s);
         if (loaded[s] == null) loaded[s] = new Loaded(s, fallback);
-        return font.equals(Style.DEFAULT_FONT) ? loaded[s].text : font.equals(SEMIBOLD) ? loaded[s].bold
-            : font.equals(CODE) ? loaded[s].code : minecraft.font.getFontSet(font);
+        return font.equals(Style.DEFAULT_FONT) ? loaded[s].text : font.equals(BOLD) ? loaded[s].bold
+            : font.equals(CODE) ? loaded[s].code : font.equals(CODE_BOLD) ? loaded[s].codeBold : minecraft.font.getFontSet(font);
     }
 
     private static void release(int s) {
@@ -78,24 +83,25 @@ final class ChatFont {
         loaded[s] = null;
     }
 
-    /** Inter, its semibold and JetBrains Mono at one scale, each falling back to Minecraft's own glyphs. */
+    /** Inter and JetBrains Mono, each in medium and bold, at one scale, each falling back to Minecraft's own glyphs. */
     private static final class Loaded {
-        final FontSet fallback, text, bold, code;
+        final FontSet fallback, text, bold, code, codeBold;
         private final List<GlyphProvider> providers = new ArrayList<>();
         private final List<FontSet> sets = new ArrayList<>();
 
         Loaded(int scale, FontSet fallback) {
             this.fallback = fallback;
-            text = load("inter", scale);
-            bold = load("inter_semibold", scale);
-            code = load("jetbrains_mono", scale);
+            text = load("inter_medium", scale);
+            bold = load("inter_bold", scale);
+            code = load("jetbrains_mono_medium", scale);
+            codeBold = load("jetbrains_mono_bold", scale);
         }
 
         private FontSet load(String name, int scale) {
             var minecraft = Minecraft.getInstance();
             var all = new ArrayList<GlyphProvider.Conditional>();
             try {
-                var provider = new TrueTypeGlyphProviderDefinition(id(name + ".ttf"), 9, scale, TrueTypeGlyphProviderDefinition.Shift.NONE, "")
+                var provider = new TrueTypeGlyphProviderDefinition(id(name + ".ttf"), SIZE, scale, TrueTypeGlyphProviderDefinition.Shift.NONE, "")
                     .unpack().left().orElseThrow().load(minecraft.getResourceManager());
                 providers.add(provider);
                 all.add(new GlyphProvider.Conditional(name.startsWith("inter") ? new InterGlyphs((TrueTypeGlyphProvider) provider, scale, TRACKING) : provider, FontOption.Filter.ALWAYS_PASS));
