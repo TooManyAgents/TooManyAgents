@@ -16,7 +16,7 @@ public final class StarterAgents {
         "Robin", "Rowan", "Rue", "Sage", "Sorrel", "Sparrow", "Tansy", "Thistle", "Wren", "Yarrow");
 
     // Small, friendly mobs that read well as companions.
-    private static final List<String> BODIES = List.of(
+    public static final List<String> BODIES = List.of(
         "minecraft:villager", "minecraft:wandering_trader", "minecraft:fox", "minecraft:cat", "minecraft:wolf",
         "minecraft:pig", "minecraft:cow", "minecraft:sheep", "minecraft:chicken", "minecraft:rabbit",
         "minecraft:panda", "minecraft:llama", "minecraft:goat", "minecraft:frog", "minecraft:axolotl",
@@ -30,4 +30,16 @@ public final class StarterAgents {
     }
 
     public static String body() { return BODIES.get(ThreadLocalRandom.current().nextInt(BODIES.size())); }
+
+    /** One of these bodies, or a friendly one when there are none. */
+    public static String body(List<String> choices) {
+        return choices.isEmpty() ? body() : choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
+    }
+
+    /** A provider's own bodies; another provider gets one friendly mob, the same each time. */
+    public static List<String> bodies(String providerId) {
+        if (providerId.startsWith("claude")) return List.of("too_many_agents:clawd", "too_many_agents:claude", "too_many_agents:haiku");
+        if (providerId.startsWith("codex")) return List.of("too_many_agents:codex");
+        return List.of(BODIES.get(Math.floorMod(providerId.hashCode(), BODIES.size())));
+    }
 }

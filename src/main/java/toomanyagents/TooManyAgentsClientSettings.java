@@ -1,12 +1,15 @@
 package toomanyagents;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import net.neoforged.fml.loading.FMLPaths;
 
 /** Display preferences belong to this installation, separately from worlds and BB conversations. */
@@ -28,6 +31,10 @@ public final class TooManyAgentsClientSettings {
     // Which kinds of block and screen always show their names; the rest show them only while you look at them.
     private boolean stationNames, projectNames, screenNames;
     private JsonObject behaviors = new JsonObject();
+    // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
+    private boolean bodiesByProvider;
+    private JsonArray defaultBodies;
+    private JsonObject providerBodies = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
     private String worldBehavior = "stand", worldMode = "survival";
@@ -58,6 +65,9 @@ public final class TooManyAgentsClientSettings {
             if (json.has("screenNames")) screenNames = json.get("screenNames").getAsBoolean();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
+            if (json.has("bodiesByProvider")) bodiesByProvider = json.get("bodiesByProvider").getAsBoolean();
+            if (json.get("defaultBodies") instanceof JsonArray saved) defaultBodies = saved;
+            if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
             if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
@@ -110,6 +120,20 @@ public final class TooManyAgentsClientSettings {
     /** What new agents do in each state, per state; a missing state means standing still. */
     public JsonObject behaviors() { return behaviors.deepCopy(); }
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
+    public boolean bodiesByProvider() { return bodiesByProvider; }
+    public void setBodiesByProvider(boolean byProvider) { bodiesByProvider = byProvider; save(); }
+    public synchronized List<String> defaultBodies() { return defaultBodies == null ? StarterAgents.BODIES : strings(defaultBodies); }
+    public synchronized void setDefaultBodies(List<String> bodies) { defaultBodies = array(bodies); save(); }
+    public synchronized List<String> providerBodies(String providerId) {
+        return providerBodies.get(providerId) instanceof JsonArray saved ? strings(saved) : StarterAgents.bodies(providerId);
+    }
+    public synchronized void setProviderBodies(String providerId, List<String> bodies) { providerBodies.add(providerId, array(bodies)); save(); }
+    /** A body for a new agent that nothing else chose one for. */
+    public String fallbackBody(String providerId) {
+        return StarterAgents.body(bodiesByProvider && !providerId.isBlank() ? providerBodies(providerId) : defaultBodies());
+    }
+    private static List<String> strings(JsonArray values) { var result = new ArrayList<String>(); values.forEach(v -> result.add(v.getAsString())); return result; }
+    private static JsonArray array(List<String> values) { var result = new JsonArray(); values.forEach(result::add); return result; }
     /** What new world agents do, and their game mode. */
     public String worldBehavior() { return worldBehavior; }
     public void setWorldBehavior(String value) { worldBehavior = value; save(); }
@@ -141,6 +165,9 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("projectNames", projectNames);
         result.addProperty("screenNames", screenNames);
         result.add("behaviors", behaviors.deepCopy());
+        result.addProperty("bodiesByProvider", bodiesByProvider);
+        if (defaultBodies != null) result.add("defaultBodies", defaultBodies.deepCopy());
+        result.add("providerBodies", providerBodies.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
         result.addProperty("worldMode", worldMode);
         result.addProperty("error", error);
@@ -168,6 +195,9 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("screenNames", screenNames);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
+            json.addProperty("bodiesByProvider", bodiesByProvider);
+            if (defaultBodies != null) json.add("defaultBodies", defaultBodies);
+            json.add("providerBodies", providerBodies);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");

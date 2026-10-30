@@ -46,6 +46,8 @@ public final class AgentChatScreen extends Screen {
     private long nextModelRequest;
     // The provider whose models are loaded.
     private String catalogProvider = "";
+    // The provider a draft's body was drawn for, until the player picks one themselves.
+    private String autoBodyProvider;
     /** BB's own choice for Enter while a turn runs: steer it, or queue after it. */
     private boolean steerOnEnter;
     private int left, contentWidth, transcriptTop, transcriptBottom, scroll, maxScroll;
@@ -454,9 +456,11 @@ public final class AgentChatScreen extends Screen {
             for (var agent : access.worldAgents()) taken.add(AgentModels.text(agent.getAsJsonObject(), "name"));
             this.creationSettings.addProperty("name", toomanyagents.StarterAgents.name(taken));
         }
-        for (String[] defaultValue : new String[][]{{"body", toomanyagents.StarterAgents.body()}, {"projectId", ""}}) {
-            if (AgentModels.text(this.creationSettings, defaultValue[0]).isBlank()) this.creationSettings.addProperty(defaultValue[0], defaultValue[1]);
+        if (AgentModels.text(this.creationSettings, "body").isBlank()) {
+            autoBodyProvider = AgentModels.text(this.creationSettings, "providerId");
+            this.creationSettings.addProperty("body", toomanyagents.TooManyAgentsClientSettings.get().fallbackBody(autoBodyProvider));
         }
+        if (AgentModels.text(this.creationSettings, "projectId").isBlank()) this.creationSettings.addProperty("projectId", "");
         if (!this.creationSettings.has("worktree")) this.creationSettings.addProperty("worktree", false);
         if (!this.creationSettings.has("stationId")) toomanyagents.TooManyAgentsClientSettings.get().addSpawnDefaults(this.creationSettings);
         state = this.creationSettings;
@@ -986,7 +990,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void setBody(String body) {
-        if (draft()) { creationSettings.addProperty("body", body); return; }
+        if (draft()) { creationSettings.addProperty("body", body); autoBodyProvider = null; return; }
         var changes = BodySettings.copy(AgentModels.settings(state));
         changes.addProperty("body", body);
         saveIdentity(changes);
@@ -1153,6 +1157,10 @@ public final class AgentChatScreen extends Screen {
                     for (var item : AgentModels.array(result, "providers")) {
                         var info = item.getAsJsonObject();
                         if (AgentModels.text(info, "id").equals(provider)) creationSettings.add("provider", info.deepCopy());
+                    }
+                    if (autoBodyProvider != null && !autoBodyProvider.equals(provider)) {
+                        autoBodyProvider = provider;
+                        creationSettings.addProperty("body", toomanyagents.TooManyAgentsClientSettings.get().fallbackBody(provider));
                     }
                     String body = AgentModels.text(creationSettings, "body");
                     if (!bodies.contains(body)) creationSettings.addProperty("body", bodies.isEmpty() ? "" : bodies.getFirst());

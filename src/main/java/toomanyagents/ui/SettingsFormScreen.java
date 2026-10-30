@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /** Shared row layout and dropdowns for the two native settings screens. */
-abstract class SettingsFormScreen extends Screen {
+public abstract class SettingsFormScreen extends Screen {
     /** A dropdown option; disabled options are shown but cannot be chosen. */
     protected record Choice(String id, String label, boolean enabled) {
         Choice(String id, String label) { this(id, label, true); }
@@ -36,6 +36,7 @@ abstract class SettingsFormScreen extends Screen {
     private List<Choice> choices = List.of();
     private Consumer<String> choose;
     private Button anchor;
+    private BodyPicker bodyPicker;
     private int popupX, popupY, popupWidth, popupRows, choiceOffset, choiceIndex;
     private boolean draggingScroll;
     // Set while the form is a pane beside or over a chat rather than its own screen.
@@ -74,7 +75,7 @@ abstract class SettingsFormScreen extends Screen {
     boolean navigating() { return afterClose != null; }
 
     protected void begin() {
-        closeDropdown(); controls.clear(); labels.clear(); lights.clear(); rowY = 0;
+        closeDropdown(); bodyPicker = null; controls.clear(); labels.clear(); lights.clear(); rowY = 0;
         if (paneled()) {
             panelWidth = Math.min(Panel.WIDTH, width - 16); panelHeight = Math.min(Panel.HEIGHT, height - (tabs.size() > 1 ? 36 : 12));
             panelX = (width - panelWidth) / 2; panelY = Panel.top(height, panelHeight, tabs.size() > 1);
@@ -240,6 +241,50 @@ abstract class SettingsFormScreen extends Screen {
         button.active=enabled&&!options.isEmpty();
         return place(button,offset);
     }
+    /** A body dropdown: portraits and typed search. A blank selection is the fallback, labeled as given. */
+    protected Button bodyDropdown(int x,int width,int offset,String selected,String fallback,List<String> bodies,Consumer<String> change,boolean enabled) {
+        var all=new ArrayList<BodyPicker.Body>();
+        all.add(new BodyPicker.Body("",fallback));
+        for(String body:bodies)all.add(new BodyPicker.Body(body,Composer.bodyLabel(body)));
+        if(!selected.isBlank()&&!bodies.contains(selected))all.add(new BodyPicker.Body(selected,Composer.bodyLabel(selected)));
+        String label=selected.isBlank()?fallback:Composer.bodyLabel(selected);
+        var button=new Button(x,0,width,20,Component.literal(label),b->{
+            closeDropdown();
+            bodyPicker=new BodyPicker(all,selected,v->{bodyPicker=null;change.accept(v);},b.getX(),b.getY(),b.getWidth(),height);
+        },n->n.get()) {
+            @Override public void renderString(GuiGraphics g,net.minecraft.client.gui.Font font,int color) {
+                String text=font.plainSubstrByWidth(label,getWidth()-40)+" ▾";
+                int at=getX()+(getWidth()-14-4-font.width(text))/2;
+                BodyPicker.icon(g,selected,at,getY()+(getHeight()-14)/2,14);
+                g.drawString(font,text,at+18,getY()+(getHeight()-8)/2,color);
+            }
+        };
+        button.active=enabled;
+        return place(button,offset);
+    }
+    /** A dropdown for choosing several bodies, which saves each change as it happens. None chosen reads as Random. */
+    protected Button bodiesDropdown(int x,int width,int offset,List<String> selected,List<String> bodies,Consumer<List<String>> change) {
+        var all=new ArrayList<BodyPicker.Body>();
+        for(String body:bodies)all.add(new BodyPicker.Body(body,Composer.bodyLabel(body)));
+        for(String body:selected)if(!bodies.contains(body))all.add(new BodyPicker.Body(body,Composer.bodyLabel(body)));
+        // The button follows the open list without rebuilding the form.
+        var current=new ArrayList<>(selected);
+        var button=new Button(x,0,width,20,Component.empty(),b->{
+            closeDropdown();
+            bodyPicker=new BodyPicker(all,current,v->{current.clear();current.addAll(v);change.accept(v);},b.getX(),b.getY(),b.getWidth(),height);
+        },n->n.get()) {
+            @Override public void renderString(GuiGraphics g,net.minecraft.client.gui.Font font,int color) {
+                // Up to three portraits, overlapping, then the names when they fit or else a count.
+                int icons=Math.min(3,current.size()), iconsWidth=icons==0?0:14+(icons-1)*8+4;
+                String names=current.isEmpty()?"Random":String.join(", ",current.stream().map(Composer::bodyLabel).toList());
+                String text=(font.width(names)<=getWidth()-24-iconsWidth?names:current.size()+" bodies")+" ▾";
+                int at=getX()+(getWidth()-iconsWidth-font.width(text))/2;
+                for(int i=icons-1;i>=0;i--)BodyPicker.icon(g,current.get(i),at+i*8,getY()+(getHeight()-14)/2,14);
+                g.drawString(font,text,at+iconsWidth,getY()+(getHeight()-8)/2,color);
+            }
+        };
+        return place(button,offset);
+    }
     /** A grey label above a control in this row; returns the control's offset. The caller advances rowY past the row. */
     protected int above(int x,int width,String label) {
         label(x,width,rowY,label,paneled()?FAINT:0xA0A0A0);
@@ -356,6 +401,7 @@ abstract class SettingsFormScreen extends Screen {
         popupButtons.forEach(this::removeWidget);popupButtons.clear();anchor=null;choices=List.of();
     }
     @Override public boolean mouseClicked(double x,double y,int button) {
+        if(bodyPicker!=null){if(!bodyPicker.mouseClicked(x,y))bodyPicker=null;return true;}
         if(anchor!=null) {
             for(var item:List.copyOf(popupButtons))if(item.mouseClicked(x,y,button))return true;
             closeDropdown();return true;
@@ -373,12 +419,13 @@ abstract class SettingsFormScreen extends Screen {
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
         if(draggingScroll){scroll=(int)((y-formTop)/(formBottom-formTop)*maxScroll());layout();return true;}
-        return anchor!=null || super.mouseDragged(x,y,button,dx,dy);
+        return anchor!=null || bodyPicker!=null || super.mouseDragged(x,y,button,dx,dy);
     }
     @Override public boolean mouseReleased(double x,double y,int button) {
         draggingScroll=false;return super.mouseReleased(x,y,button);
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+        if(bodyPicker!=null){bodyPicker.scrolled(vertical);return true;}
         if(anchor!=null) {
             choiceOffset=Math.clamp(choiceOffset-(int)Math.signum(vertical),0,choices.size()-popupRows);popupWidgets();return true;
         }
@@ -388,6 +435,7 @@ abstract class SettingsFormScreen extends Screen {
     /** True while the form takes every key itself, such as while a key bind waits for its key. */
     public boolean capturesKeys() { return false; }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
+        if(bodyPicker!=null){if(!bodyPicker.keyPressed(key))bodyPicker=null;return true;}
         if(anchor!=null) {
             if(key==GLFW.GLFW_KEY_ESCAPE){closeDropdown();return true;}
             if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){selectChoice(choiceIndex);return true;}
@@ -405,6 +453,7 @@ abstract class SettingsFormScreen extends Screen {
         return super.keyPressed(key,scan,modifiers);
     }
     @Override public boolean charTyped(char character,int modifiers) {
+        if(bodyPicker!=null){bodyPicker.charTyped(character);return true;}
         return anchor!=null || super.charTyped(character,modifiers);
     }
     @Override public void renderBackground(GuiGraphics g,int x,int y,float delta) {
@@ -424,7 +473,7 @@ abstract class SettingsFormScreen extends Screen {
             if(!(child instanceof AbstractWidget widget)||widget.getTooltip()==null)continue;
             tooltips.put(widget,widget.getTooltip());
             // Bounds, not isMouseOver, so disabled controls still explain themselves.
-            if(anchor==null&&widget.visible&&x>=widget.getX()&&x<widget.getRight()&&y>=widget.getY()&&y<widget.getBottom()&&y>=formTop&&y<formBottom)hovered=widget.getTooltip();
+            if(anchor==null&&bodyPicker==null&&widget.visible&&x>=widget.getX()&&x<widget.getRight()&&y>=widget.getY()&&y<widget.getBottom()&&y>=formTop&&y<formBottom)hovered=widget.getTooltip();
             widget.setTooltip(null);
         }
         try { renderForm(g,x,y,delta); }
@@ -480,6 +529,7 @@ abstract class SettingsFormScreen extends Screen {
             if(choices.size()>popupRows)g.fill(popupX+popupWidth-3,popupY+2+choiceOffset*popupRows*22/choices.size(),popupX+popupWidth-1,popupY+2+(choiceOffset+popupRows)*popupRows*22/choices.size(),0xFFB0B0B0);
             g.pose().popPose();
         }
+        if(bodyPicker!=null)bodyPicker.render(g,x,y);
     }
     @Override public boolean isPauseScreen() { return false; }
 }

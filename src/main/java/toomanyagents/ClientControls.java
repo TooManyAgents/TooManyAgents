@@ -610,8 +610,8 @@ public final class ClientControls {
                             multiline.setValue((append ? multiline.getValue() : "") + value);
                             break;
                         }
-                        if (inputScreen instanceof toomanyagents.ui.AgentChatScreen && !(inputScreen.getFocused() instanceof EditBox)) {
-                            // The chat's composer takes typed characters through the screen, not as a focused child.
+                        if ((inputScreen instanceof toomanyagents.ui.AgentChatScreen || inputScreen instanceof toomanyagents.ui.SettingsFormScreen) && !(inputScreen.getFocused() instanceof EditBox)) {
+                            // The chat's composer and a settings form's body search take typed characters through the screen, not as a focused child.
                             value.chars().forEach(c -> inputScreen.charTyped((char) c, 0));
                             break;
                         }

@@ -26,6 +26,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private long bbPathApplyAt;
     private boolean confirmInstall;
     private KeyMapping listening;
+    // BB's providers and the world's bodies, once asked for.
+    private com.google.gson.JsonObject catalog;
 
     public TooManyAgentsSettingsScreen(Screen parent) { this(parent, null); }
     /** With access (from inside a world), the screen also links to this world's archive. */
@@ -102,6 +104,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 rebuildForm();
             }, true);
         gap();
+        defaultBodies();
+        gap();
         if (access != null) {
             place(Button.builder(Component.literal("Open archive…"), b -> minecraft.setScreen(new ArchiveScreen(access, back())))
                 .bounds(controlX, 0, controlWidth, 20).build(), row("Archived agents", "Bring back agents you have archived."));
@@ -110,6 +114,30 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (!DevelopmentClient.enabled()) connectionDetails();
         feedback = settings.error();
         done();
+    }
+
+    private void defaultBodies() {
+        if (catalog == null && access != null) {
+            catalog = new com.google.gson.JsonObject();
+            access.catalog().thenAccept(result -> minecraft.execute(() -> { catalog = result; rebuildForm(); }));
+        }
+        group("Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.");
+        toggle("Choose by provider", "", settings.bodiesByProvider(), v -> { settings.setBodiesByProvider(v); rebuildForm(); }, true);
+        // Without a world there's no body list, so offer the bodies already in use.
+        var bodies = new java.util.TreeSet<String>();
+        if (catalog != null) for (var body : AgentModels.array(catalog, "bodies")) bodies.add(body.getAsString());
+        if (bodies.isEmpty()) bodies.addAll(toomanyagents.StarterAgents.BODIES);
+        var all = List.copyOf(bodies);
+        if (!settings.bodiesByProvider()) {
+            bodiesDropdown(controlX, controlWidth, row("Bodies"), settings.defaultBodies(), all, settings::setDefaultBodies);
+            return;
+        }
+        var providers = new java.util.LinkedHashMap<String, String>();
+        if (catalog != null) for (var item : AgentModels.array(catalog, "providers"))
+            providers.put(AgentModels.text(item.getAsJsonObject(), "id"), AgentModels.text(item.getAsJsonObject(), "displayName"));
+        if (providers.isEmpty()) { providers.put("claude-code", "Claude"); providers.put("codex", "Codex"); }
+        providers.forEach((id, name) ->
+            bodiesDropdown(controlX, controlWidth, row(name.isBlank() ? id : name), settings.providerBodies(id), all, chosen -> settings.setProviderBodies(id, chosen)));
     }
 
     // The mod's own keys, set here as in Minecraft's key binds. Escape unbinds.

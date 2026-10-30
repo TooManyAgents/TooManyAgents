@@ -75,9 +75,9 @@ public final class StationScreen extends SettingsFormScreen {
 
         group("Next agent", occupant().isBlank() ? "Settings for the next agent spawned here." : "Settings for the next agent spawned here. The agent here now keeps its own.");
         executionRows(choices);
-        var bodies = defaults("Random");
-        for (var body : AgentModels.array(catalog, "bodies")) bodies.add(new Choice(body.getAsString(), body.getAsString().replace("minecraft:", "")));
-        pinned(controlX, controlWidth, row("Body"), "body", bodies, choices);
+        var bodies = new ArrayList<String>();
+        for (var body : AgentModels.array(catalog, "bodies")) bodies.add(body.getAsString());
+        bodyDropdown(controlX, controlWidth, row("Body"), text("body"), "Mod default", bodies, value -> { change("body", value); rebuildForm(); }, choices);
         row("Instructions", "Added before its first task.");
         var instructions = new MultiLineEditBox(font, left, 0, contentWidth, 64, Component.literal(""), Component.literal("Instructions"));
         instructions.setCharacterLimit(64000); instructions.setValue(text("instructions")); instructions.setValueListener(v -> change("instructions", v)); instructions.active = enabled;

@@ -466,10 +466,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 throw failure;
             }
         };
+        // Bodies go explicit, then station, then parent, then the mod's default bodies.
+        String fallback=TooManyAgentsClientSettings.get().fallbackBody(text(obj(request,"draft"),"providerId"));
         var spawned=!stationId.isBlank()
-            ? game.spawnAtStation(name,body,StarterAgents.body(),id,projectId,stationId,session,scope,expiresAt,remember)
-            : caller==null ? game.spawn(name,body.isBlank()?StarterAgents.body():body,id,session,expiresAt,remember)
-            : game.spawnNear(name,body.isBlank()?StarterAgents.body():body,id,caller.body,session,scope,expiresAt,remember);
+            ? game.spawnAtStation(name,body,fallback,id,projectId,stationId,session,scope,expiresAt,remember)
+            : caller==null ? game.spawn(name,body.isBlank()?fallback:body,id,session,expiresAt,remember)
+            : game.spawnNear(name,body.isBlank()?fallback:body,id,caller.body,session,scope,expiresAt,remember);
         return spawned.exceptionallyCompose(failure -> {
             Throwable cause=failure;
             while(cause instanceof CompletionException && cause.getCause()!=null) cause=cause.getCause();
