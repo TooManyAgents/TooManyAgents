@@ -11,7 +11,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -21,8 +20,7 @@ import java.util.function.Supplier;
 
 /** One body's server-thread action state. Models choose goals; native controls advance each tick. */
 final class AgentActions {
-    static final List<String> TYPES = List.of("walk", "look", "mine", "place", "equip", "creative_item", "use", "release", "pickup", "give", "interact", "menu", "menu_click", "menu_close");
-    private static final Set<String> SCRIPT_TYPES = Set.of("set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly");
+    private static final Set<String> TYPES = Set.of("walk", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly");
     private static final Set<String> CONTROLS = Set.of("forward", "back", "left", "right", "jump", "sprint", "sneak");
     private final java.util.function.Function<JsonObject, JsonObject> chatAction;
     private final java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete;
@@ -58,7 +56,6 @@ final class AgentActions {
     private Vec3 lastPosition;
     private BlockState original;
     private boolean mining;
-    private boolean approachTargets;
     private boolean travelled;
     private String scriptId, lastScriptId;
     private long scriptDeadline, scriptHeartbeat;
@@ -126,11 +123,6 @@ final class AgentActions {
         expireScript();
         if (scriptId == null || !scriptId.equals(id)) throw ScriptRequestRejection.leaseUnavailable();
         scriptHeartbeat = System.nanoTime() + 10_000_000_000L;
-    }
-
-    void requireUnscripted() {
-        expireScript();
-        if (scripted()) throw error("body_controlled_by_script");
     }
 
     void endScript(String id) {
@@ -323,7 +315,6 @@ final class AgentActions {
         }
     }
 
-    JsonObject startScriptAction(JsonObject request) { return start(request, false); }
     JsonObject status(String id) {
         if (id == null || id.isBlank()) return action == null ? object("status", "idle") : action.deepCopy();
         var found = history.get(id);
@@ -331,52 +322,42 @@ final class AgentActions {
         return found.deepCopy();
     }
 
-    JsonObject start(JsonObject request) {
-        requireUnscripted();
-        return start(request, true);
-    }
-
-    private static IllegalStateException startRejection(boolean approachTargets, String message) {
-        return approachTargets ? error(message) : ScriptRequestRejection.beforeStart(message);
-    }
-
-    private JsonObject start(JsonObject request, boolean approachTargets) {
-        if (busy()) throw startRejection(approachTargets, "action_already_running_cancel_or_wait");
+    JsonObject startScriptAction(JsonObject request) {
+        if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
         String type = text(request, "type");
-        if (!TYPES.contains(type) && !(SCRIPT_TYPES.contains(type) && !approachTargets)) throw startRejection(approachTargets, "unknown_action_type");
-        if (type.equals("walk") && creativeFlying) throw startRejection(approachTargets, "stop_creative_flight_before_navigation");
+        if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
+        if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
-            || !request.getAsJsonPrimitive("state").isBoolean())) throw startRejection(approachTargets, "invalid_flight_state");
+            || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_flight_state");
         if (type.equals("creative_fly") || type.equals("creative_flying") && request.get("state").getAsBoolean()) requireCreativeFlight();
-        if (type.equals("creative_fly") && !heldControls.isEmpty()) throw startRejection(approachTargets, "release_manual_controls_before_fly_to");
-        if (type.equals("walk") && !heldControls.isEmpty()) throw startRejection(approachTargets, "release_manual_controls_before_navigation");
+        if (type.equals("creative_fly") && !heldControls.isEmpty()) throw ScriptRequestRejection.beforeStart("release_manual_controls_before_fly_to");
+        if (type.equals("walk") && !heldControls.isEmpty()) throw ScriptRequestRejection.beforeStart("release_manual_controls_before_navigation");
         if (mob.isSleeping() && (type.equals("walk")
-            || type.equals("control") && request.has("state") && request.get("state").getAsBoolean())) throw startRejection(approachTargets, "wake_before_movement");
-        if (type.equals("walk") && mob.isPassenger()) throw startRejection(approachTargets, "dismount_before_navigation");
+            || type.equals("control") && request.has("state") && request.get("state").getAsBoolean())) throw ScriptRequestRejection.beforeStart("wake_before_movement");
+        if (type.equals("walk") && mob.isPassenger()) throw ScriptRequestRejection.beforeStart("dismount_before_navigation");
         if (type.equals("control") && (!CONTROLS.contains(text(request, "control")) || !request.has("state")
-            || !request.get("state").isJsonPrimitive() || !request.getAsJsonPrimitive("state").isBoolean())) throw startRejection(approachTargets, "invalid_control");
+            || !request.get("state").isJsonPrimitive() || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_control");
         if (mob.isFallFlying() && List.of("walk", "creative_fly").contains(type))
-            throw startRejection(approachTargets, "land_before_ground_navigation_or_creative_flight");
-        if (request.has("position") && request.has("entity")) throw startRejection(approachTargets, "choose_position_or_entity");
-        if (List.of("walk", "look", "interact").contains(type) && !request.has("position") && !request.has("entity") && !(type.equals("look") && !approachTargets && request.has("yaw") && request.has("pitch"))) throw startRejection(approachTargets, "position_or_entity_required");
-        if (List.of("mine", "place", "place_entity", "update_sign", "creative_fly", "set_command_block").contains(type) && !request.has("position")) throw startRejection(approachTargets, "position_required");
-        if (List.of("give", "attack").contains(type) && !request.has("entity")) throw startRejection(approachTargets, "entity_required");
+            throw ScriptRequestRejection.beforeStart("land_before_ground_navigation_or_creative_flight");
+        if (request.has("position") && request.has("entity")) throw ScriptRequestRejection.beforeStart("choose_position_or_entity");
+        if (List.of("walk", "look", "interact").contains(type) && !request.has("position") && !request.has("entity") && !(type.equals("look") && request.has("yaw") && request.has("pitch"))) throw ScriptRequestRejection.beforeStart("position_or_entity_required");
+        if (List.of("mine", "place", "place_entity", "update_sign", "creative_fly", "set_command_block").contains(type) && !request.has("position")) throw ScriptRequestRejection.beforeStart("position_required");
+        if (type.equals("attack") && !request.has("entity")) throw ScriptRequestRejection.beforeStart("entity_required");
         if (type.equals("set_command_block") && (!request.has("command") || !request.get("command").isJsonPrimitive()
             || !request.getAsJsonPrimitive("command").isString() || request.get("command").getAsString().length() > 32767))
-            throw startRejection(approachTargets, "invalid_command_block_command");
+            throw ScriptRequestRejection.beforeStart("invalid_command_block_command");
         if (type.equals("set_settings")) mainHandSetting(request);
         args = request.deepCopy();
         if (args.has("position")) {
             var pos = BlockPos.containing(position(args));
             if (List.of("mine", "place", "interact", "place_entity", "update_sign", "set_command_block").contains(type)) {
                 var level = (ServerLevel) mob.level();
-                if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight()) throw startRejection(approachTargets, "outside_build_height");
-                if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw startRejection(approachTargets, "target_unloaded_or_outside_world");
-                if (args.has("expectedStateId") && Block.getId(level.getBlockState(pos)) != integer(args, "expectedStateId", -1)) throw startRejection(approachTargets, "target_changed");
+                if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
+                if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw ScriptRequestRejection.beforeStart("target_unloaded_or_outside_world");
+                if (args.has("expectedStateId") && Block.getId(level.getBlockState(pos)) != integer(args, "expectedStateId", -1)) throw ScriptRequestRejection.beforeStart("target_changed");
             }
         }
         if (List.of("place", "interact", "place_entity").contains(type) && args.has("position")) blockFace();
-        if (type.equals("pickup") && args.has("entity") && !(entity() instanceof ItemEntity)) throw startRejection(approachTargets, "pickup_target_must_be_item");
         // From here preparation can change native controls before a sequence
         // is published. Failures must remain uncertain, never before-start.
         // Vehicle eligibility syncs the proxy's item use/equipment first.
@@ -396,7 +377,6 @@ final class AgentActions {
         original = args.has("position") && List.of("mine", "place", "interact", "place_entity").contains(kind)
             ? mob.level().getBlockState(BlockPos.containing(position(args))) : null;
         mining = false;
-        this.approachTargets = approachTargets;
         stopMotion();
         return action.deepCopy();
     }
@@ -466,18 +446,17 @@ final class AgentActions {
             if (!minecraftAccess && scripted()) releaseScript();
             hands.tickHands();
             // Explicit pickup must collect and report its own target before it disappears.
-            if (minecraftAccess && (!busy() || !kind.equals("pickup"))) hands.pickupNearby();
+            if (minecraftAccess) hands.pickupNearby();
             if (!busy()) return;
             if (++ticks > 1200) { finish("timeout", "Action exceeded its game-time limit.", null); return; }
             switch (kind) {
                 case "walk" -> {
                     var wanted = target();
                     double distance = args.has("entity") ? 2.0 : 0.9;
-                    // The direct tool's tolerance can stop in a neighboring tile.
-                    // A script's goal must reach the requested tile as well.
-                    boolean tileReached = approachTargets || BlockPos.containing(wanted).equals(mob.blockPosition());
+                    // A goal must reach the requested tile, not just come within distance of it.
+                    boolean tileReached = BlockPos.containing(wanted).equals(mob.blockPosition());
                     if (tileReached && mob.position().distanceTo(wanted) <= distance) finish("completed", "arrived", null);
-                    else navigate(wanted, false);
+                    else navigate(wanted);
                 }
                 case "look" -> {
                     if (!args.has("yaw") || !args.has("pitch")) { face(target()); finish("completed", "looking", null); }
@@ -487,13 +466,10 @@ final class AgentActions {
                     var pos = checkedBlockTarget();
                     if (!mining && !mob.level().getBlockState(pos).equals(original)) throw error("target_changed");
                     Direction face = args.has("face") ? blockFace() : null;
-                    if ((!mining || approachTargets) && !hands.blockReachable(pos, face)) {
-                        if (mining || !approachTargets) throw error("target_out_of_reach");
-                        navigate(Vec3.atCenterOf(pos), true); return;
-                    }
+                    if (!mining && !hands.blockReachable(pos, face)) throw error("target_out_of_reach");
                     stopMotion();
                     if (!ignoreLook()) face(Vec3.atCenterOf(pos));
-                    JsonObject result = mining ? hands.tickMine(!approachTargets) : hands.beginMine(pos, face);
+                    JsonObject result = mining ? hands.tickMine(true) : hands.beginMine(pos, face);
                     mining = true;
                     action.addProperty("phase", "mining");
                     action.add("progress", result.deepCopy());
@@ -503,10 +479,7 @@ final class AgentActions {
                 case "place", "interact", "place_entity" -> {
                     if (args.has("entity")) {
                         Entity entity = entity();
-                        if (!hands.canReach(entity)) {
-                            if (!approachTargets) throw error("target_out_of_reach");
-                            navigate(entity.getBoundingBox().getCenter(), true); return;
-                        }
+                        if (!hands.canReach(entity)) throw error("target_out_of_reach");
                         if (!ignoreLook()) face(entity.getEyePosition());
                         Vec3 hit = args.has("entityAt") ? point(args.getAsJsonObject("entityAt")) : null;
                         finish("completed", "interacted", hands.interact(entity, hit));
@@ -514,10 +487,7 @@ final class AgentActions {
                         var pos = checkedBlockTarget();
                         if (!mob.level().getBlockState(pos).equals(original)) throw error("target_changed");
                         Direction face = blockFace();
-                        if (!kind.equals("place_entity") && !hands.blockReachable(pos, face)) {
-                            if (!approachTargets) throw error("target_out_of_reach");
-                            navigate(Vec3.atCenterOf(pos), true); return;
-                        }
+                        if (!kind.equals("place_entity") && !hands.blockReachable(pos, face)) throw error("target_out_of_reach");
                         Vec3 cursor = null;
                         if (args.has("cursorPos")) {
                             var point = args.getAsJsonObject("cursorPos");
@@ -534,36 +504,6 @@ final class AgentActions {
                                 hand, destination, swingHand, showHand);
                         finish("completed", "interaction_finished_check_result", result);
                     }
-                }
-                case "give" -> {
-                    Entity target = entity();
-                    if (!(target instanceof ServerPlayer player)) throw error("give_target_must_be_player");
-                    if (!hands.canReach(player)) { navigate(player.getBoundingBox().getCenter(), true); return; }
-                    face(player.getEyePosition());
-                    finish("completed", "handoff_finished", hands.give(player, text(args, "item"), integer(args, "count", 1)));
-                }
-                case "pickup" -> {
-                    if (args.has("entity")) {
-                        // Resolve each tick: the requested drop may move, despawn, or be taken.
-                        if (!(entity() instanceof ItemEntity item)) throw error("pickup_target_must_be_item");
-                        if (!pickupReachable(item)) { navigate(item.position(), false); return; }
-                        int before = item.getItem().getCount();
-                        var result = hands.pickup(2);
-                        int remaining = item.isRemoved() ? 0 : item.getItem().getCount();
-                        int collected = Math.max(0, before - remaining);
-                        result.addProperty("targetEntity", item.getStringUUID());
-                        result.addProperty("targetPickedUp", collected);
-                        result.addProperty("targetRemaining", remaining);
-                        finish(collected > 0 ? "completed" : "failed",
-                            collected == 0 ? "target_not_collected" : remaining > 0 ? "target_partially_picked_up" : "target_picked_up", result);
-                    } else {
-                        if (args.has("position") && mob.position().distanceTo(position(args)) > 1) { navigate(position(args), false); return; }
-                        finish("completed", "pickup_finished", hands.pickup(2));
-                    }
-                }
-                case "equip" -> {
-                    if (!approachTargets && args.has("hotbar")) hands.selectHotbar(integer(args, "hotbar", 0));
-                    finish("completed", "equipped", hands.equip(integer(args, "slot", 0), args.has("equipment") ? text(args,"equipment") : "mainhand"));
                 }
                 case "creative_flying" -> {
                     creativeFlying = args.get("state").getAsBoolean();
@@ -594,7 +534,6 @@ final class AgentActions {
                 }
                 case "creative_slot" -> finish("completed", "creative_slot_set", hands.creativeSlot(
                     integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), text(args, "wire")));
-                case "creative_item" -> finish("completed", "item_selected", hands.creativeItem(text(args,"item"), integer(args,"count",1)));
                 case "attack" -> finish("completed", "attack_attempted", hands.attackTarget(entity(), !args.has("swing") || args.get("swing").getAsBoolean()));
                 case "swing" -> finish("completed", "swung", hands.swingBody(args.has("showHand") && !args.get("showHand").getAsBoolean()
                     ? InteractionHand.MAIN_HAND : args.has("offhand") && args.get("offhand").getAsBoolean() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND));
@@ -659,15 +598,12 @@ final class AgentActions {
                     finish("completed", "sign_updated", hands.updateSign(BlockPos.containing(position(args)),
                         !args.has("front") || args.get("front").getAsBoolean(), lines));
                 }
-                case "menu" -> finish("completed", "menu", hands.menuSnapshot());
                 case "menu_click" -> {
                     int menuId = integer(args, "menuId", -1), slot = integer(args, "slot", -1), button = integer(args, "button", 0);
                     var click = ClickType.valueOf(text(args, "clickType").toUpperCase(Locale.ROOT));
-                    finish("completed", "menu_clicked", approachTargets ? hands.clickMenu(menuId, slot, button, click)
-                        : hands.clickMenu(menuId, menuGeneration(), slot, button, click));
+                    finish("completed", "menu_clicked", hands.clickMenu(menuId, menuGeneration(), slot, button, click));
                 }
-                case "menu_close" -> finish("completed", "menu_closed", approachTargets ? hands.closeMenu()
-                    : hands.closeMenu(integer(args, "menuId", -1), menuGeneration()));
+                case "menu_close" -> finish("completed", "menu_closed", hands.closeMenu(integer(args, "menuId", -1), menuGeneration()));
                 case "set_settings" -> {
                     String mainHand = mainHandSetting(args);
                     if (mainHand != null) mob.setLeftHanded(mainHand.equals("left"));
@@ -920,18 +856,6 @@ final class AgentActions {
         mob.setXxa(0); mob.setYya(0); mob.setZza(0);
     }
 
-    private boolean pickupReachable(ItemEntity item) {
-        // Match AgentHands.pickup: distance from the visible body box and a clear
-        // eye-to-item line, rather than ordinary entity interaction reach.
-        if (mob.getBoundingBox().distanceToSqr(item.position()) > 4) return false;
-        var eye = hands.getEyePosition();
-        var level = (ServerLevel) mob.level();
-        if (!level.hasChunksAt(BlockPos.containing(eye), item.blockPosition())) return false;
-        var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, item.position(),
-            net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, mob));
-        return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
-    }
-
     private BlockPos checkedBlockTarget() {
         var pos = BlockPos.containing(position(args));
         if (!((ServerLevel) mob.level()).hasChunkAt(pos)) throw error("target_chunk_unloaded");
@@ -987,7 +911,7 @@ final class AgentActions {
         hands.syncBody();
     }
 
-    private void navigate(Vec3 target, boolean workingPosition) {
+    private void navigate(Vec3 target) {
         var level = (ServerLevel) mob.level();
         if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
         var pos = BlockPos.containing(target);
@@ -1000,36 +924,11 @@ final class AgentActions {
         if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw error("target_unloaded_or_outside_world");
         if (!level.isPositionEntityTicking(pos)) throw error("target_outside_simulated_chunks");
         if (ticks == 1 || ticks % 10 == 0 || mob.getNavigation().isDone()) {
-            boolean found = false;
-            if (workingPosition) {
-                // Search physical standing positions; never dig or teleport to manufacture a path.
-                var candidates = new ArrayList<BlockPos>();
-                for (int dy = -2; dy <= 1; dy++) for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) candidates.add(pos.offset(dx,dy,dz));
-                candidates.sort(Comparator.comparingDouble(p -> mob.position().distanceToSqr(Vec3.atBottomCenterOf(p))));
-                for (var candidate : candidates) {
-                    if (!level.hasChunkAt(candidate) || !level.getBlockState(candidate).getCollisionShape(level,candidate).isEmpty()
-                        || !level.getBlockState(candidate.below()).isCollisionShapeFullBlock(level,candidate.below())) continue;
-                    var standing = Vec3.atBottomCenterOf(candidate);
-                    // A navigator may finish within a block of its waypoint. Choose a new
-                    // working tile if that completion point still cannot reach the target.
-                    if (mob.position().distanceToSqr(standing) < 0.81) continue;
-                    var box = mob.getBoundingBox().move(standing.subtract(mob.position()));
-                    if (level.getBlockCollisions(mob,box).iterator().hasNext()) continue;
-                    var eye = standing.add(0,mob.getEyeHeight(),0);
-                    double reach = args.has("entity") ? hands.entityInteractionRange() : hands.blockInteractionRange();
-                    if (eye.distanceToSqr(target) > (reach - 0.1) * (reach - 0.1)) continue;
-                    Direction requiredFace = args.has("position") && (kind.equals("place") || kind.equals("interact")) ? blockFace() : null;
-                    if (!visibleWorkTarget(eye, target, pos, requiredFace)) continue;
-                    var path = mob.getNavigation().createPath(candidate, 0, 64);
-                    if (path != null && path.canReach()) { found = mob.getNavigation().moveTo(path, 1.0); if (found) break; }
-                }
-            } else {
-                // The convenience moveTo overload accepts a neighboring tile (accuracy 1).
-                // Coordinate goals need the actual target tile before our arrival check.
-                // Use the physical tool's range rather than this mob species' follow range.
-                var path = mob.getNavigation().createPath(pos, 0, 64);
-                found = path != null && path.canReach() && mob.getNavigation().moveTo(path, 1.0);
-            }
+            // The convenience moveTo overload accepts a neighboring tile (accuracy 1).
+            // Coordinate goals need the actual target tile before our arrival check.
+            // Use the physical tool's range rather than this mob species' follow range.
+            var path = mob.getNavigation().createPath(pos, 0, 64);
+            boolean found = path != null && path.canReach() && mob.getNavigation().moveTo(path, 1.0);
             if (!found) throw error("unreachable");
         }
         var path = mob.getNavigation().getPath();
@@ -1044,33 +943,6 @@ final class AgentActions {
         if (mob.position().distanceToSqr(lastPosition) < 0.0001) stillTicks++; else stillTicks = 0;
         lastPosition = mob.position();
         if (stillTicks > 80) throw error("stuck");
-    }
-
-    private boolean visibleWorkTarget(Vec3 eye, Vec3 target, BlockPos pos, Direction requiredFace) {
-        var level = (ServerLevel) mob.level();
-        if (!level.hasChunksAt(BlockPos.containing(eye), pos)) return false;
-        if (requiredFace == null) {
-            var hit = level.clip(new net.minecraft.world.level.ClipContext(eye,target,
-                net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,mob));
-            return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS || hit.getBlockPos().equals(pos);
-        }
-        var shape = level.getBlockState(pos).getShape(level, pos, net.minecraft.world.phys.shapes.CollisionContext.of(mob));
-        for (var box : shape.toAabbs()) {
-            var center = box.getCenter();
-            var point = switch (requiredFace) {
-                case WEST -> new Vec3(box.minX + 0.0001, center.y, center.z);
-                case EAST -> new Vec3(box.maxX - 0.0001, center.y, center.z);
-                case DOWN -> new Vec3(center.x, box.minY + 0.0001, center.z);
-                case UP -> new Vec3(center.x, box.maxY - 0.0001, center.z);
-                case NORTH -> new Vec3(center.x, center.y, box.minZ + 0.0001);
-                case SOUTH -> new Vec3(center.x, center.y, box.maxZ - 0.0001);
-            };
-            var hit = level.clip(new net.minecraft.world.level.ClipContext(eye,Vec3.atLowerCornerOf(pos).add(point),
-                net.minecraft.world.level.ClipContext.Block.OUTLINE,net.minecraft.world.level.ClipContext.Fluid.NONE,mob));
-            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)
-                && hit.getDirection() == requiredFace) return true;
-        }
-        return false;
     }
 
     private void finish(String status, String detail, JsonObject result) {

@@ -32,7 +32,6 @@ export default async function tma(bb: BbPluginApi) {
     name: string;
     description: string;
     minecraft?: boolean;
-    agent?: boolean;
     inputSchema: Record<string, unknown>;
   }>;
   // Java always receives canonical tool names; agents see this instance's names.
@@ -40,9 +39,6 @@ export default async function tma(bb: BbPluginApi) {
   registerTmaCli(bb, worlds, agents, names);
   const instructions = names.rewrite(await readFile(new URL("./surface/agents.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
-  // Tools marked agent: false stay available to development diagnostics only.
-  const agentTools = tools.filter((tool) => tool.agent !== false);
-
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
   const named = (result: PluginAgentToolResult): PluginAgentToolResult =>
     typeof result === "string" || !result.isError ? result : {
@@ -50,7 +46,7 @@ export default async function tma(bb: BbPluginApi) {
       content: result.content.map((part) => part.type === "text" ? { ...part, text: names.rewrite(part.text) } : part),
     };
 
-  for (const tool of agentTools) {
+  for (const tool of tools) {
     async function run(args: unknown, ctx: PluginAgentToolContext): Promise<PluginAgentToolResult> {
       if (tool.name.startsWith("screen_")) return screen(tool.name, args, ctx);
       try {
@@ -91,7 +87,7 @@ export default async function tma(bb: BbPluginApi) {
     // Only agents in their world's own project act in Minecraft. Java checks every call again.
     const access = project.id === worlds.worldProjects.get(pluginMetadata.worldId);
     return {
-      tools: agentTools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
+      tools: tools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
       skills: ["tma-cli", ...(access ? ["tma-scripting"] : [])].map(names.skill),
       instructions,
     };

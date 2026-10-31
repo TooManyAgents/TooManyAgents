@@ -20,7 +20,6 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.server.network.TextFilter;
 import net.minecraft.tags.TagKey;
@@ -990,45 +989,6 @@ public final class AgentHands extends FakePlayer {
         save();
         var result = status("completed");
         result.addProperty("pickedUp", count);
-        return result;
-    }
-
-    JsonObject give(ServerPlayer target, String item, int count) {
-        syncBody();
-        requireIdleHands();
-        if (!canReach(target)) throw error("recipient_out_of_reach_or_obstructed");
-        if (target.isSpectator()) throw error("recipient_is_spectator");
-        var id = ResourceLocation.tryParse(item);
-        if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) throw error("unknown_item");
-        if (count < 1 || count > 2304) throw error("invalid_item_count");
-        var requested = BuiltInRegistries.ITEM.get(id);
-        int available = 0;
-        for (int slot = 0; slot < 36; slot++) if (getInventory().getItem(slot).is(requested)) available += getInventory().getItem(slot).getCount();
-        if (available < count) throw error("insufficient_items");
-        int remaining = count;
-        int pickedUp = 0;
-        int tossed = 0;
-        for (int slot = 0; slot < 36 && remaining > 0; slot++) {
-            var existing = getInventory().getItem(slot);
-            if (!existing.is(requested)) continue;
-            var stack = existing.split(Math.min(remaining, existing.getCount()));
-            int amount = stack.getCount();
-            // Native toss cancellation can deliberately consume a stack; never manufacture a refund.
-            var dropped = drop(stack, true);
-            if (dropped == null) { save(); throw error("item_toss_rejected_outcome_requires_observation"); }
-            dropped.setTarget(target.getUUID());
-            dropped.setNoPickUpDelay();
-            dropped.setPos(target.position());
-            dropped.setDeltaMovement(Vec3.ZERO);
-            dropped.playerTouch(target);
-            pickedUp += dropped.isRemoved() ? amount : Math.max(0, amount - dropped.getItem().getCount());
-            tossed += amount;
-            remaining -= amount;
-        }
-        save();
-        var result = status("completed");
-        result.addProperty("given", pickedUp);
-        result.addProperty("dropped", tossed - pickedUp);
         return result;
     }
 

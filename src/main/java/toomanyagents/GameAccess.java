@@ -56,7 +56,7 @@ import toomanyagents.stations.StationIndex;
 final class GameAccess {
     private static final Logger LOG = LogUtils.getLogger();
     private static final long QUEUE_SECONDS = 5;
-    enum Operation { OBSERVE, POV, BLOCKS, ACTION, ACTION_STATUS, CANCEL, COMMAND, SCRIPT,
+    enum Operation { POV, SCRIPT,
         SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE }
     // What an agent's body perceives by default.
     private static final double OBSERVE_RADIUS = 16, LOOK_DISTANCE = 16;
@@ -1000,21 +1000,12 @@ final class GameAccess {
     private static int workingRadius() { return TooManyAgentsClientSettings.get().agentWorkingDistance(); }
 
     private CompletableFuture<Void> prepareOperation(MinecraftServer current, Body ref, Operation operation, JsonObject args, BooleanSupplier valid) {
-        int radius = switch (operation) {
-            case ACTION_STATUS, CANCEL, BLOCKS, POV -> 0;
-            default -> workingRadius();
-        };
+        int radius = operation == Operation.POV ? 0 : workingRadius();
         return prepareBody(current, ref, radius, valid).thenCompose(ready -> {
             if (!valid.getAsBoolean()) throw error("world_request_cancelled");
             var mob = body(current, ref);
             var level = (ServerLevel) mob.level();
-            if (operation == Operation.BLOCKS) {
-                var bounds = blockBounds(level, args);
-                return RemoteChunks.get(current).prepareBox(level, bounds[0], bounds[1], valid);
-            }
-            var action = operation == Operation.ACTION ? args
-                : operation == Operation.SCRIPT && "action".equals(JsonState.text(args,"operation")) ? args.getAsJsonObject("action") : null;
-            if (operation == Operation.COMMAND) return prepareCommand(current, mob, JsonState.text(args,"command"), valid);
+            var action = operation == Operation.SCRIPT && "action".equals(JsonState.text(args,"operation")) ? args.getAsJsonObject("action") : null;
             if (action != null && "chat".equals(JsonState.text(action,"type")) && !action.has("target")
                 && JsonState.text(action,"message").startsWith("/"))
                 return prepareCommand(current, mob, JsonState.text(action,"message"), valid);
@@ -1101,7 +1092,7 @@ final class GameAccess {
     }
 
     private JsonObject scriptSnapshot(MinecraftServer current, Mob mob, AgentActions controller, boolean terminalDeath) {
-        var snapshot = observe(current, mob, new JsonObject());
+        var snapshot = observe(current, mob);
         var level = (ServerLevel) mob.level();
         var worldState = new JsonObject();
         // Decimal strings preserve all signed-long bits through JSON/QuickJS.
@@ -1150,25 +1141,6 @@ final class GameAccess {
         var mob = body(current, body);
         var controller = actions(body,mob);
         return switch (operation) {
-            case OBSERVE -> {
-                var observation = observe(current,mob,arguments);
-                observation.add("hands",controller.hands.snapshot());
-                cacheBody(body,mob);
-                var bodySettings = settings(body);
-                BodySettings.forProject(bodySettings,agentState(mob).minecraftAccess());
-                observation.add("settings",bodySettings);
-                observation.add("action",controller.status(""));
-                yield observation;
-            }
-            case ACTION -> controller.start(arguments);
-            case ACTION_STATUS -> controller.status(arguments.has("id") ? string(arguments,"id",80) : "");
-            case CANCEL -> {
-                var result = controller.cancel(arguments.has("id") ? string(arguments,"id",80) : "");
-                if (!arguments.has("id") || !controller.busy()) controller.releaseScript();
-                yield result;
-            }
-            case BLOCKS -> blocks((ServerLevel) mob.level(), arguments);
-            case COMMAND -> { controller.requireUnscripted(); controller.holdBehavior(); yield command(current, mob, arguments); }
             case SCRIPT -> script(current, body, mob, controller, arguments);
             case POV -> throw error("pov_requires_client_renderer");
             case SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE -> throw error("screen_tools_use_their_own_callback");
@@ -1749,9 +1721,8 @@ final class GameAccess {
         return capabilities;
     }
 
-    private JsonObject observe(MinecraftServer current, Mob mob, JsonObject args) {
-        double radius = args.has("radius") ? number(args.get("radius"), "radius") : OBSERVE_RADIUS;
-        if (radius < 1 || radius > 64) throw error("radius_must_be_between_1_and_64");
+    private JsonObject observe(MinecraftServer current, Mob mob) {
+        double radius = OBSERVE_RADIUS;
         var result = new JsonObject();
         result.addProperty("session", worldSession.get());
         result.addProperty("world", world(current));
@@ -1762,12 +1733,7 @@ final class GameAccess {
         result.add("localPlayer", Observations.entity(player(current)));
         result.addProperty("localPlayerDimension", player(current).level().dimension().location().toString());
         result.addProperty("radius", radius);
-        var capabilities = capabilities(mob);
-        var availableActions = new JsonArray();
-        var mode = agentState(mob).mode();
-        AgentActions.TYPES.stream().filter(type -> mode.creative || !type.equals("creative_item")).forEach(availableActions::add);
-        capabilities.add("physicalActions",availableActions);
-        result.add("capabilities",capabilities);
+        result.add("capabilities",capabilities(mob));
         var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius), entity -> entity.isAlive() && mob.distanceToSqr(entity) <= radius * radius);
         nearby.sort(Comparator.comparingDouble(mob::distanceToSqr));
         var entities = new JsonArray();
@@ -1789,48 +1755,6 @@ final class GameAccess {
             } else target.addProperty("kind", "miss");
         }
         result.add("bodyLookTarget", target);
-        return result;
-    }
-
-    private static BlockPos[] blockBounds(ServerLevel level, JsonObject args) {
-        var min = coordinates(args, "min");
-        var max = coordinates(args, "max");
-        long dx = (long) max.getX() - min.getX() + 1;
-        long dy = (long) max.getY() - min.getY() + 1;
-        long dz = (long) max.getZ() - min.getZ() + 1;
-        if (dx <= 0 || dy <= 0 || dz <= 0) throw error("min_must_not_exceed_max");
-        if (dx > 4096 || dy > 4096 || dz > 4096 || dx * dy * dz > 4096) throw error("block_box_exceeds_4096_blocks");
-        if (min.getY() < level.getMinBuildHeight() || max.getY() >= level.getMaxBuildHeight()) {
-            throw error("y_outside_build_height: " + level.getMinBuildHeight() + ".." + (level.getMaxBuildHeight() - 1));
-        }
-        if (!level.getWorldBorder().isWithinBounds(min) || !level.getWorldBorder().isWithinBounds(max)) throw error("block_box_outside_world_border");
-        return new BlockPos[]{min, max};
-    }
-
-    private static JsonObject blocks(ServerLevel level, JsonObject args) {
-        var bounds = blockBounds(level, args);
-        var min = bounds[0]; var max = bounds[1];
-        if (!level.hasChunksAt(min, max)) throw error("block_box_contains_unloaded_chunks");
-        if (args.has("includeAir") && (!args.get("includeAir").isJsonPrimitive()
-            || !args.getAsJsonPrimitive("includeAir").isBoolean())) throw error("includeAir_must_be_a_boolean");
-        boolean includeAir = args.has("includeAir") && args.get("includeAir").getAsBoolean();
-        var found = new JsonArray();
-        for (var pos : BlockPos.betweenClosed(min, max)) {
-            var state = level.getBlockState(pos);
-            if (!includeAir && state.isAir()) continue;
-            var block = new JsonObject();
-            block.addProperty("x", pos.getX());
-            block.addProperty("y", pos.getY());
-            block.addProperty("z", pos.getZ());
-            block.addProperty("id", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
-            block.addProperty("state", state.toString());
-            found.add(block);
-        }
-        var result = new JsonObject();
-        result.addProperty("dimension", level.dimension().location().toString());
-        result.addProperty("volume", (long) (max.getX() - min.getX() + 1) * (max.getY() - min.getY() + 1) * (max.getZ() - min.getZ() + 1));
-        result.addProperty("includeAir", includeAir);
-        result.add("blocks", found);
         return result;
     }
 
@@ -2098,25 +2022,6 @@ final class GameAccess {
                 .append(Component.literal(": " + summary).withStyle(style -> style.withColor(0xDDDDDD))));
             return null;
         });
-    }
-
-    private static BlockPos coordinates(JsonObject args, String key) {
-        if (!args.has(key) || !args.get(key).isJsonObject()) throw error(key + "_must_be_an_xyz_object");
-        var value = args.getAsJsonObject(key);
-        return new BlockPos(integer(value.get("x"), key + ".x"), integer(value.get("y"), key + ".y"), integer(value.get("z"), key + ".z"));
-    }
-
-    private static int integer(JsonElement value, String key) {
-        double number = number(value, key);
-        if (number != Math.rint(number) || number < -30_000_000 || number > 30_000_000) throw error(key + "_must_be_an_integer_within_world_limits");
-        return (int) number;
-    }
-
-    private static double number(JsonElement value, String key) {
-        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw error(key + "_must_be_a_number");
-        double number = value.getAsDouble();
-        if (!Double.isFinite(number)) throw error(key + "_must_be_finite");
-        return number;
     }
 
     private static String string(JsonObject args, String key, int maxLength) {
