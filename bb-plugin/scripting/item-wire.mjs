@@ -65,7 +65,7 @@ function createItemCodec (registries) {
   const componentNames = new Map(components.filter(([, name]) => name.startsWith('minecraft:') && knownComponents.has(name.slice(10)))
     .map(([id, name]) => [id, name.slice(10)]));
   // These are the exact codecs registered by Stations and Screens. Other mod codecs remain unsupported.
-  const ownComponents = new Set(['too_many_agents:station', 'too_many_agents:screen']);
+  const ownComponents = new Set(['too_many_agents:station', 'too_many_agents:screen', 'too_many_agents:summoning_rod']);
   for (const [id, name] of components) if (ownComponents.has(name)) componentNames.set(id, name);
   types.SlotComponentType[1].mappings = Object.fromEntries(componentNames);
   types.itemWireItemId = 'varint';
@@ -77,6 +77,8 @@ function createItemCodec (registries) {
   componentFields['too_many_agents:station'] = 'anonymousNbt';
   // Screen.STREAM_CODEC writes these four STRING_UTF8 fields, in this order.
   componentFields['too_many_agents:screen'] = ['container', ['id', 'name', 'url', 'openedBy'].map(name => ({ name, type: 'string' }))];
+  // SummoningRod.Settings.STREAM_CODEC writes these four STRING_UTF8 fields, in this order.
+  componentFields['too_many_agents:summoning_rod'] = ['container', ['providerId', 'projectRef', 'projectId', 'color'].map(name => ({ name, type: 'string' }))];
   componentFields.pot_decorations[1][0].type[1].type = 'itemWireItemId';
 
   const compiler = new protodef.Compiler.ProtoDefCompiler();
