@@ -170,7 +170,7 @@ public final class InventoryAgentSidebar extends Screen {
         for (var value : access.list()) {
             var agent = value.getAsJsonObject();
             // Only this world's active agents; archived ones live in Mod settings → Archive.
-            if (flag(agent, "conversationArchived") || !flag(agent, "currentWorld") || Set.of("removed", "archived").contains(text(agent, "lifecycle"))) continue;
+            if (text(agent, "conversation").equals("archived") || !flag(agent, "currentWorld") || text(agent, "bodyState").equals("removed")) continue;
             visible.add(agent);
         }
         groups = AgentOrder.groups(visible, projects, TooManyAgentsClientSettings.get().sortByStatus());

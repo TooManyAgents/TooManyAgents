@@ -124,8 +124,11 @@ public final class AgentHands extends FakePlayer {
     private boolean merchantMetadataKnown;
     private int selectedTrade;
     private boolean closed;
+    private final java.util.function.Supplier<BodySettings.Mode> mode;
 
     Mob visibleBody() { return body; }
+    /** The agent's game mode, from its record. */
+    BodySettings.Mode mode() { return mode.get(); }
 
     /** Query only: do not sync, open or close a menu during native recounting. */
     boolean isContainerOpener(ServerLevel level, net.minecraft.world.phys.AABB bounds) {
@@ -134,10 +137,11 @@ public final class AgentHands extends FakePlayer {
             && containerMenu != inventoryMenu && bounds.intersects(getBoundingBox());
     }
 
-    AgentHands(Mob body) {
+    AgentHands(Mob body, java.util.function.Supplier<BodySettings.Mode> mode) {
         super((ServerLevel) body.level(), new GameProfile(UUID.nameUUIDFromBytes(
             ("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8)), "[TooManyAgents]"));
         this.body = body;
+        this.mode = mode;
         requireThread();
         syncBody();
         restore();
@@ -255,7 +259,7 @@ public final class AgentHands extends FakePlayer {
         setXRot(body.getXRot());
         setOnGround(body.onGround());
         setShiftKeyDown(body.isShiftKeyDown());
-        var mode = BodySettings.mode(body.getPersistentData().getString("too_many_agents_mode")).creative
+        var mode = mode().creative
             ? GameType.CREATIVE : GameType.SURVIVAL;
         if (gameMode.getGameModeForPlayer() != mode) gameMode.changeGameModeForPlayer(mode);
         getAbilities().flying = false;
@@ -1211,7 +1215,7 @@ public final class AgentHands extends FakePlayer {
                                boolean conditional, boolean automatic, boolean operatorPermission) {
         syncBody();
         requireIdleHands();
-        if (!BodySettings.mode(body.getPersistentData().getString("too_many_agents_mode")).commands
+        if (!mode().commands
             || !isCreative() || !operatorPermission) throw error("command_block_edit_not_permitted");
         if (!getServer().isCommandBlockEnabled()) throw error("command_blocks_disabled");
         if (command == null || command.length() > 32767 || mode < 0 || mode > 2) throw error("invalid_command_block_options");
@@ -1376,7 +1380,7 @@ public final class AgentHands extends FakePlayer {
         } else syncBody();
         ensureObservedMenu();
         var result = new JsonObject();
-        result.addProperty("mode", BodySettings.mode(body.getPersistentData().getString("too_many_agents_mode")).id);
+        result.addProperty("mode", mode().id);
         result.addProperty("selected", getInventory().selected);
         result.addProperty("usingItem", isUsingItem() || body.isUsingItem());
         var experience = new JsonObject();

@@ -208,8 +208,6 @@ public final class BbSetup {
             JsonObject plugin = null;
             for (var row : array(command(url, "plugin", "list", "--json"), "plugins")) {
                 var entry = row.getAsJsonObject();
-                if (text(entry,"id").equals("minecraft") && !text(entry,"status").equals("disabled"))
-                    throw new IOException("Close games using the old plugin, then disable the old Minecraft plugin in BB. Too Many Agents keeps the same physical tool names.");
                 if (text(entry,"id").equals("tma")) plugin = entry;
             }
             if (plugin != null) installed = text(plugin,"version");
@@ -354,8 +352,7 @@ public final class BbSetup {
             for (var file:files) try {
                 var data=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
                 String id=text(data,"instanceId"), url=text(data,"serverUrl"), plugin=text(data,"pluginId");
-                // Records without a plugin ID belong to the old packaged plugin.
-                if (!(plugin.isBlank() ? "minecraft" : plugin).equals(pluginId())) continue;
+                if (!plugin.equals(pluginId())) continue;
                 if (data.get("protocol").getAsInt()!=1 || data.get("expiresAt").getAsLong()<=System.currentTimeMillis() || !id.matches("[a-f0-9]{64}")) continue;
                 loopback(url);
                 String label=text(data,"label");

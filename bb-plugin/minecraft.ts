@@ -5,7 +5,9 @@ import { bbInstanceId } from "./discovery.js";
 
 const START_EXPIRY_MS = 10_000;
 // Keep saved conversation ownership compatible with earlier plugin IDs.
-const OWNERSHIP_NAMESPACE = "minecraft";
+// The packaged plugin's namespace also records which instance owns each conversation.
+const OWNERSHIP_NAMESPACE = "tma";
+const INSTANCE = /^tma(-[a-z0-9]+)*$/;
 const busy = (thread: { status: string }) => ["active", "pending", "starting", "stopping"].includes(thread.status);
 
 function connectionRefused(error: unknown): boolean {
@@ -176,7 +178,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
     const live = session(identity.worldId);
     const all = await agents(live);
     const agent = all.find((row) => row.agentId === identity.agentId && row.threadId === threadId);
-    if (!agent || (agent.removed && !allowRemoved) || agent.archived)
+    if (!agent || (agent.bodyState === "removed" && !allowRemoved) || agent.conversation === "archived")
       throw new ApiError("access_denied", "This thread is not the body's conversation.");
     return { live, agent };
   }
@@ -224,7 +226,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
     return await ownership(live, agent) === "owned";
   }
 
-  // The original namespace records every conversation's owner: its own
+  // The registry records every conversation's owner: the packaged plugin's own
   // identity, or `owner` naming the instance that holds it, even an uninstalled one.
   async function ownerOf(threadId: string) {
     const registry = await bb.sdk.threads.getPluginMetadata({ threadId, pluginId: OWNERSHIP_NAMESPACE });
@@ -277,7 +279,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
       return;
     }
     source ??= owner;
-    if (!source || source === bb.pluginId || !/^(?:tma|minecraft)(-[a-z0-9]+)*$/.test(source)) return;
+    if (!source || source === bb.pluginId || !INSTANCE.test(source)) return;
     // An unfinished move may resume only while the registry still names either participant.
     if (owner && owner !== source && owner !== bb.pluginId) return;
     const previous = await bb.sdk.threads.getPluginMetadata({ threadId, pluginId: source });
@@ -289,7 +291,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
     // of the same world must not both take its conversations from an offline owner.
     const plugins = (await bb.sdk.plugins.list()).plugins;
     const others = new Set([source, ...plugins.map((plugin) => plugin.id)
-      .filter((id) => /^(?:tma|minecraft)(-[a-z0-9]+)*$/.test(id))]);
+      .filter((id) => INSTANCE.test(id))]);
     others.delete(bb.pluginId);
     for (const id of others) if (await hasWorld(id, body.live.worldId)) return;
     if (sessions.get(body.live.worldId) !== body.live || busy(await bb.sdk.threads.get({ threadId }))) return;

@@ -222,7 +222,7 @@ def fixture():
         message('user', 'Use birch, not oak.', turn=None, turnRequest={'kind': 'steer', 'status': 'pending'}),
     ]
     state = {
-        'id': 'preview', 'name': 'Ada', 'status': 'active', 'lifecycle': 'active', 'providerId': 'codex',
+        'id': 'preview', 'name': 'Ada', 'status': 'active', 'bodyState': 'present', 'conversation': 'active', 'providerId': 'codex',
         'provider': {'id': 'codex', 'displayName': 'Codex'}, 'projectName': 'Garden', 'projectColor': 0x6FAF7A,
         'currentWorld': True, 'minecraftAccess': True, 'canSteer': True, 'taskTitle': 'Plant a birch row',
         'executionOptions': {'model': 'gpt-6.1-sol', 'reasoningLevel': 'high', 'serviceTier': '', 'permissionMode': 'default'},

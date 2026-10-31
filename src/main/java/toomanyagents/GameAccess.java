@@ -64,11 +64,12 @@ final class GameAccess {
     private static final PovCapture.Settings POV = new PovCapture.Settings(960, 540, 70);
     record Body(String entityUuid, String world, String dimension) {}
     /**
-     * An agent's project, activity and Minecraft access, published by AgentService. finishedAt is when BB was last
-     * read showing its turn finished, or 0 while that isn't known.
+     * An agent's project, activity, Minecraft access and body settings, published by AgentService, whose records own
+     * them. finishedAt is when BB was last read showing its turn finished, or 0 while that isn't known.
+     * Readers must not modify behaviors.
      */
     record AgentState(String projectId, String activity, boolean minecraftAccess, long finishedAt, Body body,
-                      String threadId, boolean active) {}
+                      String threadId, boolean active, BodySettings.Mode mode, String behavior, JsonObject behaviors) {}
     private record PublishedWorld(String path, String session) {}
 
     private final Supplier<MinecraftServer> server;
@@ -626,7 +627,7 @@ final class GameAccess {
         var existing = actions.get(ref);
         if (existing != null && existing.mob != mob) { existing.close("body_reloaded"); actions.remove(ref); }
         return actions.computeIfAbsent(ref, ignored -> new AgentActions(mob, actionSession, behaviorHolds,
-            () -> player(mob.getServer()),
+            () -> player(mob.getServer()), () -> agentState(mob).mode(),
             request -> scriptChat(mob, request), request -> tabComplete(mob, request)));
     }
 
@@ -635,8 +636,7 @@ final class GameAccess {
         return prepareBody(initialRef, expectedSession, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(expectedSession, current -> {
             Body ref = initialRef;
             var mob = body(current, ref);
-            String mode = values.has("mode") ? values.get("mode").getAsString() : mob.getPersistentData().getString("too_many_agents_mode");
-            BodySettings.mode(mode);
+            if (values.has("mode")) BodySettings.mode(values.get("mode").getAsString());
             String name = values.has("name") ? string(values,"name",80).strip() : mob.getName().getString();
             if (name.isBlank()) throw error("invalid_agent_name");
             AgentActions controller = actions(ref,mob);
@@ -664,10 +664,6 @@ final class GameAccess {
                 ref = new Body(mob.getStringUUID(),world(current),mob.level().dimension().location().toString());
             }
             mob.setCustomName(Component.literal(name)); mob.setCustomNameVisible(true);
-            var saved = mob.getPersistentData();
-            saved.putString("too_many_agents_mode",mode);
-            if (values.has("behavior")) saved.putString("too_many_agents_behavior", values.get("behavior").getAsString());
-            if (values.has("behaviors")) saved.putString("too_many_agents_behaviors",values.get("behaviors").toString());
             actions(ref,mob).hands.syncBody();
             cacheBody(ref,mob);
             return ref;
@@ -675,13 +671,13 @@ final class GameAccess {
     }
 
     private void cacheBody(Body ref, Mob mob) {
-        var saved = mob.getPersistentData();
+        var state = agentState(mob);
         var result = new JsonObject();
         result.addProperty("name",mob.getName().getString());
         result.addProperty("body",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
-        result.addProperty("mode",BodySettings.mode(saved.getString("too_many_agents_mode")).id);
-        result.add("behaviors",behaviors(mob));
-        result.addProperty("behavior", worldBehavior(mob));
+        result.addProperty("mode",state.mode().id);
+        result.add("behaviors",state.behaviors().deepCopy());
+        result.addProperty("behavior",state.behavior());
         var controller = actions(ref,mob);
         result.add("action",controller.status(""));
         bodySnapshots.put(ref,result);
@@ -879,7 +875,6 @@ final class GameAccess {
         mob.setPersistenceRequired();
         mob.setInvulnerable(true);
         mob.setNoAi(true);
-        mob.getPersistentData().putString("too_many_agents_mode", "survival");
         mob.getPersistentData().putString("too_many_agents_agent", agentId);
         mob.getPersistentData().putString("too_many_agents_world",WorldState.get(level.getServer()).id());
         // A stationed body starts inside its station's area.
@@ -954,10 +949,6 @@ final class GameAccess {
                 throw error("Return to the agent's original dimension to recover its body.");
             var mob = createBody(player.serverLevel(), player, null, string(saved,"name",80), string(saved,"body",200), agentId);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
-            var data = mob.getPersistentData();
-            data.putString("too_many_agents_mode", BodySettings.mode(saved.has("mode") ? saved.get("mode").getAsString() : "survival").id);
-            if (saved.has("behavior")) data.putString("too_many_agents_behavior", saved.get("behavior").getAsString());
-            if (saved.has("behaviors")) data.putString("too_many_agents_behaviors", saved.get("behaviors").toString());
             if (!player.serverLevel().addFreshEntity(mob)) throw error("body_recovery_spawn_rejected");
             cacheBody(ref, mob);
             return null;
@@ -1016,7 +1007,7 @@ final class GameAccess {
 
     /** Explicit block commands have bounded coordinates. Selectors and execute redirects retain vanilla semantics. */
     private CompletableFuture<Void> prepareCommand(MinecraftServer current, Mob mob, String command, BooleanSupplier valid) {
-        if (!BodySettings.mode(mob.getPersistentData().getString("too_many_agents_mode")).commands) throw error("world_commands_disabled");
+        if (!agentState(mob).mode().commands) throw error("world_commands_disabled");
         String text = command.strip();
         if (text.startsWith("/")) text = text.substring(1);
         String root = text.split(" ", 2)[0];
@@ -1151,12 +1142,9 @@ final class GameAccess {
                 yield result;
             }
             case BEHAVIOR -> {
-                if (arguments.has("behavior")) {
-                    String behavior = BodySettings.behavior(string(arguments,"behavior",20));
-                    mob.getPersistentData().putString("too_many_agents_behavior",behavior);
-                    cacheBody(body,mob);
-                }
-                yield JsonState.object("behavior",worldBehavior(mob),"held",controller.behaviorHeld());
+                // AgentService saves a new behavior to the agent's record, which publishes it here.
+                String behavior = arguments.has("behavior") ? BodySettings.behavior(string(arguments,"behavior",20)) : agentState(mob).behavior();
+                yield JsonState.object("behavior",behavior,"held",controller.behaviorHeld());
             }
             case ACTION -> controller.start(arguments);
             case ACTION_STATUS -> controller.status(arguments.has("id") ? string(arguments,"id",80) : "");
@@ -1205,28 +1193,10 @@ final class GameAccess {
         };
     }
 
-    /** Server thread only. */
-    static JsonObject behaviors(Mob mob) {
-        String saved = mob.getPersistentData().getString("too_many_agents_behaviors");
-        try {
-            var result = saved.isBlank() ? new JsonObject() : com.google.gson.JsonParser.parseString(saved).getAsJsonObject();
-            AgentService.validateBehaviors(result);
-            return result;
-        } catch (RuntimeException obsolete) {
-            mob.getPersistentData().remove("too_many_agents_behaviors");
-            return new JsonObject();
-        }
-    }
-
-    private static String worldBehavior(Mob mob) {
-        String saved = mob.getPersistentData().getString("too_many_agents_behavior");
-        return Set.of("stand","wander","follow").contains(saved) ? saved : "stand";
-    }
-
     /** Server thread: the body's agent state, or idle with no project before AgentService has loaded. */
     AgentState agentState(Mob mob) {
         var state = agentStates.get(mob.getPersistentData().getString("too_many_agents_agent"));
-        return state == null ? new AgentState("", "idle", false, 0, null, "", false) : state;
+        return state == null ? new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", new JsonObject()) : state;
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -1250,7 +1220,6 @@ final class GameAccess {
         mob.setTarget(null);
         mob.setPersistenceRequired();
         mob.setInvulnerable(true);
-        behaviors(mob);
         AgentLocations.get(level.getServer()).observe(mob);
     }
 
@@ -1391,8 +1360,8 @@ final class GameAccess {
             var station = StationIndex.get(current).occupiedBy(mob.getPersistentData().getString("too_many_agents_agent"));
             boolean worldAgent = agentState(mob).minecraftAccess();
             if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); return; }
-            JsonElement behavior = worldAgent ? JsonState.object("type",worldBehavior(mob))
-                : (station != null ? station.station().behaviors() : behaviors(mob)).get(agentState(mob).activity());
+            JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
+                : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());
             boolean follows = behavior instanceof JsonObject b && "follow".equals(b.has("type") ? b.get("type").getAsString() : "");
             // Following leaves the station.
             var box = worldAgent || follows ? null : box(mob);
@@ -1756,8 +1725,8 @@ final class GameAccess {
         return level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ));
     }
 
-    private static JsonObject capabilities(Mob mob) {
-        var mode = BodySettings.mode(mob.getPersistentData().getString("too_many_agents_mode"));
+    private JsonObject capabilities(Mob mob) {
+        var mode = agentState(mob).mode();
         var capabilities = new JsonObject();
         capabilities.addProperty("commandEditing",mode.commands);
         capabilities.addProperty("povImages",true);
@@ -1781,7 +1750,7 @@ final class GameAccess {
         result.addProperty("radius", radius);
         var capabilities = capabilities(mob);
         var availableActions = new JsonArray();
-        var mode = BodySettings.mode(mob.getPersistentData().getString("too_many_agents_mode"));
+        var mode = agentState(mob).mode();
         AgentActions.TYPES.stream().filter(type -> mode.creative || !type.equals("creative_item")).forEach(availableActions::add);
         capabilities.add("physicalActions",availableActions);
         result.add("capabilities",capabilities);
@@ -2015,7 +1984,7 @@ final class GameAccess {
         var current = mob.getServer();
         var source = player(current).createCommandSourceStack().withSuppressedOutput()
             .withEntity(mob).withLevel((ServerLevel) mob.level()).withPosition(mob.position()).withRotation(mob.getRotationVector());
-        if (!BodySettings.mode(mob.getPersistentData().getString("too_many_agents_mode")).commands)
+        if (!agentState(mob).mode().commands)
             source = source.withPermission(0);
         var reader = new com.mojang.brigadier.StringReader(text);
         if (reader.canRead() && reader.peek() == '/') reader.skip();
@@ -2074,7 +2043,7 @@ final class GameAccess {
     }
 
     private JsonObject command(MinecraftServer current, Mob mob, JsonObject args) {
-        if (!BodySettings.mode(mob.getPersistentData().getString("too_many_agents_mode")).commands) throw error("world_commands_disabled");
+        if (!agentState(mob).mode().commands) throw error("world_commands_disabled");
         var text = string(args, "command", 4096).strip();
         if (text.startsWith("/")) text = text.substring(1);
         if (text.isBlank() || text.contains("\n") || text.contains("\r")) throw error("invalid_command");

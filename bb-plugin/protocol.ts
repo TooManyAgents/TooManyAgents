@@ -23,8 +23,8 @@ export interface Agent {
   settings: ObjectValue;
   draft: ObjectValue;
   body: ObjectValue;
-  archived: boolean;
-  removed: boolean;
+  bodyState: "present" | "lost" | "stored" | "removed";
+  conversation: "active" | "archived";
   startNonce: string;
 }
 export interface Identity {

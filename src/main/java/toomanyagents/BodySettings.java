@@ -37,6 +37,11 @@ public final class BodySettings {
         }
     }
 
+    /** A record's game mode; project agents have none and act in Survival. */
+    public static Mode mode(JsonObject settings) {
+        return settings.has("mode") ? mode(settings.get("mode").getAsString()) : Mode.SURVIVAL;
+    }
+
     public static Mode mode(String id) {
         for (var mode : Mode.values()) if (mode.id.equals(id)) return mode;
         throw new IllegalArgumentException("invalid_agent_mode: " + id);

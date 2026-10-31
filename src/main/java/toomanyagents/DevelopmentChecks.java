@@ -44,6 +44,7 @@ final class DevelopmentChecks {
     private final int started;
     private Mob body;
     private AgentHands hands;
+    private BodySettings.Mode mode = BodySettings.Mode.SURVIVAL;
     private int stage;
     private int stageStarted;
     private int miningStarted;
@@ -167,10 +168,10 @@ final class DevelopmentChecks {
         body.setInvulnerable(true);
         body.setPersistenceRequired();
         body.getPersistentData().putBoolean(FIXTURE, true);
-        body.getPersistentData().putString("too_many_agents_mode", "survival");
+        mode = BodySettings.Mode.SURVIVAL;
         positionBody(BASE);
         require(level.addFreshEntity(body), "fixture_spawn_rejected");
-        hands = new AgentHands(body);
+        hands = new AgentHands(body, () -> mode);
         // Fixture seeding only; every tested mutation below goes through the native hands API.
         hands.getInventory().setItem(0, new ItemStack(Items.IRON_AXE));
         hands.getInventory().setItem(2, new ItemStack(Items.COBBLESTONE, 8));
@@ -298,17 +299,16 @@ final class DevelopmentChecks {
                 // Villager NBT loading enables mob pickup; real agents disable it in restoreBody too.
                 body.setCanPickUpLoot(false);
                 require(level.addFreshEntity(body), "restored_fixture_spawn_rejected");
-                hands = new AgentHands(body);
+                hands = new AgentHands(body, () -> mode);
                 require(inventoryBeforeReload.equals(hands.getInventory().save(new ListTag())), "inventory_changed_after_body_nbt_reload");
-                require(!hands.isCreative() && !BodySettings.mode(body.getPersistentData().getString("too_many_agents_mode")).commands, "settings_changed_after_reload");
                 require(ItemStack.matches(body.getMainHandItem(), hands.getMainHandItem()), "held_item_changed_after_reload");
-                passed("Saved and recreated the body through Minecraft entity NBT, then recreated FakePlayer hands; inventory, durability, held equipment, Survival and commands-off survived.");
+                passed("Saved and recreated the body through Minecraft entity NBT, then recreated FakePlayer hands; inventory, durability and held equipment survived.");
                 next("creative_independent_mode");
             }
             case 10 -> {
                 positionBody(BASE);
                 human.setGameMode(GameType.SURVIVAL);
-                body.getPersistentData().putString("too_many_agents_mode", "creative");
+                mode = BodySettings.Mode.CREATIVE;
                 hands.syncBody();
                 require(hands.isCreative() && !human.isCreative(), "creative_mode_not_independent");
                 hands.creativeItem("minecraft:oak_planks", 16);
@@ -339,7 +339,7 @@ final class DevelopmentChecks {
                 next("survival_empty_hand_wheat");
             }
             case 12 -> {
-                body.getPersistentData().putString("too_many_agents_mode", "survival");
+                mode = BodySettings.Mode.SURVIVAL;
                 hands.syncBody();
                 int emptySlot = hands.getInventory().getFreeSlot();
                 require(emptySlot >= 0, "fixture_has_no_empty_inventory_slot");

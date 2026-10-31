@@ -26,7 +26,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
 
   async function configure(live: Session, projectId: string, name: unknown, value: unknown, folders: unknown) {
     const selectedColor = color(value);
-    const id = projectId === "minecraft" ? await ensureWorldProject(live) : projectId;
+    const id = projectId === "world" ? await ensureWorldProject(live) : projectId;
     const project = name === undefined
       ? await bb.sdk.projects.get({ projectId: id })
       : await bb.sdk.projects.update({ projectId: id, name: string(name, "name") });
@@ -171,7 +171,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   /** Every machine with whether this project is set up on it, as BB's own picker shows them. */
   async function creationOptions(live: Session, projectId: string) {
     const world = await metadata(live);
-    const own = !projectId || projectId === "minecraft" || projectId === world.worldProjectId;
+    const own = !projectId || projectId === "world" || projectId === world.worldProjectId;
     const { primaryHostId, hosts } = await machines();
     const project = own || !projectId ? null : await bb.sdk.projects.get({ projectId });
     return {
@@ -228,7 +228,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const world = await metadata(live);
     const own =
       !selection.projectId ||
-      selection.projectId === "minecraft" ||
+      selection.projectId === "world" ||
       selection.projectId === world.worldProjectId;
     const projectId = own ? await ensureWorldProject(live) : selection.projectId!;
     let environment = selection.environment ?? { type: "project-default" as const };
@@ -283,7 +283,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const projects = await bb.sdk.projects.list({ includePersonal: true });
     const own = projects.find((project) => project.id === ownId);
     const rows = [
-      { ...(own ?? { id: "minecraft", sources: [] }), name: "This world", kind: "world" },
+      { ...(own ?? { id: "world", sources: [] }), name: "This world", kind: "world" },
       ...projects.filter(
         (project) =>
           project !== own &&
@@ -315,7 +315,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const hosts = new Map((await bb.sdk.hosts.list()).map((host) => [host.id, host.name]));
     return rows.map((project) => ({
       id: project.id,
-      url: project.id === "minecraft" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
+      url: project.id === "world" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
       name: project.name,
       kind: project.kind,
       color: colors.get(project.id)!,

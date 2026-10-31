@@ -75,8 +75,8 @@ public final class AgentLocator {
 
     /** An agent with a body in this world, not archived. */
     static boolean locatable(JsonObject agent) {
-        return !AgentModels.object(agent, "body").isEmpty() && AgentModels.text(agent, "lifecycle").equals("active")
-            && flag(agent, "currentWorld") && !flag(agent, "conversationArchived");
+        return !AgentModels.object(agent, "body").isEmpty() && !AgentModels.text(agent, "bodyState").equals("removed")
+            && flag(agent, "currentWorld") && !AgentModels.text(agent, "conversation").equals("archived");
     }
 
     private void tick(ClientTickEvent.Post event) {

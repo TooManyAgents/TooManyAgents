@@ -195,7 +195,7 @@ def main():
         if args.action == 'stations':
             result = result.get('world', {}).get('stations', [])
         if args.action == 'list' and args.archived and isinstance(result, list):
-            result = [agent for agent in result if agent.get('conversationArchived', False)]
+            result = [agent for agent in result if agent.get('conversation') == 'archived']
         if isinstance(result, dict) and 'imageDataUrl' in result:
             if args.action == 'dev' and args.operation == 'pov' or args.action == 'tool' and args.name == 'minecraft_pov':
                 image = result['imageDataUrl']

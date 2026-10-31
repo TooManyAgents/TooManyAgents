@@ -69,7 +69,8 @@ final class AgentActions {
     private long actionSequence, completedActionSequence;
     ScriptColumns columns;
 
-    AgentActions(Mob mob, String session, Map<String, Long> holds, Supplier<ServerPlayer> player, java.util.function.Function<JsonObject, JsonObject> chatAction,
+    AgentActions(Mob mob, String session, Map<String, Long> holds, Supplier<ServerPlayer> player, Supplier<BodySettings.Mode> mode,
+                 java.util.function.Function<JsonObject, JsonObject> chatAction,
                  java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete) {
         this.mob = mob;
         this.session = session;
@@ -77,7 +78,7 @@ final class AgentActions {
         this.player = player;
         this.chatAction = chatAction;
         this.tabComplete = tabComplete;
-        hands = new AgentHands(mob);
+        hands = new AgentHands(mob, mode);
         hands.messageSink = (message, overlay) -> recordMessage(GameAccess.chatRecord((ServerLevel) mob.level(), message,
             overlay ? "game_info" : "system", null));
         hands.presentationSink = this::recordMessage;
@@ -751,7 +752,7 @@ final class AgentActions {
 
     private void requireCreativeFlight() {
         if (mob.isFallFlying()) throw error("land_before_creative_flight");
-        if (!BodySettings.mode(mob.getPersistentData().getString("too_many_agents_mode")).creative)
+        if (!hands.mode().creative)
             throw error("creative_mode_required");
         if (mob.isSleeping() || mob.isPassenger()) throw error("wake_and_dismount_before_flying");
     }

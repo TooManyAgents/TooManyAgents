@@ -225,7 +225,7 @@ public final class RodCasting {
         }
         int level = level(player.getTicksUsingItem(), plan);
         var request = plan == null ? new JsonObject() : plan.choices.deepCopy();
-        request.addProperty("projectId", rod.hasProject() ? rod.projectId() : "minecraft");
+        request.addProperty("projectId", rod.hasProject() ? rod.projectId() : "world");
         if (plan == null && !rod.providerId().isEmpty()) request.addProperty("providerId", rod.providerId());
         int cast = level >= 0 ? level : plan == null ? -1 : plan.usual;
         if (cast >= 0) request.addProperty("reasoningLevel", plan.levels.get(cast));
@@ -255,7 +255,7 @@ public final class RodCasting {
         var player = client.player;
         if (event.getEntity() != player || agents.get() == null) return;
         var agent = agents.get().snapshot(id);
-        if (agent.has("conversationArchived") && agent.get("conversationArchived").getAsBoolean()) return;
+        if (AgentModels.text(agent, "conversation").equals("archived")) return;
         String name = AgentModels.text(agent, "name");
         var body = event.getTarget();
         long now = player.level().getGameTime();

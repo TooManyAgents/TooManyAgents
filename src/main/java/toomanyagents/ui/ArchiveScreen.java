@@ -22,7 +22,7 @@ public final class ArchiveScreen extends SettingsFormScreen {
         int count = 0;
         for (var value : access.list()) {
             var agent = value.getAsJsonObject();
-            if (!flag(agent, "conversationArchived") || !flag(agent, "currentWorld")) continue;
+            if (!AgentModels.text(agent, "conversation").equals("archived") || !flag(agent, "currentWorld")) continue;
             String title = AgentModels.text(agent, "taskTitle");
             String id = AgentModels.text(agent, "id");
             action(AgentModels.text(agent, "name") + (title.isBlank() ? "" : " - " + title), "Restore", () -> restore(id), !busy);

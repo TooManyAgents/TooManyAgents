@@ -936,7 +936,7 @@ public final class AgentChatScreen extends Screen {
     private List<Composer.Option> projectOptions() {
         var result = new ArrayList<Composer.Option>();
         String selected = AgentModels.text(creationSettings, "projectId");
-        // BB lists this world first, as "minecraft" until its project exists; choosing that creates it.
+        // BB lists this world first, as "world" until its project exists; choosing that creates it.
         for (var item : AgentModels.array(access.projects(), "projects")) {
             var row = item.getAsJsonObject();
             String id = AgentModels.text(row, "id");
@@ -1292,10 +1292,7 @@ public final class AgentChatScreen extends Screen {
     private boolean canStop() { return availableHere() && backendAvailable() && !sending && !stopping && showStop(); }
 
     private boolean activeAgent() {
-        String lifecycle = AgentModels.text(state, "lifecycle");
-        return (lifecycle.isBlank() || lifecycle.equals("active"))
-            && !(state.has("conversationArchived") && state.get("conversationArchived").getAsBoolean())
-            && !(state.has("bodyRemoved") && state.get("bodyRemoved").getAsBoolean());
+        return !AgentModels.text(state, "bodyState").equals("removed") && !AgentModels.text(state, "conversation").equals("archived");
     }
 
     private void send() {

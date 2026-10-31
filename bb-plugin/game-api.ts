@@ -190,7 +190,7 @@ export function registerGameApi(
       case "project.executionOptions": {
         const world = await projects.metadata(live());
         const id =
-          !data.projectId || data.projectId === "minecraft" ? world.worldProjectId : data.projectId;
+          !data.projectId || data.projectId === "world" ? world.worldProjectId : data.projectId;
         // Before this world has a project, BB's own defaults.
         return agents.projectDefaults(id ? string(id, "projectId") : undefined);
       }
@@ -271,8 +271,8 @@ export function registerGameApi(
         return agent && !agent.threadId ? {} : bb.sdk.threads.stop({ threadId: threadId() });
       case "composer.commands":
       case "composer.mentions": {
-        // A draft in this world names its project "minecraft".
-        const projectId = data.projectId === "minecraft" ? (await projects.metadata(live())).worldProjectId : data.projectId;
+        // A draft in this world names its project "world".
+        const projectId = data.projectId === "world" ? (await projects.metadata(live())).worldProjectId : data.projectId;
         return composer[op === "composer.commands" ? "commands" : "mentions"](agent, { ...data, projectId: projectId ?? "" });
       }
       case "agent.environment":

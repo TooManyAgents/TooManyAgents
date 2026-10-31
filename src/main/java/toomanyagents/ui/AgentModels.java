@@ -30,7 +30,7 @@ final class AgentModels {
     static JsonObject execution(JsonObject snapshot) { return object(snapshot, "executionOptions"); }
 
     static boolean worldProject(JsonObject projects, String projectId) {
-        return projectId.equals("minecraft") || !projectId.isBlank()
+        return projectId.equals("world") || !projectId.isBlank()
             && projectId.equals(text(object(projects, "world"), "worldProjectId"));
     }
 

@@ -171,8 +171,8 @@ public final class ClientControls {
             String card = toomanyagents.ui.AgentQuickCard.openAgent();
             if (card != null) selectedAgent = card;
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
-            String lifecycle = selected.has("lifecycle") ? selected.get("lifecycle").getAsString() : "";
-            boolean hidden = lifecycle.equals("removed") || lifecycle.equals("archived");
+            boolean hidden = JsonState.text(selected, "bodyState").equals("removed")
+                || JsonState.text(selected, "conversation").equals("archived");
             if (hidden) selectedAgent = null;
             if (selectedAgent != null && !"unavailable".equals(selected.get("status").getAsString())) {
                 inventoryAgents.openStandalone(selectedAgent, pointing);
