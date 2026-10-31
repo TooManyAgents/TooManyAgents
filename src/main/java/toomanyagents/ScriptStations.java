@@ -9,7 +9,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 import toomanyagents.stations.ProjectBlockEntity;
 import toomanyagents.stations.StationBlockEntity;
-import toomanyagents.stations.StationIndex;
 
 /** Loaded station/project observations and edits in the body's nearby world. Server thread only. */
 final class ScriptStations {
@@ -34,26 +33,13 @@ final class ScriptStations {
         return JsonState.object("stations", stations, "projectBlocks", projects);
     }
 
-    static JsonObject configure(Mob mob, String operation, JsonObject args) {
+    static JsonObject configureProjectBlock(Mob mob, JsonObject args) {
         var level = (ServerLevel) mob.level();
-        var target = args.get("target");
-        BlockPos pos;
-        if (operation.equals("configureStation") && target != null && target.isJsonPrimitive() && target.getAsJsonPrimitive().isString()) {
-            var entry = StationIndex.get(level.getServer()).find(target.getAsString());
-            if (entry == null || !entry.dimension().equals(level.dimension().location().toString()))
-                throw new IllegalArgumentException("station_not_nearby");
-            pos = entry.pos();
-        } else pos = position(target);
+        var pos = position(args.get("target"));
         if (!nearby(mob, pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos))
-            throw new IllegalArgumentException("station_target_must_be_loaded_within_32_blocks");
-        if (!(args.get("settings") instanceof JsonObject settings)) throw new IllegalArgumentException("station_settings_must_be_object");
-        var block = level.getBlockEntity(pos);
-        if (operation.equals("configureStation")) {
-            if (!(block instanceof StationBlockEntity station)) throw new IllegalArgumentException("station_block_required");
-            station.configure(settings);
-            return stationRow(station);
-        }
-        if (!(block instanceof ProjectBlockEntity project)) throw new IllegalArgumentException("project_block_required");
+            throw new IllegalArgumentException("project_block_must_be_loaded_within_32_blocks");
+        if (!(args.get("settings") instanceof JsonObject settings)) throw new IllegalArgumentException("project_block_settings_must_be_object");
+        if (!(level.getBlockEntity(pos) instanceof ProjectBlockEntity project)) throw new IllegalArgumentException("project_block_required");
         for (var key : settings.keySet()) if (!key.equals("projectId")) throw new IllegalArgumentException("Unknown project block setting: " + key);
         if (settings.has("projectId")) {
             var id = settings.get("projectId");

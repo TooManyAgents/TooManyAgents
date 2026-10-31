@@ -19,8 +19,10 @@ public final class BodySettings {
         else { settings.remove("mode"); settings.remove("behavior"); }
     }
 
+    public static final java.util.List<String> WORLD_BEHAVIORS = java.util.List.of("stand", "wander", "follow");
+
     public static String behavior(String value) {
-        if (!java.util.Set.of("stand","wander","follow").contains(value)) throw new IllegalArgumentException("Invalid world behavior: " + value);
+        if (!WORLD_BEHAVIORS.contains(value)) throw new IllegalArgumentException("Invalid world behavior: " + value);
         return value;
     }
 

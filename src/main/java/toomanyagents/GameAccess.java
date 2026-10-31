@@ -56,7 +56,7 @@ import toomanyagents.stations.StationIndex;
 final class GameAccess {
     private static final Logger LOG = LogUtils.getLogger();
     private static final long QUEUE_SECONDS = 5;
-    enum Operation { OBSERVE, SETTINGS, BEHAVIOR, POV, BLOCKS, ACTION, ACTION_STATUS, CANCEL, COMMAND, SCRIPT,
+    enum Operation { OBSERVE, POV, BLOCKS, ACTION, ACTION_STATUS, CANCEL, COMMAND, SCRIPT,
         SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE }
     // What an agent's body perceives by default.
     private static final double OBSERVE_RADIUS = 16, LOOK_DISTANCE = 16;
@@ -495,6 +495,31 @@ final class GameAccess {
         });
     }
 
+    /** Configures a station by id or name, anywhere in the world, as the station screen saves it. */
+    CompletableFuture<JsonObject> configureStation(String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
+        return schedule(expectedSession, expiresAt, true, current -> {
+            var entry = StationIndex.get(current).find(idOrName);
+            if (entry == null) throw error("Unknown station: " + idOrName + ". Run bb tma stations for the list.");
+            var level = StationIndex.level(current, entry);
+            if (level == null) throw error("That station's dimension no longer exists.");
+            String id = entry.station().id();
+            if (level.isLoaded(entry.pos())) return CompletableFuture.completedFuture(id);
+            // Load the station's block so its own record changes, as when the player saves it. Loading needs ticks.
+            if (paused.getAsBoolean()) throw error("That station is in an unloaded area, which can't load while the game is paused. Unpause it and try again.");
+            return RemoteChunks.get(current).prepare(level, entry.pos(), 0, () -> server.get() == current
+                && expectedSession.equals(worldSession.get()) && System.currentTimeMillis() < expiresAt).thenApply(loaded -> id);
+        }).thenCompose(ready -> ready).thenCompose(id -> schedule(expectedSession, expiresAt, true, current -> {
+            var entry = StationIndex.get(current).find(id);
+            var level = entry == null ? null : StationIndex.level(current, entry);
+            if (level == null || !(level.getBlockEntity(entry.pos()) instanceof toomanyagents.stations.StationBlockEntity block)
+                || !block.station().id().equals(id)) throw error("That station no longer exists.");
+            stationCatalog(current);
+            block.configure(fields);
+            worldInfo = worldSnapshot(current);
+            return new StationIndex.Entry(block.station(), level.dimension().location().toString(), block.getBlockPos()).json();
+        }));
+    }
+
     CompletableFuture<JsonObject> worldCommand(JsonObject request, String expectedSession) {
         return worldCommand(request,expectedSession,null,Long.MAX_VALUE);
     }
@@ -748,7 +773,7 @@ final class GameAccess {
     }
 
     CompletableFuture<JsonArray> bodies() {
-        return schedule(worldSession.get(), current -> {
+        return schedule(worldSession.get(), Long.MAX_VALUE, true, current -> {
             var level = player(current).serverLevel();
             var result = new JsonArray();
             BuiltInRegistries.ENTITY_TYPE.stream()
@@ -827,7 +852,8 @@ final class GameAccess {
             var entry = StationIndex.get(current).find(stationId);
             if (entry == null) throw error("Unknown station: " + stationId);
             if (!entry.station().projectId().equals(projectId)) throw error("Station belongs to another project.");
-            var level = current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension())));
+            var level = StationIndex.level(current, entry);
+            if (level == null) throw error("That station's dimension no longer exists.");
             return RemoteChunks.get(current).prepare(level, entry.pos(), 16, () -> {
                 synchronized (queueLock) {
                     return server.get() == current && expectedSession.equals(worldSession.get())
@@ -841,7 +867,7 @@ final class GameAccess {
             var index = StationIndex.get(current);
             var entry = index.claim(current, stationId, agentId, projectId);
             try {
-                var level = current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension())));
+                var level = StationIndex.level(current, entry);
                 String type = !entityType.isBlank() ? entityType : !entry.station().body().isBlank() ? entry.station().body() : fallbackType;
                 // Search outward from standing on the station block, inside its area.
                 var mob = createBody(level, null, entry.pos().above(), name, type, agentId);
@@ -975,7 +1001,7 @@ final class GameAccess {
 
     private CompletableFuture<Void> prepareOperation(MinecraftServer current, Body ref, Operation operation, JsonObject args, BooleanSupplier valid) {
         int radius = switch (operation) {
-            case SETTINGS, ACTION_STATUS, CANCEL, BEHAVIOR, BLOCKS, POV -> 0;
+            case ACTION_STATUS, CANCEL, BLOCKS, POV -> 0;
             default -> workingRadius();
         };
         return prepareBody(current, ref, radius, valid).thenCompose(ready -> {
@@ -1134,18 +1160,6 @@ final class GameAccess {
                 observation.add("action",controller.status(""));
                 yield observation;
             }
-            case SETTINGS -> {
-                cacheBody(body,mob);
-                var result = settings(body);
-                BodySettings.forProject(result,agentState(mob).minecraftAccess());
-                result.add("capabilities", capabilities(mob));
-                yield result;
-            }
-            case BEHAVIOR -> {
-                // AgentService saves a new behavior to the agent's record, which publishes it here.
-                String behavior = arguments.has("behavior") ? BodySettings.behavior(string(arguments,"behavior",20)) : agentState(mob).behavior();
-                yield JsonState.object("behavior",behavior,"held",controller.behaviorHeld());
-            }
             case ACTION -> controller.start(arguments);
             case ACTION_STATUS -> controller.status(arguments.has("id") ? string(arguments,"id",80) : "");
             case CANCEL -> {
@@ -1179,8 +1193,8 @@ final class GameAccess {
                 }
                 yield snapshot;
             }
-            case "configureStation", "configureProjectBlock" -> {
-                var block = ScriptStations.configure(mob,operation,args);
+            case "configureProjectBlock" -> {
+                var block = ScriptStations.configureProjectBlock(mob,args);
                 // The guest waits for a stream frame captured after this server-thread mutation.
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }

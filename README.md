@@ -144,8 +144,10 @@ It defaults to 20 rows (maximum 50); `truncated` counts omitted rows.
 From an embodied thread, use `bb tma spawn --parent-self --prompt 'Task'`
 for a child, or omit `--parent-self` for an independent thread. Use
 `bb tma spawn --help` for BB execution/environment options and Minecraft
-body/station options. `bb tma bodies` and `bb tma stations` describe
-the current world. Other coordination uses ordinary `bb thread` commands.
+body/station options. `bb tma` shows the current world. `bb tma agents`,
+`bb tma stations` and `bb tma settings` list, show and set agents, stations and
+Mod settings; agents can't change game modes. Other coordination uses ordinary
+`bb thread` commands.
 The plugin prepares BB requests for both the native UI and CLI, including
 project and environment selection, first messages, and lifecycle changes. The
 mod owns physical bodies and saved world records, and renders the plugin’s UI

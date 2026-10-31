@@ -20,7 +20,7 @@ export function namespace(pluginId, toolNames) {
   // Already rewritten text is left unchanged.
   const rewrite = (text) => canonical ? text : text
     .replace(/\bbb tma(?![\w-])/g, `bb ${pluginId}`)
-    .replace(/\btma-(agents|scripting)\b/g, (_, skill) => `${pluginId}-${skill}`)
+    .replace(/\btma-(cli|scripting)\b/g, (_, skill) => `${pluginId}-${skill}`)
     .replace(tools, tool);
   return { cli: pluginId, tool, skill: rewrite, rewrite };
 }
@@ -60,7 +60,7 @@ async function stage(dir, pluginId, client) {
   // Skills are static files BB reads itself; the server rewrites its other texts when it loads.
   for (const path of await files(dir, "skills"))
     if (path.endsWith(".md")) await writeFile(join(dir, path), names.rewrite(await readFile(join(dir, path), "utf8")));
-  for (const skill of ["tma-agents", "tma-scripting"])
+  for (const skill of ["tma-cli", "tma-scripting"])
     await rename(join(dir, "skills", skill), join(dir, "skills", names.skill(skill)));
 
   const hash = createHash("sha256");

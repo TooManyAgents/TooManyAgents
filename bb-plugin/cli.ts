@@ -2,12 +2,24 @@ import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginCli
 import { isAbsolutePath, pathStyle } from "./paths.js";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftWorlds } from "./minecraft.js";
-import { object, type SpawnOptions, type ObjectValue } from "./protocol.js";
+import { ApiError, object, type Agent, type Json, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
 const text = (description: string) => ({
   type: "string" as const,
   description,
 });
+const json = () => ({ type: "boolean" as const, description: "Print machine-readable JSON output." });
+const self = () => ({ type: "boolean" as const, description: "Act on your own agent." });
+const shape = (fields: string) =>
+  `JSON (--json): ${fields}\nErrors with --json: {"ok": false, "error": {code, message, hint?}} on stdout.`;
+
+/** A table in BB's own style: a rule under the header and between rows. */
+function table(headers: string[], rows: string[][]) {
+  const widths = headers.map((header, i) => Math.max(header.length, ...rows.map((row) => row[i].length)));
+  const line = (cells: string[]) => cells.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd();
+  const rule = widths.map((width) => "-".repeat(width)).join("  ");
+  return [line(headers), rule, ...rows.flatMap((row, i) => (i ? [rule, line(row)] : [line(row)]))].join("\n");
+}
 
 /** BB owns parsing, help, errors and thread creation. These options only translate CLI names to SDK fields. */
 export function registerTmaCli(
@@ -38,15 +50,198 @@ export function registerTmaCli(
       ? new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(result.content, "base64"))
       : result.content;
   }
+  /** The caller's world and agent from an agent's thread; otherwise the one connected game. */
+  async function world(ctx: PluginCliContext, requireSelf = false): Promise<{ live: Session; self?: Agent }> {
+    if (ctx.threadId) {
+      try {
+        const { live, agent } = await worlds.caller(ctx.threadId);
+        return { live, self: agent };
+      } catch (error) {
+        // Not an agent's thread, or no longer its body's conversation.
+        if (!(error instanceof ApiError && error.code === "access_denied")) throw error;
+      }
+    }
+    if (requireSelf) throw new PluginCliError("--self works only from a Too Many Agents agent's thread.", { code: "not_an_agent" });
+    const games = worlds.connected();
+    if (!games.length) throw disconnected();
+    if (games.length > 1)
+      throw new PluginCliError("Several worlds are open.", { code: "ambiguous_world", hint: "Run this from an agent's thread, or close all but one world." });
+    return { live: games[0] };
+  }
+  const disconnected = () =>
+    new PluginCliError("The world isn't open.", { code: "world_disconnected", hint: "Open it, then try again." });
+  /** BB's error envelope for failures from the game or BB. */
+  async function attempt<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      // Development instances have their own command name.
+      if (error instanceof PluginCliError)
+        throw new PluginCliError(names.rewrite(error.message), { code: error.code, hint: error.hint && names.rewrite(error.hint), exitCode: error.exitCode });
+      if (error instanceof ApiError && error.code === "world_disconnected") throw disconnected();
+      // The game reports what it refused in the message; its code only says the call failed.
+      if (error instanceof ApiError)
+        throw new PluginCliError(names.rewrite(error.message), { code: error.nativeCode === "callback_failed" ? "rejected" : error.nativeCode ?? error.code });
+      throw error;
+    }
+  }
+  /** JSON, or the readable text, which is built only when needed. */
+  const output = async (json: boolean, value: unknown, text: () => string | Promise<string>) =>
+    ({ exitCode: 0, stdout: json ? JSON.stringify(value) : names.rewrite(await text()) });
+  // The start nonce binds a pending body to its thread, so it stays private.
+  const publicAgent = ({ startNonce, ...agent }: Agent) => agent;
+  /** An option that can't be blank. */
+  function filled(value: string | undefined, flag: string) {
+    if (value !== undefined && !value.trim()) throw new PluginCliError(`${flag} can't be blank.`, { code: "invalid_value" });
+    return value;
+  }
+
+  async function metadata(live: Session) {
+    const world = object(await worlds.callback(live, "world_metadata", {}));
+    const rows = (key: string) => (Array.isArray(world[key]) ? world[key] : []).map((row) => object(row));
+    return { name: String(world.name ?? ""), stations: rows("stations"), screenLinks: rows("screenLinks") };
+  }
+  async function projectNames() {
+    const byId = new Map<string, string>();
+    for (const project of await bb.sdk.projects.list().catch(() => [])) byId.set(project.id, project.name);
+    return (id: unknown) => (id ? byId.get(String(id)) ?? String(id) : "none");
+  }
+  async function providers() {
+    const catalog = await bb.sdk.system.executionOptions();
+    return catalog.providers.map((row) => ({ id: row.id, displayName: row.displayName ?? row.id }));
+  }
+
+  function findAgent(all: Agent[], ref: string) {
+    const exact = all.find((agent) => agent.agentId === ref || agent.threadId === ref);
+    if (exact) return exact;
+    const named = all.filter((agent) => agent.name.toLowerCase() === ref.trim().toLowerCase());
+    // A name reused after archiving means the current agent.
+    const current = named.filter((agent) => agent.conversation !== "archived" && agent.bodyState !== "removed");
+    if (named.length === 1) return named[0];
+    if (current.length === 1) return current[0];
+    throw new PluginCliError(named.length ? `Several agents are named ${ref}. Use an ID.` : `Unknown agent: ${ref}.`,
+      { code: named.length ? "ambiguous_agent" : "agent_not_found", hint: "Run `bb tma agents` for the list." });
+  }
+  async function targetAgent(ctx: PluginCliContext, ref: string | undefined, self: boolean) {
+    if (!ref === !self) throw new PluginCliError("Name an agent or pass --self, not both.", { code: "invalid_value" });
+    const { live, self: caller } = await world(ctx, self);
+    return { live, agent: self ? caller! : findAgent(await worlds.agents(live), ref!) };
+  }
+  function findStation(stations: ObjectValue[], ref: string) {
+    const found = stations.find((row) => row.id === ref)
+      ?? stations.find((row) => String(row.name).toLowerCase() === ref.trim().toLowerCase());
+    if (!found) throw new PluginCliError(`Unknown station: ${ref}.`, { code: "station_not_found", hint: "Run `bb tma stations` for the list." });
+    return found;
+  }
+
+  const kind = (agent: Agent) => (agent.minecraftAccess ? "world" : "project");
+  const state = (agent: Agent) => agent.conversation === "archived" ? `${agent.bodyState}, archived` : agent.bodyState;
+  const behaviorText = (behaviors: unknown) => ["working", "wants_you", "idle"]
+    .map((status) => `${status} ${String(object(object(behaviors ?? {})[status] ?? {}).type ?? "stand")}`).join(", ");
+  async function agentText(live: Session, agent: Agent) {
+    const [project, { stations }] = await Promise.all([projectNames(), metadata(live)]);
+    const station = stations.find((row) => row.id === agent.stationId);
+    const settings = agent.settings;
+    return [
+      `Agent: ${agent.agentId}`,
+      `  Name: ${agent.name}`,
+      `  Kind: ${kind(agent)} agent`,
+      `  Thread: ${agent.threadId || "none yet"}`,
+      `  Project: ${project(agent.projectId)}`,
+      `  Body: ${String(settings.body ?? "")} (${state(agent)})`,
+      ...(station ? [`  Station: ${String(station.name)} (${String(station.id)})`] : []),
+      ...(agent.minecraftAccess
+        ? [`  Behavior: ${String(settings.behavior ?? "stand")}`, `  Game mode: ${String(settings.mode ?? "survival")}`]
+        : [`  Behaviors: ${station ? `${behaviorText(station.behaviors)} (from its station)` : behaviorText(settings.behaviors)}`]),
+    ].join("\n");
+  }
+  async function stationText(live: Session, station: ObjectValue, links: ObjectValue[]) {
+    const [project, all] = await Promise.all([projectNames(), worlds.agents(live)]);
+    const occupant = all.find((agent) => agent.agentId === station.agentId);
+    const pinned = (value: unknown) => (value ? String(value) : "project default");
+    const screens = links.filter((link) => link.stationId === station.id).map((link) => `${String(link.screenName)} (${String(link.screenId)})`);
+    return [
+      `Station: ${String(station.id)}`,
+      `  Name: ${String(station.name)}`,
+      `  Project: ${project(station.projectId)}`,
+      `  Occupant: ${occupant ? `${occupant.name} (${occupant.agentId})` : station.agentId ? String(station.agentId) : "free"}`,
+      `  Machine: ${pinned(station.machine)}`,
+      `  Worktree: ${station.worktree ? "yes" : "no"}`,
+      `  Provider: ${pinned(station.providerId)}`,
+      `  Model: ${pinned(station.model)}`,
+      `  Reasoning level: ${pinned(station.reasoningLevel)}`,
+      `  Service tier: ${pinned(station.serviceTier)}`,
+      `  Permission mode: ${pinned(station.permissionMode)}`,
+      `  Body: ${station.body ? String(station.body) : "default"}`,
+      `  Behaviors: ${behaviorText(station.behaviors)}`,
+      `  Area: radius ${String(station.radius)}, height ${String(station.height)}`,
+      `  Screens: ${screens.length ? screens.join(", ") : "none"}`,
+      `  Instructions:${station.instructions ? `\n${String(station.instructions).replace(/^/gm, "    ")}` : " none"}`,
+    ].join("\n");
+  }
+  function settingText(row: ObjectValue) {
+    return [
+      `${String(row.key)}: ${settingValue(row.value)}`,
+      `  ${String(row.label)} - ${String(row.description)}`,
+      `  Accepts: ${String(row.accepts)}${row.readOnly ? " (read-only for agents)" : ""}`,
+    ].join("\n");
+  }
+  const settingValue = (value: unknown) => (Array.isArray(value) ? value.join(",") : String(value));
+  // Body lists can be long, so the table counts them.
+  const settingSummary = (value: unknown) => (Array.isArray(value) ? `${value.length} ${value.length === 1 ? "body" : "bodies"}` : String(value));
+  const behaviorsOption = (value: string) => {
+    try {
+      return object(JSON.parse(value));
+    } catch {
+      throw new PluginCliError("--behaviors takes a JSON object, e.g. {\"idle\":{\"type\":\"spin\"}}.", { code: "invalid_value" });
+    }
+  };
   bb.cli.register(
     defineCli({
       name: names.cli,
-      summary: "Create embodied BB agents and inspect their world.",
+      summary: "Delegate to agents, and see and change agents, stations and Mod settings.",
+      root: cliCommand({
+        summary: "Show your world, your agent and what you can do here.",
+        description: shape("{connected, world: {name, agents, stations} | null, you: {agentId, name, kind, stationId} | null}"),
+        options: { json: json() },
+        async run({ options: o }, ctx) {
+          const commands = [
+            "  bb tma spawn --help   Delegate to a new agent",
+            "  bb tma agents         Agents and their BB threads",
+            "  bb tma stations       Stations and their execution defaults",
+            "  bb tma settings       Mod settings",
+          ].join("\n");
+          let found;
+          try {
+            found = await attempt(() => world(ctx));
+          } catch (error) {
+            if (!(error instanceof PluginCliError && error.code === "world_disconnected")) throw error;
+            return output(o.json, { connected: false, world: null, you: null },
+              () => `The world isn't open. Open it to use these commands.\n\n${commands}`);
+          }
+          return attempt(async () => {
+            const { live, self: you } = found;
+            const [every, { name, stations }] = await Promise.all([worlds.agents(live), metadata(live)]);
+            const all = every.filter((agent) => agent.conversation !== "archived");
+            const station = you && stations.find((row) => row.id === you.stationId);
+            return output(o.json, {
+              connected: true,
+              world: { name, agents: all.length, stations: stations.length },
+              you: you ? { agentId: you.agentId, name: you.name, kind: kind(you), stationId: you.stationId } : null,
+            }, () => [
+              `World: ${name} - ${all.length} ${all.length === 1 ? "agent" : "agents"}, ${stations.length} ${stations.length === 1 ? "station" : "stations"}`,
+              ...(you ? [`You: ${you.name} (${you.agentId}), a ${kind(you)} agent${station ? ` at station ${String(station.name)}` : ""}`] : []),
+              "",
+              commands,
+            ].join("\n"));
+          });
+        },
+      }),
       commands: {
         spawn: cliCommand({
           summary: "Create a BB thread with a Too Many Agents body in your current world.",
           description:
-            "Omit --parent-self/--parent-thread for an independent thread. Never repeat a spawn after an unknown outcome; inspect bodies first. Other thread operations use bb thread.",
+            names.rewrite("Omit --parent-self/--parent-thread for an independent thread. Never repeat a spawn after an unknown outcome; check bb tma agents first. Other thread operations use bb thread."),
           options: {
             prompt: {
               ...text("First task; --prompt-stdin reads one line on the invoking machine."),
@@ -99,7 +294,7 @@ export function registerTmaCli(
             name: text("Body display name; generated when omitted."),
             mode: { type: "enum", values: ["survival", "creative", "creative_commands"], description: "Game mode for a world agent; it cannot exceed your own." },
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "Ambient behavior for a world agent." },
-            behaviors: text(names.rewrite("JSON behaviors per status for a loose project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see the tma-agents skill.")),
+            behaviors: text(names.rewrite("JSON behaviors per status for a project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see bb tma agents set --help.")),
             body: text("Minecraft entity type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),
             station: text(names.rewrite("Free station ID or name from bb tma stations; the agent joins its project.")),
             json: {
@@ -245,32 +440,198 @@ export function registerTmaCli(
             };
           },
         }),
-        bodies: cliCommand({
-          summary: "List bodies and their BB thread IDs in your Too Many Agents world.",
-          options: { json: { type: "boolean", description: "Print JSON." } },
-          async run(_input, ctx) {
-            if (!ctx.threadId) throw new PluginCliError("Run from a Too Many Agents-associated thread.");
-            const { live } = await worlds.caller(ctx.threadId);
-            return {
-              exitCode: 0,
-              stdout: JSON.stringify(await worlds.agents(live)),
-            };
+        "settings show": cliCommand({
+          summary: "Show Mod settings, or explain one.",
+          aliases: ["settings", "settings list"],
+          description: shape("[{key, value, label, description, accepts, readOnly}], or one row with a key"),
+          positionals: [{ name: "key", description: "A setting's key from the list." }],
+          options: { json: json() },
+          async run({ positionals, options: o }, ctx) {
+            return attempt(async () => {
+              const { live } = await world(ctx);
+              const rows = (object(await worlds.callback(live, "settings", { providers: await providers() })).settings as ObjectValue[]);
+              if (positionals.key) {
+                const row = rows.find((setting) => setting.key === positionals.key);
+                if (!row) throw new PluginCliError(`Unknown setting: ${positionals.key}.`, { code: "setting_not_found", hint: "Run `bb tma settings` for the list." });
+                return output(o.json, row, () => settingText(row));
+              }
+              return output(o.json, rows, () => table(["Key", "Value", "Setting"],
+                rows.map((row) => [String(row.key), settingSummary(row.value), `${String(row.label)}${row.readOnly ? " (read-only)" : ""}`]))
+                + "\n\nRun `bb tma settings show <key>` for what a setting does and the values it accepts.");
+            });
           },
         }),
-        stations: cliCommand({
-          summary: "List Too Many Agents stations: all of them for a world agent, your project's for a project agent.",
-          options: { json: { type: "boolean", description: "Print JSON." } },
-          async run(_input, ctx) {
-            if (!ctx.threadId) throw new PluginCliError("Run from a Too Many Agents-associated thread.");
-            const { live, agent } = await worlds.caller(ctx.threadId);
-            const metadata = object(await worlds.callback(live, "world_metadata", {}));
-            const stations = Array.isArray(metadata.stations) ? metadata.stations : [];
-            return {
-              exitCode: 0,
-              stdout: JSON.stringify(
-                agent.minecraftAccess ? stations : stations.filter((row) => object(row).projectId === agent.projectId),
-              ),
-            };
+        "settings set": cliCommand({
+          summary: "Change a Mod setting.",
+          description: shape("{key, value, label, description, accepts, readOnly}"),
+          positionals: [
+            { name: "key", description: names.rewrite("A setting's key from `bb tma settings`."), required: true },
+            { name: "value", description: "The new value, as the setting's Accepts line describes.", required: true },
+          ],
+          options: { json: json() },
+          async run({ positionals, options: o }, ctx) {
+            return attempt(async () => {
+              const { live } = await world(ctx);
+              const row = object(await worlds.callback(live, "settings.set", { providers: await providers(), key: positionals.key, value: positionals.value }));
+              return output(o.json, row, () => `Set ${String(row.label)} to ${settingValue(row.value)}.`);
+            });
+          },
+        }),
+        "agents list": cliCommand({
+          summary: "List agents and their BB threads.",
+          aliases: ["agents"],
+          unexpectedPositionalHint: names.rewrite("For one agent, use `bb tma agents show <agent>`."),
+          description: shape("[{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}]"),
+          options: { archived: { type: "boolean", description: "Show only archived agents." }, json: json() },
+          async run({ options: o }, ctx) {
+            return attempt(async () => {
+              const { live } = await world(ctx);
+              const all = (await worlds.agents(live)).filter((agent) => (agent.conversation === "archived") === o.archived);
+              return output(o.json, all.map(publicAgent), async () => {
+                if (!all.length) return o.archived ? "No archived agents." : "No agents yet.";
+                const [project, { stations }] = await Promise.all([projectNames(), metadata(live)]);
+                return table(["ID", "Name", "Kind", "Project", "Station", "State", "Thread"], all.map((agent) => [
+                  agent.agentId, agent.name, kind(agent), project(agent.projectId),
+                  String(stations.find((row) => row.id === agent.stationId)?.name ?? ""), state(agent), agent.threadId,
+                ]));
+              });
+            });
+          },
+        }),
+        "agents show": cliCommand({
+          summary: "Show one agent's body and settings.",
+          description: shape("{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}"),
+          positionals: [{ name: "agent", description: "Agent ID, BB thread ID or name." }],
+          options: { self: self(), json: json() },
+          async run({ positionals, options: o }, ctx) {
+            return attempt(async () => {
+              const { live, agent } = await targetAgent(ctx, positionals.agent, o.self);
+              return output(o.json, publicAgent(agent), () => agentText(live, agent));
+            });
+          },
+        }),
+        "agents set": cliCommand({
+          summary: "Change an agent's name, body or behavior.",
+          description: "Game mode is chosen at spawn and can't change. World agents take --behavior; project agents take --behaviors, unless they follow a station's.\n\n"
+            + shape("{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}"),
+          positionals: [{ name: "agent", description: "Agent ID, BB thread ID or name." }],
+          options: {
+            self: self(),
+            name: text("Display name."),
+            body: text("Mob type, e.g. minecraft:fox."),
+            behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "A world agent's behavior between tasks." },
+            behaviors: text("A project agent's behavior per status, as JSON: working, wants_you and idle, each {\"type\": stand|wander|follow|jump|spin|look}."),
+            json: json(),
+          },
+          constraints: [{ kind: "at-least-one", options: ["name", "body", "behavior", "behaviors"] }],
+          async run({ positionals, options: o }, ctx) {
+            return attempt(async () => {
+              const { live, agent } = await targetAgent(ctx, positionals.agent, o.self);
+              if (o.behavior && !agent.minecraftAccess)
+                throw new PluginCliError(`${agent.name} is a project agent; use --behaviors.`, { code: "invalid_value" });
+              if (o.behaviors && agent.minecraftAccess)
+                throw new PluginCliError(`${agent.name} is a world agent; use --behavior.`, { code: "invalid_value" });
+              if (o.behaviors && agent.stationId)
+                throw new PluginCliError(`${agent.name} follows its station's behaviors.`, { code: "invalid_value", hint: "Change them with `bb tma stations set <station> --behaviors`." });
+              const name = filled(o.name, "--name"), body = filled(o.body, "--body"), behaviors = filled(o.behaviors, "--behaviors");
+              await agents.settings(live, agent, {
+                ...(name ? { name } : {}),
+                ...(body ? { body } : {}),
+                ...(o.behavior ? { behavior: o.behavior } : {}),
+                ...(behaviors ? { behaviors: behaviorsOption(behaviors) } : {}),
+              });
+              const updated = findAgent(await worlds.agents(live), agent.agentId);
+              return output(o.json, publicAgent(updated), () => agentText(live, updated));
+            });
+          },
+        }),
+        "stations list": cliCommand({
+          summary: "List stations: places with their own project, execution defaults and screens.",
+          aliases: ["stations"],
+          unexpectedPositionalHint: names.rewrite("For one station, use `bb tma stations show <station>`."),
+          description: shape("[{id, name, projectId, agentId, providerId, model, instructions, behaviors, radius, height, body, ...}]"),
+          options: { json: json() },
+          async run({ options: o }, ctx) {
+            return attempt(async () => {
+              const { live } = await world(ctx);
+              const { stations } = await metadata(live);
+              return output(o.json, stations, async () => {
+                if (!stations.length) return "No stations yet.";
+                const [project, all] = await Promise.all([projectNames(), worlds.agents(live)]);
+                return table(["ID", "Name", "Project", "Model", "Occupant"], stations.map((row) => [
+                  String(row.id), String(row.name), project(row.projectId), row.model ? String(row.model) : "project default",
+                  all.find((agent) => agent.agentId === row.agentId)?.name ?? (row.agentId ? String(row.agentId) : "free"),
+                ]));
+              });
+            });
+          },
+        }),
+        "stations show": cliCommand({
+          summary: "Show one station's settings.",
+          description: shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, ...}"),
+          positionals: [{ name: "station", description: "Station ID or name.", required: true }],
+          options: { json: json() },
+          async run({ positionals, options: o }, ctx) {
+            return attempt(async () => {
+              const { live } = await world(ctx);
+              const { stations, screenLinks } = await metadata(live);
+              const station = findStation(stations, positionals.station);
+              return output(o.json, station, () => stationText(live, station, screenLinks));
+            });
+          },
+        }),
+        "stations set": cliCommand({
+          summary: "Change a station's settings.",
+          description: "Pass '' to clear an execution choice so it follows BB's project defaults. Execution choices, body and instructions apply to future spawns; area and behaviors apply at once. An occupied station's project can't change.\n\n"
+            + shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, ...}"),
+          positionals: [{ name: "station", description: "Station ID or name.", required: true }],
+          options: {
+            name: text("Unique station name."),
+            project: text("BB project ID; '' clears it."),
+            machine: text("BB machine ID for new environments."),
+            worktree: { type: "enum", values: ["true", "false"], description: "Give each new agent its own worktree." },
+            provider: text("BB provider ID."),
+            model: text("BB model ID."),
+            "reasoning-level": text("Provider reasoning level, e.g. medium or high."),
+            "service-tier": text("Provider service tier."),
+            "permission-mode": text("BB permission mode: accept-edits, auto or full."),
+            instructions: text("Instructions given before each new agent's first task."),
+            "instructions-file": text("UTF-8 instructions file on the calling thread's host; relative to the invoking directory."),
+            behaviors: text("The occupant's behavior per status, as JSON: working, wants_you and idle, each {\"type\": stand|wander|follow|jump|spin|look}."),
+            radius: { type: "integer", min: 0, max: 49, description: "How far the occupant may wander, in blocks." },
+            height: { type: "integer", min: 1, max: 99, description: "The area's height, in blocks." },
+            body: text("Mob type for new agents, e.g. minecraft:fox; '' for the default bodies."),
+            json: json(),
+          },
+          constraints: [
+            { kind: "at-most-one", options: ["instructions", "instructions-file"] },
+            { kind: "at-least-one", options: ["name", "project", "machine", "worktree", "provider", "model", "reasoning-level", "service-tier",
+              "permission-mode", "instructions", "instructions-file", "behaviors", "radius", "height", "body"] },
+          ],
+          async run({ positionals, options: o }, ctx) {
+            return attempt(async () => {
+              const { live } = await world(ctx);
+              const fields: ObjectValue = {};
+              const set = (key: string, value: Json | undefined) => { if (value !== undefined) fields[key] = value; };
+              set("name", o.name);
+              set("projectId", o.project);
+              set("machine", o.machine);
+              set("worktree", o.worktree === undefined ? undefined : o.worktree === "true");
+              set("providerId", o.provider);
+              set("model", o.model);
+              set("reasoningLevel", o["reasoning-level"]);
+              set("serviceTier", o["service-tier"]);
+              set("permissionMode", o["permission-mode"]);
+              const file = filled(o["instructions-file"], "--instructions-file"), behaviors = filled(o.behaviors, "--behaviors");
+              set("instructions", o.instructions ?? (file ? await readTextFile(file, "--instructions-file", ctx) : undefined));
+              set("behaviors", behaviors ? behaviorsOption(behaviors) : undefined);
+              set("radius", o.radius);
+              set("height", o.height);
+              set("body", o.body);
+              const station = findStation((await metadata(live)).stations, positionals.station);
+              const updated = object(await worlds.callback(live, "station.configure", { station: String(station.id), settings: fields }));
+              return output(o.json, updated, async () => stationText(live, updated, (await metadata(live)).screenLinks));
+            });
           },
         }),
       },

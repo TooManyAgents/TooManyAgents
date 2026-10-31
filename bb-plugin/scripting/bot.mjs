@@ -200,13 +200,10 @@ export function createBot(initial) {
   }
   bot.stations = () => snapshot.stationBlocks.stations.map(stationRow);
   bot.projectBlocks = () => snapshot.stationBlocks.projectBlocks.map(stationRow);
-  async function configureBlock(operation, target, settings) {
-    if (typeof target !== 'string') {
-      if (!target || !['x','y','z'].every(axis => Number.isSafeInteger(target[axis]))) throw new TypeError('Expected an integral block position');
-      target = { x: target.x, y: target.y, z: target.z };
-    } else if (operation !== 'configureStation') throw new TypeError('Expected a project block position');
+  bot.configureProjectBlock = async (pos, settings) => {
+    if (!pos || !['x','y','z'].every(axis => Number.isSafeInteger(pos[axis]))) throw new TypeError('Expected an integral block position');
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new TypeError('Expected settings object');
-    const result = await request(operation, { target, settings });
+    const result = await request('configureProjectBlock', { target: { x: pos.x, y: pos.y, z: pos.z }, settings });
     if (!Number.isSafeInteger(result.revision) || result.revision <= 0 || !result.block)
       throw new Error('Invalid native configuration acknowledgement; outcome is unknown');
     // Control replies can overtake queued stream frames. Publish only observed state,
@@ -214,9 +211,7 @@ export function createBot(initial) {
     if (snapshot.revision < result.revision)
       await new Promise(resolve => { stateWaits.add({ revision: result.revision, resolve }); });
     return stationRow(result.block);
-  }
-  bot.configureStation = (target, settings) => configureBlock('configureStation', target, settings);
-  bot.configureProjectBlock = (pos, settings) => configureBlock('configureProjectBlock', pos, settings);
+  };
 
   async function action(args) {
     const result = await request('action', args);

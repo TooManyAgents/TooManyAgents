@@ -15,25 +15,6 @@
     "operation": "SCRIPT"
   },
   {
-    "name": "minecraft_settings",
-    "minecraft": true,
-    "description": "Read your world body settings: name, species, game mode (survival, creative, creative_commands), ambient behavior, and capabilities.",
-    "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
-    "operation": "SETTINGS"
-  },
-  {
-    "name": "minecraft_behavior",
-    "minecraft": true,
-    "description": "Read or set your ambient behavior: stand, wander near where wandering began, or follow the player. It pauses from your first script or physical action until the current turn finishes. Omit behavior to read it.",
-    "inputSchema": {
-      "type": "object",
-      "properties": { "behavior": { "type": "string", "enum": ["stand", "wander", "follow"] } },
-      "required": [],
-      "additionalProperties": false
-    },
-    "operation": "BEHAVIOR"
-  },
-  {
     "name": "minecraft_observe",
     "minecraft": true,
     "agent": false,
@@ -264,7 +245,7 @@
   },
   {
     "name": "screen_list",
-    "description": "List the screens you can use, `limit` at a time (`truncated` counts the rest; raise `limit` if you don't find what you need). Your station's screens come first, marked `yours`. Screens linked to any other station, occupied or free, aren't listed and can't be used; a free station's screens wait for an agent spawned there. Shared screens follow, nearest you or the user first, with screens in other dimensions last. `distance` is how far each screen is from the user and from you, useful for telling screens apart, e.g. when the user says 'over here' or 'by you'. `openedByYou` marks pages you opened, including in earlier turns. Each row has a stable UUID `id` and a unique readable `name`. Names can change; keep the UUID for future calls. Pickup ends that identity. A `lease` identifies the thread currently controlling the screen. Listing does not wake screens; `awake` reports whether a browser is running.",
+    "description": "List the screens you can use, `limit` at a time (`truncated` counts the rest; raise `limit` if you don't find what you need). Your station's screens come first, marked `yours`. Screens linked to any other station, occupied or free, aren't listed and can't be used; a free station's screens wait for an agent spawned there. Shared screens follow, nearest first. `distance` helps tell screens apart, e.g. when the user says 'this one over here'. `openedByYou` marks pages you opened, including in earlier turns. Each row has a stable UUID `id` and a unique readable `name`. Names can change; keep the UUID for future calls. Pickup ends that identity. A `lease` identifies the thread currently controlling the screen. Listing does not wake screens; `awake` reports whether a browser is running.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -312,7 +293,7 @@
         },
         "name": {
           "type": "string",
-          "description": "Unique nonblank name, at most 32 characters. Names are reserved across the world, including unloaded screens, ignoring capitalization. Omit to keep the name."
+          "description": "Unique nonblank name, at most 32 characters. Names are unique across all screens, ignoring capitalization. Omit to keep the name."
         }
       },
       "required": [

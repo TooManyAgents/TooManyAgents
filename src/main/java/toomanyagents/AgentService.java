@@ -641,19 +641,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 localScreenScopes.add(requestId);
                 return game.screen(scope,screenCaller(agent),tool,arguments,Long.MAX_VALUE).whenComplete((done,failure) -> screenFinished(requestId,scope));
             }
-            String session=loadedSession;
-            return AgentSurface.call(minecraftAccess(agent),game,agent.body,session,null,tool,arguments)
-                .thenCompose(result -> rememberBehavior(agent,session,tool,result));
+            return AgentSurface.call(minecraftAccess(agent),game,agent.body,loadedSession,null,tool,arguments);
         });
-    }
-
-    private CompletableFuture<JsonObject> rememberBehavior(Agent agent,String session,String tool,JsonObject result) {
-        if(!tool.equals("minecraft_behavior")) return CompletableFuture.completedFuture(result);
-        synchronized(this) {
-            requireCurrent(agent,session);
-            agent.settings.addProperty("behavior",BodySettings.behavior(text(result,"behavior")));
-        }
-        return save().thenApply(done -> result);
     }
 
     private synchronized void screenFinished(String requestId,GameAccess.ToolScope scope) {
@@ -830,6 +819,18 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return CompletableFuture.completedFuture(new JsonObject());
                 }
                 case "world_metadata": return game.worldMetadata(session,expiresAt).thenApply(world -> worldView(world,instance));
+                // Mod settings belong to this installation and change on the client thread, like the settings screen.
+                case "settings": {
+                    var providers=providers(request);
+                    return net.minecraft.client.Minecraft.getInstance().submit(() -> object("settings",ModSettings.rows(providers)));
+                }
+                case "settings.set": {
+                    var providers=providers(request); String key=text(request,"key"), value=text(request,"value");
+                    // Body lists accept the mobs the settings screen offers, found on the server thread.
+                    var bodies=key.equals("defaultBodies") || key.startsWith("providerBodies.") ? game.bodies() : CompletableFuture.completedFuture(new JsonArray());
+                    return bodies.thenCompose(mobs -> net.minecraft.client.Minecraft.getInstance().submit(() -> ModSettings.set(providers,mobs,key,value)));
+                }
+                case "station.configure": return game.configureStation(text(request,"station"),obj(request,"settings"),session,expiresAt);
                 case "screen": {
                     // Screen tools are for every agent, with or without a body or Minecraft access.
                     // Refusals are lifecycle failures, which the agent reads as screen errors.
@@ -860,13 +861,22 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(op.equals("script")) scopeScripts.put(requestId,text(obj(request,"arguments"),"scriptId"));
             CompletableFuture<JsonObject> work=switch(op) {
                 case "tool" -> game.callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),text(request,"tool")),obj(request,"arguments"),expiresAt)
-                    .thenCompose(result -> rememberBehavior(agent,session,text(request,"tool"),result)).thenApply(AgentService::toolResult);
+                    .thenApply(AgentService::toolResult);
                 case "script" -> game.callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),"minecraft_run"),obj(request,"arguments"),expiresAt,stream);
                 case "body.create" -> createBody(request,agent,session,scope,expiresAt).thenApply(created -> { synchronized(this) { return bodyRecord(created); } });
                 default -> failed("unknown_callback_operation");
             };
             return work.whenComplete((done,failure) -> { synchronized(this) { if(scopes.remove(requestId)!=null) scope.close("tool_finished"); scopeAgents.remove(requestId); scopeScripts.remove(requestId); } });
         } catch(Exception failure) { return CompletableFuture.failedFuture(failure); }
+    }
+    /** BB's providers, by ID and display name, as the plugin lists them. */
+    private static Map<String,String> providers(JsonObject request) {
+        var result=new LinkedHashMap<String,String>();
+        for(var row:array(request,"providers")) {
+            String id=text(row.getAsJsonObject(),"id");
+            if(!id.isBlank()) result.put(id,text(row.getAsJsonObject(),"displayName"));
+        }
+        return result;
     }
     private static void validateBody(JsonObject settings) {
         for(var entry:settings.entrySet()) {
@@ -879,7 +889,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     BodySettings.mode(value.getAsString());
                     yield true;
                 }
-                case "behavior" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && Set.of("stand","wander","follow").contains(value.getAsString());
+                case "behavior" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.WORLD_BEHAVIORS.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
                 default -> false;
             };

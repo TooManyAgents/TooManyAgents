@@ -55,14 +55,10 @@ item, while creative can use creative items.
   blocks whose centers are within 32 blocks of your body in its dimension. Rows
   include `pos` (a `Vec3`) and `dimension`. Stations include their settings, `id` and `agentId`
   (empty when free); project blocks include `projectId` and `color`.
-- `await bot.configureStation(posOrIdOrName, patch)` updates a nearby station.
-  Optional patch fields: `name`, `projectId`, `machine`, `worktree`, `providerId`, `model`,
-  `reasoningLevel`, `serviceTier`, `permissionMode`, `instructions`, `behaviors`,
-  `radius`, `height`, `body`. Radius is 0–49; height 1–99.
 - `await bot.configureProjectBlock(pos, { projectId })` updates a nearby project
-  block. Both configure calls require a loaded block within 32 blocks and return
-  its updated row. Neither accepts a world project. Blank blocks stay inert until
-  configured; an occupied station's project cannot change.
+  block. It requires a loaded block within 32 blocks and returns its updated row.
+  It doesn't accept a world project. Blank blocks stay inert until configured.
+- Configure stations anywhere with `bb tma stations set`; see its `--help`.
 
 Station `behaviors` map `working`, `wants_you`, `idle` to `{ type: ... }`, with
 stand, wander, follow, jump, spin or look (at the player). Area and behaviors
@@ -70,11 +66,11 @@ apply to an occupant immediately; instructions, execution pins and body affect
 future spawns. Blank execution pins inherit BB project defaults. Station
 instructions precede the first task.
 
-Use the separate tool `minecraft_behavior { behavior: "stand" }` (also `wander`
-or `follow`) to set your own world-agent behavior; `{}` queries it. It returns
-`behavior` and `held`. The first script or physical action holds that behavior,
-through approvals and other waits, until the turn finishes or is stopped; it then
-resumes from where you are. Turns without physical work do not pause it.
+Set your own behavior with `bb tma agents set --self --behavior stand` (also
+`wander` or `follow`); `bb tma agents show --self` shows it. The first script or
+physical action holds that behavior, through approvals and other waits, until the
+turn finishes or is stopped; it then resumes from where you are. Turns without
+physical work do not pause it.
 
 ## Core API
 
@@ -289,7 +285,7 @@ defaults are radius 1 and height 3. Only stationed project agents are confined,
 except while following. **B** toggles view-only station-area outlines.
 
 World agents use `--behavior stand|wander|follow`. Wander stays near
-where it began. `minecraft_behavior` changes it; the first script or physical
+where it began. `bb tma agents set --self --behavior` changes it; the first script or physical
 action pauses it until the turn ends, and it resumes from where the body is. Project agents use per-status `behaviors`
 (`working`, `wants_you`, `idle`), each with a `type` of stand, wander, follow, jump,
 spin or look (at the player). A station supplies these for its occupant. Omitted at
@@ -307,6 +303,7 @@ Minecraft’s project settings and persisted in BB, shared across worlds. Agents
 Agents in **This world** get physical tools; other project agents get screens only.
 World agents can spawn into their world project or a non-world project. Project
 agents spawn only into their own project; children derive access from their project.
-Stations and project blocks are placed blocks configured with `minecraft_run`.
+Stations and project blocks are placed blocks. Configure stations with `bb tma stations set`
+and nearby project blocks with `bot.configureProjectBlock`.
 A project block can stamp its project onto a station item without changing its
 other settings. Neither block accepts a world project; a blank station cannot spawn.

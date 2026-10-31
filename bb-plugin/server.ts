@@ -92,10 +92,10 @@ export default async function tma(bb: BbPluginApi) {
     const access = project.id === worlds.worldProjects.get(pluginMetadata.worldId);
     return {
       tools: agentTools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
-      skills: ["tma-agents", ...(access ? ["tma-scripting"] : [])].map(names.skill),
+      skills: ["tma-cli", ...(access ? ["tma-scripting"] : [])].map(names.skill),
       instructions: access ? `${instructions}
 
-Physical tools control only your own Minecraft body. Use registered tools for game actions; do not bypass them using shell or HTTP. Access follows the project, and children cannot gain Creative/cheat abilities beyond the caller. Never retry an uncertain physical mutation. World departure makes physical tools unavailable; BB conversation changes never undo world mutations.` : instructions,
+${names.rewrite(`Physical tools control only your own Minecraft body. Use registered tools for game actions; do not bypass them using shell or HTTP. \`bb tma agents show --self\` shows your game mode and behavior; \`bb tma agents set --self --behavior\` changes the behavior. Access follows the project, and children cannot gain Creative/cheat abilities beyond the caller. Never retry an uncertain physical mutation. World departure makes physical tools unavailable; BB conversation changes never undo world mutations.`)}` : instructions,
     };
   });
 }

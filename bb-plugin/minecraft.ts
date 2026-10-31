@@ -361,6 +361,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
   });
   return {
     session,
+    connected: () => [...sessions.values()],
     activeGames,
     worldProjects,
     attach,

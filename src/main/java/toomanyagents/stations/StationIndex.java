@@ -331,7 +331,8 @@ public final class StationIndex extends SavedData {
 
     void projectBlockUnloaded(ProjectBlockEntity block) { loadedProjectBlocks.remove(block); }
 
-    private static ServerLevel level(MinecraftServer server, Entry entry) {
+    /** The station's level, or null when its dimension is gone. */
+    public static ServerLevel level(MinecraftServer server, Entry entry) {
         var dimension = ResourceLocation.tryParse(entry.dimension);
         return dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
     }

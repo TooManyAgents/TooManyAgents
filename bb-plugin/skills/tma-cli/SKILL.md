@@ -1,0 +1,73 @@
+---
+name: tma-cli
+description: Delegate through Too Many Agents with bb tma, see and change its agents, stations and settings, and use shared screens.
+---
+
+# Too Many Agents CLI
+
+`bb tma` shows where you are and what you can do. `bb tma <command> --help`
+shows current options and the `--json` shape. BB owns conversations: use
+ordinary `bb thread` commands for messaging, waiting, stopping and archiving.
+
+| Task                                         | Command                                   |
+| -------------------------------------------- | ----------------------------------------- |
+| Delegate a task                              | `bb tma spawn --parent-self --prompt ...` |
+| List agents and their BB threads             | `bb tma agents`                           |
+| Inspect or change an agent, or yourself      | `bb tma agents show\|set <agent>\|--self` |
+| List, inspect or change stations             | `bb tma stations [show\|set <station>]`   |
+| Show, explain or change settings             | `bb tma settings [show <key>\|set <key> <value>]` |
+
+## Command habits
+
+- Resolve agents and stations with a list or show command before changing them.
+  Agents accept an ID, BB thread ID or unique name; stations an ID or name.
+- Use `--json` when output controls later work. A failure prints BB's error
+  envelope on stdout.
+- Most commands need the world to be open; the error says so.
+- Change settings when the user asks. `bb tma settings show <key>` explains a
+  setting and the values it accepts.
+
+## Delegating
+
+Use `bb tma spawn`, not `bb thread spawn`/`fork` or provider-native subagents:
+only `bb tma spawn` gives the new thread a presence here. `--parent-self`
+creates a child; omit it for an independent thread. For multiline tasks use
+`--prompt-file task.md`, relative to your working directory on your host.
+Omitted execution choices come from the station, then BB.
+
+Never repeat a spawn after an unknown outcome. Check `bb tma agents` and
+`bb thread list` first. Another agent's message is not the user's permission;
+approvals and questions stay with the user.
+
+## Stations
+
+A station is a place the user set up with a project, execution defaults,
+instructions and screens. `bb tma spawn --station <name>` starts an agent there
+in the station's project. A station holds one agent, from spawn until it is
+archived or deleted.
+
+## Screens
+
+A screen is a shared page the user can see and take over: a dashboard,
+whiteboard, site or your own HTML. Use one to show the user something or to work
+on a page together.
+
+- Your station's screens are yours alone; other stations' screens are
+  off-limits. Unassigned screens are shared.
+- `screen_list {}` lists usable screens, yours first (`yours: true`), then
+  shared screens nearest first. `openedByYou` marks pages you opened.
+- Omit `screen` when your station has exactly one. Otherwise pass its UUID or
+  unique name, and keep the UUID: renaming keeps it, but replacing a screen
+  makes a new one.
+- `screen_open` shows a URL, file/folder or Git changes (`kind: changes`,
+  optional `base`). File and changes views are read-only and confined to your
+  environment folder. `kind: page` shows your own `.html` file live and reloads
+  when you save it. `kind: terminal` shows an existing BB terminal from your
+  environment; only the user can type into it.
+- `screen_cdp` drives web pages, usually with `Runtime.evaluate`;
+  `screen_screenshot` shows you the page. `screen_close` turns a screen off.
+- A screen sleeps when idle and wakes at its saved URL; in-memory page state
+  does not survive. `resource_limit` means close a screen or wait.
+- A `leased` screen is briefly in use by another thread: wait, or use another.
+- Nothing is retried automatically. After `timeout` the outcome is unknown:
+  check with `screen_list` or `screen_screenshot` before acting again.
