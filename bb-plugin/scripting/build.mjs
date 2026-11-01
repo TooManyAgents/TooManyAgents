@@ -6,9 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { readFile, writeFile } from 'node:fs/promises';
 import { decodeItemTransport, encodeItemTransport } from './item-wire.mjs';
 import { selectRegistryData } from './registry-data.mjs';
+import { writeSkillDocs } from './skill-docs.mjs';
 
 // Only this game's data belongs in the guest. Do not ship every historical
 // Minecraft protocol or give the guest a Node module loader.
+// The skill documents api/; keep it in step with every build.
+writeSkillDocs();
 const data = JSON.stringify(selectRegistryData(minecraftData));
 const licenses = [];
 for (const name of ['minecraft-data', 'vec3', 'events', 'prismarine-chunk', 'smart-buffer', 'buffer', 'base64-js', 'ieee754']) {

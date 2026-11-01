@@ -2,21 +2,21 @@ import type { Vec3 } from 'vec3';
 import type { Gathered, ItemMatch, Entity } from './index.js';
 
 export interface BlocksAPI {
-  /** tool, approach, dig, collect */
+  /** tool, approach, dig, collect @core */
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };
   /** fastest tool that still drops it */
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };
   /** Whether the body can reach and mine this block. */
   canDigBlock(block: Block): boolean;
-  /** mines a face the body can see */
+  /** mines a face the body can see @core */
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;
-  /** fill the cell, default the held block; walks into place */
+  /** fill the cell, default the held block; walks into place @core */
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;
-  /** places the held block against a face */
+  /** places the held block against a face @core */
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;
   /** boats, spawn eggs, armor stands */
   placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;
-  /** Use the block, optionally at a specific face and hit point. */
+  /** use it like a right-click; doesn't walk @core */
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;
   /** open the sign editor first; ≤4 lines of 45 chars */
   updateSign(block: Block, text: string, back?: boolean): void;
@@ -35,13 +35,11 @@ export interface BlocksAPI {
 }
 
 export interface Block {
-  /** e.g. 'oak_log' */
+  /** e.g. 'oak_log' @core */
   name: string;
-  /** Display name shown in game. */
   displayName: string;
-  /** Type of this object. */
   type: number;
-  /** Position in world coordinates. */
+  /** @core */
   position: Vec3;
   /** Whether the block can be mined. */
   diggable: boolean;
@@ -49,7 +47,7 @@ export interface Block {
   biome: { name: string };
   /** Simplified block entity data when loaded. */
   blockEntity?: unknown;
-  /** Read this state’s block properties. */
+  /** @core */
   getProperties(): Record<string, string | number | boolean>;
   /** Numeric ID of this exact block state. */
   stateId: number;
@@ -90,5 +88,5 @@ export interface PlaceOptions {
   showHand?: boolean;
 }
 
-/** A palette probe has no coordinates until the search examines a cell. */
+/** position is null while a search tests a block type @core */
 export type SearchBlock = Omit<Block, 'position'> & { position: Vec3 | null };

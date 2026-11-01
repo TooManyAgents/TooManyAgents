@@ -2,13 +2,12 @@ import type { Vec3 } from 'vec3';
 import type { Bot, Block, Entity, Particle } from './index.js';
 
 export interface ChatAPI {
-  /** Send chat, splitting at newlines and 256 characters. A leading slash runs a command. */
+  /** queued; splits at newlines and 256 characters; a leading / runs a command @core */
   chat(text: string | number): void;
   /** Send a private message to the named player. */
   whisper(username: string, text: string | number): void;
   /** trailing number = timeout ms, default 20000 */
   awaitMessage(...patterns: (string | RegExp | number)[]): Promise<string>;
-  /** Listen for this event. */
   on(event: 'message', listener: (message: ChatMessage, position: 'chat' | 'system' | 'game_info', sender: string | null, verified: boolean) => void): Bot;
   /** Remove a listener. */
   off(event: string, listener: (...args: never[]) => void): Bot;
@@ -38,41 +37,24 @@ export interface ChatAPI {
   tablist: { header: ChatMessage; footer: ChatMessage };
   /** Listen for the next matching event. */
   once(event: string, listener: (...args: never[]) => void): Bot;
-  /** Listen for this event. */
   on(event: 'health' | 'death' | 'forcedMove' | 'physicsTick' | 'title_clear', listener: () => void): Bot;
-  /** Listen for this event. */
   on(event: 'entitySpawn' | 'entityGone' | 'entityDead' | 'entityEat' | 'entityEatingGrass' | 'entitySwingArm'
     | 'entityCriticalEffect' | 'entityMagicCriticalEffect' | 'entityShakingOffWater' | 'entityTaming' | 'entityTamed',
     listener: (entity: Entity) => void): Bot;
-  /** Listen for this event. */
   on(event: 'entityHurt', listener: (victim: Entity, attacker?: Entity) => void): Bot;
-  /** Listen for this event. */
   on(event: 'playerCollect', listener: (collector: Entity, collected: Entity) => void): Bot;
-  /** Listen for this event. */
   on(event: 'soundEffectHeard', listener: (name: string, position: Vec3, volume: number, pitch: number) => void): Bot;
-  /** Listen for this event. */
   on(event: 'particle', listener: (particle: Particle) => void): Bot;
-  /** Listen for this event. */
   on(event: 'blockUpdate', listener: (before: Block | null, after: Block | null) => void): Bot;
-  /** Listen for this event. */
   on(event: 'blockEntityData', listener: (block: Block) => void): Bot;
-  /** Listen for this event. */
   on(event: 'blockBreakProgressObserved', listener: (block: Block, stage: number, breaker?: Entity) => void): Bot;
-  /** Listen for this event. */
   on(event: 'blockBreakProgressEnd', listener: (block: Block, breaker?: Entity) => void): Bot;
-  /** Listen for this event. */
   on(event: 'noteHeard', listener: (block: Block, instrument: { id: number; name: string }, note: number) => void): Bot;
-  /** Listen for this event. */
   on(event: 'pistonMove', listener: (block: Block, action: number, parameter: number) => void): Bot;
-  /** Listen for this event. */
   on(event: 'chestLidMove', listener: (block: Block, openCount: number, partner: Block | null) => void): Bot;
-  /** Listen for this event. */
   on(event: 'title', listener: (text: string, type: string) => void): Bot;
-  /** Listen for this event. */
   on(event: 'title_times', listener: (fadeIn: number, stay: number, fadeOut: number) => void): Bot;
-  /** Listen for this event. */
   on(event: 'error', listener: (error: Error) => void): Bot;
-  /** Listen for this event. */
   on(event: `chat:${string}`, listener: (matches: unknown) => void): Bot;
 }
 
@@ -84,18 +66,15 @@ export interface ChatMessage {
 }
 
 export interface ScoreBoard {
-  /** Registry or protocol name. */
   name: string;
   /** Displayed title. */
   title: string;
-  /** Items indexed or listed in this view. */
   items: { name: string; value: number; displayName: ChatMessage }[];
 }
 
 export interface Team {
   /** Team’s protocol identifier. */
   team: string;
-  /** Registry or protocol name. */
   name: ChatMessage;
   /** Names of current team members. */
   members: string[];

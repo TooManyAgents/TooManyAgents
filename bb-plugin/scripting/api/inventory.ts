@@ -2,25 +2,25 @@ import type { Vec3 } from 'vec3';
 import type { Block, Entity } from './index.js';
 
 export interface InventoryAPI {
-  /** Stack in the main hand. */
+  /** @core */
   heldItem: Item | null;
-  /** The body’s inventory window. */
+  /** @core */
   inventory: Window;
-  /** Open menu, or null when closed. */
+  /** open menu, or null @core */
   currentWindow: Window | null;
-  /** Move an inventory stack to the destination, which defaults to the main hand. */
+  /** destination defaults to the hand @core */
   equip(item: Item | number | string, destination?: EquipDestination): Promise<void>;
   /** Move the equipped stack back to inventory. */
   unequip(destination: EquipDestination): Promise<void>;
-  /** count default 1 */
+  /** count default 1 @core */
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;
-  /** default all matching */
+  /** walk up to the player and toss matching items, default all @core */
   give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
-  /** Interact with a storage block or entity and wait for its window. */
+  /** doesn't walk; approach first @core */
   openContainer(target: Block | Entity, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;
-  /** default all matching */
+  /** walk to the container and deposit matching items, default all; returns what moved @core */
   store(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
-  /** Withdraw matching stacks and close the container. */
+  /** walk to the container and withdraw matching items, default all; returns what moved @core */
   take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
   /** Selected hotbar index, from 0 to 8. */
   quickBarSlot: number | null;
@@ -39,13 +39,11 @@ export interface InventoryAPI {
 }
 
 export interface Item {
-  /** Registry or protocol name. */
+  /** @core */
   name: string;
-  /** Display name shown in game. */
   displayName: string;
-  /** Type of this object. */
   type: number;
-  /** Number of items or occurrences. */
+  /** @core */
   count: number;
   /** Maximum count in one stack. */
   stackSize: number;
@@ -61,7 +59,6 @@ export interface Item {
   durabilityUsed: number | null;
   /** Total durability when this item can take damage. */
   maxDurability?: number;
-  /** Metadata associated with this value. */
   metadata: number;
   /** Components added by the stack’s native patch. */
   components: unknown[];
@@ -82,19 +79,18 @@ export interface Item {
 }
 
 export interface Window {
-  /** your inventory part */
+  /** your inventory part @core */
   items(): Item[];
-  /** the container part */
+  /** the container part @core */
   containerItems(): Item[];
-  /** in your inventory part */
+  /** in your inventory part @core */
   count(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;
-  /** Move matching items from the container to inventory. Defaults to one. */
+  /** container to inventory, count default 1 @core */
   withdraw(itemType: number | string, metadata: number | null, count?: number, nbt?: unknown): Promise<void>;
-  /** Move matching items from inventory to the container. Defaults to one. */
+  /** inventory to container, count default 1 @core */
   deposit(itemType: number | string, metadata: number | null, count?: number, nbt?: unknown): Promise<void>;
-  /** Close the open menu. */
+  /** @core */
   close(): Promise<void>;
-  /** Type of this object. */
   type: string;
   /** Plain inventory title or the native text component for an open menu. */
   title: string | { type: string; value: unknown };
@@ -124,9 +120,7 @@ export interface Window {
   firstEmptyContainerSlot(): number | null;
   /** Count free player inventory slots. */
   emptySlotCount(): number;
-  /** Listen for this event. */
   on(event: 'updateSlot', listener: (slot: number, before: Item | null, after: Item | null) => void): Window;
-  /** Listen for this event. */
   on(event: 'close' | 'ready', listener: () => void): Window;
   /** Listen for the next matching event. */
   once(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;
@@ -134,7 +128,8 @@ export interface Window {
   off(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;
 }
 
+/** @core */
 export type EquipDestination = 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet';
 
-/** Match stacks by registry name, numeric ID, a list of either, or a predicate. */
+/** names or ids, a list of either, or a predicate @core */
 export type ItemMatch = string | number | (string | number)[] | ((item: Item) => boolean);

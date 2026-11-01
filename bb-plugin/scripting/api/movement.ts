@@ -2,17 +2,17 @@ import type { Vec3 } from 'vec3';
 import type { Block, ItemMatch, Entity } from './index.js';
 
 export interface MovementAPI {
-  /** Navigate to the position. Rejects with MovementFailed, MovementStopped or MovementAlreadyRunning. */
+  /** rejects with MovementFailed, MovementStopped or MovementAlreadyRunning @core */
   moveTo(position: Vec3): Promise<void>;
-  /** walk until the block (that face, kept clear of the body) is within reach and in view */
+  /** walk until the block (that face, kept clear of the body) is within reach and in view @core */
   approach(block: Block | Vec3, faceVector?: Vec3): Promise<void>;
-  /** jump and place underfoot; resolves with the new position */
+  /** jump and place underfoot; resolves with the new position @core */
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;
-  /** Pick up matching dropped stacks. */
+  /** walk onto dropped items, nearest first, until count match @core */
   collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;
-  /** stops script movement and controls; keeps creative flight */
+  /** stops script movement and controls; keeps creative flight @core */
   stopMoving(): Promise<void>;
-  /** Turn toward a world position. */
+  /** @core */
   lookAt(point: Vec3, force?: boolean): Promise<void>;
   /** Ride a nearby entity. */
   mount(entity: Entity): void;
@@ -35,8 +35,8 @@ export interface MovementAPI {
 export type Control = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'sneak';
 
 export interface Gathered {
-  /** Net inventory gains by item name. */
+  /** net inventory gains @core */
   collected: { name: string; count: number }[];
-  /** Targets left behind and the reason each was missed. */
+  /** @core */
   missed: { name: string; count?: number; position: Vec3; reason: string }[];
 }

@@ -16,16 +16,15 @@ export interface Furnace extends Window {
   inputItem(): Item | null;
   /** Read the stack in the fuel slot. */
   fuelItem(): Item | null;
-  /** Stack produced by the operation. */
   outputItem(): Item | null;
   /** Fraction of the current fuel burn remaining. */
   fuel: number;
   /** fractions 0..1 */
   progress: number;
   /** Transfer items into the input slot. */
-  putInput(itemType: number, metadata: number | null, count: number): Promise<void>;
+  putInput(itemType: number | string, metadata: number | null, count: number): Promise<void>;
   /** Transfer items into the fuel slot. */
-  putFuel(itemType: number, metadata: number | null, count: number): Promise<void>;
+  putFuel(itemType: number | string, metadata: number | null, count: number): Promise<void>;
   /** Move the input stack into inventory. */
   takeInput(): Promise<Item>;
   /** Move the fuel stack into inventory. */
@@ -54,7 +53,6 @@ export interface Trade {
   costA: Item;
   /** Second payment stack, or null when only one is required. */
   inputItem2: Item | null;
-  /** Stack produced by the operation. */
   outputItem: Item;
   /** Whether the offer is sold out. */
   tradeDisabled: boolean;

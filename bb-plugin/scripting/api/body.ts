@@ -8,11 +8,11 @@ export interface BodyAPI {
   projectBlocks(): ProjectBlock[];
   /** Set the project on a nearby block and wait for its observed state. */
   configureProjectBlock(pos: Vec3, settings: { projectId?: string }): Promise<ProjectBlock>;
-  /** your NPC body */
+  /** your NPC body @core */
   entity: Entity;
   /** In-game player name. */
   username: string;
-  /** observed entities by id */
+  /** observed entities by id @core */
   entities: Record<number, Entity>;
   /** Whether the body is currently using its held item. */
   usingHeldItem: boolean;
@@ -20,7 +20,7 @@ export interface BodyAPI {
   vehicle: Entity | null | undefined;
   /** Latest observed experience totals. */
   experience: Experience;
-  /** Dimension and game rules observed by the body. */
+  /** @core */
   game: Game;
   /** Daylight clock and world age in ticks. */
   time: Time;
@@ -30,9 +30,9 @@ export interface BodyAPI {
   spawnPoint: Vec3 | null;
   /** Game data for this Minecraft version and world. */
   registry: Registry;
-  /** Read a loaded block at this position. */
+  /** null means unknown, not air @core */
   blockAt(position: Vec3, extraInfos?: boolean): Block | null;
-  /** positions, nearest first */
+  /** positions, nearest first @core */
   findBlocks(options: {
     matching: string | number | (string | number)[] | ((block: SearchBlock) => boolean);   // block names or ids
     /** Request block entities, or filter with their data available. */
@@ -47,11 +47,11 @@ export interface BodyAPI {
   canSeeBlock(block: Block): boolean;
   /** Wait for nearby observed columns to finish loading. */
   waitForChunksToLoad(): Promise<void>;
-  /** Wait for this many subsequent physics ticks. */
+  /** @core */
   waitForTicks(ticks: number): Promise<void>;
-  /** text cross-section, radius default 8 */
+  /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;
-  /** rejects with BugReportsOff, BugReportLimit or BugReportFailed */
+  /** rejects with BugReportsOff, BugReportLimit or BugReportFailed @core */
   reportBug(report: {
     attempted: string;          // what you did: the call and its arguments
     result: string;             // what happened, including error.code and details
@@ -73,7 +73,7 @@ export interface BodyAPI {
   version: string;
   /** world-specific component holder IDs */
   nativeRegistries: Record<string, string[]>;
-  /** Return the nearest matching block. */
+  /** nearest match, or null @core */
   findBlock(options: Parameters<Bot['findBlocks']>[0]): Block | null;
   /** Player list indexed by username. */
   players: Record<string, { username: string; uuid: string; displayName: ChatMessage; entity: Entity | null }>;
@@ -89,9 +89,9 @@ export interface Experience {
 }
 
 export interface Game {
-  /** Dimension name. */
+  /** @core */
   dimension: string;
-  /** Current survival or creative mode. */
+  /** @core */
   gameMode: 'survival' | 'creative';
   /** Difficulty when reported by the world. */
   difficulty?: string;
@@ -127,7 +127,6 @@ export interface Registry {
   blocksByName: Record<string, { id: number; name: string; displayName: string; boundingBox: string }>;
   /** Item definitions indexed by registry name. */
   itemsByName: Record<string, { id: number; name: string; displayName: string; stackSize: number }>;
-  /** Items indexed or listed in this view. */
   items: Record<number, { id: number; name: string; displayName: string; stackSize: number }>;
   /** Attribute definitions indexed by name. */
   attributesByName: Record<string, unknown>;

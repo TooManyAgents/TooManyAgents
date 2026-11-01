@@ -1,7 +1,7 @@
 import { emitWindow } from './windows.js';
 import type { Block, Item, Window, Trade, Furnace, Anvil, EnchantmentTable, Villager, Bot } from './api/index.js';
 import type { StackObservation } from './frame.js';
-import type { Context } from './inventory.js';
+import type { Context, Transfer } from './inventory.js';
 
 type SpecializedWindow = Window & Partial<Furnace & Anvil & EnchantmentTable> & {
   trades?: Trade[] | null; selectedTrade?: Trade | null;
@@ -23,7 +23,7 @@ type IO = {
   check(ctx: Context): unknown; send(request: Record<string, unknown>): Promise<unknown>;
   pickup(ctx: Context, slot: number): Promise<unknown>; storeCursor(ctx: Context, start: number, end: number): Promise<unknown>;
   reserveCursor(ctx: Context, slots?: number[]): Promise<unknown>;
-  transfer(ctx: Context, options: { itemType: number; metadata: number | null; count: number; sourceStart: number; sourceEnd: number; destStart: number; destEnd: number }): Promise<void>;
+  transfer(ctx: Context, options: Transfer): Promise<void>;
   move(ctx: Context, source: number, destination: number): Promise<void>;
   sourceSlot(ctx: Context, item: Item): number;
   recover<T>(ctx: Context, work: () => Promise<T>, source: () => number): Promise<T>;
@@ -70,7 +70,7 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
     }, () => slot);
     return item;
   }
-  function put(ctx: Context, slot: number, itemType: number, metadata: number | null, count: number, sourceStart = ctx.window.inventoryStart, sourceEnd = ctx.window.inventoryEnd) {
+  function put(ctx: Context, slot: number, itemType: number | string, metadata: number | null, count: number, sourceStart = ctx.window.inventoryStart, sourceEnd = ctx.window.inventoryEnd) {
     return transfer(ctx, { itemType, metadata, count, sourceStart, sourceEnd, destStart: slot, destEnd: slot + 1 });
   }
   function checkedItem(ctx: Context, item: Item) {
@@ -124,9 +124,9 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
     if (furnaceType(window.type)) {
       Object.assign(window, {
         inputItem: () => window.slots[0], takeInput: () => queue(ctx => take(ctx, 0)),
-        putInput: (type: number, metadata: number | null, count: number) => queue(ctx => put(ctx, 0, type, metadata, count)),
+        putInput: (type: number | string, metadata: number | null, count: number) => queue(ctx => put(ctx, 0, type, metadata, count)),
         fuelItem: () => window.slots[1], takeFuel: () => queue(ctx => take(ctx, 1)),
-        putFuel: (type: number, metadata: number | null, count: number) => queue(ctx => put(ctx, 1, type, metadata, count)),
+        putFuel: (type: number | string, metadata: number | null, count: number) => queue(ctx => put(ctx, 1, type, metadata, count)),
         outputItem: () => window.slots[2], takeOutput: () => queue(ctx => take(ctx, 2))
       } satisfies FurnaceMethods);
     } else if (enchantType(window.type)) {

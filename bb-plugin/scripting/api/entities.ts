@@ -2,17 +2,17 @@ import type { Vec3 } from 'vec3';
 import type { Block, Item, ChatMessage } from './index.js';
 
 export interface EntitiesAPI {
-  /** Find the nearest observed entity matching the predicate. */
+  /** @core */
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
-  /** Attack an observed entity, optionally swinging the arm. */
+  /** queued @core */
   attack(entity: Entity, swing?: boolean): void;
-  /** Use or interact with an entity. */
+  /** use it like a right-click @core */
   activateEntity(entity: Entity): Promise<void>;
   /** Start using the selected hand. */
   activateItem(offhand?: boolean): void;
   /** Stop using the held item. */
   deactivateItem(): void;
-  /** Use the held consumable until the action finishes. */
+  /** eat or drink the held item @core */
   consume(): Promise<void>;
   /** Cast the held fishing rod and wait for the catch. */
   fish(): Promise<void>;
@@ -29,25 +29,24 @@ export interface EntitiesAPI {
 }
 
 export interface Entity {
-  /** Numeric identifier. */
+  /** @core */
   id: number;
   /** Persistent identifier. */
   uuid: string;
-  /** registry name, e.g. 'cow' */
+  /** registry name, e.g. 'cow' @core */
   name: string;
-  /** Display name shown in game. */
   displayName: string;
-  /** Type of this object. */
+  /** @core */
   type: 'player' | 'mob' | 'animal' | 'hostile' | 'passive' | 'water_creature' | 'ambient' | 'living' | 'projectile' | 'object' | 'orb' | 'other';
-  /** players */
+  /** players @core */
   username?: string;
-  /** Position in world coordinates. */
+  /** @core */
   position: Vec3;
-  /** Observed health. */
+  /** @core */
   health?: number;
   /** Whether the entity is standing on the ground. */
   onGround: boolean;
-  /** still observed */
+  /** still observed @core */
   isValid: boolean;
   /** Whether the entity is alive. */
   alive?: boolean;
@@ -95,7 +94,6 @@ export interface Entity {
   passengers: (Entity | undefined)[];
   /** Mount, null when unmounted, or undefined for an unobserved mount. */
   vehicle: Entity | null | undefined;
-  /** Metadata associated with this value. */
   metadata: unknown[];
   /** Observed attribute values and modifiers. */
   attributes?: Record<string, unknown>;
@@ -104,15 +102,11 @@ export interface Entity {
 }
 
 export interface Particle {
-  /** Numeric identifier. */
   id: number;
-  /** Registry or protocol name. */
   name: string;
-  /** Position in world coordinates. */
   position: Vec3;
   /** Spread of particles on each axis. */
   offset: Vec3;
-  /** Number of items or occurrences. */
   count: number;
   /** Speed supplied by the particle event. */
   movementSpeed: number;
