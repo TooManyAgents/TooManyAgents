@@ -459,10 +459,10 @@ final class AgentActions {
             switch (kind) {
                 case "walk" -> {
                     var wanted = target();
-                    double distance = args.has("entity") ? 2.0 : 0.9;
                     // A goal must reach the requested tile, not just come within distance of it.
+                    // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
                     boolean tileReached = BlockPos.containing(wanted).equals(mob.blockPosition());
-                    if (tileReached && mob.position().distanceTo(wanted) <= distance) finish("completed", "arrived", null);
+                    if (tileReached && (!args.has("entity") || mob.position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
                     else navigate(wanted);
                 }
                 case "approach" -> approach();
