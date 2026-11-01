@@ -275,6 +275,38 @@ export function installPorcelain(bot) {
     return [header, `${' '.repeat(width)} ${ruler}`, ...lines, legend.join(', ')].join('\n');
   };
 
+  // Crafting by name: an affordable recipe, the nearest table if one is needed, and a walk to it.
+  // With a Recipe, the same walk and a clear shortfall instead of a failure partway through.
+  const craft = bot.craft;
+  bot.craft = async (recipe, count = 1, craftingTable) => {
+    if (!Number.isInteger(count) || count < 1) return craft(recipe, count, craftingTable);
+    const name = typeof recipe === 'string' ? recipe.replace(/^minecraft:/, '') : recipe?.result?.name;
+    let table = craftingTable == null ? null : asBlock(craftingTable);
+    const candidates = typeof recipe === 'string' ? bot.recipesAll(name, null, true) : [recipe].filter(Boolean);
+    if (!candidates.length) throw failure('NoRecipe', `no crafting recipe makes ${name}`);
+    // What each recipe still lacks for count crafts.
+    const shortfall = candidate => candidate.delta.filter(d => d.count < 0).map(d => {
+      const need = -d.count * count, have = bot.inventory.count(d.id, d.metadata);
+      return { name: d.name, need, have };
+    }).filter(d => d.have < d.need);
+    const short = missing => missing.reduce((n, d) => n + d.need - d.have, 0);
+    const ranked = candidates.map(candidate => ({ candidate, missing: shortfall(candidate) })).sort((a, b) => short(a.missing) - short(b.missing));
+    if (ranked[0].missing.length) {
+      // Variants (oak or birch planks, cobblestone or blackstone) that are equally close are all named.
+      const options = [...new Set(ranked.filter(r => short(r.missing) === short(ranked[0].missing))
+        .map(r => r.missing.map(d => `${d.need - d.have} ${d.name} (have ${d.have} of ${d.need})`).join(', ')))];
+      throw failure('MissingIngredients', `can't craft ${name} ${count} time${count > 1 ? 's' : ''}: missing `
+        + options.slice(0, 3).join('; or ') + (options.length > 3 ? '; or another variant' : ''));
+    }
+    recipe = ranked[0].candidate;
+    if (recipe.requiresTable && !table) {
+      table = bot.findBlock({ matching: 'crafting_table', maxDistance: 32 });
+      if (!table) throw failure('RequiresCraftingTable', `${name} needs a crafting table and none is within 32 blocks; craft one and place it`);
+    }
+    if (recipe.requiresTable) await bot.approach(table);
+    return craft(recipe, count, recipe.requiresTable ? table : null);
+  };
+
   // Mineflayer collectBlock: for each block, the best tool, walk into reach, dig, then gather its drops.
   bot.collectBlock = {
     collect: async targets => {

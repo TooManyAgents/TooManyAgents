@@ -176,16 +176,15 @@ interface Window {
   inventoryEnd: number;      // exclusive
   hotbarStart: number;
   craftingResultSlot: number;
-  count(itemType: number, metadata?: number | null): number;
-  containerCount(itemType: number, metadata?: number | null): number;
+  containerCount(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;
   findInventoryItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;
   findContainerItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;
   firstEmptyInventorySlot(hotbarFirst?: boolean): number | null;
   firstEmptyHotbarSlot(): number | null;
   firstEmptyContainerSlot(): number | null;
   emptySlotCount(): number;
-  withdraw(itemType: number, metadata: number | null, count?: number, nbt?: unknown): Promise<void>;
-  deposit(itemType: number, metadata: number | null, count?: number, nbt?: unknown): Promise<void>;
+  withdraw(itemType: number | string, metadata: number | null, count?: number, nbt?: unknown): Promise<void>;
+  deposit(itemType: number | string, metadata: number | null, count?: number, nbt?: unknown): Promise<void>;
   on(event: 'updateSlot', listener: (slot: number, before: Item | null, after: Item | null) => void): Window;
   on(event: 'close' | 'ready', listener: () => void): Window;
   once(event: 'updateSlot' | 'close' | 'ready', listener: Function): Window;

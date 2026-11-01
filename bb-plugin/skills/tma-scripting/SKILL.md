@@ -37,13 +37,14 @@ await moving;
 
 `moveTo` never digs or builds. To climb out of a pit or up to a high block, pillar as a player does: `await bot.pillarUp(4)` steps to the middle of the cell, then jumps and places a block under its feet each time. It places only `{ matching }` blocks if given; otherwise the held block, then dirt, cobblestone or similar filler. It throws `Blocked` if something is overhead.
 
-Item and block names work wherever an id does: `findBlocks`, `equip`, `toss`, `deposit`, `withdraw`, and `bot.inventory.count('cobblestone')` (which also takes a function of Item). For everyday building and hauling:
+Item and block names work wherever an id does: `findBlocks`, `equip`, `toss`, `deposit`, `withdraw`, recipes, and `bot.inventory.count('cobblestone')` (which also takes a function of Item). Reach for these everyday calls first; `placeBlock`, `openContainer` and Recipe objects are there when you need finer control:
 
 ```js
 await bot.placeAt(new Vec3(10, 64, 3), 'cobblestone');   // holds it, walks to where a neighbouring face is in view, places
 await bot.store(chestBlock, 'cobblestone');              // walk to the chest, deposit all matching, close; returns what moved
 await bot.take(chestBlock, 'bread', 4);
 await bot.give(player, 'oak_log', 16);                   // walk up to the player and toss the items to them
+await bot.craft('stick', 2);                             // runs the recipe twice (8 sticks); uses and walks to the nearest table if needed
 return bot.slice('x');                                   // a text cross-section through your body; also 'y', 'z' or { x: -41 }
 ```
 
@@ -173,9 +174,9 @@ interface Bot {
   openVillager(entity: Entity): Promise<Villager>;
 
   // Crafting
-  recipesFor(itemType: number, metadata: number | null, minResultCount: number | null, craftingTable: Block | null): Recipe[]; // affordable now
-  recipesAll(itemType: number, metadata: number | null, craftingTable: Block | null): Recipe[];
-  craft(recipe: Recipe, count?: number, craftingTable?: Block): Promise<void>; // count ≤ 256
+  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3): Promise<void>; // runs the recipe count times (≤ 256); throws MissingIngredients naming what's short
+  recipesFor(item: number | string, metadata: number | null, minResultCount: number | null, craftingTable: Block | null): Recipe[]; // affordable now
+  recipesAll(item: number | string, metadata: number | null, craftingTable: Block | null): Recipe[];
 
   // Chat (split at newlines and 256 chars; a leading '/' is a command)
   chat(text: string): void;
@@ -295,10 +296,12 @@ interface Villager extends Window {
 
 interface Trade { costA: Item; inputItem2: Item | null; outputItem: Item; tradeDisabled: boolean }
 
+interface RecipeItem { id: number; name: string | null; count: number }   // name is null for an empty cell
 interface Recipe {
-  result: { id: number; count: number };
-  inShape: ({ id: number; count: number } | null)[][] | null;
-  ingredients: { id: number; count: number }[] | null;
+  result: RecipeItem;
+  inShape: RecipeItem[][] | null;
+  ingredients: RecipeItem[] | null;
+  delta: RecipeItem[];               // net inventory change of one craft: ingredients negative, result positive
   requiresTable: boolean;
 }
 

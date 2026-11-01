@@ -21,6 +21,7 @@ export function createRecipeFactory(registry) {
 
   function RecipeItem(id, metadata, count) {
     this.id = id;
+    this.name = items[id]?.name ?? null;
     this.metadata = metadata;
     this.count = count;
   }
@@ -144,18 +145,26 @@ export function createRecipeFactory(registry) {
 // bot.inventory.count(id, metadata); hydrated Window supplies slot/metadata rules.
 // craftingTable retains upstream truthiness semantics, without a native lookup.
 export function installRecipeQueries(bot, { Recipe }) {
-  function recipesFor(itemType, metadata, minResultCount, craftingTable) {
+  // Item names work as well as ids.
+  function itemType(value) {
+    if (typeof value !== 'string' || /^\d+$/.test(value)) return value;
+    const item = bot.registry.itemsByName[value.replace(/^minecraft:/, '')];
+    if (!item) throw Object.assign(new Error(`Unknown item name: ${value}`), { name: 'ActionError', code: 'InvalidItem' });
+    return item.id;
+  }
+
+  function recipesFor(type, metadata, minResultCount, craftingTable) {
     minResultCount = minResultCount ?? 1;
     const results = [];
-    Recipe.find(itemType, metadata).forEach(recipe => {
+    Recipe.find(itemType(type), metadata).forEach(recipe => {
       if (requirementsMetForRecipe(recipe, minResultCount, craftingTable)) results.push(recipe);
     });
     return results;
   }
 
-  function recipesAll(itemType, metadata, craftingTable) {
+  function recipesAll(type, metadata, craftingTable) {
     const results = [];
-    Recipe.find(itemType, metadata).forEach(recipe => {
+    Recipe.find(itemType(type), metadata).forEach(recipe => {
       if (!recipe.requiresTable || craftingTable) results.push(recipe);
     });
     return results;
