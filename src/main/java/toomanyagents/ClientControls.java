@@ -337,7 +337,7 @@ public final class ClientControls {
                 if ("dev_open_world".equals(action)) {
                     if(!DevelopmentWorld.ENABLED || client.getSingleplayerServer()!=null || !(client.screen instanceof TitleScreen))
                         throw new IllegalStateException("Opening a test world requires the development title screen");
-                    DevelopmentWorld.open(JsonState.text(request,"name"));
+                    DevelopmentWorld.open(JsonState.text(request,"name"), request.has("seed") ? request.get("seed").getAsLong() : null);
                     result.complete(new JsonObject());
                     return;
                 }
@@ -393,7 +393,7 @@ public final class ClientControls {
                         client.level.disconnect();
                         client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                         client.setScreen(new TitleScreen());
-                        DevelopmentWorld.open(next);
+                        DevelopmentWorld.open(next, null);
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
                     case "quick_card" -> { result.complete(toomanyagents.ui.AgentQuickCard.currentDiagnostics()); return; }
@@ -417,7 +417,7 @@ public final class ClientControls {
                         String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
-                            || action.equals("dev_leave") && developmentWorld.equals(DevelopmentWorld.OTHER_NAME))) {
+                            || action.equals("dev_leave") && DevelopmentWorld.guarded(developmentWorld))) {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {

@@ -454,8 +454,24 @@ public final class TooManyAgents {
             }
             try {
                 // Preserve the player's own permission level; never elevate to server console.
-                current.server().getCommands().performPrefixedCommand(player.createCommandSourceStack(), text);
-                reply.complete(new LocalBridge.Reply(200, "{\"status\":\"dispatched\"}"));
+                // Feedback still reaches the player, and is also returned to the caller.
+                var output = new JsonArray();
+                var result = new JsonObject();
+                var source = new net.minecraft.commands.CommandSource() {
+                    @Override public void sendSystemMessage(net.minecraft.network.chat.Component message) {
+                        output.add(message.getString());
+                        player.sendSystemMessage(message);
+                    }
+                    @Override public boolean acceptsSuccess() { return true; }
+                    @Override public boolean acceptsFailure() { return true; }
+                    @Override public boolean shouldInformAdmins() { return false; }
+                };
+                current.server().getCommands().performPrefixedCommand(player.createCommandSourceStack().withSource(source)
+                    .withCallback((success, value) -> { result.addProperty("success", success); result.addProperty("result", value); }), text);
+                result.addProperty("status", "done");
+                if (!result.has("success")) result.addProperty("success", false);
+                result.add("output", output);
+                reply.complete(new LocalBridge.Reply(200, result.toString()));
             } catch (RuntimeException exception) {
                 LOG.error("Too Many Agents command failed", exception);
                 reply.complete(LocalBridge.error(500, "command_failed"));
