@@ -8,13 +8,13 @@ Use observed Item/Window handles from the current script. Replaced/closed window
 
 `await bot.moveSlotItem(source, destination)` moves an exact observed stack inside the current menu, preserving component identity. Inspect `window.slots`, `selectedItem` (cursor), `inventoryStart`, `inventoryEnd` (exclusive), `hotbarStart`, `craftingResultSlot`, `type` and `title`. Inventory slot numbers are the player menu convention: hotbar 36..44, offhand 45, armor 5..8. Open menus have their own slot layout.
 
-Queries: `items()`, `containerItems()`, `count(type, metadata?)`, `containerCount(type, metadata?)`, `findInventoryItem(typeOrName, metadata?, notFull?)`, `findContainerItem(...)`, `firstEmptyInventorySlot(hotbarFirst=true)`, `firstEmptyHotbarSlot()`, `firstEmptyContainerSlot()`, `emptySlotCount()`. Query matches are not exact modern component predicates. Withdraw/deposit accept an optional legacy NBT filter; use exact slot operations to select a particular modern variant.
+Queries: `items()`, `containerItems()`, `count(typeNameOrFn, metadata?)`, `containerCount(typeNameOrFn, metadata?)`, `findInventoryItem(typeOrName, metadata?, notFull?)`, `findContainerItem(...)`, `firstEmptyInventorySlot(hotbarFirst=true)`, `firstEmptyHotbarSlot()`, `firstEmptyContainerSlot()`, `emptySlotCount()`. Query matches are not exact modern component predicates. Withdraw/deposit accept an optional legacy NBT filter; use exact slot operations to select a particular modern variant.
 
 `bot.setQuickBarSlot(0..8)` queues selection; `quickBarSlot` reflects pending selection. `await bot.tossStack(item)` intentionally drops that observed stack and closes the menu. Item getters retain the upstream local behavior: `components`/`removedComponents` are the serialized patch arrays; `componentMap` is a convenience index. Mutating only componentMap does not reliably serialize a change. Legacy metadata/NBT and legacy setters are local compatibility data, not a replacement for modern components. Never use legacy NBT equality to infer stack identity.
 
 ## Workstation details
 
-Named block workstations and table crafting use the top face without a face override. A short body can receive `target_out_of_reach` when that face is occluded even one block away; approach a visible top face (for example a workstation flush with the ground). Native reach validation remains authoritative.
+Opening workstations and containers, and table crafting, use whichever face the body can see. `block_face_obstructed` means no face is visible and names what is in the way.
 
 Furnace queries return Items or null. `fuel` and `progress` are fractions; `fuelSeconds`, `progressSeconds` (remaining), and `totalProgress` (ticks) come from native properties. Smelting advances with game ticks, not the script's wall clock. Enchanting exposes three `enchantments` entries `{level, expected:{enchant, level}}` and `xpseed`; options can be unavailable. `enchant(choice)` takes an index 0..2, pays native costs and returns the resulting Item.
 

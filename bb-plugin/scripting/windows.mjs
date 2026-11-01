@@ -126,14 +126,15 @@ export function createWindowFactory () {
       return this.#firstEmptySlotRange(this.inventoryStart, this.inventoryEnd)
     }
 
+    // Counts by item id, name, or a function of Item.
     #countRange (start, end, itemType, metadata) {
+      const matches = typeof itemType === 'function' ? itemType
+        : typeof itemType === 'string' && !/^\d+$/.test(itemType) ? item => item.name === itemType.replace(/^minecraft:/, '')
+          : item => item.type === parseInt(itemType, 10)
       let sum = 0
       for (let i = start; i < end; ++i) {
         const item = this.slots[i]
-        if (item && itemType === item.type &&
-          (metadata == null || item.metadata === metadata)) {
-          sum += item.count
-        }
+        if (item && matches(item) && (metadata == null || item.metadata === metadata)) sum += item.count
       }
       return sum
     }
@@ -148,7 +149,6 @@ export function createWindowFactory () {
     }
 
     count (itemType, metadata) {
-      itemType = parseInt(itemType, 10) // allow input to be string
       return this.#countRange(this.inventoryStart, this.inventoryEnd, itemType, metadata)
     }
 
@@ -157,7 +157,6 @@ export function createWindowFactory () {
     }
 
     containerCount (itemType, metadata) {
-      itemType = parseInt(itemType, 10) // allow input to be string
       return this.#countRange(0, this.inventoryStart, itemType, metadata)
     }
 

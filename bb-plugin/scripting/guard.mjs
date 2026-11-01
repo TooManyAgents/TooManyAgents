@@ -2,12 +2,10 @@
 // subset lacks throws with a pointer to what to use instead of yielding undefined.
 const plugins = 'Mineflayer plugins are not supported in this subset.';
 const hints = {
-  pathfinder: 'Pathfinder is not part of this subset: your body uses its own native navigation. Use await bot.moveTo(position) and bot.stopMoving().',
+  pathfinder: 'Pathfinder is not part of this subset: your body uses its own native navigation. Use await bot.moveTo(position) to walk somewhere, bot.approach(block) to get a block within reach and in view (like GoalLookAtBlock), bot.collect(options) for dropped items, and bot.stopMoving().',
   navigate: 'Use await bot.moveTo(position); your body navigates natively.',
   loadPlugin: plugins, loadPlugins: plugins, hasPlugin: plugins,
-  collectBlock: `${plugins} Use findBlocks, moveTo near the block, then dig.`,
   pvp: `${plugins} Use bot.attack(entity).`,
-  tool: `${plugins} Pick a tool from bot.inventory.items() and bot.equip(item, 'hand').`,
   autoEat: plugins, armorManager: plugins,
   health: 'Use bot.entity.health.',
   oxygenLevel: 'Use bot.entity.airSupply.',

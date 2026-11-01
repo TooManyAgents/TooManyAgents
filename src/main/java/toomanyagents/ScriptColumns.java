@@ -6,7 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.netty.buffer.Unpooled;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -14,40 +18,85 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 
-/** Complete loaded columns, separate from the fast local action snapshot. */
+/**
+ * The chunks a script sees: those its render distance keeps loaded around the body. Each chunk is sent
+ * once when it comes into range, then only its block and light changes, as Minecraft does for clients.
+ */
 final class ScriptColumns {
-    private JsonObject cached;
-    private ServerLevel previousLevel;
-    private ChunkPos previousCenter;
-    private long previousTick, previousAction;
+    // A script decodes each new chunk within its 1 s CPU slice, so a frame carries at most 9 (the 3x3
+    // around the body); the rest follow on later ticks, nearest first.
+    private static final int NEW_COLUMNS_PER_FRAME = 9, CHANGES_PER_FRAME = 4096;
+    private ServerLevel level;
+    private final Set<Long> sent = new HashSet<>();
+    private final Set<BlockPos> blocks = new LinkedHashSet<>();
+    private final Set<SectionPos> light = new LinkedHashSet<>();
 
-    JsonObject snapshot(ServerLevel level, Mob body, long completedAction) {
-        if (!level.getServer().isSameThread()) throw new IllegalStateException("columns_require_server_thread");
-        var center = body.chunkPosition();
-        long tick = level.getGameTime();
-        if (cached != null && previousLevel == level && center.equals(previousCenter)
-            && completedAction == previousAction && tick >= previousTick && tick - previousTick < 5) return cached;
-        var rows = new JsonObject();
-        var nbtBudget = new ScriptNbt.Budget(262_144, 4 * 1024 * 1024);
-        int bytes = 0;
-        for (int z = center.z - 2; z <= center.z + 2; z++) {
-            for (int x = center.x - 2; x <= center.x + 2; x++) {
-                // getChunkNow never starts a load/generation operation.
-                var chunk = level.getChunkSource().getChunkNow(x, z);
-                if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(chunk.getPos())) continue;
-                var row = column(level, chunk, nbtBudget);
-                bytes += row.toString().getBytes(StandardCharsets.UTF_8).length;
-                if (bytes > 6 * 1024 * 1024) throw new IllegalStateException("column_snapshot_limit");
-                String key = x + "," + z;
-                var old = cached == null || previousLevel != level ? null : cached.getAsJsonObject("columns").get(key);
-                rows.add(key, row.equals(old) ? old : row);
-            }
+    void changed(ScriptChunkChangeEvent event) {
+        if (event.level != level) return;
+        if (event.block != null && sent.contains(ChunkPos.asLong(event.block))) {
+            // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
+            if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
+            else sent.remove(ChunkPos.asLong(event.block));
         }
-        cached = JsonState.object("columns", rows, "minY", level.getMinBuildHeight(), "worldHeight", level.getHeight(), "dimension", level.dimension().location().toString());
-        previousLevel = level; previousCenter = center; previousTick = tick; previousAction = completedAction;
-        return cached;
+        if (event.light != null && sent.contains(event.light.chunk().toLong())) light.add(event.light);
+    }
+
+    JsonObject snapshot(ServerLevel level, Mob body, int radius) {
+        if (!level.getServer().isSameThread()) throw new IllegalStateException("columns_require_server_thread");
+        if (level != this.level) { sent.clear(); blocks.clear(); light.clear(); this.level = level; }
+        var center = body.blockPosition();
+        var wanted = new ArrayList<ChunkPos>();
+        int x0 = Math.floorDiv(center.getX() - radius, 16), x1 = Math.floorDiv(center.getX() + radius, 16);
+        int z0 = Math.floorDiv(center.getZ() - radius, 16), z1 = Math.floorDiv(center.getZ() + radius, 16);
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) wanted.add(new ChunkPos(x, z));
+        var middle = body.chunkPosition();
+        wanted.sort(java.util.Comparator.comparingInt(pos -> Math.max(Math.abs(pos.x - middle.x), Math.abs(pos.z - middle.z))));
+
+        var removed = new JsonArray();
+        var keep = new HashSet<Long>();
+        var columns = new JsonObject();
+        var nbtBudget = new ScriptNbt.Budget(262_144, 4 * 1024 * 1024);
+        for (var pos : wanted) {
+            // getChunkNow never starts a load/generation operation.
+            var chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
+            if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
+            if (sent.contains(pos.toLong())) { keep.add(pos.toLong()); continue; }
+            if (columns.size() >= NEW_COLUMNS_PER_FRAME) continue;
+            columns.add(pos.x + "," + pos.z, column(level, chunk, nbtBudget));
+            keep.add(pos.toLong());
+        }
+        for (long key : sent) if (!keep.contains(key)) removed.add(ChunkPos.getX(key) + "," + ChunkPos.getZ(key));
+
+        // Changes in chunks sent before this frame; a new or removed chunk's changes are already in it, or moot.
+        var changes = new JsonArray();
+        var entities = new JsonArray();
+        for (var pos : blocks) {
+            long key = ChunkPos.asLong(pos);
+            if (!sent.contains(key) || !keep.contains(key)) continue;
+            var state = level.getBlockState(pos);
+            changes.add(pos.getX()); changes.add(pos.getY()); changes.add(pos.getZ()); changes.add(Block.getId(state));
+            var entity = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
+            var tag = entity == null ? null : entity.getUpdateTag(level.registryAccess());
+            entities.add(JsonState.object("x", pos.getX(), "y", pos.getY(), "z", pos.getZ(),
+                "nbt", tag == null || tag.isEmpty() ? null : ScriptNbt.typed(tag, nbtBudget)));
+        }
+        var lights = new JsonArray();
+        for (var section : light) {
+            long key = section.chunk().toLong();
+            if (!sent.contains(key) || !keep.contains(key)) continue;
+            if (section.y() < level.getMinSection() - 1 || section.y() > level.getMaxSection()) continue;
+            lights.add(JsonState.object("x", section.x(), "y", section.y(), "z", section.z(),
+                "sky", light(level, section.chunk(), section.y(), LightLayer.SKY),
+                "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK)));
+        }
+        blocks.clear(); light.clear();
+        sent.clear(); sent.addAll(keep);
+        return JsonState.object("columns", columns, "removed", removed, "blocks", changes, "blockEntities", entities,
+            "light", lights, "minY", level.getMinBuildHeight(), "worldHeight", level.getHeight(),
+            "dimension", level.dimension().location().toString(), "radius", radius);
     }
 
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget) {

@@ -19,7 +19,7 @@ function forceValue(force) {
   return force ?? false;
 }
 
-export function installActions(bot, { request, waitForActionState, action, digTime, snapshot, enqueueControl, drainControls = async () => {}, isKnownActionError = () => false, emit, raycast }) {
+export function installActions(bot, { request, waitForActionState, action, digTime, snapshot, enqueueControl, drainControls = async () => {}, isKnownActionError = () => false, emit }) {
   const session = snapshot().session;
   let activeDig, activeConsume, activeFishing, targetOwner, poisoned, controlFailure;
   const stops = new Set();
@@ -39,7 +39,7 @@ export function installActions(bot, { request, waitForActionState, action, digTi
     let result;
     try { result = await action(args); }
     catch (error) { if (!isKnownActionError(error)) poisoned = error; throw error; }
-    need(result.result?.status !== 'failed', 'NativeInteractionFailed', 'Native interaction explicitly failed');
+    need(result.result?.status !== 'failed', 'NativeInteractionFailed', `Interaction failed: ${result.result?.reason ?? 'Minecraft refused it'}`);
     return result;
   }
   function observed(block) {
@@ -66,6 +66,22 @@ export function installActions(bot, { request, waitForActionState, action, digTi
       ['water','flowing_water'].includes(bot.blockAt(eyes())?.name), !bot.entity.onGround,
       [...miningEnchants(held), ...miningEnchants(helmet)], bot.entity.effects);
   };
+  // The fastest tool to mine this block with that still drops it, or the bare hand.
+  bot.tool = {
+    equipForBlock: async (block, options = {}) => {
+      need(block && Number.isInteger(block.stateId), 'InvalidBlock', 'equipForBlock requires a Block');
+      const creative = bot.game.gameMode === 'creative', water = ['water','flowing_water'].includes(bot.blockAt(eyes())?.name);
+      const time = item => digTime(block, item?.type ?? null, creative, water, !bot.entity.onGround,
+        [...miningEnchants(item), ...miningEnchants(bot.inventory.slots[5])], bot.entity.effects);
+      const choices = [null, ...bot.inventory.items()].filter(item => block.canHarvest(item?.type ?? null));
+      if (!choices.length) {
+        need(!options.requireHarvest, 'NoHarvestTool', `Nothing in the inventory can harvest ${block.name}; it would drop nothing`);
+        return;
+      }
+      const best = choices.reduce((a, b) => time(b) < time(a) ? b : a);
+      if (best && bot.heldItem?.type !== best.type) await bot.equip(best, 'hand');
+    },
+  };
   bot.canDigBlock = block => {
     if (!block?.diggable || !block.position) return false;
     const current = bot.blockAt(block.position);
@@ -77,20 +93,6 @@ export function installActions(bot, { request, waitForActionState, action, digTi
     const distance = ['x','y','z'].reduce((sum, axis) => sum + Math.max(pos[axis] - eye[axis], 0, eye[axis] - pos[axis] - 1) ** 2, 0);
     return distance < range * range;
   };
-  function rayFace(block) {
-    const eye = eyes(), center = block.position.offset(.5,.5,.5), candidates = [];
-    for (const index of [0,1,4,5,2,3]) {
-      const normal = normals[index];
-      if (eye.minus(center).dot(normal) <= .5) continue;
-      const point = center.plus(normal.scaled(.5)), delta = point.minus(eye);
-      const hit = raycast(eye, delta.normalize(), delta.norm() + .01);
-      if (hit?.position.equals(block.position) && Number.isInteger(hit.face) && hit.face >= 0 && hit.face < 6)
-        candidates.push({ face: hit.face, distance: eye.distanceSquared(hit.intersect) });
-    }
-    candidates.sort((a,b) => a.distance - b.distance);
-    need(candidates.length, 'BlockNotInView', 'No visible native candidate face in the loaded block snapshot');
-    return candidates[0].face;
-  }
   function cancel(active) {
     if (!active || active.terminal || active.cancelRequested) return;
     active.cancelRequested = true;
@@ -113,15 +115,12 @@ export function installActions(bot, { request, waitForActionState, action, digTi
     stops.add(stopped);
     stopped.then(() => stops.delete(stopped), error => { stops.delete(stopped); controlFailure = error; });
   };
-  bot.dig = (block, forceLook, digFace = 'auto') => {
-    let target, force, face;
+  // Java mines a face the body can see. Mineflayer's third digFace argument is accepted and ignored.
+  bot.dig = (block, forceLook) => {
+    let target, force;
     try {
       ready(); target = observed(block); force = forceValue(forceLook);
       need(bot.digTime(block) !== Infinity, 'UnbreakableBlock', `dig time for ${block.name} is Infinity`);
-      if (digFace == null || typeof digFace === 'function') digFace = 'auto';
-      if (force !== 'ignore' && digFace === 'raycast') face = rayFace(block);
-      else if (force !== 'ignore' && typeof digFace === 'object') face = faceIndex(digFace);
-      else need(digFace === 'auto' || digFace === 'raycast' || force === 'ignore', 'InvalidFace', 'digFace must be auto, raycast or a face vector');
     } catch (error) { return Promise.reject(error); }
     const previous = activeDig;
     cancel(previous);
@@ -134,7 +133,7 @@ export function installActions(bot, { request, waitForActionState, action, digTi
         if (active.cancelRequested) throw failure('DiggingAborted', 'Digging aborted');
         observed(block);
         targetOwner = active; bot.targetDigBlock = block;
-        const started = await native('startAction', { type: 'mine', ...target, forceLook: force, ...(face != null ? { face: faces[face] } : {}) });
+        const started = await native('startAction', { type: 'mine', ...target, forceLook: force });
         if (typeof started?.id !== 'string' || !started.id) {
           poisoned = failure('InvalidNativeReply', 'Native mine start did not return an action ID'); throw poisoned;
         }
@@ -213,8 +212,11 @@ export function installActions(bot, { request, waitForActionState, action, digTi
     return matches[0];
   };
   bot.placeEntity = (block, face) => bot._placeEntityWithOptions(block, face);
-  bot.activateBlock = async (block, direction = new Vec3(0,1,0), cursorPos = new Vec3(.5,.5,.5)) => {
-    const reference = observed(block), face = faceIndex(direction ?? new Vec3(0,1,0));
+  bot.activateBlock = async (block, direction, cursorPos) => {
+    const reference = observed(block);
+    // Without a direction, Minecraft uses whichever face the body can see.
+    if (direction == null && cursorPos == null) { await perform({ type: 'interact', ...reference }); return; }
+    const face = faceIndex(direction ?? new Vec3(0,1,0));
     const cursor = vector(cursorPos ?? new Vec3(.5,.5,.5), 'block cursor');
     need(['x','y','z'].every(axis => cursor[axis] >= 0 && cursor[axis] <= 1), 'InvalidCursor', 'Block cursor must be block-local');
     await perform({ type: 'interact', ...reference, face: faces[face], cursorPos: cursor });
@@ -297,7 +299,7 @@ export function installActions(bot, { request, waitForActionState, action, digTi
   bot.elytraFly = async () => { await perform({ type: 'elytra_fly' }); };
   bot.creative.stopFlying = () => { control({ type: 'creative_flying', state: false }); };
   let activeMovement;
-  function moveTo(destination, type) {
+  function moveTo(destination, type, extra = {}) {
     let position;
     try {
       ready(); position = vector(destination, 'movement destination');
@@ -309,13 +311,13 @@ export function installActions(bot, { request, waitForActionState, action, digTi
       try {
         await drainControls(); ready();
         if (active.stopRequested) throw failure('MovementStopped', 'Movement stopped before starting');
-        const started = await native('startAction', { type, position });
+        const started = await native('startAction', { type, position, ...extra });
         need(typeof started.id === 'string', 'InvalidNativeReply', 'Movement start lacks an action ID');
         active.id = started.id;
         if (active.stopRequested) await native('stopMovement', { id: active.id });
         const result = await native('awaitAction', { id: active.id });
         await waitForActionState(result);
-        const arrived = type === 'walk' ? 'arrived' : 'flight_arrived';
+        const arrived = { walk: 'arrived', approach: 'in_reach', creative_fly: 'flight_arrived' }[type];
         if (result.detail === 'movement_stopped') throw failure('MovementStopped', 'Movement stopped');
         if (result.status !== 'completed' || result.detail !== arrived)
           throw Object.assign(failure('MovementFailed', `Movement ${result.status}: ${result.detail}`),
@@ -325,6 +327,13 @@ export function installActions(bot, { request, waitForActionState, action, digTi
     return active.done;
   }
   bot.moveTo = destination => moveTo(destination, 'walk');
+  // Walk until the block is within reach with a face in view, ready to dig or use. With a face
+  // vector, that face must be in view and the body stays off the cell in front of it, ready to place.
+  bot.approach = (block, faceVector) => {
+    let extra;
+    try { extra = faceVector == null ? {} : { face: faces[faceIndex(faceVector)] }; } catch (error) { return Promise.reject(error); }
+    return moveTo(block?.position ?? block, 'approach', extra);
+  };
   bot.creative.flyTo = destination => moveTo(destination, 'creative_fly');
   bot.stopMoving = async () => {
     ready();

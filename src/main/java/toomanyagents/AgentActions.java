@@ -3,6 +3,7 @@ package toomanyagents;
 import com.google.gson.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.Block;
@@ -20,7 +21,7 @@ import java.util.function.Supplier;
 
 /** One body's server-thread action state. Models choose goals; native controls advance each tick. */
 final class AgentActions {
-    private static final Set<String> TYPES = Set.of("walk", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly");
+    private static final Set<String> TYPES = Set.of("walk", "approach", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly");
     private static final Set<String> CONTROLS = Set.of("forward", "back", "left", "right", "jump", "sprint", "sneak");
     private final java.util.function.Function<JsonObject, JsonObject> chatAction;
     private final java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete;
@@ -57,6 +58,9 @@ final class AgentActions {
     private BlockState original;
     private boolean mining;
     private boolean travelled;
+    // approach: the cell being walked to, and cells that turned out not to work.
+    private BlockPos approachCell;
+    private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
     private String scriptId, lastScriptId;
     private long scriptDeadline, scriptHeartbeat;
     private CompletableFuture<JsonObject> completion;
@@ -112,6 +116,7 @@ final class AgentActions {
         holdBehavior();
         scriptId = id;
         columns = new ScriptColumns();
+        ScriptChunkChangeEvent.watched = true;
         lastScriptId = id;
         snapshotRevision = 0;
         scriptDeadline = System.nanoTime() + timeoutMs * 1_000_000L;
@@ -326,22 +331,23 @@ final class AgentActions {
         if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
-        if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
+        boolean walking = type.equals("walk") || type.equals("approach");
+        if (walking && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
             || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_flight_state");
         if (type.equals("creative_fly") || type.equals("creative_flying") && request.get("state").getAsBoolean()) requireCreativeFlight();
         if (type.equals("creative_fly") && !heldControls.isEmpty()) throw ScriptRequestRejection.beforeStart("release_manual_controls_before_fly_to");
-        if (type.equals("walk") && !heldControls.isEmpty()) throw ScriptRequestRejection.beforeStart("release_manual_controls_before_navigation");
-        if (mob.isSleeping() && (type.equals("walk")
+        if (walking && !heldControls.isEmpty()) throw ScriptRequestRejection.beforeStart("release_manual_controls_before_navigation");
+        if (mob.isSleeping() && (walking
             || type.equals("control") && request.has("state") && request.get("state").getAsBoolean())) throw ScriptRequestRejection.beforeStart("wake_before_movement");
-        if (type.equals("walk") && mob.isPassenger()) throw ScriptRequestRejection.beforeStart("dismount_before_navigation");
+        if (walking && mob.isPassenger()) throw ScriptRequestRejection.beforeStart("dismount_before_navigation");
         if (type.equals("control") && (!CONTROLS.contains(text(request, "control")) || !request.has("state")
             || !request.get("state").isJsonPrimitive() || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_control");
-        if (mob.isFallFlying() && List.of("walk", "creative_fly").contains(type))
+        if (mob.isFallFlying() && (walking || type.equals("creative_fly")))
             throw ScriptRequestRejection.beforeStart("land_before_ground_navigation_or_creative_flight");
         if (request.has("position") && request.has("entity")) throw ScriptRequestRejection.beforeStart("choose_position_or_entity");
         if (List.of("walk", "look", "interact").contains(type) && !request.has("position") && !request.has("entity") && !(type.equals("look") && request.has("yaw") && request.has("pitch"))) throw ScriptRequestRejection.beforeStart("position_or_entity_required");
-        if (List.of("mine", "place", "place_entity", "update_sign", "creative_fly", "set_command_block").contains(type) && !request.has("position")) throw ScriptRequestRejection.beforeStart("position_required");
+        if (List.of("approach", "mine", "place", "place_entity", "update_sign", "creative_fly", "set_command_block").contains(type) && !request.has("position")) throw ScriptRequestRejection.beforeStart("position_required");
         if (type.equals("attack") && !request.has("entity")) throw ScriptRequestRejection.beforeStart("entity_required");
         if (type.equals("set_command_block") && (!request.has("command") || !request.get("command").isJsonPrimitive()
             || !request.getAsJsonPrimitive("command").isString() || request.get("command").getAsString().length() > 32767))
@@ -377,6 +383,7 @@ final class AgentActions {
         original = args.has("position") && List.of("mine", "place", "interact", "place_entity").contains(kind)
             ? mob.level().getBlockState(BlockPos.containing(position(args))) : null;
         mining = false;
+        approachCell = null; approachRejected.clear();
         stopMotion();
         return action.deepCopy();
     }
@@ -394,7 +401,7 @@ final class AgentActions {
     // Called only after GameAccess validates the current script lease.
     JsonObject stopScriptMovement(String id) {
         clearControls();
-        if (busy() && ("walk".equals(kind) || "creative_fly".equals(kind))
+        if (busy() && ("walk".equals(kind) || "approach".equals(kind) || "creative_fly".equals(kind))
             && id != null && id.equals(text(action, "id"))) {
             boolean flying = creativeFlying;
             finish("interrupted", "movement_stopped", null);
@@ -458,6 +465,7 @@ final class AgentActions {
                     if (tileReached && mob.position().distanceTo(wanted) <= distance) finish("completed", "arrived", null);
                     else navigate(wanted);
                 }
+                case "approach" -> approach();
                 case "look" -> {
                     if (!args.has("yaw") || !args.has("pitch")) { face(target()); finish("completed", "looking", null); }
                     else if (lookAngles()) finish("completed", "looking", null);
@@ -466,7 +474,7 @@ final class AgentActions {
                     var pos = checkedBlockTarget();
                     if (!mining && !mob.level().getBlockState(pos).equals(original)) throw error("target_changed");
                     Direction face = args.has("face") ? blockFace() : null;
-                    if (!mining && !hands.blockReachable(pos, face)) throw error("target_out_of_reach");
+                    if (!mining) hands.requireBlockReachable(pos, face);
                     stopMotion();
                     if (!ignoreLook()) face(Vec3.atCenterOf(pos));
                     JsonObject result = mining ? hands.tickMine(true) : hands.beginMine(pos, face);
@@ -486,8 +494,11 @@ final class AgentActions {
                     } else {
                         var pos = checkedBlockTarget();
                         if (!mob.level().getBlockState(pos).equals(original)) throw error("target_changed");
-                        Direction face = blockFace();
-                        if (!kind.equals("place_entity") && !hands.blockReachable(pos, face)) throw error("target_out_of_reach");
+                        Direction face = args.has("face") ? blockFace() : null;
+                        // Without a named face, use whichever face the body can see, as a player clicks.
+                        // Placing against a named face is checked with the item in hand, below.
+                        if (!kind.equals("place_entity") && !(kind.equals("place") && face != null)) face = hands.requireBlockReachable(pos, face).getDirection();
+                        else if (face == null) face = Direction.UP;
                         Vec3 cursor = null;
                         if (args.has("cursorPos")) {
                             var point = args.getAsJsonObject("cursorPos");
@@ -929,7 +940,11 @@ final class AgentActions {
             // Use the physical tool's range rather than this mob species' follow range.
             var path = mob.getNavigation().createPath(pos, 0, 64);
             boolean found = path != null && path.canReach() && mob.getNavigation().moveTo(path, 1.0);
-            if (!found) throw error("unreachable");
+            if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
+                case OPEN -> "nothing to stand on at " + at(pos);
+                case BLOCKED -> at(pos) + " is solid";
+                default -> "no walking path to " + at(pos);
+            }, pos, path));
         }
         var path = mob.getNavigation().getPath();
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) throw error("path_enters_unloaded_chunk");
@@ -944,6 +959,63 @@ final class AgentActions {
         lastPosition = mob.position();
         if (stillTicks > 80) throw error("stuck");
     }
+
+    // Walk until the block is within reach and one of its faces is in view, as a player steps up to a block to use it.
+    // With a face, that face must be in view and the body stays out of the cell in front of it, ready to place there.
+    private void approach() {
+        var pos = checkedBlockTarget();
+        Direction face = args.has("face") ? blockFace() : null;
+        // Finish on the ground: a body still stepping or falling would lose sight of the block.
+        if (mob.onGround() && hands.canWork(pos, face) && (face == null || !mob.getBoundingBox().intersects(new AABB(pos.relative(face)))))
+            { finish("completed", "in_reach", null); return; }
+        if (approachCell != null && mob.blockPosition().equals(approachCell) && mob.onGround()) {
+            // The prediction from this cell was wrong (a partial block or an entity); try another.
+            approachRejected.add(approachCell);
+            approachCell = null;
+        }
+        if (approachCell == null) {
+            if (approachRejected.size() >= 4) throw error(unreachable("the body reached several spots near " + at(pos) + " but none had it in view", pos, null));
+            approachCell = approachSpot(pos, face);
+        }
+        navigate(Vec3.atBottomCenterOf(approachCell));
+    }
+
+    // The nearest cell the body can walk to and stand in with the block within reach and in view.
+    private BlockPos approachSpot(BlockPos pos, Direction face) {
+        int range = (int) Math.ceil(hands.blockInteractionRange()) + 1;
+        var spots = new ArrayList<BlockPos>();
+        for (var cell : BlockPos.betweenClosed(pos.offset(-range, -range - 1, -range), pos.offset(range, range, range))) {
+            if (approachRejected.contains(cell)) continue;
+            if (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell) != net.minecraft.world.level.pathfinder.PathType.WALKABLE) continue;
+            var feet = Vec3.atBottomCenterOf(cell);
+            if (face != null && mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face)))) continue;
+            if (hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face)) spots.add(cell.immutable());
+        }
+        if (spots.isEmpty()) throw error(unreachable("nowhere to stand with " + (face == null ? "" : "the " + face.getName() + " face of ")
+            + at(pos) + " in reach and in view", pos, null));
+        spots.sort(java.util.Comparator.comparingDouble(cell -> cell.distSqr(mob.blockPosition())));
+        // Pathfinding is costly, so only the nearest few are tried.
+        for (var cell : spots.subList(0, Math.min(8, spots.size()))) {
+            var path = mob.getNavigation().createPath(cell, 0, 64);
+            if (path != null && path.canReach()) return cell;
+        }
+        var nearest = spots.get(0);
+        throw error(unreachable("no walking path to a spot with " + at(pos) + " in reach, the nearest being " + at(nearest),
+            nearest, mob.getNavigation().createPath(nearest, 0, 64)));
+    }
+
+    // Why walking can't get there, the closest the body can get, and what a player would do instead.
+    private String unreachable(String why, BlockPos goal, net.minecraft.world.level.pathfinder.Path path) {
+        var from = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
+        int rise = goal.getY() - from.getY();
+        String hint = rise >= 2 ? "Pillar up with bot.pillarUp, or build steps"
+            : rise <= -2 ? "Dig down toward it"
+            : "Dig or build a way through";
+        return String.format("unreachable: %s; the closest walkable cell is %s, %.1f blocks away. %s",
+            why, at(from), Math.sqrt(from.distSqr(goal)), hint);
+    }
+
+    private static String at(BlockPos pos) { return pos.getX() + "," + pos.getY() + "," + pos.getZ(); }
 
     private void finish(String status, String detail, JsonObject result) {
         if ("creative_fly".equals(kind) && !"completed".equals(status)) creativeFlying = false;

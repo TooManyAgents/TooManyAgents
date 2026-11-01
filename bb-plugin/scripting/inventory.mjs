@@ -149,9 +149,10 @@ export function installInventory(bot, { action, snapshot, decodeItem, Item, asse
     requireValue(sameStack(item, ctx.window.selectedItem), 'NoProgress', 'Native pickup did not supply the requested item');
   }
   async function transfer(ctx, options) {
-    const w = ctx.window, { itemType, metadata, nbt } = options;
+    const w = ctx.window, { metadata, nbt } = options;
+    const itemType = typeof options.itemType === 'string' ? bot.registry.itemsByName[options.itemType.replace(/^minecraft:/, '')]?.id : options.itemType;
     const count = options.count ?? 1;
-    requireValue(integer(itemType) && Object.hasOwn(bot.registry.items, itemType), 'InvalidItem', 'Invalid itemType');
+    requireValue(integer(itemType) && Object.hasOwn(bot.registry.items, itemType), 'InvalidItem', `Invalid item: ${options.itemType}; pass an item name or id`);
     requireValue(integer(count) && count >= 0, 'InvalidCount', 'Transfer count must be a nonnegative safe integer');
     const [sourceStart, sourceEnd] = range(w, options.sourceStart, options.sourceEnd);
     const [destStart, destEnd] = options.destStart === -999 ? [-999, -998] : range(w, options.destStart, options.destEnd);
@@ -257,8 +258,8 @@ export function installInventory(bot, { action, snapshot, decodeItem, Item, asse
   });
   bot.equip = (item, destination = 'hand') => queueWindow(current(), async (ctx, ticket) => {
     destination ??= 'hand';
-    if (typeof item === 'number') item = bot.inventory.findInventoryItem(item);
-    requireValue(item && typeof item === 'object', 'InvalidItem', 'Invalid item object in equip (item is null or typeof item is not object)');
+    if (typeof item === 'number' || typeof item === 'string') item = bot.inventory.findInventoryItem(typeof item === 'string' ? item.replace(/^minecraft:/, '') : item);
+    requireValue(item && typeof item === 'object', 'InvalidItem', `equip needs an inventory Item, got ${item}; check that the item is in bot.inventory before equipping`);
     equipmentSlot(destination); // Validate before moving a cursor or closing a menu.
     const playerItem = bot.inventory.slots[item.slot] === item;
     if (playerItem && destination !== 'hand' && item.slot === equipmentSlot(destination)) return;
@@ -337,6 +338,8 @@ export function installInventory(bot, { action, snapshot, decodeItem, Item, asse
     }
     const position = vector(target?.position, 'block position');
     requireValue(Object.values(position).every(integer), 'InvalidBlock', 'Block position must be integral');
+    // Without a direction, Minecraft uses whichever face the body can see.
+    if (direction == null && cursorPos == null) return { type: 'interact', position };
     const d = vector(direction ?? new Vec3(0, 1, 0), 'block direction');
     const face = new Map([['0,1,0', 'up'], ['0,-1,0', 'down'], ['0,0,-1', 'north'], ['0,0,1', 'south'], ['1,0,0', 'east'], ['-1,0,0', 'west']]).get(`${d.x},${d.y},${d.z}`);
     requireValue(face, 'InvalidDirection', 'Block direction must identify one cardinal face');
@@ -422,7 +425,7 @@ export function installInventory(bot, { action, snapshot, decodeItem, Item, asse
   bot.craft = (recipe, count, craftingTable) => {
     let operations, request;
     try {
-      requireValue(recipe && typeof recipe === 'object', 'InvalidRecipe', 'craft requires a Recipe');
+      requireValue(recipe && typeof recipe === 'object', 'InvalidRecipe', `craft needs a Recipe, got ${recipe}; recipesFor returns none when the ingredients are missing or the recipe needs a crafting table`);
       operations = parseInt(count ?? 1, 10);
       requireValue(!recipe.requiresTable || craftingTable, 'RequiresCraftingTable', 'Recipe requires craftingTable, but one was not supplied');
       // Nonpositive/NaN counts retain pinned's zero-iteration behavior.
@@ -523,7 +526,7 @@ export function installInventory(bot, { action, snapshot, decodeItem, Item, asse
     requireValue(controls.size < 256, 'ControlLimit', 'Too many pending synchronous controls');
     const pending = enqueue(async () => {
       const result = await send(args);
-      requireValue(result.result?.status !== 'failed', 'NativeInteractionFailed', 'Native interaction explicitly failed');
+      requireValue(result.result?.status !== 'failed', 'NativeInteractionFailed', `Interaction failed: ${result.result?.reason ?? 'Minecraft refused it'}`);
     });
     controls.add(pending);
     pending.then(() => controls.delete(pending), error => { controlFailure = error; controls.delete(pending); });

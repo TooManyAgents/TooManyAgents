@@ -10,8 +10,18 @@ const vm = runtime.newContext();
 const initial = vm.newString(workerData.initial);
 vm.setProp(vm.global, '__mcInitial', initial);
 initial.dispose();
-let deadline = 0;
-runtime.setInterruptHandler(() => performance.now() > deadline);
+// Each slice is measured in this thread's CPU time, so a busy machine doesn't cut
+// a script short. CPU time never exceeds wall time, so the clock is only read
+// once the slice has passed on the wall clock.
+const threadCpuMs = process.threadCpuUsage
+  ? () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; }
+  : () => performance.now();
+let wallDeadline = 0, cpuDeadline = 0;
+function startSlice(ms) {
+  wallDeadline = performance.now() + ms;
+  cpuDeadline = threadCpuMs() + ms;
+}
+runtime.setInterruptHandler(() => performance.now() > wallDeadline && threadCpuMs() > cpuDeadline);
 const clock = vm.newFunction('__mcNow', () => vm.newNumber(performance.now()));
 vm.setProp(vm.global, '__mcNow', clock);
 clock.dispose();
@@ -38,7 +48,7 @@ function clearGuestTimer(id) {
 function fireTimer(id) {
   const timer = timers.get(id);
   if (ended || !timer) return;
-  deadline = performance.now() + cpuSliceMs;
+  startSlice(cpuSliceMs);
   let failure;
   // A callback may clear its own timer. Keep its active handles alive until
   // callFunction returns, independently of the timer's retained handles.
@@ -120,7 +130,7 @@ function scriptLocation(stack) {
 function pump() {
   if (ended) return;
   scheduled = false;
-  deadline = performance.now() + cpuSliceMs;
+  startSlice(cpuSliceMs);
   try {
     const jobs = runtime.executePendingJobs(100);
     if (jobs.error) {
@@ -178,7 +188,7 @@ log.dispose();
 parentPort.on('message', message => {
   if (ended) return;
   if (message.type === 'update') {
-    deadline = performance.now() + cpuSliceMs;
+    startSlice(cpuSliceMs);
     try {
       if (!updateHandler || message.id !== nextUpdate || typeof message.payload !== 'string' ||
           Buffer.byteLength(message.payload) > 8 * 1024 * 1024 || nextUpdate > 10_000)
@@ -201,7 +211,7 @@ parentPort.on('message', message => {
   if (message.type !== 'response') return;
   const deferred = pending.get(message.id);
   if (!deferred) return;
-  deadline = performance.now() + cpuSliceMs;
+  startSlice(cpuSliceMs);
   const value = message.error === undefined ? vm.newString(message.payload) : vm.newError(message.error);
   try {
     if (message.error !== undefined && typeof message.code === 'string') {
@@ -219,10 +229,10 @@ parentPort.on('message', message => {
   schedulePump();
 });
 
-// Registry/class initialization is trusted setup, not agent execution. Give
-// this larger fixed bundle its own bounded slice before applying the agent's
-// smaller CPU limit; keep both under the same memory and wall-time limits.
-deadline = performance.now() + 1000;
+// Registry/class initialization and the first chunks are trusted setup, not agent
+// execution. Give them their own bounded slice before applying the agent's CPU
+// limit; keep both under the same memory and wall-time limits.
+startSlice(1000);
 try {
   const setup = vm.evalCode(`
     const console = Object.freeze({
@@ -242,7 +252,7 @@ try {
   }
   // Capture serialization before guest code can replace the global function.
   // The returned promise contains a JSON string, never a host object or handle.
-  deadline = performance.now() + cpuSliceMs;
+  startSlice(cpuSliceMs);
   const result = vm.evalCode(`
     ((serialize, finish) => (async () => {
       const value = await (async () => {

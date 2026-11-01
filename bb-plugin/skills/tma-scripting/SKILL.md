@@ -5,17 +5,19 @@ description: "Write minecraft_run scripts that drive your Minecraft NPC body: fi
 
 Use `minecraft_run` with an async JavaScript function body. `bot` is already initialized; return JSON and use `console.log` for brief diagnostics. Globals are `bot`, `Vec3`, `Item`, `ChatMessage` and `MessageBuilder`. There are no imports, filesystem or network.
 
-This is a deliberate Mineflayer subset for a singleplayer NPC, not a player connection. Your body is a Minecraft mob with its own navigation, so **Pathfinder is not implemented**: use `await bot.moveTo(position)` and `bot.stopMoving()` instead of `bot.pathfinder` and goals. Mineflayer plugins (`loadPlugin`, collectBlock, pvp, tool, autoEat) are unavailable, and so are `bot.health`/`bot.food` (use `bot.entity.health`). Reading a member outside the subset throws with a hint. The types below are the API; prefer them to Mineflayer memory.
+This is a deliberate Mineflayer subset for a singleplayer NPC, not a player connection. Your body is a Minecraft mob with its own navigation, so **Pathfinder is not implemented**: use `await bot.moveTo(position)`, `bot.approach(block)` and `bot.stopMoving()` instead of `bot.pathfinder` and goals. Of Mineflayer's plugins, `bot.collectBlock.collect` and `bot.tool.equipForBlock` are built in; `loadPlugin`, pvp and autoEat are unavailable, and so are `bot.health`/`bot.food` (use `bot.entity.health`). Reading a member outside the subset throws with a hint. The types below are the API; prefer them to Mineflayer memory.
 
 Work in short scripts: observe, act, then return what you need to decide the next step. Nothing is retried for you and a failure leaves completed work in place, so a few steps per call keeps outcomes easy to read and recover from. Observed objects update during awaits; copy values such as `position.clone()` for a before-state.
 
 ```js
-const log = bot.findBlocks({ matching: bot.registry.blocksByName.oak_log.id, maxDistance: 16, count: 1 })[0];
-if (!log) return 'no logs nearby';
-await bot.moveTo(log.offset(1, 0, 0));
-await bot.dig(bot.blockAt(log));
-return { position: bot.entity.position, items: bot.inventory.items().map(i => `${i.name} x${i.count}`) };
+const logs = bot.findBlocks({ matching: 'oak_log', maxDistance: 32, count: 8 }).map(p => bot.blockAt(p));
+if (!logs.length) return 'no logs nearby';
+// Equips the best tool, walks into reach, digs and picks up the drops, nearest block first.
+const { collected, missed } = await bot.collectBlock.collect(logs);
+return { collected, missed, logs: bot.inventory.count(i => i.name.endsWith('_log')) };
 ```
+
+The body picks up dropped items within about a block, as a player does. `bot.collect({ matching: 'oak_log', maxDistance: 16, count: 8 })` walks onto nearby drops, nearest first, until it has `count` matching items. `bot.approach(block)` walks to the nearest spot with the block within reach and a face in view; use it before digging, placing against or opening a block. These calls report targets they couldn't get in `missed` with a reason and carry on with the rest.
 
 When the world must advance, wait with a bound. An unbounded loop just runs into the script deadline and tells you nothing:
 
@@ -33,12 +35,24 @@ await bot.stopMoving();
 await moving;
 ```
 
+`moveTo` never digs or builds. To climb out of a pit or up to a high block, pillar as a player does: `await bot.pillarUp(4)` steps to the middle of the cell, then jumps and places a block under its feet each time. It places only `{ matching }` blocks if given; otherwise the held block, then dirt, cobblestone or similar filler. It throws `Blocked` if something is overhead.
+
+Item and block names work wherever an id does: `findBlocks`, `equip`, `toss`, `deposit`, `withdraw`, and `bot.inventory.count('cobblestone')` (which also takes a function of Item). For everyday building and hauling:
+
+```js
+await bot.placeAt(new Vec3(10, 64, 3), 'cobblestone');   // holds it, walks to where a neighbouring face is in view, places
+await bot.store(chestBlock, 'cobblestone');              // walk to the chest, deposit all matching, close; returns what moved
+await bot.take(chestBlock, 'bread', 4);
+await bot.give(player, 'oak_log', 16);                   // walk up to the player and toss the items to them
+return bot.slice('x');                                   // a text cross-section through your body; also 'y', 'z' or { x: -41 }
+```
+
 ## Rules the types cannot express
 
-- **Movement** prepares terrain independently of the player's location, targets within 64 blocks, at most 60 s of game time. Arrival means within 0.9 blocks of the requested cell. It does not dig, build or teleport; choose a standable destination. Active world agents keep a configurable area simulated around themselves. Resource limits can reject a request; nothing is retried automatically. Dismount, wake and end flight/gliding first. Different species navigate differently. Starting during another native action can reject with `action_already_running_cancel_or_wait`.
-- **Reach**: dig/place/activate/open need reach and do not approach. Workstations are used from their top face; a short body may need it unobstructed.
+- **Movement** prepares terrain independently of the player's location, targets within 64 blocks, at most 60 s of game time. Arrival means within 0.9 blocks of the requested cell. It does not dig, build or teleport; choose a standable destination. When `moveTo` or `approach` can't walk there, the `unreachable` error names the closest walkable cell and what to do instead. Active world agents keep a configurable area simulated around themselves. Resource limits can reject a request; nothing is retried automatically. Dismount, wake and end flight/gliding first. Different species navigate differently. Starting during another native action can reject with `action_already_running_cancel_or_wait`.
+- **Reach**: dig/placeBlock/activate/open need reach and do not walk; `bot.approach(block)` first (`placeAt`, `store`, `take` and `collectBlock` walk for you). Without a direction, activate/open use whichever face of the block the body can see.
 - **Queued calls** (`attack`, `activateItem`, `deactivateItem`, `mount`, `dismount`, `updateSign`, `chat`, `whisper`) return immediately; `await bot.waitForTicks(1)` before inspecting. Misuse of these emits an `error` event instead of throwing.
-- **Block reads** cover observed cells only. `null` from `blockAt` means unknown, not air. `waitForChunksToLoad` waits for delivery and never forces loading.
+- **Block reads** cover the chunks within the agent's render distance (a player setting, 16-96 blocks). `null` from `blockAt` means unknown, not air. `waitForChunksToLoad` waits for delivery and never forces loading.
 - **Items**: use `null` metadata for modern items. Type-only filters can match several component variants. `toss` drops items deliberately. Recipes are pinned planning data; the native menu decides.
 - **Limits**: deadline 120 s by default, 300 s max. Code may run at most 1 s without awaiting, or it stops with `CpuLimit`; memory and output are bounded. Your script holds the body until it ends.
 - **Permissions** are native: survival follows normal rules, creative allows creative edits/flight, only Creative + commands allows commands. A denial such as `creative_mode_required` ends the script and can bypass try/catch.
@@ -77,6 +91,9 @@ physical work do not pause it.
 ```ts
 declare const bot: Bot;
 
+type ItemMatch = string | number | (string | number)[] | ((item: Item) => boolean);   // item names or ids
+interface Gathered { collected: { name: string; count: number }[]; missed: { name: string; count?: number; position: Vec3; reason: string }[] }
+
 interface Bot {
   // Body and world
   entity: Entity;                    // your NPC body
@@ -97,8 +114,8 @@ interface Bot {
   // Observation
   blockAt(position: Vec3): Block | null;
   findBlocks(options: {
-    matching: number | number[] | ((block: Block) => boolean);
-    maxDistance?: number;            // default 16
+    matching: string | number | (string | number)[] | ((block: Block) => boolean);   // block names or ids
+    maxDistance?: number;            // default 16, at most 64
     count?: number;                  // default 1
     point?: Vec3;                    // default: your position
   }): Vec3[];                        // positions, nearest first
@@ -110,6 +127,12 @@ interface Bot {
 
   // Movement (native navigation; rejects with MovementFailed | MovementStopped | MovementAlreadyRunning)
   moveTo(position: Vec3): Promise<void>;
+  approach(block: Block | Vec3, faceVector?: Vec3): Promise<void>;   // walk until the block (that face, kept clear of the body) is within reach and in view
+  pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;   // jump and place underfoot; resolves with the new position
+  collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;
+  slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
+  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect
+  tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };   // fastest tool that still drops it
   stopMoving(): Promise<void>;       // stops script movement and controls; keeps creative flight
   lookAt(point: Vec3, force?: boolean): Promise<void>;
   mount(entity: Entity): void;
@@ -117,7 +140,8 @@ interface Bot {
 
   // Blocks
   canDigBlock(block: Block): boolean;
-  dig(block: Block, forceLook?: boolean | 'ignore', digFace?: 'auto' | 'raycast' | Vec3): Promise<void>;
+  dig(block: Block, forceLook?: boolean): Promise<void>;   // mines a face the body can see
+  placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block; walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>; // boats, spawn eggs, armor stands
   activateBlock(block: Block): Promise<void>;
@@ -134,12 +158,15 @@ interface Bot {
   updateSign(block: Block, text: string, back?: boolean): void; // open the sign editor first; ≤4 lines of 45 chars
 
   // Inventory
-  equip(item: Item | number, destination: EquipDestination): Promise<void>;
+  equip(item: Item | number | string, destination: EquipDestination): Promise<void>;
   unequip(destination: EquipDestination): Promise<void>;
-  toss(itemType: number, metadata: number | null, count?: number): Promise<void>; // count default 1
+  toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>; // count default 1
+  give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // default all matching
 
   // Containers and workstations (close windows when done)
   openContainer(target: Block | Entity): Promise<Window>;
+  store(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // default all matching
+  take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
   openFurnace(block: Block): Promise<Furnace>;
   openEnchantmentTable(block: Block): Promise<EnchantmentTable>;
   openAnvil(block: Block): Promise<Anvil>;
@@ -233,8 +260,9 @@ interface Item {
 interface Window {
   items(): Item[];                   // your inventory part
   containerItems(): Item[];          // the container part
-  withdraw(itemType: number, metadata: number | null, count?: number): Promise<void>; // count default 1
-  deposit(itemType: number, metadata: number | null, count?: number): Promise<void>;
+  count(item: number | string | ((item: Item) => boolean)): number;   // in your inventory part
+  withdraw(itemType: number | string, metadata: number | null, count?: number): Promise<void>; // count default 1
+  deposit(itemType: number | string, metadata: number | null, count?: number): Promise<void>;
   close(): Promise<void>;
 }
 

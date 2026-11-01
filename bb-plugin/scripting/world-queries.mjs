@@ -1,7 +1,8 @@
 import { Vec3 } from 'vec3'
 import { createWorldView } from './world-view.mjs'
 
-const MAX_SEARCH_CELLS = 262144
+// A cube of maxDistance 32 around the body.
+const MAX_SEARCH_CELLS = 129 ** 3
 const MAX_RESULTS = 65536
 const MAX_RAY_DISTANCE = 4096
 const MAX_ENTITIES = 65536
@@ -79,7 +80,13 @@ export function installWorldQueries (bot, { getBlock, getLoadedBounds, Block, st
     const extra = options.useExtraInfo || false
     if (typeof extra !== 'boolean' && typeof extra !== 'function') throw new TypeError('useExtraInfo must be boolean or function')
     const matching = options.matching
-    const types = Array.isArray(matching) ? matching : [matching]
+    const types = (Array.isArray(matching) ? matching : [matching])
+      .map(type => {
+        if (typeof type !== 'string') return type
+        const id = bot.registry.blocksByName[type.replace(/^minecraft:/, '')]?.id
+        if (id === undefined) throw new TypeError(`Unknown block name: ${type}`)
+        return id
+      })
     const matcher = typeof matching === 'function' ? matching : block => types.includes(block.type)
     let min = center.offset(-maxDistance, -maxDistance, -maxDistance)
     let max = center.offset(maxDistance, maxDistance, maxDistance)
@@ -100,8 +107,9 @@ export function installWorldQueries (bot, { getBlock, getLoadedBounds, Block, st
       throw new RangeError('World search coordinates must be safe integers')
     }
     if (min.x >= max.x || min.y >= max.y || min.z >= max.z) return []
-    if ((max.x - min.x) * (max.y - min.y) * (max.z - min.z) > MAX_SEARCH_CELLS) {
-      throw new RangeError('World search exceeds 262144 candidate cells')
+    const cells = (max.x - min.x) * (max.y - min.y) * (max.z - min.z)
+    if (cells > MAX_SEARCH_CELLS) {
+      throw new RangeError(`World search of maxDistance ${maxDistance} covers ${cells} cells, over the ${MAX_SEARCH_CELLS} limit; use maxDistance 64 or less, or search from several points`)
     }
     const start = center.scaled(1 / 16).floored()
     const sections = []
@@ -109,7 +117,10 @@ export function installWorldQueries (bot, { getBlock, getLoadedBounds, Block, st
       for (let y = Math.floor(min.y / 16); y <= Math.floor((max.y - 1) / 16); y++) {
         for (let z = Math.floor(min.z / 16); z <= Math.floor((max.z - 1) / 16); z++) {
           const dx = x - start.x, dy = y - start.y, dz = z - start.z
-          sections.push({ x, y, z, order: [Math.abs(dx) + Math.abs(dy) + Math.abs(dz), +(dx > 0), +(dy > 0), +(dz > 0), Math.abs(dy), -Math.abs(dx)] })
+          // Squared distance from the centre to the nearest cell of the section.
+          const gap = (c, lo) => Math.max(lo - c, 0, c - (lo + 15))
+          const near = gap(center.x, x * 16) ** 2 + gap(center.y, y * 16) ** 2 + gap(center.z, z * 16) ** 2
+          sections.push({ x, y, z, near, order: [Math.abs(dx) + Math.abs(dy) + Math.abs(dz), +(dx > 0), +(dy > 0), +(dz > 0), Math.abs(dy), -Math.abs(dx)] })
         }
       }
     }
@@ -127,7 +138,14 @@ export function installWorldQueries (bot, { getBlock, getLoadedBounds, Block, st
     }
     const found = []
     const radius = maxDistance * maxDistance
+    const byDistance = (a, b) => a.distanceTo(center) - b.distanceTo(center)
     for (const section of sections) {
+      // Once there are enough, keep only the nearest and skip sections that can't hold anything nearer.
+      if (found.length >= count) {
+        found.sort(byDistance).length = count
+        const farthest = found[count - 1].minus(center)
+        if (section.near > farthest.x ** 2 + farthest.y ** 2 + farthest.z ** 2) continue
+      }
       const palette = sectionStates(section.x, section.y, section.z)
       if (palette && !palette.some(mayMatch)) continue
       for (let x = Math.max(min.x, section.x * 16); x < Math.min(max.x, section.x * 16 + 16); x++) {
@@ -145,7 +163,7 @@ export function installWorldQueries (bot, { getBlock, getLoadedBounds, Block, st
         }
       }
     }
-    found.sort((a, b) => a.distanceTo(center) - b.distanceTo(center))
+    found.sort(byDistance)
     return found.slice(0, count)
   }
 

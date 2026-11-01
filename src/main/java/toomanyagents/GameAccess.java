@@ -1083,8 +1083,7 @@ final class GameAccess {
         var controller = actions(body, mob);
         controller.requireScript(string(args, "scriptId", 80));
         if (!string(args, "operation", 40).equals("stream")) throw error("invalid_script_stream_operation");
-        var snapshots = new ScriptSnapshot();
-        return controller.stream(stream, terminalDeath -> snapshots.frame(scriptSnapshot(current, mob, controller, terminalDeath)));
+        return controller.stream(stream, terminalDeath -> scriptSnapshot(current, mob, controller, terminalDeath));
     }
 
     private JsonObject scriptSnapshot(MinecraftServer current, Mob mob, AgentActions controller) {
@@ -1128,8 +1127,7 @@ final class GameAccess {
             if (entity != null) ScriptEntities.enrich(entity, observed, items);
         }
         snapshot.add("action", controller.status(""));
-        snapshot.add("blocks", ScriptSnapshot.blocks((ServerLevel) mob.level(), mob.blockPosition()));
-        snapshot.add("columnView", controller.columns.snapshot(level, mob, controller.completedActionSequence()));
+        snapshot.add("columnView", controller.columns.snapshot(level, mob, workingRadius()));
         snapshot.addProperty("minY", mob.level().getMinBuildHeight());
         snapshot.addProperty("height", mob.level().getHeight());
         snapshot.addProperty("revision", controller.nextSnapshotRevision());
@@ -1222,6 +1220,7 @@ final class GameAccess {
         worldInfo = worldSnapshot(current);
         publishedWorld = new PublishedWorld(world(current), worldSession.get());
         drainActionStops();
+        ScriptChunkChangeEvent.watched = actions.values().stream().anyMatch(AgentActions::scripted);
         var records = registry == null ? null : registry.get();
         var stations = StationIndex.get(current);
         stationCatalog(current);
@@ -1808,6 +1807,11 @@ final class GameAccess {
     void blockEvent(ScriptBlockEvent event) {
         if (event.level.getServer() != server.get() || !event.level.getServer().isSameThread()) return;
         for (var controller : actions.values()) controller.recordBlockEvent(event);
+    }
+
+    void chunkChange(ScriptChunkChangeEvent event) {
+        if (event.level.getServer() != server.get() || !event.level.getServer().isSameThread()) return;
+        for (var controller : actions.values()) if (controller.scripted()) controller.columns.changed(event);
     }
 
     void particleEvent(ScriptParticleEvent event) {

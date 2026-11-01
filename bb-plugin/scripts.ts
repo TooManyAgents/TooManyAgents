@@ -35,6 +35,8 @@ const failed = (reason: string) => Object.assign(new Error(`Bug report not sent:
 
 export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, development: Development) {
   const running = new Map<string, AbortController>();
+  // When each running script's deadline passes; a provider can give up on a tool call before then.
+  const deadlines = new Map<string, number>();
   bb.onDispose(() => { for (const controller of running.values()) controller.abort(new Error('Too Many Agents plugin stopped')); });
   // Each thread's sent reports, by what it attempted and what happened, so repeats aren't sent twice.
   const bugReports = new Map<string, Map<string, string>>();
@@ -94,9 +96,14 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
     if (typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
       throw new Error('timeoutMs must be between 1 and 300000');
     const key = `${live.worldSessionId}:${agentId}`;
-    if (running.has(key) || running.size >= 4) throw new Error('A script is already running for this body, or the script runner is full');
+    if (running.has(key)) {
+      const seconds = Math.max(1, Math.ceil(((deadlines.get(key) ?? 0) - Date.now()) / 1000));
+      throw new Error(`Your previous script is still running and ends within ${seconds} s at most; wait, then run again`);
+    }
+    if (running.size >= 4) throw new Error('The script runner is full; try again shortly');
     const controller = new AbortController();
     running.set(key, controller);
+    deadlines.set(key, Date.now() + timeoutMs);
     const signal = AbortSignal.any([ctx.signal, controller.signal]);
     const scriptId = randomUUID();
     const started = performance.now();
@@ -340,6 +347,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         catch { release = 'unconfirmed; the lease expires without heartbeats'; }
       }
       running.delete(key);
+      deadlines.delete(key);
     }
     const report = {
       scriptId, ...(failure ? { error: describe(failure) } : { result }),

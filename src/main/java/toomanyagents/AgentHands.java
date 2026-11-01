@@ -102,6 +102,8 @@ public final class AgentHands extends FakePlayer {
     private BlockPos miningPos;
     private BlockState miningState;
     private Direction miningFace;
+    // Whether the script named the face; otherwise digging continues through whichever face is in view, as for a player.
+    private boolean miningFaceNamed;
     private float miningProgress;
     private int lastMiningTick = -1;
     private boolean miningNeedsStop;
@@ -303,6 +305,7 @@ public final class AgentHands extends FakePlayer {
         miningPos = pos.immutable();
         miningState = state;
         miningFace = hit.getDirection();
+        miningFaceNamed = face != null;
         miningProgress = 0;
         miningNeedsStop = false;
         lastMiningTick = getServer().getTickCount();
@@ -336,7 +339,7 @@ public final class AgentHands extends FakePlayer {
                 if (!serverLevel().getBlockState(pos).isAir()) throw error("mining_target_changed");
                 return result;
             }
-            checkedHit(miningPos, miningFace);
+            miningFace = checkedHit(miningPos, miningFaceNamed ? miningFace : null).getDirection();
             if (serverLevel().getBlockState(miningPos) != miningState) throw error("mining_target_changed");
             int tick = getServer().getTickCount();
             if (tick == lastMiningTick) return miningResult("mining");
@@ -369,7 +372,7 @@ public final class AgentHands extends FakePlayer {
     }
 
     private JsonObject finishMine() {
-        checkedHit(miningPos, miningFace);
+        miningFace = checkedHit(miningPos, miningFaceNamed ? miningFace : null).getDirection();
         var pos = miningPos;
         var before = miningState;
         // destroyBlock implements NeoForge BreakEvent, harvest checks, durability, drops and enchantments.
@@ -411,12 +414,26 @@ public final class AgentHands extends FakePlayer {
         }
     }
 
-    boolean blockReachable(BlockPos pos) { return blockReachable(pos, null); }
-
-    boolean blockReachable(BlockPos pos, Direction face) {
+    /** Throws why the body can't hit this block (or face), if it can't. */
+    BlockHitResult requireBlockReachable(BlockPos pos, Direction face) {
         syncBody();
-        try { checkedHit(pos, face); return true; }
-        catch (IllegalStateException failure) { return false; }
+        return checkedHit(pos, face);
+    }
+
+    // Placing against a face: in view, or else the empty cell in front of it is, as a player
+    // whose eyes are below the top of a block still aims into the space above it.
+    BlockHitResult requireBlockPlaceable(BlockPos pos, Direction face) {
+        syncBody();
+        var into = intoFace(getEyePosition(), pos, face);
+        if (into != null) { checkBlockAccess(pos); if (canInteractWithBlock(pos, 0)) return into; }
+        return checkedHit(pos, face);
+    }
+
+    private BlockHitResult intoFace(Vec3 eye, BlockPos pos, Direction face) {
+        var cell = Vec3.atCenterOf(pos.relative(face));
+        if (!loadedLine(eye, cell)) return null;
+        if (level().clip(new ClipContext(eye, cell, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body)).getType() == HitResult.Type.BLOCK) return null;
+        return new BlockHitResult(Vec3.atCenterOf(pos).relative(face, 0.5), face, pos, false);
     }
 
     boolean canReach(Entity target) {
@@ -437,7 +454,8 @@ public final class AgentHands extends FakePlayer {
                        InteractionHand hand, BlockPos expectedDestination, InteractionHand swingHand, boolean showHand) {
         syncBody();
         requireIdleHands();
-        var hit = checkedHit(pos, face);
+        boolean placing = face != null && getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem;
+        var hit = placing ? requireBlockPlaceable(pos, face) : checkedHit(pos, face);
         if (cursorPos != null) {
             if (!Double.isFinite(cursorPos.x) || !Double.isFinite(cursorPos.y) || !Double.isFinite(cursorPos.z)
                 || cursorPos.x < 0 || cursorPos.x > 1 || cursorPos.y < 0 || cursorPos.y > 1
@@ -447,8 +465,9 @@ public final class AgentHands extends FakePlayer {
             hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(cursorPos), hit.getDirection(), pos, false);
         }
         if (!getItemInHand(hand).isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
+        BlockPlaceContext placement = null;
         if (getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem) {
-            var placement = new BlockPlaceContext(this, hand, getItemInHand(hand), hit);
+            placement = new BlockPlaceContext(this, hand, getItemInHand(hand), hit);
             checkBlockAccess(placement.getClickedPos());
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))
                 throw error("placement_destination_changed");
@@ -468,6 +487,7 @@ public final class AgentHands extends FakePlayer {
         }
         if (showHand && result.shouldSwing()) body.swing(swingHand);
         var response = interaction(result);
+        if (result == InteractionResult.FAIL && placement != null) response.addProperty("reason", placementFailure(placement));
         response.add("menu", menuSnapshot());
         return response;
     }
@@ -1566,8 +1586,41 @@ public final class AgentHands extends FakePlayer {
 
     private BlockHitResult checkedHit(BlockPos pos, Direction face) {
         checkBlockAccess(pos);
-        if (!canInteractWithBlock(pos, 0)) throw error("block_out_of_reach");
         var eye = getEyePosition();
+        if (!canInteractWithBlock(pos, 0)) throw error(String.format(java.util.Locale.ROOT,
+            "block_out_of_reach: %.1f blocks from the body's eyes, reach is %.1f", Math.sqrt(new AABB(pos).distanceToSqr(eye)), blockInteractionRange()));
+        var sight = sight(eye, pos, face);
+        if (sight.hit() != null) return sight.hit();
+        var blockerPos = sight.blocker();
+        if (blockerPos == null) throw error(face == null ? "block_face_obstructed: no face is visible from the body's eyes"
+            : "block_face_obstructed: the " + face.getName() + " face is not visible from the body's eyes");
+        throw error("block_face_obstructed: " + BuiltInRegistries.BLOCK.getKey(level().getBlockState(blockerPos).getBlock()).getPath()
+            + " at " + blockerPos.getX() + "," + blockerPos.getY() + "," + blockerPos.getZ() + " is in the way");
+    }
+
+    // Whether the body could dig or use the block now: allowed, within reach and with a face in view.
+    // Given a face, whether it could place against that face.
+    boolean canWork(BlockPos pos, Direction face) {
+        syncBody();
+        try { checkBlockAccess(pos); } catch (IllegalStateException denied) { return false; }
+        return canInteractWithBlock(pos, 0) && inView(getEyePosition(), pos, face);
+    }
+
+    // Whether eyes at this point would have the block within reach and in view, as canWork.
+    boolean canWorkFrom(Vec3 eye, BlockPos pos, Direction face) {
+        double range = blockInteractionRange();
+        return new AABB(pos).distanceToSqr(eye) < range * range && inView(eye, pos, face);
+    }
+
+    private boolean inView(Vec3 eye, BlockPos pos, Direction face) {
+        return sight(eye, pos, face).hit() != null || face != null && intoFace(eye, pos, face) != null;
+    }
+
+    // A visible point on the block (on the given face, if any), or else the first block in the way.
+    private record Sight(BlockHitResult hit, BlockPos blocker) {}
+
+    private Sight sight(Vec3 eye, BlockPos pos, Direction face) {
+        BlockPos blockerPos = null;
         var candidates = face == null ? Direction.values() : new Direction[]{face};
         var shape = level().getBlockState(pos).getShape(level(), pos, net.minecraft.world.phys.shapes.CollisionContext.of(body));
         // Aim just inside the real outline: chests, slabs and stairs do not fill their block cube.
@@ -1584,12 +1637,17 @@ public final class AgentHands extends FakePlayer {
                 };
                 var point = Vec3.atLowerCornerOf(pos).add(local);
                 if (!loadedLine(eye, point)) continue;
-                var hit = level().clip(new ClipContext(eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, body));
-                if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)
-                    && (face == null || hit.getDirection() == face)) return hit;
+                // Like the vanilla server, plants and other blocks without collision don't hide what's behind them.
+                var blocker = level().clip(new ClipContext(eye, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body));
+                if (blocker.getType() == HitResult.Type.BLOCK && !blocker.getBlockPos().equals(pos)) {
+                    if (blockerPos == null) blockerPos = blocker.getBlockPos();
+                    continue;
+                }
+                var hit = shape.clip(eye, point, pos);
+                if (hit != null && (face == null || hit.getDirection() == face)) return new Sight(hit, null);
             }
         }
-        throw error("block_face_obstructed");
+        return new Sight(null, blockerPos);
     }
 
     private void checkBlockAccess(BlockPos pos) {
@@ -1646,6 +1704,26 @@ public final class AgentHands extends FakePlayer {
             result.addProperty("maxDamage", stack.getMaxDamage());
         }
         return result;
+    }
+
+    /** Why vanilla refused to place a block here, checked in the order BlockItem does. */
+    private String placementFailure(BlockPlaceContext placement) {
+        var pos = placement.getClickedPos();
+        String at = " at " + pos.getX() + "," + pos.getY() + "," + pos.getZ();
+        if (!placement.canPlace()) return "the spot is taken by " + name(level().getBlockState(pos)) + at;
+        var block = ((net.minecraft.world.item.BlockItem) placement.getItemInHand().getItem()).getBlock();
+        var state = block.getStateForPlacement(placement);
+        if (state == null) return name(block.defaultBlockState()) + " can't be placed" + at + " from this side";
+        if (!state.canSurvive(level(), pos)) return name(state) + " can't survive" + at + "; it needs a different supporting block";
+        var shape = state.getCollisionShape(level(), pos, net.minecraft.world.phys.shapes.CollisionContext.of(this));
+        if (!shape.isEmpty()) for (var entity : level().getEntities((Entity) null, shape.bounds().move(pos)))
+            if (!entity.isRemoved() && entity.blocksBuilding)
+                return (entity == body ? "the agent's own body" : entity.getName().getString()) + " is standing" + at;
+        return "Minecraft refused the placement" + at;
+    }
+
+    private static String name(net.minecraft.world.level.block.state.BlockState state) {
+        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
     }
 
     private static JsonObject interaction(InteractionResult outcome) {

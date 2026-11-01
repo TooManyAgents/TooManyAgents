@@ -1,17 +1,20 @@
 import { Vec3 } from 'vec3';
 
+// The chunks around the body, as Java sends them: each chunk once when it comes into
+// range, then its block, block entity and light changes.
 export function installColumns(bot, ChunkColumn) {
-  const sources = new Map();
-  let minY = -64, worldHeight = 384, dimension;
+  let minY = -64, worldHeight = 384, radius = 32, dimension;
   const key = (x, z) => `${x},${z}`;
   const local = p => new Vec3(Math.floor(p.x) & 15, Math.floor(p.y), Math.floor(p.z) & 15);
   const columns = new Map();
   const loadWaiters = new Set();
   const columnAt = p => columns.get(key(Math.floor(p.x / 16), Math.floor(p.z / 16)));
   bot.waitForChunksToLoad = async () => {
-    const center = bot.entity.position.floored().divide(new Vec3(16, 1, 16)).floored();
+    // The chunks the agent's render distance covers; those not loaded in the world may never arrive.
+    const { x, z } = bot.entity.position.floored();
     const wanted = [];
-    for (let z = center.z - 2; z <= center.z + 2; z++) for (let x = center.x - 2; x <= center.x + 2; x++) wanted.push(key(x, z));
+    for (let cz = Math.floor((z - radius) / 16); cz <= Math.floor((z + radius) / 16); cz++)
+      for (let cx = Math.floor((x - radius) / 16); cx <= Math.floor((x + radius) / 16); cx++) wanted.push(key(cx, cz));
     // Recheck the whole target; an earlier column may have unloaded.
     const complete = () => wanted.every(id => columns.has(id));
     if (complete()) return;
@@ -48,65 +51,65 @@ export function installColumns(bot, ChunkColumn) {
     if (!data) return null;
     return 'value' in data ? [data.value] : data.palette ?? null;
   }
-  function update(view, trackBlocks, localBlocks, trackBlockEntities = false) {
+  // Returns the blocks that changed, with their earlier state, and the block entities that changed.
+  function update(view, trackBlocks, trackBlockEntities = false) {
     const changes = [], blockEntities = [];
     if (!view) return { changes, blockEntities };
-    if (dimension !== undefined && dimension !== view.dimension) { columns.clear(); sources.clear(); }
+    if (dimension !== undefined && dimension !== view.dimension) columns.clear();
     dimension = view.dimension;
-    minY = view.minY; worldHeight = view.worldHeight;
-    const incoming = view.columns ?? view.changes;
-    const removed = view.columns ? [...columns.keys()].filter(id => !Object.hasOwn(view.columns, id)) : view.removed;
-    for (const id of removed) { columns.delete(id); sources.delete(id); }
-    for (const [id, row] of Object.entries(incoming)) {
-      const old = columns.get(id), source = sources.get(id);
-      // Initial stream includes a full frame; avoid decoding identical columns twice.
-      const encoded = JSON.stringify(row);
-      if (old && source?.encoded === encoded) continue;
+    minY = view.minY; worldHeight = view.worldHeight; radius = view.radius;
+    for (const id of view.removed) columns.delete(id);
+    for (const [id, row] of Object.entries(view.columns)) {
+      const old = columns.get(id);
       const column = ChunkColumn.fromSnapshot(row);
+      // A chunk is sent again in full after too many changes at once.
       if (old && trackBlockEntities) for (const entry of row.blockEntities) {
         const position = new Vec3(entry.x, entry.y, entry.z);
         if (JSON.stringify(old.getBlockEntity(position) ?? null) !== JSON.stringify(entry.nbt))
           blockEntities.push(new Vec3(row.x * 16 + entry.x, entry.y, row.z * 16 + entry.z));
       }
-      if (old && trackBlocks && source?.data !== row.data) {
+      if (old && trackBlocks) {
         for (let i = 0; i < column.sections.length; i++) {
           if (old.minY === column.minY && old.sections?.[i]?.toJson() === column.sections[i].toJson()) continue;
           for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-            const position = new Vec3(row.x * 16 + x, minY + i * 16 + y, row.z * 16 + z);
-            if (position.x >= localBlocks.min[0] && position.x < localBlocks.min[0] + localBlocks.size[0]
-                && position.y >= localBlocks.min[1] && position.y < localBlocks.min[1] + localBlocks.size[1]
-                && position.z >= localBlocks.min[2] && position.z < localBlocks.min[2] + localBlocks.size[2]) continue;
-            const p = new Vec3(x, position.y, z);
+            const p = new Vec3(x, minY + i * 16 + y, z);
             if (old.getBlockStateId(p) === column.getBlockStateId(p)) continue;
-            const before = old.getBlock(p); before.position = position;
-            changes.push([before, position]);
+            const before = old.getBlock(p); before.position = new Vec3(row.x * 16 + x, p.y, row.z * 16 + z);
+            changes.push([before, before.position]);
           }
         }
       }
       columns.set(id, column);
-      sources.set(id, { encoded, data: row.data });
+    }
+    const blocks = view.blocks;
+    for (let n = 0; n < blocks.length; n += 4) {
+      const position = new Vec3(blocks[n], blocks[n + 1], blocks[n + 2]);
+      const column = columnAt(position);
+      if (!column) continue;
+      const at = local(position);
+      if (column.getBlockStateId(at) === blocks[n + 3]) continue;
+      if (trackBlocks) { const before = column.getBlock(at); before.position = position; changes.push([before, position]); }
+      column.setBlockStateId(at, blocks[n + 3]);
+    }
+    for (const entry of view.blockEntities) {
+      const position = new Vec3(entry.x, entry.y, entry.z);
+      const column = columnAt(position);
+      if (!column) continue;
+      const at = local(position), previous = column.getBlockEntity(at);
+      if (JSON.stringify(previous ?? null) === JSON.stringify(entry.nbt)) continue;
+      if (entry.nbt) column.setBlockEntity(at, entry.nbt);
+      else column.removeBlockEntity(at);
+      if (trackBlockEntities) blockEntities.push(position);
+    }
+    for (const entry of view.light) {
+      const column = columns.get(key(entry.x, entry.z));
+      if (!column) continue;
+      const index = entry.y - (minY >> 4) + 1;
+      column.setLightLayer('skyLight', index, entry.sky);
+      column.setLightLayer('blockLight', index, entry.block);
     }
     for (const check of [...loadWaiters]) check();
     return { changes, blockEntities };
-  }
-  function patchLocal(blocks) {
-    const { min, size, states, biomes, light, entities } = blocks;
-    for (let i = 0; i < states.length; i++) {
-      const p = new Vec3(min[0] + i % size[0], min[1] + Math.floor(i / (size[0] * size[2])), min[2] + Math.floor(i / size[0]) % size[2]);
-      if (states[i] < 0 || p.y < minY || p.y >= minY + worldHeight) continue;
-      const column = columnAt(p);
-      if (!column) continue;
-      const at = local(p);
-      if (column.getBlockStateId(at) !== states[i]) column.setBlockStateId(at, states[i]);
-      if (column.getBiome(at) !== biomes[i]) column.setBiome(at, biomes[i]);
-      if (column.getBlockLight(at) !== (light[i] & 15)) column.setBlockLight(at, light[i] & 15);
-      if (column.getSkyLight(at) !== (light[i] >> 4)) column.setSkyLight(at, light[i] >> 4);
-      const previous = column.getBlockEntity(at), next = entities[i];
-      if ((previous || next) && JSON.stringify(previous ?? null) !== JSON.stringify(next ?? null)) {
-        if (next) column.setBlockEntity(at, next);
-        else column.removeBlockEntity(at);
-      }
-    }
   }
   function bounds() {
     if (!columns.size) return null;
@@ -114,5 +117,5 @@ export function installColumns(bot, ChunkColumn) {
     return { min: new Vec3(Math.min(...coordinates.map(p => p[0])) * 16, minY, Math.min(...coordinates.map(p => p[1])) * 16),
       max: new Vec3((Math.max(...coordinates.map(p => p[0])) + 1) * 16, minY + worldHeight, (Math.max(...coordinates.map(p => p[1])) + 1) * 16) };
   }
-  return { getBlock, stateId, sectionStates, update, patchLocal, bounds };
+  return { getBlock, stateId, sectionStates, update, bounds };
 }

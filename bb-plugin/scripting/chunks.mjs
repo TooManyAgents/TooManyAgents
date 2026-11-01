@@ -136,6 +136,17 @@ export function createChunkClass (registry, Block) {
       configureBiomes(this)
     }
 
+    // Replaces one light layer; index 0 is the section below the world.
+    setLightLayer (name, index, value) {
+      requireValue(Number.isInteger(index) && index >= 0 && index < this.numSections + 2, `invalid ${name} section`)
+      requireValue(typeof value === 'string' || (Number.isInteger(value) && value >= 0 && value <= 15), `invalid ${name} layer`)
+      const layer = lightLayer(value)
+      const empty = layer.data.every(word => word === 0)
+      this[`${name}Sections`][index] = layer
+      this[`${name}Mask`].set(index, empty ? 0 : 1)
+      this[`empty${name[0].toUpperCase()}${name.slice(1)}Mask`].set(index, empty ? 1 : 0)
+    }
+
     // Integration extension. Publish only after this returns.
     static fromSnapshot (row) {
       const column = new this({ minY: row.minY, worldHeight: row.worldHeight })
@@ -143,14 +154,7 @@ export function createChunkClass (registry, Block) {
       for (const name of ['skyLight', 'blockLight']) {
         const layers = row[name]
         requireValue(Array.isArray(layers) && layers.length === column.numSections + 2, `invalid ${name} layers`)
-        for (let i = 0; i < layers.length; i++) {
-          requireValue(typeof layers[i] === 'string' || (Number.isInteger(layers[i]) && layers[i] >= 0 && layers[i] <= 15), `invalid ${name} layer`)
-          const layer = lightLayer(layers[i])
-          const empty = layer.data.every(value => value === 0)
-          column[`${name}Sections`][i] = layer
-          column[`${name}Mask`].set(i, empty ? 0 : 1)
-          column[`empty${name[0].toUpperCase()}${name.slice(1)}Mask`].set(i, empty ? 1 : 0)
-        }
+        for (let i = 0; i < layers.length; i++) column.setLightLayer(name, i, layers[i])
       }
       requireValue(Array.isArray(row.blockEntities) && row.blockEntities.length <= column.worldHeight * 256, 'invalid block entities')
       for (const entry of row.blockEntities) {

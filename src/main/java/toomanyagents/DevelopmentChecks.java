@@ -191,7 +191,7 @@ final class DevelopmentChecks {
                     hands.beginMine(far);
                     throw new IllegalStateException("out_of_reach_mining_was_accepted");
                 } catch (IllegalStateException expected) {
-                    require(expected.getMessage().equals("block_out_of_reach"), "unexpected_reach_failure: " + expected.getMessage());
+                    require(expected.getMessage().startsWith("block_out_of_reach"), "unexpected_reach_failure: " + expected.getMessage());
                 }
                 miningStarted = level.getServer().getTickCount();
                 var progress = hands.beginMine(LOG);

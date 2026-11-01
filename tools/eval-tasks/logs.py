@@ -6,7 +6,7 @@ minecraft = '1.21.1'
 # The player watches from a tree top to the east; the agent stands on the forest floor.
 player = (-35.3, 71, -11.6, 89.4, 23.7)
 spawn = (-42, 67, -12)
-prompt = 'Grab me 16 logs.'
+prompt = 'Grab 16 logs and hold on to them.'
 budget_minutes = 10
 
 

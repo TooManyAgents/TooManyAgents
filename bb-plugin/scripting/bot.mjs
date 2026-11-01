@@ -24,6 +24,7 @@ import { installChatPatterns } from './chat-patterns.mjs';
 import { installBlockEvents } from './block-events.mjs';
 import { createRegistry } from './registry.mjs';
 import { guardBot } from './guard.mjs';
+import { installPorcelain } from './porcelain.mjs';
 
 // Only native observation fields may be copied onto a shared Entity instance.
 const entityFields = ['uuid', 'width', 'height', 'onGround', 'eyePosition', 'alive',
@@ -116,22 +117,7 @@ export function createBot(initial) {
     once(event, callback) { events.once(event, listener(callback)); return bot; },
     off(event, callback) { events.off(event, listener(callback)); return bot; },
     blockAt(position, extraInfos = true) {
-      const p = position.floored();
-      const { min, size, states } = snapshot.blocks;
-      const x = p.x - min[0], y = p.y - min[1], z = p.z - min[2];
-      if (x < 0 || y < 0 || z < 0 || x >= size[0] || y >= size[1] || z >= size[2]) return columns.getBlock(p, extraInfos);
-      const index = (y * size[2] + z) * size[0] + x;
-      const stateId = states[index];
-      if (stateId === -1) return null;
-      const complete = columns.getBlock(p, extraInfos);
-      if (complete) return complete;
-      const block = Block.fromStateId(stateId, snapshot.blocks.biomes[index]);
-      block.position = p;
-      block.light = snapshot.blocks.light[index] & 15;
-      block.skyLight = snapshot.blocks.light[index] >> 4;
-      if (extraInfos && snapshot.blocks.entities[index])
-        block.entity = JSON.parse(JSON.stringify(snapshot.blocks.entities[index]));
-      return block;
+      return columns.getBlock(position.floored(), extraInfos);
     },
     async waitForTicks(ticks) {
       if (ticks <= 0) return;
@@ -169,20 +155,10 @@ export function createBot(initial) {
   const world = createWorldView(position => columns.getBlock(position));
   const blockEvents = installBlockEvents(bot, registry.instruments);
   installWorldQueries(bot, { getBlock: world.getBlock, Block, sectionStates: columns.sectionStates,
-    // The same sources as blockAt, by native state ID; -1 when unknown.
-    stateAt(x, y, z) {
-      const state = columns.stateId(x, y, z);
-      if (state >= 0) return state;
-      const { min, size, states } = snapshot.blocks;
-      const i = x - min[0], j = y - min[1], k = z - min[2];
-      if (i < 0 || j < 0 || k < 0 || i >= size[0] || j >= size[1] || k >= size[2]) return -1;
-      return states[(j * size[2] + k) * size[0] + i];
-    },
+    // The same source as blockAt, by native state ID; -1 when unknown.
+    stateAt: columns.stateId,
     getLoadedBounds() {
-      const full = columns.bounds();
-      if (full) return full;
-      const { min, size } = snapshot.blocks;
-      return { min: new Vec3(...min), max: new Vec3(...min.map((value, axis) => value + size[axis])) };
+      return columns.bounds() ?? { min: bot.entity.position.floored(), max: bot.entity.position.floored() };
     } });
   class NativeActionError extends Error {}
   async function request(operation, value) {
@@ -228,12 +204,6 @@ export function createBot(initial) {
     if (snapshot.completedActionSequence < result.sequence)
       await new Promise(resolve => { stateWaits.add({ sequence: result.sequence, resolve }); });
   }
-  function changesFromColumns(incoming, changed) {
-    const seen = new Set(changed.map(([, p]) => p.toString()));
-    for (const entry of incoming) if (!seen.has(entry[1].toString())) changed.push(entry);
-  }
-  const blockPosition = ({ min, size }, i) =>
-    new Vec3(min[0] + i % size[0], min[1] + Math.floor(i / (size[0] * size[2])), min[2] + Math.floor(i / size[0]) % size[2]);
   const tablistKeys = {};
   bot.tablist = { header: new ChatMessage(''), footer: new ChatMessage('') };
   function update(next, streamed = false) {
@@ -247,46 +217,12 @@ export function createBot(initial) {
         bot.tablist[key] = new ChatMessage(value);
       }
     }
-    const changed = [];
-    const blocks = next.blocks;
     const blockEntityPositions = new Map();
     const trackBlockEntities = streamed && snapshot && events.listenerCount('blockEntityData') > 0;
-    if (trackBlockEntities) {
-      for (const [key, tag] of Object.entries(blocks.entities)) {
-        const position = blockPosition(blocks.min ? blocks : snapshot.blocks, Number(key));
-        const before = bot.blockAt(position);
-        if (before && JSON.stringify(before.entity ?? null) !== JSON.stringify(tag))
-          blockEntityPositions.set(position.toString(), position);
-      }
-    }
     // Chest-lid state resets on every observed change, so changes are always tracked.
-    const trackBlocks = !!snapshot;
-    const oldBlock = (position, state) => {
-      const { min, size, states } = snapshot.blocks;
-      const x = position.x - min[0], y = position.y - min[1], z = position.z - min[2];
-      if (x < 0 || y < 0 || z < 0 || x >= size[0] || y >= size[1] || z >= size[2]) return;
-      const oldState = states[(y * size[2] + z) * size[0] + x];
-      if (oldState >= 0 && state >= 0 && oldState !== state) changed.push([bot.blockAt(position), position]);
-    };
-    if (streamed && blocks.changes) {
-      if (!snapshot) throw new Error('State stream began with a block delta');
-      const cached = snapshot.blocks;
-      for (let n = 0; n < blocks.changes.length; n += 4) {
-        const [i, state, biome, light] = blocks.changes.slice(n, n + 4);
-        if (trackBlocks) oldBlock(blockPosition(cached, i), state);
-        cached.states[i] = state;
-        cached.biomes[i] = biome;
-        cached.light[i] = light;
-      }
-      cached.entities = blocks.entities;
-      next.blocks = cached;
-    } else if (trackBlocks) {
-      for (let i = 0; i < blocks.states.length; i++) oldBlock(blockPosition(blocks, i), blocks.states[i]);
-    }
-    const columnUpdate = columns.update(next.columnView, trackBlocks, next.blocks, trackBlockEntities);
+    const columnUpdate = columns.update(next.columnView, !!snapshot, trackBlockEntities);
+    const changed = columnUpdate.changes;
     for (const position of columnUpdate.blockEntities) blockEntityPositions.set(position.toString(), position);
-    changesFromColumns(columnUpdate.changes, changed);
-    columns.patchLocal(next.blocks);
     snapshot = next;
     const present = new Set();
     const spawned = [], gone = [];
@@ -424,10 +360,9 @@ export function createBot(initial) {
     if (streamed) {
       for (const entity of spawned) emit('entitySpawn', entity);
       for (const entity of gone) emit('entityGone', entity);
-      if (next.tick !== lastPhysicsTick) {
-        lastPhysicsTick = next.tick;
-        emit('physicsTick');
-      }
+      // A frame can cover several ticks when the script falls behind; tick counts still follow the game.
+      for (let tick = Math.max(lastPhysicsTick, next.tick - 20); tick < next.tick; tick++) emit('physicsTick');
+      lastPhysicsTick = next.tick;
     }
     for (const event of next.entityEvents ?? []) {
       if (event.name === 'forcedMove') { emit('forcedMove'); continue; }
@@ -495,9 +430,10 @@ export function createBot(initial) {
   const actions = installActions(bot, { request, action, digTime, waitForActionState, snapshot: () => snapshot,
     enqueueControl: inventory.enqueueControl, drainControls: inventory.drainControls,
     isKnownActionError: error => error instanceof NativeActionError,
-    emit, raycast: (...args) => world.raycast(...args) });
+    emit });
   async function drainControls() { await inventory.drainControls(); await actions.drainControls(); }
   lastPhysicsTick = initial.tick;
   installRecipeQueries(bot, recipeFactory);
+  installPorcelain(bot);
   return { bot: guardBot(bot), Vec3, Item, ChatMessage, MessageBuilder: ChatMessage.MessageBuilder, update, drainControls };
 }

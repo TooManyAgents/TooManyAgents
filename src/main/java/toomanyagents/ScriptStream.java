@@ -1,6 +1,7 @@
 package toomanyagents;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -18,8 +19,12 @@ final class ScriptStream {
     private static final int FRAME_BYTES = 8 * 1024 * 1024, RETAINED_BYTES = 16 * 1024 * 1024;
     private static final byte[] END = encode(JsonState.object("type", "end"), 4096);
     private static final byte[] OVERFLOW = encode(JsonState.object("type", "error", "message", "script_state_consumer_too_slow"), 4096);
+    // About half a second of ticks; beyond that, new ticks are merged into the last queued frame.
+    private static final int BEHIND_FRAMES = 10;
+    private static final String[] EVENTS = {"messages", "entityEvents", "sounds", "particles", "blockEvents"};
     private final Object lock = new Object();
     private final ArrayDeque<byte[]> frames = new ArrayDeque<>();
+    private JsonObject queued;
     private int retainedBytes;
     private byte[] terminal;
     private boolean writerStarted;
@@ -29,6 +34,16 @@ final class ScriptStream {
 
     void offer(JsonObject snapshot) {
         if (!open()) return;
+        // A reader that falls behind gets ticks merged into its last queued frame, rather than losing the script.
+        JsonObject older = null;
+        synchronized (lock) {
+            if (terminal != null) return;
+            if (frames.size() >= BEHIND_FRAMES && queued != null) {
+                retainedBytes -= frames.pollLast().length;
+                older = queued;
+            }
+        }
+        if (older != null) snapshot = merge(older, snapshot);
         byte[] frame;
         try {
             var envelope = new JsonObject();
@@ -41,9 +56,10 @@ final class ScriptStream {
         }
         synchronized (lock) {
             if (terminal != null) return;
-            if (frames.size() < 64 && frame.length <= RETAINED_BYTES - retainedBytes) {
+            if (frame.length <= RETAINED_BYTES - retainedBytes) {
                 retainedBytes += frame.length;
                 frames.addLast(frame);
+                queued = snapshot;
                 lock.notifyAll();
                 return;
             }
@@ -52,6 +68,50 @@ final class ScriptStream {
         }
         completion.completeExceptionally(new IllegalStateException("script_state_consumer_too_slow"));
     }
+
+    /** One frame for two ticks: the later state wins, and events and block changes accumulate in order. */
+    private static JsonObject merge(JsonObject older, JsonObject newer) {
+        for (var key : EVENTS) {
+            if (!(older.get(key) instanceof JsonArray events)) continue;
+            if (newer.get(key) instanceof JsonArray later) events.addAll(later);
+            newer.add(key, events);
+        }
+        if (!(older.get("columnView") instanceof JsonObject view) || !(newer.get("columnView") instanceof JsonObject later)
+            || !view.get("dimension").equals(later.get("dimension"))) return newer;
+        var columns = view.getAsJsonObject("columns");
+        var resent = later.getAsJsonObject("columns").keySet();
+        for (var key : later.getAsJsonArray("removed")) columns.remove(key.getAsString());
+        for (var entry : later.getAsJsonObject("columns").entrySet()) columns.add(entry.getKey(), entry.getValue());
+        var removed = view.getAsJsonArray("removed");
+        removed.addAll(later.getAsJsonArray("removed"));
+        // A chunk sent again in full already holds the earlier changes.
+        var blocks = new JsonArray();
+        var earlier = view.getAsJsonArray("blocks");
+        for (int i = 0; i < earlier.size(); i += 4)
+            if (!resent.contains(chunk(earlier.get(i).getAsInt() >> 4, earlier.get(i + 2).getAsInt() >> 4)))
+                for (int j = 0; j < 4; j++) blocks.add(earlier.get(i + j));
+        blocks.addAll(later.getAsJsonArray("blocks"));
+        var entities = new JsonArray();
+        for (var entry : view.getAsJsonArray("blockEntities")) {
+            var row = entry.getAsJsonObject();
+            if (!resent.contains(chunk(row.get("x").getAsInt() >> 4, row.get("z").getAsInt() >> 4))) entities.add(row);
+        }
+        entities.addAll(later.getAsJsonArray("blockEntities"));
+        var light = new JsonArray();
+        for (var entry : view.getAsJsonArray("light")) {
+            var row = entry.getAsJsonObject();
+            if (!resent.contains(chunk(row.get("x").getAsInt(), row.get("z").getAsInt()))) light.add(row);
+        }
+        light.addAll(later.getAsJsonArray("light"));
+        later.add("columns", columns);
+        later.add("removed", removed);
+        later.add("blocks", blocks);
+        later.add("blockEntities", entities);
+        later.add("light", light);
+        return newer;
+    }
+
+    private static String chunk(int x, int z) { return x + "," + z; }
 
     void finish() { close(END, null); }
 
