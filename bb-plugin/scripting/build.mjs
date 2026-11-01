@@ -26,12 +26,12 @@ for (const name of ['minecraft-data', 'vec3', 'events', 'prismarine-chunk', 'sma
   licenses.push(`${name} ${metadata.version}\n${metadata.repository?.url ?? ''}\n\n${license}`);
 }
 await build({
-  entryPoints: [fileURLToPath(new URL('./bot.mjs', import.meta.url))],
+  entryPoints: [fileURLToPath(new URL('./bot.ts', import.meta.url))],
   outfile: fileURLToPath(new URL('../dist/scripting/bot.js', import.meta.url)),
   bundle: true, platform: 'browser', format: 'iife', globalName: 'MinecraftBot', target: 'es2022',
   legalComments: 'eof', keepNames: true,
   alias: { buffer: require.resolve('buffer/') },
-  inject: [fileURLToPath(new URL('./buffer-inject.mjs', import.meta.url))],
+  inject: [fileURLToPath(new URL('./buffer-inject.ts', import.meta.url))],
   plugins: [{ name: 'minecraft-version-data', setup(build) {
     build.onResolve({ filter: /^minecraft-item-transport$/ }, () => ({ path: 'revive', namespace: 'minecraft-item-transport' }));
     build.onLoad({ filter: /.*/, namespace: 'minecraft-item-transport' }, () => ({ contents: `export const decodeItemTransport = ${decodeItemTransport.toString()}; export const encodeItemTransport = ${encodeItemTransport.toString()};`, loader: 'js' }));
