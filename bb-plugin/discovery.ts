@@ -13,7 +13,7 @@ export function bbInstanceId(bb: BbPluginApi) {
   return createHash("sha256").update(bb.server.experimental_dataDir).digest("hex");
 }
 
-export type Development = { client: string; fingerprint: string } | null;
+export type Development = { client: string; fingerprint: string; bugReports: string } | null;
 
 /** A development client's plugin is a staged copy with development.json; the packaged `tma` plugin has none. */
 export async function loadDevelopment(bb: BbPluginApi): Promise<Development> {
@@ -25,9 +25,10 @@ export async function loadDevelopment(bb: BbPluginApi): Promise<Development> {
     if (bb.pluginId !== "tma") throw new Error("Install development plugins through tools/dev; this copy was not staged.");
     return null;
   }
-  if (data.pluginId !== bb.pluginId || typeof data.client !== "string" || typeof data.fingerprint !== "string")
+  if (data.pluginId !== bb.pluginId || typeof data.client !== "string" || typeof data.fingerprint !== "string"
+      || typeof data.bugReports !== "string")
     throw new Error("development.json was staged for another plugin.");
-  return { client: data.client, fingerprint: data.fingerprint };
+  return { client: data.client, fingerprint: data.fingerprint, bugReports: data.bugReports };
 }
 
 /** A mod-owned rendezvous, independent of BB's installation and data directories. */

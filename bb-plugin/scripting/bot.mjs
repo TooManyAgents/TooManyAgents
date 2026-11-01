@@ -213,6 +213,9 @@ export function createBot(initial) {
     return stationRow(result.block);
   };
 
+  // The plugin checks the report; scripts can reach the bridge directly.
+  bot.reportBug = report => request('reportBug', report);
+
   async function action(args) {
     const result = await request('action', args);
     await waitForActionState(result);

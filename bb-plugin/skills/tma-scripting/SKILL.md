@@ -158,6 +158,15 @@ interface Bot {
   off(event: string, listener: Function): Bot;
   writeBook(slot: number, pages: string[]): Promise<void>;
   signBook(slot: number, pages: string[], author: string, title: string): Promise<void>; // author ignored; your body signs
+
+  // Tell the developers about a bug in this API; see "Reporting API bugs"
+  reportBug(report: {
+    attempted: string;          // what you did: the call and its arguments
+    result: string;             // what happened, including error.code and details
+    reason: string;             // why it's the API's fault: the type, doc line or Mineflayer behaviour you relied on
+    workaround: string | null;  // what you did instead, or null if you're blocked
+    repro?: string;             // the smallest script that shows it
+  }): Promise<{ id: string }>;  // rejects with BugReportsOff, BugReportLimit or BugReportFailed
 }
 
 interface Experience { level: number }
@@ -268,6 +277,10 @@ interface Recipe {
 interface ChatMessage { toString(): string }
 // Vec3 is the standard vec3 library: x, y, z, offset, plus, minus, distanceTo, floored, equals, clone.
 ```
+
+## Reporting API bugs
+
+When this API has a bug or a rough edge, find a workaround first, then report it with `bot.reportBug` in a script of its own, then keep working on your task. Report only after you understand what happened: the API contradicts its types or these docs, fails internally, or lacks something you needed. Your own script mistakes and ordinary world outcomes, such as an unreachable target, a missing item or a permission denial, are not bugs. The player can turn reports off, and each conversation can send a few; either way, don't stop to retry.
 
 ## More
 

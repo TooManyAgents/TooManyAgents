@@ -16,12 +16,12 @@ import { screenTools } from "./screens.js";
 
 export default async function tma(bb: BbPluginApi) {
   const worlds = minecraftWorlds(bb);
-  const scripts = minecraftScripts(bb, worlds);
   const screen = screenTools(bb, worlds);
   const threads = minecraftThreads(bb, worlds);
   const projects = minecraftProjects(bb, worlds);
   const agents = minecraftAgents(bb, worlds, threads, projects);
   const development = await loadDevelopment(bb);
+  const scripts = minecraftScripts(bb, worlds, development);
   const setup = publishDiscovery(bb, worlds, development);
   registerGameApi(bb, worlds, threads, agents, projects, setup.check, development);
   communicationNotices(bb, worlds);

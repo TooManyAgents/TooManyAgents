@@ -33,6 +33,8 @@ public final class TooManyAgentsClientSettings {
     private JsonObject behaviors = new JsonObject();
     // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
     private boolean bodiesByProvider;
+    // Whether world agents may send scripting API bug reports to the developers.
+    private boolean sendBugReports = true;
     private JsonArray defaultBodies;
     private JsonObject providerBodies = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
@@ -66,6 +68,7 @@ public final class TooManyAgentsClientSettings {
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("bodiesByProvider")) bodiesByProvider = json.get("bodiesByProvider").getAsBoolean();
+            if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
             if (json.get("defaultBodies") instanceof JsonArray saved) defaultBodies = saved;
             if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
@@ -122,6 +125,8 @@ public final class TooManyAgentsClientSettings {
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
     public boolean bodiesByProvider() { return bodiesByProvider; }
     public void setBodiesByProvider(boolean byProvider) { bodiesByProvider = byProvider; save(); }
+    public boolean sendBugReports() { return sendBugReports; }
+    public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
     public synchronized List<String> defaultBodies() { return defaultBodies == null ? StarterAgents.BODIES : strings(defaultBodies); }
     public synchronized void setDefaultBodies(List<String> bodies) { defaultBodies = array(bodies); save(); }
     public synchronized List<String> providerBodies(String providerId) {
@@ -166,6 +171,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("screenNames", screenNames);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("bodiesByProvider", bodiesByProvider);
+        result.addProperty("sendBugReports", sendBugReports);
         if (defaultBodies != null) result.add("defaultBodies", defaultBodies.deepCopy());
         result.add("providerBodies", providerBodies.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
@@ -196,6 +202,7 @@ public final class TooManyAgentsClientSettings {
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
             json.addProperty("bodiesByProvider", bodiesByProvider);
+            json.addProperty("sendBugReports", sendBugReports);
             if (defaultBodies != null) json.add("defaultBodies", defaultBodies);
             json.add("providerBodies", providerBodies);
             json.addProperty("worldBehavior", worldBehavior);

@@ -105,6 +105,10 @@ final class ModSettings {
                     }
                     s.setBehaviors(behaviors);
                 }));
+        // Only the user decides whether anything leaves their machine.
+        add.accept(toggle("sendBugReports", "Send API bug reports",
+            "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
+            true, s::sendBugReports, s::setSendBugReports));
         add.accept(toggle("bodiesByProvider", "Choose bodies by provider", "Draw new agents' bodies from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
         add.accept(bodies(mobs, "defaultBodies", "Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.",
@@ -116,7 +120,11 @@ final class ModSettings {
     }
 
     private static Setting toggle(String key, String label, String description, Supplier<Boolean> value, Consumer<Boolean> set) {
-        return new Setting(key, label, description, "true or false", false, () -> new JsonPrimitive(value.get()), v -> {
+        return toggle(key, label, description, false, value, set);
+    }
+
+    private static Setting toggle(String key, String label, String description, boolean readOnly, Supplier<Boolean> value, Consumer<Boolean> set) {
+        return new Setting(key, label, description, "true or false", readOnly, () -> new JsonPrimitive(value.get()), v -> {
             if (!v.equals("true") && !v.equals("false")) throw new IllegalArgumentException(label + " takes true or false.");
             set.accept(v.equals("true"));
         });

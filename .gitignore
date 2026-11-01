@@ -25,3 +25,4 @@ bb-plugin/surface/tools.json
 .agents/skills/*
 !.agents/skills/minecraft-dev/
 skills-lock.json
+.cloudflare/

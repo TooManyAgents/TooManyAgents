@@ -236,7 +236,8 @@ def stage_plugin(artifact, directory, plugin_id, client_id):
         node = env.get('TOO_MANY_AGENTS_NODE') or shutil.which('node', path=env.get('PATH'))
         if not node:
             raise RuntimeError('Staging the plugin requires Node.js. Add node to PATH or set TOO_MANY_AGENTS_NODE.')
-        done = subprocess.run([node, str(Path(artifact['dir']) / 'stage-development.mjs'), str(pending), plugin_id, client_id],
+        done = subprocess.run([node, str(Path(artifact['dir']) / 'stage-development.mjs'), str(pending), plugin_id, client_id,
+                               str(ROOT / 'run/bug-reports.jsonl')],
                               env=env, capture_output=True, text=True, timeout=120)
         if done.returncode != 0:
             raise RuntimeError('Plugin staging failed: ' + (done.stderr.strip().splitlines() or ['unknown error'])[-1])
