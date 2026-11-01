@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Measure how efficiently agents do everyday Minecraft tasks, to compare versions of the scripting API.
+
+Every run starts from a cached world (normal terrain from the task's seed), with a fresh agent, an empty
+world workspace and the task's setup. Each task scores progress from 0 to 1 from the world, never from
+the agent's report.
+
+  tools/eval world --client eval            build the cached worlds
+  tools/eval run --client eval --label base --reps 3 [--tasks logs,deposit]
+  tools/eval compare run/eval/<a> run/eval/<b>
+  tools/eval refresh run/eval/<a>           recompute measures from saved transcripts
+"""
+import argparse
+import importlib.util
+import json
+import re
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+TASKS = ROOT / 'tools/eval-tasks'
+RESULTS = ROOT / 'run/eval'
+WORLD = 'too-many-agents-eval'
+BODY = 'too_many_agents:clawd'
+# Fixed world conditions; tasks add their own.
+RULES = ['gamerule doDaylightCycle false', 'gamerule doWeatherCycle false', 'gamerule doMobSpawning false',
+         'gamerule doInsomnia false', 'gamerule doPatrolSpawning false', 'gamerule doTraderSpawning false',
+         'time set 1000', 'weather clear']
+
+
+class Game:
+    """One development client, through tools/game and its own save and workspace folders."""
+
+    def __init__(self, client):
+        self.client = client
+        self.dir = ROOT / 'run/clients' / client
+        if not self.dir.is_dir(): raise SystemExit(f'No client {client}; start it with tools/dev start {client}')
+
+    def call(self, *args):
+        done = subprocess.run([ROOT / 'tools/game', '--client', self.client, *args], capture_output=True, text=True)
+        if done.returncode: raise RuntimeError(f'tools/game {args[0]} failed: {done.stderr.strip()}')
+        return json.loads(done.stdout)
+
+    def command(self, text):
+        result = self.call('command', text)
+        if not result.get('success'): raise RuntimeError(f'/{text}: {" ".join(result.get("output", []))}')
+        return result
+
+    def check(self, text):
+        """A command's success and result, without failing on a negative answer."""
+        result = self.call('command', text)
+        return result.get('success', False), result.get('result', 0)
+
+    def state(self):
+        return self.call('state')
+
+    def wait(self, ready, seconds, what):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                if ready(): return
+            except RuntimeError:
+                pass
+            time.sleep(1)
+        raise RuntimeError(f'Timed out waiting for {what}')
+
+    def leave(self):
+        if self.state()['state'] == 'world':
+            self.call('ui', 'dev_leave')
+        self.wait(lambda: self.state()['state'] != 'world', 60, 'the world to close')
+
+    def open(self, seed=None):
+        self.call('ui', 'dev_open_world', '--json', json.dumps({'name': WORLD, **({'seed': seed} if seed else {})}))
+        self.wait(lambda: self.state()['state'] == 'world', 120, 'the eval world to open')
+
+    def save(self):
+        return self.dir / 'saves' / WORLD
+
+    def workspaces(self):
+        return self.dir / 'too-many-agents/local/workspaces'
+
+    def load(self, x, y, z, *facing):
+        """Teleport the player there, optionally with a yaw and pitch, and wait until the area is loaded."""
+        self.command(f'tp @p {x} {y} {z} {" ".join(map(str, facing))}')
+        x, y, z = (int(v // 1) for v in (x, y, z))
+        self.wait(lambda: self.check(f'execute if loaded {x} {y} {z}')[0], 60, f'chunks at {x} {y} {z}')
+
+
+def cached_world(seed):
+    return RESULTS / 'worlds' / f'{seed}-{minecraft_version()}'
+
+
+def minecraft_version():
+    """NeoForge 21.1.x runs Minecraft 1.21.1."""
+    major, minor = re.search(r"neoForge \{\s*version = '(\d+)\.(\d+)", (ROOT / 'build.gradle').read_text()).groups()
+    return f'1.{major}' + (f'.{minor}' if minor != '0' else '')
+
+
+def check_versions(tasks):
+    """A task's positions were chosen by hand in one version's terrain; another version may generate different terrain."""
+    built = minecraft_version()
+    stale = [task.name for task in tasks if task.minecraft != built]
+    if stale:
+        raise SystemExit(f'This checkout builds Minecraft {built}, but these tasks were set up in another version: {", ".join(stale)}. '
+                         f'Rebuild the world, check each task\'s positions in it, then update its minecraft.')
+
+
+def load_tasks(names):
+    tasks = []
+    for path in sorted(TASKS.glob('*.py')):
+        if names and path.stem not in names: continue
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.name = path.stem
+        tasks.append(module)
+    missing = set(names or []) - {task.name for task in tasks}
+    if missing: raise SystemExit(f'Unknown tasks: {", ".join(sorted(missing))}')
+    return tasks
+
+
+def build_worlds(game, tasks):
+    """Generate each seed once, visit its tasks so their chunks exist, and keep a copy."""
+    for seed in sorted({task.seed for task in tasks}):
+        game.leave()
+        shutil.rmtree(game.save(), ignore_errors=True)
+        game.open(seed)
+        for rule in RULES: game.command(rule)
+        for task in tasks:
+            if task.seed != seed: continue
+            game.load(*task.spawn)
+            game.load(*task.player)
+        game.leave()
+        shutil.rmtree(cached_world(seed), ignore_errors=True)
+        shutil.copytree(game.save(), cached_world(seed))
+        print(f'Cached world {seed} at {cached_world(seed)}')
+
+
+def fresh_world(game, seed):
+    if not cached_world(seed).is_dir(): raise SystemExit('Build the worlds first: tools/eval world --client ' + game.client)
+    game.leave()
+    shutil.rmtree(game.save(), ignore_errors=True)
+    shutil.copytree(cached_world(seed), game.save())
+    # The copy keeps its world id, so it shares one workspace; empty it so no run sees another's memory or scripts.
+    shutil.rmtree(game.workspaces(), ignore_errors=True)
+    game.open()
+    for rule in RULES: game.command(rule)
+
+
+def bb(*args):
+    done = subprocess.run(['bb', *args], capture_output=True, text=True)
+    if done.returncode: raise RuntimeError(f'bb {" ".join(args[:2])} failed: {done.stdout.strip()} {done.stderr.strip()}')
+    return done.stdout
+
+
+def thread_events(thread):
+    return json.loads(bb('thread', 'log', thread, '--json', '--all'))
+
+
+def metrics(events):
+    """Efficiency from BB's own record of the conversation."""
+    started = {}
+    scripts = 0
+    errors = []
+    script_ms = 0
+    tokens = {}
+    turn_start = turn_end = None
+    for event in events:
+        data = event.get('data') or {}
+        if event['type'] == 'turn/started' and turn_start is None: turn_start = event['createdAt']
+        if event['type'] == 'turn/completed': turn_end = event['createdAt']
+        if event['type'] == 'thread/tokenUsage/updated': tokens = data['tokenUsage']['total']
+        item = data.get('item') or {}
+        # The plugin names it minecraft_<instance>_run.
+        tool = item.get('tool') or ''
+        if item.get('type') != 'toolCall' or not (tool.startswith('minecraft') and tool.endswith('_run')): continue
+        if event['type'] == 'item/started': started[item['id']] = event['createdAt']
+        if event['type'] == 'item/completed':
+            scripts += 1
+            script_ms += event['createdAt'] - started.get(item['id'], event['createdAt'])
+            if item.get('status') == 'failed': errors.append(error_kind(item.get('result')))
+    wall_ms = (turn_end or turn_start or 0) - (turn_start or 0)
+    # BB reports usage only when a turn ends normally; the provider's own session log also covers stopped turns.
+    usage = session_usage(events)
+    if usage is None and tokens:
+        # Providers disagree on whether inputTokens includes the cache; the total minus output doesn't depend on it.
+        usage = tokens['totalTokens'] - tokens['outputTokens'], tokens['outputTokens']
+    input_tokens, output = usage or (None, None)
+    return {'scripts': scripts, 'script_errors': len(errors), 'errors': sorted(errors), 'output_tokens': output,
+            'input_tokens': input_tokens,
+            'wall_s': round(wall_ms / 1000, 1), 'idle_s': round((wall_ms - script_ms) / 1000, 1)}
+
+
+def session_usage(events):
+    """(input, output) tokens from the Claude Code or Codex session behind a thread, or None if not found."""
+    session = next((event['data']['providerThreadId'] for event in events
+                    if (event.get('data') or {}).get('providerThreadId')), None)
+    if not session: return None
+    home = Path.home()
+    claude = next((home / '.claude/projects').glob(f'*/{session}.jsonl'), None)
+    if claude:
+        # Streamed messages repeat; the last line for each message holds its final usage.
+        usage = {}
+        for line in claude.read_text().splitlines():
+            entry = json.loads(line)
+            message = entry.get('message') or {}
+            if entry.get('type') == 'assistant' and message.get('usage'): usage[message['id']] = message['usage']
+        total = lambda key: sum(row.get(key) or 0 for row in usage.values())
+        return (total('input_tokens') + total('cache_creation_input_tokens') + total('cache_read_input_tokens'),
+                total('output_tokens'))
+    codex = next((path for folder in ('sessions', 'archived_sessions')
+                  for path in (home / '.codex' / folder).rglob(f'rollout-*-{session}.jsonl*')), None)
+    if codex:
+        text = (subprocess.run(['zstd', '-dc', codex], capture_output=True, text=True, check=True).stdout
+                if codex.suffix == '.zst' else codex.read_text())
+        # Codex logs a running total after every model call.
+        totals = [entry['payload']['info']['total_token_usage'] for entry in map(json.loads, text.splitlines())
+                  if entry.get('type') == 'event_msg' and entry['payload'].get('type') == 'token_count'
+                  and entry['payload'].get('info')]
+        if totals: return totals[-1]['total_tokens'] - totals[-1]['output_tokens'], totals[-1]['output_tokens']
+    return None
+
+
+def refresh(path):
+    """Recompute each row's transcript measures from its saved transcript, after measuring changes."""
+    results = Path(path, 'results.jsonl')
+    rows = [json.loads(line) for line in results.read_text().splitlines()]
+    for row in rows:
+        row.update(metrics(json.loads(Path(path, f'{row["thread"]}.json').read_text())))
+    results.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    print(f'Refreshed {len(rows)} rows in {results}')
+
+
+def error_kind(result):
+    """The error's type for bucketing, with an action's reason: RangeError, Error: target_out_of_reach."""
+    try:
+        text = json.loads(result).get('error') or ''
+    except (TypeError, ValueError, AttributeError):
+        text = str(result or '')
+    parts = [part.strip() for part in text.split(' (at line')[0].split(':')]
+    kind = parts[0][:60] or 'unknown'
+    return f'{kind}: {parts[-1][:60]}' if kind in ('ActionError', 'Error') and len(parts) > 1 else kind
+
+
+def run_once(game, task, args, out):
+    """One fresh run of a task; appends its row to results.jsonl and keeps its transcript beside it."""
+    fresh_world(game, task.seed)
+    game.load(*task.spawn)
+    game.load(*task.player)
+    for line in getattr(task, 'setup', []): game.command(line)
+    ticks_before = game.command('time query gametime')['result']
+    x, y, z = task.spawn
+    # The body is fixed too: species navigate differently.
+    spawn = ['spawn', '--provider', args.provider, '--model', args.model, '--effort', args.effort,
+             '--permission-mode', 'full', '--mode', task.mode, '--behavior', 'stand', '--name', 'Eval',
+             '--body', BODY, '--json', json.dumps({'spawnAt': {'x': x, 'y': y, 'z': z}})]
+    # BB connects to a newly opened world shortly after it loads; until then a spawn is rejected unattempted.
+    for _ in range(60):
+        try:
+            agent_id = game.call(*spawn)['id']
+            break
+        except RuntimeError as error:
+            if 'world_disconnected' not in str(error) and 'world is disconnected' not in str(error): raise
+            time.sleep(1)
+    else:
+        raise RuntimeError('BB never connected to the eval world')
+    game.call('send', agent_id, task.prompt)
+    game.wait(lambda: game.call('get', agent_id)['threadId'], 60, 'the agent thread')
+    thread = game.call('get', agent_id)['threadId']
+    # Let the turn begin before waiting for it to finish.
+    bb('thread', 'wait', thread, '--event', 'turn/started', '--timeout', '120s')
+    finished = True
+    try:
+        bb('thread', 'wait', thread, '--status', 'idle', '--timeout', f'{task.budget_minutes * 60}s')
+    except RuntimeError:
+        finished = False
+        game.call('stop', agent_id)
+        bb('thread', 'wait', thread, '--status', 'idle', '--timeout', '120s')
+    score = min(1.0, task.score(game, agent_id))
+    events = thread_events(thread)
+    row = {'task': task.name, 'label': args.label, 'model': args.model, 'effort': args.effort, 'commit': commit(),
+           'thread': thread, 'finished': finished, 'done': score == 1, 'score': round(score, 2),
+           'game_ticks': game.command('time query gametime')['result'] - ticks_before, **metrics(events)}
+    game.call('archive', agent_id)
+    (out / f'{thread}.json').write_text(json.dumps(events))
+    with (out / 'results.jsonl').open('a') as file: file.write(json.dumps(row) + '\n')
+    print(json.dumps(row))
+
+
+def commit():
+    head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    return head + ('+dirty' if dirty else '')
+
+
+MEASURES = ['score', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
+
+
+def summary(path):
+    rows = [json.loads(line) for line in Path(path, 'results.jsonl').read_text().splitlines()]
+    by_task = {}
+    for row in rows: by_task.setdefault(row['task'], []).append(row)
+    return by_task
+
+
+def compare(a, b):
+    """Median per task and measure; spread is the A runs' range, so a delta inside it is noise."""
+    left, right = summary(a), summary(b)
+    for task in sorted(set(left) | set(right)):
+        x, y = left.get(task, []), right.get(task, [])
+        print(f'\n{task}  done {sum(r["done"] for r in x)}/{len(x)} -> {sum(r["done"] for r in y)}/{len(y)}')
+        for measure in MEASURES:
+            xs, ys = [r[measure] for r in x if r[measure] is not None], [r[measure] for r in y if r[measure] is not None]
+            if not xs or not ys: continue
+            mx, my = statistics.median(xs), statistics.median(ys)
+            change = f'{(my - mx) / mx:+.0%}' if mx else ''
+            noise = ' (noise)' if min(xs) <= my <= max(xs) else ''
+            print(f'  {measure:14} {mx:>9g} -> {my:<9g} {change}{noise}   A range {min(xs):g}-{max(xs):g}')
+        kinds = sorted({kind for row in x + y for kind in row['errors']})
+        for kind in kinds:
+            print(f'  {kind:40} {sum(r["errors"].count(kind) for r in x)} -> {sum(r["errors"].count(kind) for r in y)}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command', required=True)
+    world = commands.add_parser('world', help='generate and cache the eval worlds')
+    world.add_argument('--client', required=True)
+    run = commands.add_parser('run', help='run tasks and record results')
+    run.add_argument('--client', required=True)
+    run.add_argument('--label', required=True, help='names this batch, e.g. base or collect-drops')
+    run.add_argument('--tasks', help='comma-separated; default all')
+    run.add_argument('--reps', type=int, default=3)
+    run.add_argument('--provider', default='claude-code')
+    run.add_argument('--model', default='claude-haiku-5-5')
+    run.add_argument('--effort', default='high')
+    again = commands.add_parser('refresh', help="recompute a result folder's measures from its saved transcripts")
+    again.add_argument('path')
+    diff = commands.add_parser('compare', help='compare two result folders')
+    diff.add_argument('a')
+    diff.add_argument('b')
+    args = parser.parse_args()
+
+    if args.command == 'compare': return compare(args.a, args.b)
+    if args.command == 'refresh': return refresh(args.path)
+    tasks = load_tasks(args.tasks.split(',') if getattr(args, 'tasks', None) else None)
+    check_versions(tasks)
+    game = Game(args.client)
+    if args.command == 'world': return build_worlds(game, tasks)
+    out = RESULTS / f'{time.strftime("%Y%m%d-%H%M%S")}-{args.label}'
+    out.mkdir(parents=True)
+    print(f'Results in {out}')
+    for rep in range(args.reps):
+        for task in tasks:
+            run_once(game, task, args, out)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
