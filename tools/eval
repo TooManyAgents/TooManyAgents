@@ -7,6 +7,7 @@ the agent's report.
 
   tools/eval world --client eval            build the cached worlds
   tools/eval run --client eval --label base --reps 3 [--tasks logs,deposit]
+  tools/eval run --client eval,eval2 ...    run on several clients at once; compare runs at the same count
   tools/eval compare run/eval/<a> run/eval/<b>
   tools/eval refresh run/eval/<a>           recompute measures from saved transcripts
 """
@@ -19,6 +20,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -246,7 +248,7 @@ def error_kind(result):
     return f'{kind}: {parts[-1][:60]}' if kind in ('ActionError', 'Error') and len(parts) > 1 else kind
 
 
-def run_once(game, task, args, out):
+def run_once(game, task, args, out, lanes):
     """One fresh run of a task; appends its row to results.jsonl and keeps its transcript beside it."""
     fresh_world(game, task.seed)
     game.load(*task.spawn)
@@ -283,12 +285,37 @@ def run_once(game, task, args, out):
     score = min(1.0, task.score(game, agent_id))
     events = thread_events(thread)
     row = {'task': task.name, 'label': args.label, 'model': args.model, 'effort': args.effort, 'commit': commit(),
-           'thread': thread, 'finished': finished, 'done': score == 1, 'score': round(score, 2),
+           'lanes': lanes, 'thread': thread, 'finished': finished, 'done': score == 1, 'score': round(score, 2),
            'game_ticks': game.command('time query gametime')['result'] - ticks_before, **metrics(events)}
     game.call('archive', agent_id)
     (out / f'{thread}.json').write_text(json.dumps(events))
-    with (out / 'results.jsonl').open('a') as file: file.write(json.dumps(row) + '\n')
-    print(json.dumps(row))
+    with writing:
+        with (out / 'results.jsonl').open('a') as file: file.write(json.dumps(row) + '\n')
+        print(json.dumps(row), flush=True)
+
+
+writing = threading.Lock()
+
+
+def run_all(games, tasks, args, out):
+    """Each client takes the next run from one shared queue, so runs keep their usual order across clients."""
+    queue = [task for _ in range(args.reps) for task in tasks]
+    failures = []
+
+    def work(game):
+        while True:
+            with writing:
+                if not queue or failures: return
+                task = queue.pop(0)
+            try:
+                run_once(game, task, args, out, len(games))
+            except Exception as error:
+                with writing: failures.append(f'{game.client} {task.name}: {error}')
+
+    workers = [threading.Thread(target=work, args=(game,)) for game in games]
+    for worker in workers: worker.start()
+    for worker in workers: worker.join()
+    if failures: raise SystemExit('Runs failed:\n' + '\n'.join(failures))
 
 
 def commit():
@@ -310,6 +337,8 @@ def summary(path):
 def compare(a, b):
     """Median per task and measure; spread is the A runs' range, so a delta inside it is noise."""
     left, right = summary(a), summary(b)
+    lanes = [{row.get('lanes', 1) for rows in side.values() for row in rows} for side in (left, right)]
+    if lanes[0] != lanes[1]: print(f'Runs used different numbers of parallel clients ({lanes[0]} vs {lanes[1]}); wall_s and idle_s are not comparable.')
     for task in sorted(set(left) | set(right)):
         x, y = left.get(task, []), right.get(task, [])
         print(f'\n{task}  done {sum(r["done"] for r in x)}/{len(x)} -> {sum(r["done"] for r in y)}/{len(y)}')
@@ -331,7 +360,7 @@ def main():
     world = commands.add_parser('world', help='generate and cache the eval worlds')
     world.add_argument('--client', required=True)
     run = commands.add_parser('run', help='run tasks and record results')
-    run.add_argument('--client', required=True)
+    run.add_argument('--client', required=True, help='one client, or several comma-separated to run in parallel')
     run.add_argument('--label', required=True, help='names this batch, e.g. base or collect-drops')
     run.add_argument('--tasks', help='comma-separated; default all')
     run.add_argument('--reps', type=int, default=3)
@@ -349,14 +378,12 @@ def main():
     if args.command == 'refresh': return refresh(args.path)
     tasks = load_tasks(args.tasks.split(',') if getattr(args, 'tasks', None) else None)
     check_versions(tasks)
-    game = Game(args.client)
-    if args.command == 'world': return build_worlds(game, tasks)
+    games = [Game(client) for client in args.client.split(',')]
+    if args.command == 'world': return build_worlds(games[0], tasks)
     out = RESULTS / f'{time.strftime("%Y%m%d-%H%M%S")}-{args.label}'
     out.mkdir(parents=True)
     print(f'Results in {out}')
-    for rep in range(args.reps):
-        for task in tasks:
-            run_once(game, task, args, out)
+    run_all(games, tasks, args, out)
 
 
 if __name__ == '__main__':
