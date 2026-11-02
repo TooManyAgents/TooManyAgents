@@ -3,10 +3,11 @@
 // terrain slices. Failures of one target are reported and the rest still run; nothing is retried.
 import { Vec3 } from 'vec3';
 import type { Bot, Item, Entity, Block, ItemMatch, Recipe } from './api/index.js';
+import type { installInventory } from './inventory.js';
 
 const failure = (code: string, message: string) => Object.assign(new Error(message), { name: 'ActionError', code });
 
-export function installPorcelain(bot: Bot) {
+export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof installInventory>['transferStack']) {
   const isDrop = (entity: Entity) => entity?.isValid && !!entity.getDroppedItem?.();
 
   function hasDroppedItem(value: unknown): value is Entity {
@@ -190,8 +191,11 @@ export function installPorcelain(bot: Bot) {
       while (remaining > 0) {
         const item = source().find(matches);
         if (!item) break;
-        const amount = Math.min(remaining, source().filter(other => other.type === item.type).reduce((sum, other) => sum + other.count, 0));
-        try { await window[direction === 'store' ? 'deposit' : 'withdraw'](item.type, null, amount); }
+        const amount = Math.min(remaining, item.count);
+        try {
+          if (direction === 'store') await transferStack(window, item, amount, 0, window.inventoryStart);
+          else await transferStack(window, item, amount, window.inventoryStart, window.inventoryEnd);
+        }
         catch (error) {
           if ((error as { code?: string }).code !== 'DestinationFull') throw error;
           throw Object.assign(failure('DestinationFull', `${direction === 'store' ? 'the container' : 'the inventory'} filled up${moved.size ? ` after moving ${[...moved].map(([name, n]) => `${n} ${name}`).join(', ')}` : ''}`), { moved: [...moved].map(([name, count]) => ({ name, count })) });
@@ -226,8 +230,8 @@ export function installPorcelain(bot: Bot) {
     const given = new Map();
     let remaining = count ?? Infinity;
     for (let item; remaining > 0 && (item = bot.inventory.items().find(matches));) {
-      const amount = Math.min(remaining, bot.inventory.count(item.type));
-      await bot.toss(item.type, null, amount);
+      const amount = Math.min(remaining, item.count);
+      await transferStack(bot.currentWindow ?? bot.inventory, item, amount, -999);
       given.set(item.name, (given.get(item.name) ?? 0) + amount);
       remaining -= amount;
     }

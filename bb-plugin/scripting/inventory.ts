@@ -193,7 +193,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     await click(ctx, slot);
     requireValue(sameStack(item, ctx.window.selectedItem), 'NoProgress', 'Native pickup did not supply the requested item');
   }
-  async function transfer(ctx: Context, options: Transfer) {
+  async function transfer(ctx: Context, options: Transfer, sourceItem?: Stack) {
     const w = ctx.window, { metadata, nbt } = options;
     const itemType = typeof options.itemType === 'string' ? bot.registry.itemsByName[options.itemType.replace(/^minecraft:/, '')]?.id : options.itemType;
     const count = options.count ?? 1;
@@ -205,7 +205,11 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     if (count === 0) return;
     let remaining = count, sourceSlot: number | null = null;
     await recover(ctx, async () => {
-      if (w.selectedItem && !matches(w.selectedItem, itemType, metadata, nbt)) await reserveCursor(ctx);
+      if (sourceItem) {
+        await reserveCursor(ctx, [sourceStart]);
+        const observed = w.slots[sourceStart];
+        requireValue(sameStack(observed, sourceItem) && observed!.count === sourceItem.count, 'ItemChanged', 'Selected stack changed before transfer');
+      } else if (w.selectedItem && !matches(w.selectedItem, itemType, metadata, nbt)) await reserveCursor(ctx);
       while (remaining > 0) {
         check(ctx);
         if (!w.selectedItem) {
@@ -257,6 +261,11 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     if (ctx.window.slots[slot] === item) return slot;
     requireValue(bot.inventory.slots[slot] === item, 'ItemChanged', 'Item is not in the observed inventory/window');
     return mappedSlot(ctx, slot);
+  }
+  function transferStack(window: Window, item: Stack, count: number, destStart: number, destEnd?: number) {
+    return queueWindow(window, ctx => transfer(ctx, {
+      itemType: item.type, count, sourceStart: sourceSlot(ctx, item), destStart, destEnd,
+    }, item));
   }
   async function select(slot: number, ticket: number) {
     if (!pendingSelection || pendingSelection.ticket <= ticket) {
@@ -587,7 +596,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     ...specialized.methods, ...bookMethods, ...creativeMethods,
   } satisfies Pick<Bot, 'setQuickBarSlot' | 'clickWindow' | 'moveSlotItem' | 'toss' | 'tossStack' | 'equip' | 'unequip' | 'openBlock' | 'openEntity' | 'openContainer' | 'craft' | 'writeBook' | 'signBook' | 'openFurnace' | 'openAnvil' | 'openEnchantmentTable' | 'openVillager'> & { creative: Pick<Bot['creative'], 'setInventorySlot' | 'clearInventory'> };
   Object.assign(bot, methods);
-  return { methods, syncWindow, windowClosed, enqueueControl, selection: () => pendingSelection?.slot,
+  return { methods, syncWindow, windowClosed, enqueueControl, transferStack, selection: () => pendingSelection?.slot,
     async drainControls() {
       while (controls.size) await Promise.allSettled([...controls]);
       if (controlFailure) throw controlFailure;
