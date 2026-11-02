@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / 'tools/eval-tasks'
@@ -82,9 +83,6 @@ class Game:
     def save(self):
         return self.dir / 'saves' / WORLD
 
-    def workspaces(self):
-        return self.dir / 'too-many-agents/local/workspaces'
-
     def load(self, x, y, z, *facing):
         """Teleport the player there, optionally with a yaw and pitch, and wait until the area is loaded."""
         self.command(f'tp @p {x} {y} {z} {" ".join(map(str, facing))}')
@@ -143,12 +141,15 @@ def build_worlds(game, tasks):
 
 
 def fresh_world(game, seed, tick_rate=20):
-    if not cached_world(seed).is_dir(): raise SystemExit('Build the worlds first: tools/eval world --client ' + game.client)
+    cache = cached_world(seed)
+    if not cache.is_dir(): raise RuntimeError('Build the worlds first: tools/eval world --client ' + game.client)
+    world_id = str(UUID(json.loads((cache / 'too-many-agents/world.json').read_text())['id']))
     game.leave()
     shutil.rmtree(game.save(), ignore_errors=True)
-    shutil.copytree(cached_world(seed), game.save())
-    # The copy keeps its world id, so it shares one workspace; empty it so no run sees another's memory or scripts.
-    shutil.rmtree(game.workspaces(), ignore_errors=True)
+    shutil.copytree(cache, game.save())
+    # The copied world keeps its ID and workspace between runs.
+    workspace = game.dir / 'too-many-agents/local/workspaces' / world_id
+    if workspace.exists(): shutil.rmtree(workspace)
     game.open()
     for rule in RULES: game.command(rule)
     # Game-time measures don't change with the rate; wall time does.

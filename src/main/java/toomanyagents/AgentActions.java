@@ -323,6 +323,7 @@ final class AgentActions {
         long now = GameAccess.activeNanos();
         if (scripted() && (now >= scriptDeadline || now >= scriptHeartbeat)) {
             if (busy()) finish("interrupted", "script_expired", null);
+            if (now >= scriptDeadline && stateStream != null) stateStream.fail(error("script_deadline_exceeded"));
             releaseScript();
         }
     }
