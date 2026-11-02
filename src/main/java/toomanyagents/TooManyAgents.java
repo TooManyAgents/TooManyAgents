@@ -219,6 +219,17 @@ public final class TooManyAgents {
         if (game != null) game.changingDimension(event.getEntity(), event.getDimension());
     }
 
+    /** Waits up to this much game time, so a call waiting out a pause doesn't time out. */
+    private static <T> T awaitGameTime(java.util.concurrent.CompletableFuture<T> reply, long seconds) throws Exception {
+        long deadline = GameAccess.activeNanos() + TimeUnit.SECONDS.toNanos(seconds);
+        while (true) {
+            try { return reply.get(1, TimeUnit.SECONDS); }
+            catch (java.util.concurrent.TimeoutException waiting) {
+                if (GameAccess.activeNanos() >= deadline) throw waiting;
+            }
+        }
+    }
+
     private LocalBridge.Reply agentRoute(String method, String path, JsonObject request) {
         try {
             Object result;
@@ -242,7 +253,10 @@ public final class TooManyAgents {
                     && java.util.Set.of("awaitAction", "awaitTicks").contains(field(request.getAsJsonObject("arguments"), "operation"));
                 // Screen calls bound their own waits: page loads at 15s, DevTools at 30s.
                 boolean screen = "screen".equals(field(request, "op"));
-                try { result = JsonState.object("ok",true,"result",agents.callback(request).get(scriptWait ? 310 : screen ? SCREEN_WAIT_SECONDS : 15,TimeUnit.SECONDS)); }
+                try {
+                    var reply = agents.callback(request);
+                    result = JsonState.object("ok",true,"result",screen ? reply.get(SCREEN_WAIT_SECONDS,TimeUnit.SECONDS) : awaitGameTime(reply, scriptWait ? 310 : 15));
+                }
                 catch(java.util.concurrent.TimeoutException failure) { return new LocalBridge.Reply(504,JSON.toJson(JsonState.object("ok",false,"error",JsonState.object("message","callback_outcome_unknown_do_not_retry")))); }
                 catch(InterruptedException failure) {
                     Thread.currentThread().interrupt();

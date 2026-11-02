@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 // This boundary accepts only JSON. The worker has no bridge credentials, and
 // the caller must validate every operation against the current body/session.
 export async function runScript({
-  source, bootstrap = '', onRequest, onUpdates, signal, timeoutMs = 120_000,
+  source, bootstrap = '', onRequest, onUpdates, signal, pause,
   cpuSliceMs = 1000, maxOutputBytes = 64 * 1024, initial = null,
   workerUrl = new URL('./worker.mjs', import.meta.url),
 }) {
@@ -13,7 +13,7 @@ export async function runScript({
       (onUpdates !== undefined && typeof onUpdates !== 'function'))
     throw new Error('Invalid script runner configuration');
   for (const [name, value, maximum] of [
-    ['timeoutMs', timeoutMs, 300_000], ['cpuSliceMs', cpuSliceMs, 1000],
+    ['cpuSliceMs', cpuSliceMs, 1000],
     ['maxOutputBytes', maxOutputBytes, 1024 * 1024],
   ]) {
     if (!Number.isSafeInteger(value) || value < 1 || value > maximum)
@@ -35,7 +35,6 @@ export async function runScript({
     workerData: { source, bootstrap, cpuSliceMs, maxOutputBytes, initial: JSON.stringify(initial), updates: !!onUpdates },
     resourceLimits: { maxOldGenerationSizeMb: 128, stackSizeMb: 4 },
   });
-  let timer;
   let abort;
   try {
     return await new Promise((resolve, reject) => {
@@ -56,7 +55,8 @@ export async function runScript({
       abort = () => finish(signal.reason instanceof Error ? signal.reason : new Error('Script cancelled'));
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) abort();
-      timer = setTimeout(() => finish(new Error('Script deadline exceeded')), timeoutMs);
+      // The caller owns the deadline through signal, and says when the game pauses.
+      if (pause) pause.set = paused => { if (!finished) worker.postMessage({ type: 'pause', paused }); };
       worker.on('error', error => finish(error));
       worker.on('exit', code => {
         if (!finished) finish(new Error(`Script worker exited before completion (${code})`));
@@ -132,7 +132,6 @@ export async function runScript({
       });
     });
   } finally {
-    clearTimeout(timer);
     if (abort) signal?.removeEventListener('abort', abort);
     await worker.terminate();
   }

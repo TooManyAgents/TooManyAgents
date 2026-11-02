@@ -40,6 +40,15 @@ let scheduled = false;
 let outputBytes = 0;
 const timers = new Map();
 let nextTimer = 0;
+// Guest timers stand still while the game is paused, like the world they wait on.
+let paused = false;
+
+function armTimer(id, timer, delay) {
+  timer.remaining = delay;
+  if (paused) return;
+  timer.due = performance.now() + delay;
+  timer.host = setTimeout(() => fireTimer(id), delay);
+}
 
 function clearGuestTimer(id) {
   const timer = timers.get(id);
@@ -68,7 +77,7 @@ function fireTimer(id) {
   } catch (error) { failure = String(error.message ?? error); }
   finally { callback.dispose(); for (const arg of args) arg.dispose(); }
   if (!timer.repeat || failure) clearGuestTimer(id);
-  else if (timers.has(id)) timer.host = setTimeout(() => fireTimer(id), timer.delay);
+  else if (timers.has(id)) armTimer(id, timer, timer.delay);
   if (failure) end({ type: 'error', message: failure });
   else schedulePump();
 }
@@ -82,7 +91,7 @@ for (const [name, repeat] of [['setTimeout', false]]) {
     const timer = { callback: callback.dup(), args: args.map(arg => arg.dup()), repeat,
       delay: Number.isFinite(milliseconds) && milliseconds >= 1 && milliseconds <= 2147483647 ? Math.trunc(milliseconds) : 1 };
     timers.set(id, timer);
-    timer.host = setTimeout(() => fireTimer(id), timer.delay);
+    armTimer(id, timer, timer.delay);
     return vm.newNumber(id);
   });
   vm.setProp(vm.global, name, fn);
@@ -197,6 +206,16 @@ log.dispose();
 
 parentPort.on('message', message => {
   if (ended) return;
+  if (message.type === 'pause') {
+    if (message.paused === paused) return;
+    paused = message.paused;
+    const now = performance.now();
+    for (const [id, timer] of timers) {
+      if (paused) { clearTimeout(timer.host); timer.remaining = Math.max(0, timer.due - now); }
+      else armTimer(id, timer, timer.remaining);
+    }
+    return;
+  }
   if (message.type === 'update') {
     loadingState = true;
     startSlice(stateSliceMs);

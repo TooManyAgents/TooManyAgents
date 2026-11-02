@@ -741,7 +741,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(instance.isBlank() || !instance.equals(BbSetup.get().selectedInstance())) return CompletableFuture.failedFuture(new StaleSessionException());
             var targetAgent=agents.get(text(request,"agentId"));
             if(targetAgent!=null && !op.equals("body.bind") && !targetAgent.bbInstanceId.equals(instance)) return failed("This agent belongs to another BB.");
-            long expiresAt=request.get("expiresAt").getAsLong();
+            long expiresAt=GameAccess.gameDeadline(request.get("expiresAt").getAsLong());
             switch(op) {
                 case "body.parent": {
                     var child=require(text(request,"agentId"));
@@ -751,7 +751,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "agents": {
                     var rows=new JsonArray();
                     for(var a:agents.values()) if(!a.deleted() && a.bbInstanceId.equals(instance)) rows.add(bodyRecord(a));
-                    return CompletableFuture.completedFuture(object("agents",rows));
+                    return CompletableFuture.completedFuture(object("agents",rows,"gamePaused",game.isPaused()));
                 }
                 case "body.bind": return bind(text(request,"agentId"),text(request,"threadId"),text(request,"nonce"),session,instance).thenApply(done -> new JsonObject());
                 case "body.begin": {
@@ -834,7 +834,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "screen": {
                     // Screen tools are for every agent, with or without a body or Minecraft access.
                     // Refusals are lifecycle failures, which the agent reads as screen errors.
-                    if(expiresAt<System.currentTimeMillis()) return ScreenTools.settle(failed("expired_before_execution"));
+                    if(GameAccess.expired(expiresAt)) return ScreenTools.settle(failed("expired_before_execution"));
                     var agent=require(text(request,"agentId"));
                     if(agent.archived() || agent.deleted() || agent.threadId.isBlank() || !agent.threadId.equals(text(request,"threadId")))
                         return ScreenTools.settle(failed("conversation_unavailable"));
@@ -846,7 +846,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                         .whenComplete((done,failure) -> screenFinished(requestId,scope));
                 }
             }
-            if(expiresAt<System.currentTimeMillis()) return failed("expired_before_execution");
+            if(GameAccess.expired(expiresAt)) return failed("expired_before_execution");
             String actor=text(request,"agentId");
             Agent agent=actor.isBlank()?null:require(actor);
             if(agent==null && !op.equals("body.create")) return failed("An acting body is required.");

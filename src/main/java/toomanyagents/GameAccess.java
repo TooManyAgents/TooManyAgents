@@ -101,8 +101,12 @@ final class GameAccess {
     private final ArrayDeque<PendingCall> toolQueue = new ArrayDeque<>();
     private record ActionStop(Body body, String session, String scriptId) {}
     private final Set<ActionStop> actionStops = ConcurrentHashMap.newKeySet();
-    private long activeNanos, clockNanos = System.nanoTime();
-    private boolean clockPaused;
+    // The game clock runs only while the game does. Every bound on agent work uses it,
+    // so pausing never expires a queued call, a script or its lease.
+    private static final Object clock = new Object();
+    private static long activeNanos, clockNanos = System.nanoTime();
+    private static boolean clockPaused = true;
+    private volatile CompletableFuture<Void> resumed = new CompletableFuture<>();
 
     /** One registered agent turn. Closing it revokes every call that has not started. */
     final class ToolScope {
@@ -158,12 +162,30 @@ final class GameAccess {
             this.operation = operation;
             this.args = args;
             this.stream = stream;
-            deadline = activeNanos + TimeUnit.SECONDS.toNanos(QUEUE_SECONDS);
+            deadline = activeNanos() + TimeUnit.SECONDS.toNanos(QUEUE_SECONDS);
             this.expiresAt = expiresAt;
         }
     }
 
     boolean isPaused() { return paused.getAsBoolean(); }
+
+    /** Nanoseconds the game has run unpaused. */
+    static long activeNanos() {
+        synchronized (clock) {
+            long now = System.nanoTime();
+            if (!clockPaused) activeNanos += now - clockNanos;
+            clockNanos = now;
+            return activeNanos;
+        }
+    }
+
+    /** BB's wall-clock expiresAt as a game-clock deadline: the time left now is game time. */
+    static long gameDeadline(long expiresAtMillis) {
+        if (expiresAtMillis == Long.MAX_VALUE) return Long.MAX_VALUE;
+        return activeNanos() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, expiresAtMillis - System.currentTimeMillis()));
+    }
+
+    static boolean expired(long gameDeadline) { return activeNanos() >= gameDeadline; }
 
     ToolScope newToolScope(String expectedSession) {
         synchronized (queueLock) {
@@ -185,6 +207,12 @@ final class GameAccess {
 
     CompletableFuture<JsonObject> callInTurn(ToolScope scope, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream) {
         var arguments = args == null ? new JsonObject() : args.deepCopy();
+        // A script keeps its lease and can finish while the game is paused; neither moves anything.
+        if (operation == Operation.SCRIPT && stream == null && arguments.has("operation")
+            && Set.of("heartbeat", "end").contains(arguments.get("operation").getAsString())) {
+            if (scope.closed != null) return CompletableFuture.failedFuture(error(scope.closed));
+            return schedule(scope.session, expiresAt, true, current -> executeOperation(current, body, operation, arguments));
+        }
         synchronized (queueLock) {
             updateQueueClock();
             if (scope.closed != null) return CompletableFuture.failedFuture(error(scope.closed));
@@ -219,7 +247,7 @@ final class GameAccess {
             toolQueue.removeIf(call -> {
                 String reason = call.scope.closed;
                 if (reason == null && call.result.isCancelled()) reason = "tool_call_cancelled";
-                if (reason == null && (activeNanos >= call.deadline || System.currentTimeMillis() >= call.expiresAt)) reason = "expired_before_execution";
+                if (reason == null && (expired(call.deadline) || expired(call.expiresAt))) reason = "expired_before_execution";
                 if (reason == null) return false;
                 call.scope.pending--;
                 rejected.add(call);
@@ -232,12 +260,13 @@ final class GameAccess {
     }
 
     private void updateQueueClock() {
-        long now = System.nanoTime();
         boolean nowPaused = isPaused();
-        // Intervals crossing a pause transition do not consume the unpaused budget.
-        if (!clockPaused && !nowPaused) activeNanos += now - clockNanos;
-        clockNanos = now;
-        clockPaused = nowPaused;
+        synchronized (clock) {
+            activeNanos();
+            clockPaused = nowPaused;
+        }
+        if (nowPaused && resumed.isDone()) resumed = new CompletableFuture<>();
+        else if (!nowPaused) resumed.complete(null);
     }
 
     private void drainTools(MinecraftServer current) {
@@ -256,7 +285,7 @@ final class GameAccess {
                 // This is the start/close linearization point; started calls are never replayed.
                 if (call.scope.closed != null) rejection = call.scope.closed;
                 else if (call.scope.current != current || !Objects.equals(call.scope.session, worldSession.get())) rejection = "world_session_changed";
-                else if (activeNanos >= call.deadline || System.currentTimeMillis() >= call.expiresAt) rejection = "expired_before_execution";
+                else if (expired(call.deadline) || expired(call.expiresAt)) rejection = "expired_before_execution";
             }
             if (call.result.isCancelled()) continue;
             if (rejection != null) { call.result.completeExceptionally(error(rejection)); continue; }
@@ -265,10 +294,10 @@ final class GameAccess {
                     call.terrain = prepareOperation(current, call.body, call.operation, call.args, () -> {
                         synchronized (queueLock) {
                             return !call.result.isDone() && call.scope.closed == null && server.get() == current
-                                && Objects.equals(call.scope.session, worldSession.get()) && System.currentTimeMillis() < call.expiresAt;
+                                && Objects.equals(call.scope.session, worldSession.get()) && !expired(call.expiresAt);
                         }
                     });
-                    synchronized (queueLock) { call.deadline = activeNanos + TimeUnit.SECONDS.toNanos(25); }
+                    synchronized (queueLock) { call.deadline = activeNanos() + TimeUnit.SECONDS.toNanos(25); }
                 }
                 if (!call.terrain.isDone()) {
                     synchronized (queueLock) { toolQueue.addLast(call); call.scope.pending++; }
@@ -451,7 +480,7 @@ final class GameAccess {
     }
     /** Player block screens: owning-thread edits and native inventory menus, bounded to this world session. */
     CompletableFuture<JsonObject> blockUi(JsonObject request, String session) {
-        return schedule(session, System.currentTimeMillis()+5000, current -> {
+        return schedule(session, activeNanos() + TimeUnit.SECONDS.toNanos(5), current -> {
             var viewer=player(current);
             var xyz=request.getAsJsonArray("pos");
             var pos=new net.minecraft.core.BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
@@ -507,7 +536,7 @@ final class GameAccess {
             // Load the station's block so its own record changes, as when the player saves it. Loading needs ticks.
             if (paused.getAsBoolean()) throw error("That station is in an unloaded area, which can't load while the game is paused. Unpause it and try again.");
             return RemoteChunks.get(current).prepare(level, entry.pos(), 0, () -> server.get() == current
-                && expectedSession.equals(worldSession.get()) && System.currentTimeMillis() < expiresAt).thenApply(loaded -> id);
+                && expectedSession.equals(worldSession.get()) && !expired(expiresAt)).thenApply(loaded -> id);
         }).thenCompose(ready -> ready).thenCompose(id -> schedule(expectedSession, expiresAt, true, current -> {
             var entry = StationIndex.get(current).find(id);
             var level = entry == null ? null : StationIndex.level(current, entry);
@@ -857,7 +886,7 @@ final class GameAccess {
             return RemoteChunks.get(current).prepare(level, entry.pos(), 16, () -> {
                 synchronized (queueLock) {
                     return server.get() == current && expectedSession.equals(worldSession.get())
-                        && System.currentTimeMillis() < expiresAt && (callerScope == null || callerScope.closed == null);
+                        && !expired(expiresAt) && (callerScope == null || callerScope.closed == null);
                 }
             });
         }).thenCompose(ready -> ready).thenCompose(ignored -> schedule(expectedSession, expiresAt, current -> {
@@ -1050,7 +1079,7 @@ final class GameAccess {
         return schedule(session, expiresAt, current -> prepareBody(current, ref, radius, () -> {
             synchronized (queueLock) {
                 return server.get() == current && Objects.equals(session, worldSession.get())
-                    && System.currentTimeMillis() < expiresAt && (scope == null || scope.closed == null);
+                    && !expired(expiresAt) && (scope == null || scope.closed == null);
             }
         })).thenCompose(Function.identity());
     }
@@ -1168,7 +1197,7 @@ final class GameAccess {
                 // The guest waits for a stream frame captured after this server-thread mutation.
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
-            case "heartbeat" -> new JsonObject();
+            case "heartbeat" -> JsonState.object("pausedMs", controller.scriptPausedMillis(), "paused", isPaused());
             case "action" -> controller.startScriptAction(args.getAsJsonObject("action"));
             case "status" -> controller.status(args.has("id") ? string(args, "id", 80) : "");
             case "cancel" -> controller.cancel(args.has("id") ? string(args, "id", 80) : "");
@@ -1641,13 +1670,14 @@ final class GameAccess {
         return schedule(expectedSession, expiresAt, false, work);
     }
 
-    /** Screens and read-only metadata remain available while paused; physical actions do not. */
+    /** Screens and read-only metadata remain available while paused; physical actions wait for the game. */
     private <T> CompletableFuture<T> schedule(String expectedSession, long expiresAt, boolean whilePaused, Function<MinecraftServer, T> work) {
         var current = server.get();
         if (current == null || expectedSession == null || !expectedSession.equals(worldSession.get())) {
             return CompletableFuture.failedFuture(error("world_session_changed"));
         }
-        if (!whilePaused && paused.getAsBoolean()) return CompletableFuture.failedFuture(error("game_paused"));
+        // Physical work waits for the game; its expiry is in game time, so the wait costs nothing.
+        if (!whilePaused && paused.getAsBoolean()) return resumed.thenCompose(ignored -> schedule(expectedSession, expiresAt, false, work));
         var result = new CompletableFuture<T>();
         var state = new AtomicReference<>("queued");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(QUEUE_SECONDS);
@@ -1660,9 +1690,16 @@ final class GameAccess {
                 if (!state.compareAndSet("queued", "running")) return;
                 if (result.isCancelled()) return;
                 try {
-                    if (System.nanoTime() > deadline || System.currentTimeMillis() >= expiresAt) throw error("expired_before_execution");
+                    if (System.nanoTime() > deadline || expired(expiresAt)) throw error("expired_before_execution");
                     if (server.get() != current || !expectedSession.equals(worldSession.get())) throw error("world_session_changed");
-                    if (!whilePaused && paused.getAsBoolean()) throw error("game_paused");
+                    if (!whilePaused && paused.getAsBoolean()) {
+                        // Paused after queueing: nothing ran, so wait for the game again.
+                        resumed.thenCompose(ignored -> schedule(expectedSession, expiresAt, false, work)).whenComplete((value, failure) -> {
+                            if (failure != null) result.completeExceptionally(failure);
+                            else result.complete(value);
+                        });
+                        return;
+                    }
                     result.complete(work.apply(current));
                 } catch (Exception | LinkageError exception) {
                     result.completeExceptionally(exception);

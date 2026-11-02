@@ -61,10 +61,10 @@ public final class RemoteChunks {
         needs.forEach((id, need) -> { if (!id.equals(owner)) total.addAll(need.chunks); });
         if (total.size() > MAX_CHUNKS) {
             var previous = needs.get(owner);
-            if (previous != null) needs.put(owner, new Need(previous.chunks, System.nanoTime() + GRACE_NANOS));
+            if (previous != null) needs.put(owner, new Need(previous.chunks, GameAccess.activeNanos() + GRACE_NANOS));
             throw new IllegalStateException("remote_chunk_limit: wait for another area to be released");
         }
-        needs.put(owner, new Need(area, System.nanoTime() + GRACE_NANOS));
+        needs.put(owner, new Need(area, GameAccess.activeNanos() + GRACE_NANOS));
     }
 
     public void release(String owner) { needs.remove(owner); }
@@ -90,7 +90,7 @@ public final class RemoteChunks {
         retain(owner, area);
         if (area.stream().allMatch(Chunk::ready)) return CompletableFuture.completedFuture(null);
         var result = new CompletableFuture<Void>();
-        preparations.add(new Preparation(owner, area, valid, System.nanoTime() + PREPARE_NANOS, result));
+        preparations.add(new Preparation(owner, area, valid, GameAccess.activeNanos() + PREPARE_NANOS, result));
         return result;
     }
 
@@ -110,7 +110,7 @@ public final class RemoteChunks {
     }
 
     private void tick() {
-        long now = System.nanoTime();
+        long now = GameAccess.activeNanos();
         // Complete outside iteration: callbacks may request another area.
         var finished = new ArrayList<Runnable>();
         preparations.removeIf(request -> {

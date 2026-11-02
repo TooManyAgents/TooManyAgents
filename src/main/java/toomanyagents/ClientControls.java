@@ -417,7 +417,7 @@ public final class ClientControls {
                         String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
-                            || action.equals("dev_leave") && DevelopmentWorld.guarded(developmentWorld))) {
+                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {

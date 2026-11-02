@@ -62,7 +62,7 @@ final class AgentActions {
     private BlockPos approachCell;
     private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
     private String scriptId, lastScriptId;
-    private long scriptDeadline, scriptHeartbeat;
+    private long scriptDeadline, scriptHeartbeat, scriptStartedWall, scriptStartedGame;
     private CompletableFuture<JsonObject> completion;
     private ScriptStream stateStream;
     private java.util.function.Function<Boolean, JsonObject> stateSnapshot;
@@ -119,15 +119,22 @@ final class AgentActions {
         ScriptChunkChangeEvent.watched = true;
         lastScriptId = id;
         snapshotRevision = 0;
-        scriptDeadline = System.nanoTime() + timeoutMs * 1_000_000L;
-        scriptHeartbeat = System.nanoTime() + 10_000_000_000L;
+        scriptStartedWall = System.nanoTime();
+        scriptStartedGame = GameAccess.activeNanos();
+        scriptDeadline = scriptStartedGame + timeoutMs * 1_000_000L;
+        scriptHeartbeat = scriptStartedGame + 10_000_000_000L;
         stopMotion();
     }
 
     void requireScript(String id) {
         expireScript();
         if (scriptId == null || !scriptId.equals(id)) throw ScriptRequestRejection.leaseUnavailable();
-        scriptHeartbeat = System.nanoTime() + 10_000_000_000L;
+        scriptHeartbeat = GameAccess.activeNanos() + 10_000_000_000L;
+    }
+
+    /** How long the game has been paused since the script began; its deadline moves by this much. */
+    long scriptPausedMillis() {
+        return ((System.nanoTime() - scriptStartedWall) - (GameAccess.activeNanos() - scriptStartedGame)) / 1_000_000L;
     }
 
     void endScript(String id) {
@@ -313,7 +320,7 @@ final class AgentActions {
     }
 
     private void expireScript() {
-        long now = System.nanoTime();
+        long now = GameAccess.activeNanos();
         if (scripted() && (now >= scriptDeadline || now >= scriptHeartbeat)) {
             if (busy()) finish("interrupted", "script_expired", null);
             releaseScript();
@@ -553,7 +560,7 @@ final class AgentActions {
                     if (ticks == 1) {
                         int timeout = integer(args, "timeout", 5000);
                         if (timeout < 1 || timeout > 300000) throw error("invalid_completion_timeout");
-                        suggestionDeadline = System.nanoTime() + timeout * 1000000L;
+                        suggestionDeadline = GameAccess.activeNanos() + timeout * 1000000L;
                         suggestions = tabComplete.apply(args);
                     }
                     if (suggestions.isDone()) {
@@ -577,7 +584,7 @@ final class AgentActions {
                         }
                         var result = new JsonObject(); result.add("matches", matches);
                         finish("completed", "suggestions", result);
-                    } else if (System.nanoTime() >= suggestionDeadline) finish("timeout", "command_suggestions_timeout", null);
+                    } else if (GameAccess.activeNanos() >= suggestionDeadline) finish("timeout", "command_suggestions_timeout", null);
                 }
                 case "chat" -> finish("completed", "chat_processed", chatAction.apply(args));
                 case "wake" -> finish("completed", "awake", hands.wakeBody());

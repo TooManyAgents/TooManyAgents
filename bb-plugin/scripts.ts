@@ -97,17 +97,27 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       throw new Error('timeoutMs must be between 1 and 300000');
     const key = `${live.worldSessionId}:${agentId}`;
     if (running.has(key)) {
+      if (object(await worlds.callback(live, 'agents', {}), 'agents').gamePaused === true)
+        throw new Error('Your previous script is still running, held while the player has the game paused; it continues when they unpause. Wait, then run again');
       const seconds = Math.max(1, Math.ceil(((deadlines.get(key) ?? 0) - Date.now()) / 1000));
-      throw new Error(`Your previous script is still running and ends within ${seconds} s at most; wait, then run again`);
+      throw new Error(`Your previous script is still running and ends within ${seconds} s of game time at most; wait, then run again`);
     }
     if (running.size >= 4) throw new Error('The script runner is full; try again shortly');
     const controller = new AbortController();
     running.set(key, controller);
-    deadlines.set(key, Date.now() + timeoutMs);
     const signal = AbortSignal.any([ctx.signal, controller.signal]);
     const scriptId = randomUUID();
     const started = performance.now();
-    const timer = setTimeout(() => controller.abort(new Error('Script deadline exceeded')), timeoutMs);
+    // The deadline is in game time: each heartbeat says how long the game has been paused, and moves it.
+    const pause: { set?: (paused: boolean) => void } = {};
+    let timer: NodeJS.Timeout | undefined;
+    const armDeadline = (pausedMs: number) => {
+      const end = started + timeoutMs + pausedMs;
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(new Error('Script deadline exceeded')), end - performance.now());
+      deadlines.set(key, Date.now() + end - performance.now());
+    };
+    armDeadline(0);
     const actions: Array<Record<string, unknown>> = [];
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
@@ -236,7 +246,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
           while (!signal.aborted && !terminalReadRejection) {
             await delay(2000, undefined, { signal });
             if (terminalReadRejection) break;
-            await call('heartbeat');
+            const beat = await call('heartbeat');
+            armDeadline(Number(beat.pausedMs) || 0);
+            pause.set?.(beat.paused === true);
           }
         } catch (error) { if (!signal.aborted && !deferToStream(error)) controller.abort(error); }
       })();
@@ -325,7 +337,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
           async function __mcFinish() { await drainControls?.(); }`,
         workerUrl: pathToFileURL(join(plugin.rootDir, 'scripting/worker.mjs')),
-        timeoutMs, signal, onRequest,
+        signal, pause, onRequest,
         onUpdates: async (send, streamSignal) => {
           bridgeOperations++;
           streaming = true;
