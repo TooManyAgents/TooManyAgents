@@ -379,7 +379,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       result = await runScript({
         source, initial,
         bootstrap: `${bootstrap}\nconst { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls } = MinecraftBot.createBot(JSON.parse(__mcInitial));
-          const args = ${JSON.stringify(input.args ?? null)};
+          const args = JSON.parse(${JSON.stringify(JSON.stringify(input.args ?? null))});
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
           async function __mcFinish() { await drainControls?.(); }`,
         workerUrl: pathToFileURL(join(plugin.rootDir, 'scripting/worker.mjs')),
