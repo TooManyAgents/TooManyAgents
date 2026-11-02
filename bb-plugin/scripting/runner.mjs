@@ -92,7 +92,7 @@ export async function runScript({
             const { id, operation, payload } = message;
             if (id !== requests + 1 || pending.size >= 32 || requests >= 10_000 ||
                 typeof operation !== 'string' || operation.length > 128 ||
-                typeof payload !== 'string' || Buffer.byteLength(payload) > 1024 * 1024)
+                typeof payload !== 'string' || Buffer.byteLength(payload) > 8 * 1024 * 1024)
               throw new Error('Invalid or excessive script request');
             const arguments_ = JSON.parse(payload);
             requests++;

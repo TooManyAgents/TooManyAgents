@@ -16,6 +16,7 @@ const areas = [
   ['entities.ts', 'Entities and items in hand', 'references/entities.md'],
   ['chat.ts', 'Chat and events', 'references/events.md'],
   ['creative.ts', 'Creative', 'references/creative.md'],
+  ['files.ts', 'Files', 'references/world.md'],
 ];
 
 // A single-line JSDoc becomes a trailing comment, which reads faster in a long listing.
@@ -50,7 +51,11 @@ export function writeSkillDocs() {
     }
   }
   for (const [path, { bot, types }] of blocks) {
-    const parts = path === 'SKILL.md' ? ['declare const bot: Bot;'] : [];
+    const parts = path === 'SKILL.md' ? [[
+      'declare const bot: Bot;',
+      'declare const fs: Files;   // relative paths start in your working folder; nothing outside it is reachable',
+      'declare const args: Record<string, unknown> | null;   // minecraft_run\'s args',
+    ].join('\n')] : [];
     if (bot.length) parts.push(`interface Bot {\n${bot.join('\n\n')}\n}`);
     parts.push(...types);
     if (path === 'SKILL.md') parts.push('// Vec3 is the standard vec3 library: x, y, z, offset, plus, minus, distanceTo, floored, equals, clone.');

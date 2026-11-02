@@ -184,7 +184,7 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
     throw new Error('Minecraft requests require string operation and JSON payload');
   const operation = vm.getString(operationHandle);
   const payload = vm.getString(payloadHandle);
-  if (operation.length > 128 || Buffer.byteLength(payload) > 1024 * 1024 || pending.size >= 32 || nextId >= 10_000)
+  if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32 || nextId >= 10_000)
     throw new Error('Invalid or excessive script request');
   const deferred = vm.newPromise();
   const id = ++nextId;

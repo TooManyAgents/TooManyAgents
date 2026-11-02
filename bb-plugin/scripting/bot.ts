@@ -458,6 +458,23 @@ export function createBot(initial: InitialFrame) {
     & Pick<Bot, 'entity' | 'username' | 'vehicle' | 'fireworkRocketDuration' | 'usingHeldItem' | 'game'
       | 'time' | 'isRaining' | 'rainState' | 'thunderState'>;
   const published: Bot = bot satisfies Bot;
-  const globals: ScriptGlobals = { bot: guardBot(published), Vec3, Item, ChatMessage, MessageBuilder: ChatMessage.MessageBuilder };
+  // A subset of Node's fs/promises; the host confines paths to the agent's working folder.
+  const encoding = (options?: string | { encoding?: string | null } | null) => {
+    const value = typeof options === 'string' ? options : options?.encoding;
+    if (value != null && value !== 'utf8' && value !== 'utf-8') throw new TypeError('Only utf8 text or raw bytes are supported');
+    return value;
+  };
+  const fs: ScriptGlobals['fs'] = {
+    async readFile(path: string, options?: string | { encoding?: string | null } | null) {
+      if (encoding(options)) return (await request<{ text: string }>('readFile', { path, text: true })).text;
+      return Buffer.from((await request<{ base64: string }>('readFile', { path })).base64, 'base64');
+    },
+    async writeFile(path: string, data: string | Uint8Array, options?: string | { encoding?: string | null } | null) {
+      encoding(options);
+      if (typeof data !== 'string' && data.length > 2_000_000) throw new RangeError('Scripts write bytes up to 2.0 MB');
+      await request('writeFile', typeof data === 'string' ? { path, text: data } : { path, base64: Buffer.from(data).toString('base64') });
+    },
+  } as ScriptGlobals['fs'];
+  const globals: ScriptGlobals = { bot: guardBot(published), Vec3, Item, ChatMessage, MessageBuilder: ChatMessage.MessageBuilder, fs };
   return { ...globals, update, drainControls };
 }

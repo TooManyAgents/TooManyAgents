@@ -8,6 +8,8 @@ import type { MinecraftWorlds } from './minecraft.js';
 import { ApiError, object, describe, type ObjectValue, type Session } from './protocol.js';
 import { MOD_VERSION, type Development } from './discovery.js';
 import { runScript } from './scripting/runner.mjs';
+import { environmentFolder } from './screens.js';
+import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { createMetadataDecoder, createItemDecoder, createItemEncoder, encodeItemTransport, decodeItemTransport } from './scripting/item-wire.mjs';
 
 const BUG_REPORTS = 'https://reports.toomanyagents.net/bugs';
@@ -29,6 +31,25 @@ function bugReport(value: ObjectValue) {
     report[key] = field;
   }
   return report;
+}
+
+// Scripts use files in the agent's working folder through BB, whose daemon refuses any real path outside it.
+async function workingFile(bb: BbPluginApi, threadId: string, path: unknown) {
+  if (typeof path !== 'string' || !path) throw new Error('Expected a file path in your working folder');
+  const folder = await environmentFolder(bb, threadId);
+  const absolute = isAbsolutePath(path) ? path : pathStyle(folder.path).join(folder.path, path);
+  if (relativeInside(folder.path, absolute) === null) throw new Error(`${path} is outside your working folder ${folder.path}`);
+  return { ...(folder.hostId ? { hostId: folder.hostId } : {}), rootPath: folder.path, path: absolute };
+}
+
+// Text crosses as a JSON string within the 8 MiB message limit. Bytes cross as base64, which the
+// sandbox decodes slowly: 2 MB takes about half of a script's 1 s CPU slice.
+const TEXT_FILE_BYTES = 6_000_000, BINARY_FILE_BYTES = 2_000_000;
+const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+async function readWorkingFile(bb: BbPluginApi, threadId: string, path: unknown) {
+  const file = await bb.sdk.files.read(await workingFile(bb, threadId, path));
+  return Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8');
 }
 
 const failed = (reason: string) => Object.assign(new Error(`Bug report not sent: ${reason}. Keep working.`), { code: 'BugReportFailed' });
@@ -91,7 +112,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
     args: unknown, ctx: { threadId: string; signal: AbortSignal }, live: Session, agentId: string,
   ): Promise<PluginAgentToolResult> {
     const input = object(args);
-    if (typeof input.code !== 'string') throw new Error('code must be JavaScript source');
+    if ((typeof input.code === 'string') === (typeof input.file === 'string'))
+      throw new Error('Pass either code (JavaScript source) or file (a .js file in your working folder)');
+    if (input.args != null && (typeof input.args !== 'object' || Array.isArray(input.args))) throw new Error('args must be an object');
+    const source = typeof input.code === 'string' ? input.code : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
     const timeoutMs = input.timeoutMs ?? 120_000;
     if (typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
       throw new Error('timeoutMs must be between 1 and 300000');
@@ -303,6 +327,21 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         if (terminalReadRejection) return waitForStreamAbort(requestSignal);
         const request = object(value);
         if (operation === 'reportBug') return reportBug(request, ctx.threadId, live, agentId);
+        // Text crosses as a JSON string; only bytes need base64, which is slow to decode in the sandbox.
+        if (operation === 'readFile') {
+          const bytes = await readWorkingFile(bb, ctx.threadId, request.path);
+          const limit = request.text ? TEXT_FILE_BYTES : BINARY_FILE_BYTES;
+          if (bytes.length > limit)
+            throw new Error(`${request.path} is ${megabytes(bytes.length)}; scripts read ${request.text ? 'text' : 'bytes'} up to ${megabytes(limit)}`);
+          return request.text ? { text: bytes.toString('utf8') } : { base64: bytes.toString('base64') };
+        }
+        if (operation === 'writeFile') {
+          const text = typeof request.text === 'string';
+          if (!text && typeof request.base64 !== 'string') throw new Error('Expected file contents');
+          await bb.sdk.files.write({ ...await workingFile(bb, ctx.threadId, request.path),
+            content: text ? request.text as string : request.base64 as string, contentEncoding: text ? 'utf8' : 'base64', createParents: true });
+          return null;
+        }
         if (operation === 'configureProjectBlock' || operation === 'findPath')
           return call(operation, request, requestSignal);
         if (operation === 'startAction') return startAction(request, requestSignal);
@@ -332,8 +371,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         throw new Error(`Unknown script operation: ${operation}`);
       };
       result = await runScript({
-        source: input.code, initial,
-        bootstrap: `${bootstrap}\nconst { bot, Vec3, Item, ChatMessage, MessageBuilder, update, drainControls } = MinecraftBot.createBot(JSON.parse(__mcInitial));
+        source, initial,
+        bootstrap: `${bootstrap}\nconst { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls } = MinecraftBot.createBot(JSON.parse(__mcInitial));
+          const args = ${JSON.stringify(input.args ?? null)};
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
           async function __mcFinish() { await drainControls?.(); }`,
         workerUrl: pathToFileURL(join(plugin.rootDir, 'scripting/worker.mjs')),

@@ -3,7 +3,9 @@ name: tma-scripting
 description: "Write minecraft_run scripts that drive your Minecraft NPC body: find blocks and entities, move with native navigation, mine, place, craft, use containers and workstations, fight, chat, and inspect the results. Use this whenever you act in or inspect the Minecraft world through code, including quick one-off checks, and whenever you are tempted to use Mineflayer APIs such as pathfinder."
 ---
 
-`minecraft_run` takes the body of an async JavaScript function. `bot` is ready; return JSON, and `console.log` brief diagnostics. Globals are `bot`, `Vec3`, `Item`, `ChatMessage` and `MessageBuilder`; there are no imports, files or network.
+`minecraft_run` takes the body of an async JavaScript function as `code`, or a `.js` file in your working folder as `file`, with an optional `args` object. `bot` is ready; return JSON, and `console.log` brief diagnostics. Globals are `bot`, `fs`, `args`, `Vec3`, `Item`, `ChatMessage` and `MessageBuilder`; there are no imports or network.
+
+Scripts can read and write files in your working folder with `fs` (Node's `readFile` and `writeFile`), so large data stays out of your context: keep blueprints, scans and reusable scripts there, and return only what you need to decide the next step.
 
 The API follows Mineflayer, trimmed to what an NPC body can do and extended with everyday calls (`placeAt`, `store`, `give`, `craft('name')`, …). Your body is a mob with its own navigation. **There is no pathfinder**: use `bot.moveTo(position)`, `bot.approach(block)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; other plugins are not. Reading a member outside the subset throws with a hint. The types below are the API; trust them over Mineflayer memory.
 
@@ -37,6 +39,8 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 <!-- api -->
 ```ts
 declare const bot: Bot;
+declare const fs: Files;   // relative paths start in your working folder; nothing outside it is reachable
+declare const args: Record<string, unknown> | null;   // minecraft_run's args
 
 interface Bot {
   // Body and world
@@ -146,6 +150,12 @@ interface Entity {
   position: Vec3;
   health?: number;
   isValid: boolean;   // still observed
+}
+
+interface Files {
+  readFile(path: string): Promise<Uint8Array>;   // raw bytes, e.g. a .schem or .nbt file; up to 2 MB
+  readFile(path: string, encoding: 'utf8'): Promise<string>;   // text up to 6 MB
+  writeFile(path: string, data: string | Uint8Array): Promise<void>;   // creates missing folders; bytes up to 2 MB
 }
 
 // Vec3 is the standard vec3 library: x, y, z, offset, plus, minus, distanceTo, floored, equals, clone.

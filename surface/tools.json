@@ -2,14 +2,31 @@
   {
     "name": "minecraft_run",
     "minecraft": true,
-    "description": "Do all world work here: inspect your body, inventory, entities, players and blocks, then move, mine, place, craft, use items and menus, chat and run commands, as one awaited JavaScript procedure using your body's bot API. Prefer one script per meaningful step over many small calls. The body stays under script control between steps. Returns the script's JSON result and logs. Permissions and physical limits still apply; no automatic retry after uncertain outcomes. API coverage is in the scripting instructions.",
+    "description": "Do all world work here: inspect your body, inventory, entities, players and blocks, then move, mine, place, craft, use items and menus, chat and run commands, as one awaited JavaScript procedure using your body's bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. The body stays under script control between steps. Returns the script's JSON result and logs. Permissions and physical limits still apply; no automatic retry after uncertain outcomes. API coverage is in the scripting instructions.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "code": { "type": "string", "maxLength": 262144 },
-        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 300000, "default": 120000 }
+        "code": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "file": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "A .js file in your working folder to run instead of code."
+        },
+        "args": {
+          "type": "object",
+    "description": "Values available to the script as args."
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300000,
+          "default": 120000
+        }
       },
-      "required": ["code"],
+      "required": [],
       "additionalProperties": false
     },
     "operation": "SCRIPT"
