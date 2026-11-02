@@ -297,6 +297,7 @@ export function registerTmaCli(
             behaviors: text(names.rewrite("JSON behaviors per status for a project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see bb tma agents set --help.")),
             body: text("Minecraft entity type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),
             station: text(names.rewrite("Free station ID or name from bb tma stations; the agent joins its project.")),
+            at: text("x,y,z to spawn near, in your dimension within 64 blocks of you; defaults to in front of you."),
             json: {
               type: "boolean",
               description: "Return the body association and BB thread as JSON.",
@@ -305,6 +306,8 @@ export function registerTmaCli(
           constraints: [
             { kind: "exactly-one", options: ["prompt", "prompt-file"] },
             { kind: "at-most-one", options: ["parent-self", "parent-thread"] },
+            // A station places its own occupant.
+            { kind: "at-most-one", options: ["at", "station"] },
             {
               kind: "at-most-one",
               options: ["environment", "new-environment", "environment-provider"],
@@ -325,6 +328,9 @@ export function registerTmaCli(
               throw new PluginCliError(
                 "Create the first agent in Too Many Agents; run this command from its BB thread.",
               );
+            const at = o.at?.split(",").map(Number);
+            if (at && (at.length !== 3 || !at.every(Number.isInteger)))
+              throw new PluginCliError("Use --at x,y,z with whole block coordinates.");
             const prompt = o.prompt ?? await readTextFile(o["prompt-file"]!, "--prompt-file", ctx);
             if (!prompt.trim()) throw new PluginCliError("The initial task must not be empty.");
             const { live, agent } = await worlds.caller(ctx.threadId);
@@ -429,6 +435,7 @@ export function registerTmaCli(
                 name: o.name,
                 ...(o.body ? { body: o.body } : {}),
                 stationId: o.station,
+                ...(at ? { spawnAt: { x: at[0], y: at[1], z: at[2] } } : {}),
               } as unknown as ObjectValue,
               { threadId: ctx.threadId, signal: ctx.signal ?? AbortSignal.timeout(120_000) },
             );

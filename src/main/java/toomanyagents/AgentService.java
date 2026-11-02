@@ -45,6 +45,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private static final class Agent {
         String id, name, bbInstanceId="", projectId="", threadId="", parentThreadId="", startNonce="";
         GameAccess.Body body;
+        // Where the body first stood, however it was spawned; null for bodies spawned before this was kept.
+        GameAccess.SpawnPoint spawnPoint;
         BodyState bodyState=BodyState.PRESENT;
         // The saved entity while stored.
         String storedBody="";
@@ -198,6 +200,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.bbInstanceId=text(row,"bbInstanceId");
         agent.startNonce=text(row,"startNonce");
         agent.spawn=obj(row,"spawn").deepCopy();
+        agent.spawnPoint=JSON.fromJson(row.get("spawnPoint"),GameAccess.SpawnPoint.class);
         agents.put(agent.id,agent);
     }
     private synchronized CompletableFuture<Void> save() {
@@ -205,7 +208,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var rows=new JsonArray();
         for(var agent:agents.values()) rows.add(object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
             "storedBody",agent.storedBody,"conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
-            "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn));
+            "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint));
         return LocalState.writeLater(records,object("worldId",loadedWorldId,"agents",rows));
     }
 
@@ -432,7 +435,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      * Creates and saves a physical body. BB choices are opaque draft data owned by the plugin. A world agent's own
      * project gives Minecraft access; any other project is a project agent's, which may start at one of its stations.
      */
-    /** Where a summoning rod's cast landed, or null to spawn where the player looks. */
+    /** Where a summoning rod's cast landed or an agent asked for, or null to spawn where the player looks or in front of the agent. */
     private static net.minecraft.core.BlockPos spawnAt(JsonObject request) {
         if(!(request.get("spawnAt") instanceof JsonObject at)) return null;
         try { return new net.minecraft.core.BlockPos(at.get("x").getAsInt(),at.get("y").getAsInt(),at.get("z").getAsInt()); }
@@ -476,10 +479,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String name=text(settings,"name"), body=text(settings,"body");
         var agent=new Agent(); agent.id=id; agent.name=name; agent.projectId=projectId; agent.bbInstanceId=text(request,"bbInstanceId");
         agent.settings=settings; agent.spawn=obj(request,"draft").deepCopy();
-        java.util.function.Consumer<GameAccess.Body> remember = created -> {
+        java.util.function.BiConsumer<GameAccess.Body,GameAccess.SpawnPoint> remember = (created,point) -> {
             synchronized(this) {
                 if(!currentSession(session)) throw new StaleSessionException();
-                agent.body=created;
+                agent.body=created; agent.spawnPoint=point;
                 agents.put(id,agent);
             }
             // The world must never contain an agent whose local ownership was not saved first.
@@ -494,7 +497,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var spawned=!stationId.isBlank()
             ? game.spawnAtStation(name,body,fallback,id,projectId,stationId,session,scope,expiresAt,remember)
             : caller==null ? game.spawn(name,body.isBlank()?fallback:body,id,spawnAt(request),session,expiresAt,remember)
-            : game.spawnNear(name,body.isBlank()?fallback:body,id,caller.body,session,scope,expiresAt,remember);
+            : game.spawnNear(name,body.isBlank()?fallback:body,id,caller.body,spawnAt(request),session,scope,expiresAt,remember);
         return spawned.exceptionallyCompose(failure -> {
             Throwable cause=failure;
             while(cause instanceof CompletionException && cause.getCause()!=null) cause=cause.getCause();

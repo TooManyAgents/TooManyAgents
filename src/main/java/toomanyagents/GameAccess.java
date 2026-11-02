@@ -62,6 +62,12 @@ final class GameAccess {
     private static final double OBSERVE_RADIUS = 16, LOOK_DISTANCE = 16;
     private static final int ENTITY_LIMIT = 64;
     record Body(String entityUuid, String world, String dimension) {}
+    /** Where a body first stood, kept as its respawn point. */
+    record SpawnPoint(String dimension, double x, double y, double z, float yaw) {
+        static SpawnPoint of(Mob mob) {
+            return new SpawnPoint(mob.level().dimension().location().toString(), mob.getX(), mob.getY(), mob.getZ(), mob.getYRot());
+        }
+    }
     /**
      * An agent's project, activity, Minecraft access and body settings, published by AgentService, whose records own
      * them. finishedAt is when BB was last read showing its turn finished, or 0 while that isn't known.
@@ -830,7 +836,7 @@ final class GameAccess {
 
     /** Spawns beside the player: at target when given, otherwise where they look. */
     CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
-                                  java.util.function.Consumer<Body> remember) {
+                                  BiConsumer<Body, SpawnPoint> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current);
             var mob = createBody(player.serverLevel(), player, target != null ? target : lookedAt(player), name, entityType, agentId);
@@ -840,15 +846,27 @@ final class GameAccess {
             mob.setYHeadRot(yaw);
             mob.setYBodyRot(yaw);
             var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
-            remember.accept(ref);
+            remember.accept(ref, SpawnPoint.of(mob));
             if (!player.serverLevel().addFreshEntity(mob)) throw new SpawnRejected();
             return ref;
         });
     }
 
-    CompletableFuture<Body> spawnNear(String name, String entityType, String agentId, Body parent,
-                                      String expectedSession, ToolScope callerScope, long expiresAt, java.util.function.Consumer<Body> remember) {
-        return prepareBody(parent, expectedSession, callerScope, expiresAt, 16).thenCompose(ready -> schedule(expectedSession, expiresAt, current -> {
+    /** Spawns beside the calling agent: near target when given, which must be within its navigation radius, otherwise in front of it. */
+    CompletableFuture<Body> spawnNear(String name, String entityType, String agentId, Body parent, BlockPos target,
+                                      String expectedSession, ToolScope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
+        var ready = prepareBody(parent, expectedSession, callerScope, expiresAt, target == null ? 16 : 0);
+        if (target != null) ready = ready.thenCompose(loaded -> schedule(expectedSession, expiresAt, current -> {
+            var anchor = body(current, parent);
+            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64");
+            return RemoteChunks.get(current).prepare((ServerLevel) anchor.level(), target, 16, () -> {
+                synchronized (queueLock) {
+                    return server.get() == current && expectedSession.equals(worldSession.get())
+                        && !expired(expiresAt) && (callerScope == null || callerScope.closed == null);
+                }
+            });
+        }).thenCompose(Function.identity()));
+        return ready.thenCompose(prepared -> schedule(expectedSession, expiresAt, current -> {
             synchronized (queueLock) {
                 if (callerScope != null) {
                     if (callerScope.closed != null) throw error(callerScope.closed);
@@ -857,13 +875,13 @@ final class GameAccess {
                 }
             }
             var anchor = body(current, parent);
-            var mob = createBody((ServerLevel) anchor.level(), anchor, null, name, entityType, agentId);
+            var mob = createBody((ServerLevel) anchor.level(), anchor, target, name, entityType, agentId);
             // Closing the caller's turn revokes a spawn until this mutation begins.
             synchronized (queueLock) {
                 if (callerScope != null && callerScope.closed != null) throw error(callerScope.closed);
             }
             var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
-            remember.accept(ref);
+            remember.accept(ref, SpawnPoint.of(mob));
             if (!((ServerLevel) anchor.level()).addFreshEntity(mob)) throw new SpawnRejected();
             return ref;
         }));
@@ -875,7 +893,7 @@ final class GameAccess {
      * then the given fallback.
      */
     CompletableFuture<Body> spawnAtStation(String name, String entityType, String fallbackType, String agentId, String projectId,
-                                           String stationId, String expectedSession, ToolScope callerScope, long expiresAt, java.util.function.Consumer<Body> remember) {
+                                           String stationId, String expectedSession, ToolScope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var entry = StationIndex.get(current).find(stationId);
             if (entry == null) throw error("Unknown station: " + stationId);
@@ -900,7 +918,7 @@ final class GameAccess {
                 // Search outward from standing on the station block, inside its area.
                 var mob = createBody(level, null, entry.pos().above(), name, type, agentId);
                 var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
-                remember.accept(ref);
+                remember.accept(ref, SpawnPoint.of(mob));
                 if (!level.addFreshEntity(mob)) throw new SpawnRejected();
                 return ref;
             } catch (RuntimeException failure) {
@@ -1734,7 +1752,8 @@ final class GameAccess {
 
     static void placeNear(ServerLevel level, Entity anchor, BlockPos target, Mob mob, BodyBox confined) {
         if (!SpawnSpot.find(level, anchor, target, mob, confined))
-            throw error(confined != null ? "no_clear_spawn_space_in_station_area" : anchor instanceof ServerPlayer ? "no_clear_spawn_space_near_player" : "no_clear_spawn_space_near_agent");
+            throw error(confined != null ? "no_clear_spawn_space_in_station_area" : target != null ? "no_clear_spawn_space_near_target"
+                : anchor instanceof ServerPlayer ? "no_clear_spawn_space_near_player" : "no_clear_spawn_space_near_agent");
     }
 
     private static boolean loaded(ServerLevel level, AABB box) {
