@@ -19,6 +19,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.entity.PartEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Rabbit;
@@ -1303,6 +1304,7 @@ final class GameAccess {
             }
             for (var mob : bodies) {
                 if (!mob.isAlive() || mob.isRemoved()) continue;
+                if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) DragonBody.pose(dragon);
                 if (world.startsWith("unresolved:") || records == null) { mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
                 var saved = mob.getPersistentData();
                 String agent = saved.getString("too_many_agents_agent");
@@ -1479,6 +1481,8 @@ final class GameAccess {
     /** Move a body one physics step. The step is undone if it would leave its box, or move further out of it. */
     static void travelFollowingBody(Mob mob, BodyBox box) {
         if (mob.isPassenger() || mob.isSleeping()) return; // Native riding/sleep owns its position.
+        // A dragon has no block collision (noPhysics), so travel's gravity would sink it through the world; without AI it hovers.
+        if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon) return;
         var before = mob.position();
         // NoAI disables physics as well as goals. Enable only travel(), never a mob/brain AI tick.
         mob.setNoAi(false);
@@ -1783,7 +1787,7 @@ final class GameAccess {
         result.addProperty("localPlayerDimension", player(current).level().dimension().location().toString());
         result.addProperty("radius", radius);
         result.add("capabilities",capabilities(mob));
-        var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius), entity -> entity.isAlive() && mob.distanceToSqr(entity) <= radius * radius);
+        var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius), entity -> entity.isAlive() && !(entity instanceof PartEntity<?>) && mob.distanceToSqr(entity) <= radius * radius);
         nearby.sort(Comparator.comparingDouble(mob::distanceToSqr));
         var entities = new JsonArray();
         nearby.stream().limit(ENTITY_LIMIT).forEach(entity -> entities.add(Observations.entity(entity)));

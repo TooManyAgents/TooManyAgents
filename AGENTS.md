@@ -9,6 +9,8 @@
 
 Compiling proves nothing about runtime. Verify what you changed by doing it in a test client: use the `minecraft-dev` skill. There is no test suite to run, and don't write unit tests after implementing. Report what you actually exercised and what you couldn't.
 
+`tools/dev start|reload` run outside the sandbox (they open a window) and return once the game is ready or has failed: run each on its own, never inside your own wait loop, and put a bound on any other wait.
+
 ## Boundaries
 
 - BB owns conversations, providers, approvals, queues, projects and worktrees. Java owns game objects, world records and execution safeguards. Agent instructions and coordination tools live in `bb-plugin/`; `surface/tools.json` holds the physical tool schemas shared by the plugin and Java.

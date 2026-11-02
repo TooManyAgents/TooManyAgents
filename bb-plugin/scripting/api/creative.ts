@@ -8,7 +8,7 @@ export interface CreativeAPI {
     startFlying(): void;
     /** End creative flight. */
     stopFlying(): void;
-    flyTo(position: Vec3): Promise<void>; // straight line, collision checked; no routing
+    flyTo(position: Vec3): Promise<void>; // routes around obstacles for your hitbox; within 128 blocks
     setInventorySlot(slot: number, item: Item | null, waitTimeout?: number): Promise<void>; // slots 1..45
     /** Remove all stacks from the player inventory. */
     clearInventory(): Promise<void>;

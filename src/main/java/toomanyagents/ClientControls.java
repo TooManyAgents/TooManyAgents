@@ -141,6 +141,8 @@ public final class ClientControls {
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         DevelopmentClient.tick(service.get(), inventoryAgents);
+        if (client.level != null) for (var entity : client.level.entitiesForRendering())
+            if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon && managed(dragon) != null) DragonBody.pose(dragon);
         if (heldButton != null && --heldTicks <= 0) { KeyMapping.set(heldButton, false); heldButton = null; }
         if (openChatOnTick != null) {
             String id = openChatOnTick;
@@ -239,6 +241,8 @@ public final class ClientControls {
 
     private String managed(Entity entity) {
         var agents = service.get();
+        // A dragon is hit and clicked through its parts.
+        if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
         return agents == null ? null : agents.findByBody(entity.getUUID());
     }
 

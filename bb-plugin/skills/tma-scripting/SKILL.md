@@ -26,7 +26,7 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 
 ## Rules the types can't express
 
-- **Movement** uses your body's own navigation, so the body decides where it can go: a flying body plans through the air, a large body needs more room. `findPath` asks it without moving. Movement reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest walkable cell and what to do instead. Dismount, wake and stop flying first.
+- **Movement** uses your body's own navigation, so the body decides where it can go: a flying body plans through the air (ghasts, vexes, blazes, bats, phantoms and the ender dragon fly at their own speed), a large body needs more room. `findPath` asks it without moving. Movement reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. Dismount and wake first; while creative flying, use `creative.flyTo`.
 - **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk; `approach` first. Without a direction they use whichever face the body can see.
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.

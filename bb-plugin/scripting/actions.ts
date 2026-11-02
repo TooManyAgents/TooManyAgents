@@ -372,6 +372,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   const findPath: Bot['findPath'] = async goal => {
     ready();
     need(!activeMovement, 'MovementAlreadyRunning', 'Await or stop the current movement first');
+    // Plan from the state earlier controls (such as startFlying) leave behind.
+    await drainControls(); ready();
     const reply = await request('findPath', { position: vector(goal, 'path goal') }) as unknown as
       { status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number };
     const cell = (p: Vec3) => new Vec3(p.x, p.y, p.z);
