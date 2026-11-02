@@ -17,6 +17,11 @@ const threadCpuMs = process.threadCpuUsage
   ? () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; }
   : () => performance.now();
 let wallDeadline = 0, cpuDeadline = 0;
+// Building the bot and applying state frames is our work, not the agent's: it gets
+// a longer slice and its own error. Agent event listeners run inside a frame and
+// share its slice, but an interrupt in them is still the agent's CpuLimit.
+const stateSliceMs = 5000;
+let loadingState = false;
 function startSlice(ms) {
   wallDeadline = performance.now() + ms;
   cpuDeadline = threadCpuMs() + ms;
@@ -112,8 +117,13 @@ function guestError(handle) {
   const value = vm.dump(handle);
   if (typeof value !== 'object' || value === null) return String(value);
   // QuickJS reports the CPU deadline from the interrupt handler only as "interrupted".
-  if (value.name === 'InternalError' && value.message === 'interrupted')
-    return `CpuLimit: code ran ${cpuSliceMs} ms without awaiting. Do less work between awaits, e.g. a smaller findBlocks maxDistance or await bot.waitForTicks(1) inside long loops${scriptLocation(value.stack)}`;
+  if (value.name === 'InternalError' && value.message === 'interrupted') {
+    // Agent frames on the stack mean the agent's code (or its event listener) was running.
+    if (loadingState && !String(value.stack).includes('minecraft-script.js'))
+      return `StateLoadTooSlow: loading the observed world state took over ${stateSliceMs} ms of CPU. Run the script again; if it keeps happening, report it with bot.reportBug`;
+    const what = loadingState ? `an event listener ran ${stateSliceMs} ms` : `code ran ${cpuSliceMs} ms`;
+    return `CpuLimit: ${what} without awaiting. Do less work between awaits, e.g. a smaller findBlocks maxDistance or await bot.waitForTicks(1) inside long loops${scriptLocation(value.stack)}`;
+  }
   return `${value.name ?? 'Error'}: ${value.message ?? 'Script failed'}${scriptLocation(value.stack)}`;
 }
 
@@ -188,7 +198,8 @@ log.dispose();
 parentPort.on('message', message => {
   if (ended) return;
   if (message.type === 'update') {
-    startSlice(cpuSliceMs);
+    loadingState = true;
+    startSlice(stateSliceMs);
     try {
       if (!updateHandler || message.id !== nextUpdate || typeof message.payload !== 'string' ||
           Buffer.byteLength(message.payload) > 8 * 1024 * 1024 || nextUpdate > 10_000)
@@ -203,6 +214,7 @@ parentPort.on('message', message => {
       }
       result.value.dispose();
       parentPort.postMessage({ type: 'updated', id: nextUpdate++ });
+      loadingState = false;
       // Resume awaits resolved by this frame before receiving another frame.
       pump();
     } catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
@@ -232,7 +244,8 @@ parentPort.on('message', message => {
 // Registry/class initialization and the first chunks are trusted setup, not agent
 // execution. Give them their own bounded slice before applying the agent's CPU
 // limit; keep both under the same memory and wall-time limits.
-startSlice(1000);
+loadingState = true;
+startSlice(stateSliceMs);
 try {
   const setup = vm.evalCode(`
     const console = Object.freeze({
@@ -252,6 +265,7 @@ try {
   }
   // Capture serialization before guest code can replace the global function.
   // The returned promise contains a JSON string, never a host object or handle.
+  loadingState = false;
   startSlice(cpuSliceMs);
   const result = vm.evalCode(`
     ((serialize, finish) => (async () => {

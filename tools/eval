@@ -142,7 +142,7 @@ def build_worlds(game, tasks):
         print(f'Cached world {seed} at {cached_world(seed)}')
 
 
-def fresh_world(game, seed):
+def fresh_world(game, seed, tick_rate=20):
     if not cached_world(seed).is_dir(): raise SystemExit('Build the worlds first: tools/eval world --client ' + game.client)
     game.leave()
     shutil.rmtree(game.save(), ignore_errors=True)
@@ -151,6 +151,8 @@ def fresh_world(game, seed):
     shutil.rmtree(game.workspaces(), ignore_errors=True)
     game.open()
     for rule in RULES: game.command(rule)
+    # Game-time measures don't change with the rate; wall time does.
+    if tick_rate != 20: game.command(f'tick rate {tick_rate}')
 
 
 def bb(*args):
@@ -250,7 +252,7 @@ def error_kind(result):
 
 def run_once(game, task, args, out, lanes):
     """One fresh run of a task; appends its row to results.jsonl and keeps its transcript beside it."""
-    fresh_world(game, task.seed)
+    fresh_world(game, task.seed, args.tick_rate)
     game.load(*task.spawn)
     game.load(*task.player)
     for line in getattr(task, 'setup', []): game.command(line)
@@ -285,7 +287,7 @@ def run_once(game, task, args, out, lanes):
     score = min(1.0, task.score(game, agent_id))
     events = thread_events(thread)
     row = {'task': task.name, 'label': args.label, 'model': args.model, 'effort': args.effort, 'commit': commit(),
-           'lanes': lanes, 'thread': thread, 'finished': finished, 'done': score == 1, 'score': round(score, 2),
+           'lanes': lanes, 'tick_rate': args.tick_rate, 'thread': thread, 'finished': finished, 'done': score == 1, 'score': round(score, 2),
            'game_ticks': game.command('time query gametime')['result'] - ticks_before, **metrics(events)}
     game.call('archive', agent_id)
     (out / f'{thread}.json').write_text(json.dumps(events))
@@ -337,8 +339,11 @@ def summary(path):
 def compare(a, b):
     """Median per task and measure; spread is the A runs' range, so a delta inside it is noise."""
     left, right = summary(a), summary(b)
-    lanes = [{row.get('lanes', 1) for rows in side.values() for row in rows} for side in (left, right)]
-    if lanes[0] != lanes[1]: print(f'Runs used different numbers of parallel clients ({lanes[0]} vs {lanes[1]}); wall_s and idle_s are not comparable.')
+    # The game keeps ticking while the model thinks, so a faster rate also inflates game_ticks.
+    for key, default, what, measures in [('lanes', 1, 'numbers of parallel clients', 'wall_s and idle_s'),
+                                         ('tick_rate', 20, 'tick rates', 'wall_s, idle_s and game_ticks')]:
+        sides = [{row.get(key, default) for rows in side.values() for row in rows} for side in (left, right)]
+        if sides[0] != sides[1]: print(f'Runs used different {what} ({sides[0]} vs {sides[1]}); {measures} are not comparable.')
     for task in sorted(set(left) | set(right)):
         x, y = left.get(task, []), right.get(task, [])
         print(f'\n{task}  done {sum(r["done"] for r in x)}/{len(x)} -> {sum(r["done"] for r in y)}/{len(y)}')
@@ -364,6 +369,7 @@ def main():
     run.add_argument('--label', required=True, help='names this batch, e.g. base or collect-drops')
     run.add_argument('--tasks', help='comma-separated; default all')
     run.add_argument('--reps', type=int, default=3)
+    run.add_argument('--tick-rate', type=int, default=20, help='game ticks per second; faster saves wall time on game-heavy tasks')
     run.add_argument('--provider', default='claude-code')
     run.add_argument('--model', default='claude-haiku-5-5')
     run.add_argument('--effort', default='high')
