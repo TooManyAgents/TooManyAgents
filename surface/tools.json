@@ -32,18 +32,6 @@
     "operation": "SCRIPT"
   },
   {
-    "name": "minecraft_pov",
-    "minecraft": true,
-    "description": "Capture a rendered PNG from your NPC body's eyes without moving the human camera. Returns the saved file's absolute path. Open it with your image-viewing tool to see the snapshot.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {},
-      "required": [],
-      "additionalProperties": false
-    },
-    "operation": "POV"
-  },
-  {
     "name": "screen_list",
     "description": "List the screens you can use, `limit` at a time (`truncated` counts the rest; raise `limit` if you don't find what you need). Your station's screens come first, marked `yours`. Screens linked to any other station, occupied or free, aren't listed and can't be used; a free station's screens wait for an agent spawned there. Shared screens follow, nearest first. `distance` helps tell screens apart, e.g. when the user says 'this one over here'. `openedByYou` marks pages you opened, including in earlier turns. Each row has a stable UUID `id` and a unique readable `name`. Names can change; keep the UUID for future calls. Pickup ends that identity. A `lease` identifies the thread currently controlling the screen. Listing does not wake screens; `awake` reports whether a browser is running.",
     "inputSchema": {

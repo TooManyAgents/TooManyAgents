@@ -56,12 +56,11 @@ import toomanyagents.stations.StationIndex;
 final class GameAccess {
     private static final Logger LOG = LogUtils.getLogger();
     private static final long QUEUE_SECONDS = 5;
-    enum Operation { POV, SCRIPT,
+    enum Operation { SCRIPT,
         SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE }
     // What an agent's body perceives by default.
     private static final double OBSERVE_RADIUS = 16, LOOK_DISTANCE = 16;
     private static final int ENTITY_LIMIT = 64;
-    private static final PovCapture.Settings POV = new PovCapture.Settings(960, 540, 70);
     record Body(String entityUuid, String world, String dimension) {}
     /**
      * An agent's project, activity, Minecraft access and body settings, published by AgentService, whose records own
@@ -95,7 +94,7 @@ final class GameAccess {
     private ScriptScoreboard scriptScoreboard;
     private Set<UUID> failedBodyCleanup;
     private String cleanupSession;
-    private PovCapture pov;
+    private CameraCapture cameras;
     private final Object queueLock = new Object();
     private final Set<ToolScope> toolScopes = new HashSet<>();
     private final ArrayDeque<PendingCall> toolQueue = new ArrayDeque<>();
@@ -305,9 +304,9 @@ final class GameAccess {
                 }
                 call.terrain.join();
                 synchronized (queueLock) { if (call.scope.closed != null) throw error(call.scope.closed); }
-                if (call.operation == Operation.POV) {
-                    body(current, call.body);
-                    pov.capture(UUID.fromString(call.body.entityUuid()), call.scope.session, POV).whenComplete((result, failure) -> {
+                if (call.operation == Operation.SCRIPT && "camera".equals(JsonState.text(call.args, "operation"))) {
+                    actions(call.body, body(current, call.body)).requireScript(string(call.args, "scriptId", 80));
+                    cameras.capture(UUID.fromString(call.body.entityUuid()), call.scope.session, CameraCapture.View.of(call.args)).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
                     });
@@ -387,7 +386,7 @@ final class GameAccess {
         }
     }
 
-    void setPov(PovCapture capture) { pov = capture; }
+    void setCameras(CameraCapture capture) { cameras = capture; }
     JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
 
     /** A body's dimension and position, its top when loaded; an unloaded body has only its last chunk's x and z. */
@@ -797,7 +796,7 @@ final class GameAccess {
                 }
                 default -> throw error("unknown_development_action");
             };
-        }).thenCompose(result->action.equals("pov") ? pov.capture(UUID.fromString(result.get("bodyUuid").getAsString()),session,POV)
+        }).thenCompose(result->action.equals("pov") ? cameras.capture(UUID.fromString(result.get("bodyUuid").getAsString()),session,CameraCapture.View.EYES)
             : CompletableFuture.completedFuture(result));
     }
 
@@ -1018,10 +1017,6 @@ final class GameAccess {
             .thenCompose(Function.identity()).thenCompose(ready -> {
         if (scriptWait(operation, arguments))
             return schedule(expectedSession, current -> awaitScript(current, body, arguments)).thenCompose(Function.identity());
-        if (operation == Operation.POV) {
-            return schedule(expectedSession, current -> { body(current, body); return UUID.fromString(body.entityUuid()); })
-                .thenCompose(id -> pov.capture(id,expectedSession,POV));
-        }
         return schedule(expectedSession, current -> executeOperation(current, body, operation, arguments));
         });
     }
@@ -1029,8 +1024,7 @@ final class GameAccess {
     private static int workingRadius() { return TooManyAgentsClientSettings.get().agentWorkingDistance(); }
 
     private CompletableFuture<Void> prepareOperation(MinecraftServer current, Body ref, Operation operation, JsonObject args, BooleanSupplier valid) {
-        int radius = operation == Operation.POV ? 0 : workingRadius();
-        return prepareBody(current, ref, radius, valid).thenCompose(ready -> {
+        return prepareBody(current, ref, workingRadius(), valid).thenCompose(ready -> {
             if (!valid.getAsBoolean()) throw error("world_request_cancelled");
             var mob = body(current, ref);
             var level = (ServerLevel) mob.level();
@@ -1169,7 +1163,6 @@ final class GameAccess {
         var controller = actions(body,mob);
         return switch (operation) {
             case SCRIPT -> script(current, body, mob, controller, arguments);
-            case POV -> throw error("pov_requires_client_renderer");
             case SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE -> throw error("screen_tools_use_their_own_callback");
         };
     }

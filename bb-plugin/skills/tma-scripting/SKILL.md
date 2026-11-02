@@ -57,6 +57,15 @@ interface Bot {
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
+  camera(options?: {   // render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows what is loaded around you and the player
+    from?: Vec3;          // camera position, default your eyes
+    at?: Vec3;            // point it looks at, default where you look; looking straight down puts north at the top
+    ortho?: number;       // orthographic, this many blocks across; default perspective
+    cut?: boolean;        // hide everything between the camera and the plane through at, filling cut blocks with their map color: a floor plan from above, a section from the side
+    fov?: number;         // vertical degrees, default 70
+    width?: number;       // pixels, default 960
+    height?: number;      // pixels, default 540
+  }): Promise<{ file: string; camera: { position: Vec3; direction: Vec3; up: Vec3; fov?: number; ortho?: number; width: number; height: number } }>;
   reportBug(report: {   // rejects with BugReportsOff, BugReportLimit or BugReportFailed
     attempted: string;          // what you did: the call and its arguments
     result: string;             // what happened, including error.code and details

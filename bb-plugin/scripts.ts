@@ -9,6 +9,7 @@ import { ApiError, object, describe, type ObjectValue, type Session } from './pr
 import { MOD_VERSION, type Development } from './discovery.js';
 import { runScript } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
+import { saveImage } from './images.js';
 import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { createMetadataDecoder, createItemDecoder, createItemEncoder, encodeItemTransport, decodeItemTransport } from './scripting/item-wire.mjs';
 
@@ -341,6 +342,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
           await bb.sdk.files.write({ ...await workingFile(bb, ctx.threadId, request.path),
             content: text ? request.text as string : request.base64 as string, contentEncoding: text ? 'utf8' : 'base64', createParents: true });
           return null;
+        }
+        if (operation === 'camera') {
+          const { imageDataUrl, capturedAtMs, camera } = await call('camera', request, requestSignal);
+          const image = String(imageDataUrl).replace(/^data:image\/jpeg;base64,/, '');
+          return { file: await saveImage(bb, ctx.threadId, requestSignal, image, 'camera', capturedAtMs), camera };
         }
         if (operation === 'configureProjectBlock' || operation === 'findPath')
           return call(operation, request, requestSignal);

@@ -197,11 +197,11 @@ def main():
         if args.action == 'list' and args.archived and isinstance(result, list):
             result = [agent for agent in result if agent.get('conversation') == 'archived']
         if isinstance(result, dict) and 'imageDataUrl' in result:
-            if args.action == 'dev' and args.operation == 'pov' or args.action == 'tool' and args.name == 'minecraft_pov':
+            if args.action == 'dev' and args.operation == 'pov':
                 image = result['imageDataUrl']
-                if not image.startswith('data:image/png;base64,'):
+                if not image.startswith('data:image/jpeg;base64,'):
                     raise ValueError('Unexpected POV image format')
-                filename = 'development-pov.png' if args.action == 'dev' else f'{args.id}-pov.png'
+                filename = 'development-pov.jpg'
                 target = Path(args.game_dir) / 'too-many-agents' / filename
                 target.write_bytes(base64.b64decode(image.split(',', 1)[1], validate=True))
                 result['path'] = str(target.resolve())

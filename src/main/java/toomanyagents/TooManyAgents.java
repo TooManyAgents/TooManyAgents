@@ -174,7 +174,7 @@ public final class TooManyAgents {
             try {
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
                 game = new GameAccess(this::currentServer, this::currentSession, () -> localPlayer, () -> paused);
-                game.setPov(new PovCapture(this::currentSession));
+                game.setCameras(new CameraCapture(this::currentSession));
                 agents = new AgentService(game, this::currentSession);
                 ScreenTools.environments(agents::environment);
                 ScreenTools.screenFolders(agents::screenFolder);

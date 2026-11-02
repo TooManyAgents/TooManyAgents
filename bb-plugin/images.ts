@@ -5,21 +5,6 @@ import { ApiError, object, type Json, type ObjectValue } from "./protocol.js";
 
 const OPEN_IMAGE = "Open this path with your image-viewing tool (Codex: view_image; Claude Code: Read) to see it.";
 
-export async function savePovSnapshot(
-  bb: BbPluginApi,
-  ctx: PluginAgentToolContext,
-  result: PluginAgentToolResult,
-): Promise<PluginAgentToolResult> {
-  if (typeof result === "string" || result.isError) return result;
-  const { path } = await saveSnapshot(bb, ctx, result, "minecraft-pov");
-  return {
-    content: [
-      ...result.content.filter(part => part.type === "text"),
-      { type: "text", text: JSON.stringify({ path, mimeType: "image/png", message: `Snapshot saved. ${OPEN_IMAGE}` }) },
-    ],
-  };
-}
-
 export async function saveScreenSnapshot(
   bb: BbPluginApi,
   ctx: PluginAgentToolContext,
@@ -40,38 +25,50 @@ async function saveSnapshot(
 ) {
   const images = result.content.filter(part => part.type === "image");
   const image = images[0];
-  if (images.length !== 1 || !image || image.mimeType !== "image/png"
-      || typeof image.data !== "string" || image.data.length > 7 * 1024 * 1024)
+  if (images.length !== 1 || !image || image.mimeType !== "image/png" || typeof image.data !== "string")
     throw new ApiError("invalid_snapshot", "Expected one PNG snapshot");
-  const bytes = Buffer.from(image.data, "base64");
-  if (bytes.length < 8 || bytes.length > 5 * 1024 * 1024
-      || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))
-    throw new ApiError("invalid_snapshot", "Snapshot must be a PNG under 5 MB");
-
   const text = result.content.find(part => part.type === "text");
   const metadata = text ? object(JSON.parse(text.text), "snapshot metadata") : {};
-  const capturedAtMs = metadata.capturedAtMs;
+  const path = await saveImage(bb, ctx.threadId, ctx.signal, image.data, prefix, metadata.capturedAtMs);
+  return { path, metadata };
+}
+
+/** Saves a base64 PNG or JPEG to the thread's Attachments folder as `<prefix>-<capturedAtMs>.png|jpg` and returns its path. */
+export async function saveImage(
+  bb: BbPluginApi,
+  threadId: string,
+  signal: AbortSignal,
+  base64: string,
+  prefix: string,
+  capturedAtMs: unknown,
+) {
+  if (base64.length > 7 * 1024 * 1024) throw new ApiError("invalid_snapshot", "Snapshot must be a PNG or JPEG under 5 MB");
+  const bytes = Buffer.from(base64, "base64");
+  const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const jpeg = bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+  if (bytes.length < 8 || bytes.length > 5 * 1024 * 1024 || !png && !jpeg)
+    throw new ApiError("invalid_snapshot", "Snapshot must be a PNG or JPEG under 5 MB");
   if (typeof capturedAtMs !== "number" || !Number.isSafeInteger(capturedAtMs) || capturedAtMs <= 0)
     throw new ApiError("invalid_snapshot", "Snapshot is missing its capture timestamp");
 
-  ctx.signal.throwIfAborted();
-  const storage = await bb.sdk.threads.storageLocation({ threadId: ctx.threadId });
+  signal.throwIfAborted();
+  const storage = await bb.sdk.threads.storageLocation({ threadId });
   // The agent's host may use different path separators from the plugin server.
   const paths = storage.storageRootPath.startsWith("/") ? posix : win32;
-  const path = paths.join(storage.storageRootPath, "Attachments", `${prefix}-${capturedAtMs}.png`);
-  ctx.signal.throwIfAborted();
+  const path = paths.join(storage.storageRootPath, "Attachments", `${prefix}-${capturedAtMs}.${png ? "png" : "jpg"}`);
+  signal.throwIfAborted();
   const saved = await bb.sdk.files.write({
     hostId: storage.hostId,
     rootPath: storage.storageRootPath,
     path,
-    content: image.data,
+    content: base64,
     contentEncoding: "base64",
     createParents: true,
     expectedSha256: null,
   });
   if (saved.outcome !== "written")
     throw new ApiError("snapshot_exists", "A snapshot already exists at this capture timestamp");
-  return { path, metadata };
+  return path;
 }
 
 export function imageUploads(bb: BbPluginApi) {

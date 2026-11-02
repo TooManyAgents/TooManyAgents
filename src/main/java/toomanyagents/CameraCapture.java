@@ -6,15 +6,20 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
@@ -23,6 +28,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
@@ -31,6 +37,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.GlStateBackup;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -45,49 +52,80 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
-/** One bounded Minecraft world render from a loaded body's eyes. The displayed player camera is never changed. */
-public final class PovCapture {
-    private static final int RANGE = 48;
-    public record Settings(int width, int height, float verticalFov) {
-        public Settings {
-            // Keep the view inside the existing bounded terrain scan; wider views need a renderer change.
-            if (width < 64 || width > 1920 || height < 64 || height > 1080
-                || !Float.isFinite(verticalFov) || verticalFov < 30 || verticalFov > 70
-                || Math.tan(Math.toRadians(verticalFov / 2)) * width / height > Math.tan(Math.toRadians(35)) * 16 / 9 + 1e-6)
-                throw new IllegalArgumentException("Unsupported POV dimensions or field of view");
+/** Bounded Minecraft world renders from a body's eyes or a free camera. The displayed player camera is never changed. */
+public final class CameraCapture {
+    // Terrain this far around the body is meshed and waited for; elsewhere the player's compiled sections are used as they are.
+    private static final int BODY_RADIUS = 64, MAX_WAITING = 16;
+    /** A camera. Without from and at it is the body's eyes and gaze; ortho is blocks across, 0 for perspective. */
+    public record View(Vec3 from, Vec3 at, float fov, double ortho, boolean cut, int width, int height) {
+        public static final View EYES = new View(null, null, 70, 0, false, 960, 540);
+        public View {
+            if (width < 64 || width > 1920 || height < 64 || height > 1080)
+                throw new IllegalArgumentException("width must be 64-1920 and height 64-1080 pixels");
+            if (!(fov >= 10 && fov <= 120)) throw new IllegalArgumentException("fov must be 10-120 degrees");
+            if (!(ortho == 0 || ortho >= 1 && ortho <= 1024)) throw new IllegalArgumentException("ortho must be 1-1024 blocks across");
+            if (cut && at == null) throw new IllegalArgumentException("cut needs at: it hides everything between the camera and the plane through at");
+            if (from != null && at != null && from.distanceToSqr(at) < 1e-4) throw new IllegalArgumentException("from and at must differ");
+        }
+
+        static View of(JsonObject args) {
+            return new View(point(args, "from"), point(args, "at"), (float) number(args, "fov", 70), number(args, "ortho", 0),
+                args.has("cut") && args.get("cut").getAsBoolean(), (int) number(args, "width", 960), (int) number(args, "height", 540));
+        }
+
+        private static Vec3 point(JsonObject args, String key) {
+            if (!args.has(key) || args.get(key).isJsonNull()) return null;
+            if (!args.get(key).isJsonObject()) throw new IllegalArgumentException(key + " must be a position {x, y, z}");
+            var p = args.getAsJsonObject(key);
+            var point = new Vec3(number(p, "x", Double.NaN), number(p, "y", Double.NaN), number(p, "z", Double.NaN));
+            if (!Double.isFinite(point.x) || !Double.isFinite(point.y) || !Double.isFinite(point.z) || point.length() > 30_000_000)
+                throw new IllegalArgumentException(key + " must be a position {x, y, z}");
+            return point;
+        }
+
+        private static double number(JsonObject args, String key, double fallback) {
+            if (!args.has(key) || args.get(key).isJsonNull()) return fallback;
+            if (!args.get(key).isJsonPrimitive() || !args.getAsJsonPrimitive(key).isNumber()) throw new IllegalArgumentException(key + " must be a number");
+            return args.get(key).getAsDouble();
         }
     }
     private final Supplier<String> worldSession;
-    private final AtomicReference<Request> pending = new AtomicReference<>();
+    private final ConcurrentLinkedQueue<Request> queue = new ConcurrentLinkedQueue<>();
     private boolean rendering;
 
     private static final class Request {
         final UUID body;
         final String session;
-        final Settings settings;
+        final View view;
         final CompletableFuture<JsonObject> result = new CompletableFuture<>();
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         ClientLevel level;
-        boolean encoding;
-        Request(UUID body, String session, Settings settings) { this.body = body; this.session = session; this.settings = settings; }
+        boolean preparing, encoding;
+        Request(UUID body, String session, View view) { this.body = body; this.session = session; this.view = view; }
     }
 
-    public PovCapture(Supplier<String> worldSession) {
+    public CameraCapture(Supplier<String> worldSession) {
         this.worldSession = Objects.requireNonNull(worldSession);
         NeoForge.EVENT_BUS.addListener(this::frame);
         NeoForge.EVENT_BUS.addListener(this::afterWeather);
     }
 
-    public CompletableFuture<JsonObject> capture(UUID bodyUuid, String expectedWorldSession, Settings settings) {
+    /** Prepares and renders one image at a time, in request order: the remote terrain cache holds one body's surroundings. */
+    public CompletableFuture<JsonObject> capture(UUID bodyUuid, String expectedWorldSession, View view) {
         if (bodyUuid == null || expectedWorldSession == null || expectedWorldSession.isBlank()) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("A body and current world session are required."));
         }
-        var request = new Request(bodyUuid, expectedWorldSession, Objects.requireNonNull(settings));
-        if (!pending.compareAndSet(null, request)) {
-            return CompletableFuture.failedFuture(new IllegalStateException("An NPC image is already pending."));
-        }
-        request.result.orTimeout(31, TimeUnit.SECONDS).whenComplete((result, failure) -> pending.compareAndSet(request, null));
-        RemoteTerrain.prepare(bodyUuid, () -> !request.result.isDone() && expectedWorldSession.equals(worldSession.get()))
+        var request = new Request(bodyUuid, expectedWorldSession, Objects.requireNonNull(view));
+        if (queue.size() >= MAX_WAITING)
+            return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
+        queue.add(request);
+        request.result.orTimeout(31, TimeUnit.SECONDS).whenComplete((result, failure) -> queue.remove(request));
+        return request.result;
+    }
+
+    private void prepare(Request request) {
+        request.preparing = true;
+        RemoteTerrain.prepare(request.body, () -> !request.result.isDone() && request.session.equals(worldSession.get()))
             .whenComplete((ready, failure) -> Minecraft.getInstance().execute(() -> {
                 if (request.result.isDone()) return;
                 if (failure != null) { request.result.completeExceptionally(failure); return; }
@@ -96,16 +134,15 @@ public final class PovCapture {
                 body(request);
                 } catch (Exception unavailable) { request.result.completeExceptionally(unavailable); }
             }));
-        return request.result;
     }
 
     private Entity body(Request request) {
         var client = Minecraft.getInstance();
         if (!request.session.equals(worldSession.get()) || request.level == null || client.level != request.level) {
-            throw new IllegalStateException("World changed before the NPC image was captured.");
+            throw new IllegalStateException("World changed before the camera image was captured.");
         }
         if (!client.hasSingleplayerServer() || client.player == null || client.noRender || client.getOverlay() != null) {
-            throw new IllegalStateException("An active local world is required for an NPC image.");
+            throw new IllegalStateException("An active local world is required for a camera image.");
         }
         Entity body = request.level.getEntities().get(request.body);
         if (body == null) body = RemoteTerrain.entity(request.body);
@@ -117,10 +154,12 @@ public final class PovCapture {
 
     private void frame(RenderFrameEvent.Pre event) {
         RemoteTerrain.tick();
-        Request request = pending.get();
-        if (request == null || request.result.isDone() || request.encoding || request.level == null) return;
+        Request request = queue.peek();
+        if (request == null || request.result.isDone() || request.encoding) return;
+        if (!request.preparing) { prepare(request); return; }
+        if (request.level == null) return;
         try {
-            if (System.nanoTime() > request.deadline) throw new IllegalStateException("NPC image expired while waiting for loaded terrain.");
+            if (System.nanoTime() > request.deadline) throw new IllegalStateException("Camera image expired while waiting for loaded terrain.");
             Entity body = body(request);
             var client = Minecraft.getInstance();
             var renderer = client.levelRenderer;
@@ -130,69 +169,159 @@ public final class PovCapture {
                     || renderer.lastCameraSectionX != SectionPos.posToSectionCoord(client.player.getX())
                     || renderer.lastCameraSectionY != SectionPos.posToSectionCoord(client.player.getY())
                     || renderer.lastCameraSectionZ != SectionPos.posToSectionCoord(client.player.getZ())) return;
-            var camera = new BodyCamera(request.level, body);
-            var projection = new Matrix4f().perspective((float)Math.toRadians(request.settings.verticalFov()), (float)request.settings.width() / request.settings.height(), 0.05F, RANGE);
-            var view = new Matrix4f().rotation(camera.rotation().conjugate(new Quaternionf()));
-            var frustum = new Frustum(view, projection);
+            var view = request.view;
+            var camera = new ViewCamera(request.level, body, view);
             var eye = camera.getPosition();
+            var look = camera.getLookVector();
+            float near = 0.05F;
+            if (view.cut()) near = (float) Math.max(near, cutPoint(view.at(), look).subtract(eye).dot(new Vec3(look)));
+            var rotation = new Matrix4f().rotation(camera.rotation().conjugate(new Quaternionf()));
+            // Cull with a distant far plane, then fit the far plane to the terrain found.
+            var frustum = new Frustum(rotation, projection(view, near, 4096));
             frustum.prepare(eye.x, eye.y, eye.z);
-            List<SectionRenderDispatcher.RenderSection> sections = sections(renderer, camera, frustum);
+            List<SectionRenderDispatcher.RenderSection> sections = sections(renderer, eye, frustum, body.blockPosition());
             if (sections == null) return;
+            float far = near + 16;
+            for (var section : sections) far = (float) Math.max(far, Math.sqrt(section.getBoundingBox().getCenter().distanceToSqr(eye)) + 14);
+            var projection = projection(view, near, far);
+            frustum = new Frustum(rotation, projection);
+            frustum.prepare(eye.x, eye.y, eye.z);
             RemoteTerrain.sortTransparency(sections, eye);
-            NativeImage image = render(client, camera, projection, view, frustum, sections, request.settings);
+            var cut = view.cut() ? cutBlocks(request.level, sections, eye.add(new Vec3(look).scale(near)), new Vec3(look)) : List.<BlockPos>of();
+            NativeImage image = render(client, camera, projection, rotation, frustum, sections, view, far, cut);
             request.encoding = true;
+            var numbers = new JsonObject();
+            numbers.add("position", rounded(eye));
+            numbers.add("direction", rounded(new Vec3(look)));
+            numbers.add("up", rounded(new Vec3(camera.getUpVector())));
+            if (view.ortho() > 0) numbers.addProperty("ortho", view.ortho());
+            else numbers.addProperty("fov", view.fov());
+            numbers.addProperty("width", view.width());
+            numbers.addProperty("height", view.height());
             var metadata = new JsonObject();
-            metadata.addProperty("ok", true);
-            metadata.addProperty("bodyUuid", request.body.toString());
-            metadata.addProperty("session", request.session);
-            metadata.addProperty("dimension", request.level.dimension().location().toString());
-            metadata.add("eye", Observations.position(eye));
-            metadata.addProperty("yaw", camera.getYRot());
-            metadata.addProperty("pitch", camera.getXRot());
-            metadata.addProperty("width", request.settings.width());
-            metadata.addProperty("height", request.settings.height());
-            metadata.addProperty("verticalFov", request.settings.verticalFov());
-            metadata.addProperty("renderDistanceBlocks", RANGE);
             metadata.addProperty("capturedAtMs", System.currentTimeMillis());
-            metadata.addProperty("viewpoint", "npc_eyes");
-            metadata.addProperty("renderer", "minecraft_world");
+            metadata.add("camera", numbers);
             Util.ioPool().execute(() -> encode(request, image, metadata));
         } catch (Exception failure) { request.result.completeExceptionally(failure); }
     }
 
-    /** Use real compiled meshes independently of the player's visibility/occlusion graph. */
-    private List<SectionRenderDispatcher.RenderSection> sections(LevelRenderer renderer, Camera camera, Frustum frustum) {
+    /** A straight cut through a block position (a whole coordinate) runs through the middle of that block, not along its face. */
+    private static Vec3 cutPoint(Vec3 at, org.joml.Vector3f look) {
+        double x = at.x, y = at.y, z = at.z;
+        if (Math.abs(look.x()) > 0.9999 && x == Math.floor(x)) x += 0.5;
+        if (Math.abs(look.y()) > 0.9999 && y == Math.floor(y)) y += 0.5;
+        if (Math.abs(look.z()) > 0.9999 && z == Math.floor(z)) z += 0.5;
+        return new Vec3(x, y, z);
+    }
+
+    private static JsonObject rounded(Vec3 v) {
+        return Observations.position(new Vec3(Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, Math.round(v.z * 1e4) / 1e4));
+    }
+
+    private static Matrix4f projection(View view, float near, float far) {
+        float aspect = (float) view.width() / view.height();
+        if (view.ortho() == 0) return new Matrix4f().perspective((float) Math.toRadians(view.fov()), aspect, near, far);
+        float x = (float) view.ortho() / 2, y = x / aspect;
+        return new Matrix4f().setOrtho(-x, x, -y, y, near, far);
+    }
+
+    /**
+     * Real compiled meshes, independent of the player's visibility/occlusion graph: everything the player has compiled
+     * in view, plus the body's surroundings, which may be loaded only on the server. No chunk loads or unbounded scans.
+     */
+    private List<SectionRenderDispatcher.RenderSection> sections(LevelRenderer renderer, Vec3 eye, Frustum frustum, BlockPos body) {
         var client = Minecraft.getInstance();
-        var center = SectionPos.of(camera.getBlockPosition());
-        var sections = new ArrayList<SectionRenderDispatcher.RenderSection>();
+        var chosen = new HashMap<BlockPos, SectionRenderDispatcher.RenderSection>();
+        for (var section : renderer.viewArea.sections) {
+            if (section.isDirty() || section.getCompiled() == SectionRenderDispatcher.CompiledSection.UNCOMPILED
+                || RemoteTerrain.remoteOnly(section.getOrigin()) || !frustum.isVisible(section.getBoundingBox())) continue;
+            chosen.put(section.getOrigin().immutable(), section);
+        }
+        var center = SectionPos.of(body);
+        var middle = Vec3.atCenterOf(body);
         var regionCache = new RenderRegionCache();
         boolean waiting = false;
-        int scheduled = 0;
-        // The frustum's far corners fit inside this 11-by-11-by-11 cube; no chunk loads or unbounded scans.
-        for (int x = -5; x <= 5; x++) for (int y = -5; y <= 5; y++) for (int z = -5; z <= 5; z++) {
+        int scheduled = 0, reach = BODY_RADIUS >> 4;
+        for (int x = -reach; x <= reach; x++) for (int y = -reach; y <= reach; y++) for (int z = -reach; z <= reach; z++) {
             var origin = new BlockPos((center.x() + x) * 16, (center.y() + y) * 16, (center.z() + z) * 16);
-            if (client.level.isOutsideBuildHeight(origin)) continue;
-            var section = renderer.viewArea.getRenderSectionAt(origin);
+            if (chosen.containsKey(origin) || client.level.isOutsideBuildHeight(origin)) continue;
             var box = new net.minecraft.world.phys.AABB(origin.getX(), origin.getY(), origin.getZ(), origin.getX() + 16, origin.getY() + 16, origin.getZ() + 16);
-            if (!frustum.isVisible(box) || box.distanceToSqr(camera.getPosition()) > RANGE * RANGE) continue;
+            if (box.distanceToSqr(middle) > BODY_RADIUS * BODY_RADIUS || !frustum.isVisible(box)) continue;
             if (client.level.getChunkSource().getChunk(origin.getX() >> 4, origin.getZ() >> 4,
-                net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) == null)
-                throw new IllegalStateException("Requested POV terrain is not ready at " + origin.toShortString());
+                net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) == null) continue;
+            var section = renderer.viewArea.getRenderSectionAt(origin);
             if (section == null || !section.getOrigin().equals(origin) || RemoteTerrain.remoteOnly(origin)) section = RemoteTerrain.mesh(origin);
             if (section.isDirty() || section.getCompiled() == SectionRenderDispatcher.CompiledSection.UNCOMPILED) {
                 // Vanilla cancels rebuilds without neighboring chunks; waiting cannot produce a mesh.
-                if (!section.hasAllNeighbors()) {
-                    throw new IllegalStateException("Terrain around the NPC needs neighboring chunks outside the client's loaded render area. Move closer to the NPC.");
-                }
+                if (!section.hasAllNeighbors()) continue;
                 waiting = true;
-                if (section.isDirty() && scheduled++ < 8) {
+                if (section.isDirty() && scheduled++ < 16) {
                     section.rebuildSectionAsync(renderer.sectionRenderDispatcher, regionCache);
                     section.setNotDirty();
                 }
-            } else sections.add(section);
+            } else chosen.put(origin, section);
         }
-        sections.sort(java.util.Comparator.comparingDouble(section -> section.getBoundingBox().getCenter().distanceToSqr(camera.getPosition())));
-        return waiting ? null : sections;
+        if (waiting) return null;
+        var sections = new ArrayList<>(chosen.values());
+        sections.sort(java.util.Comparator.comparingDouble(section -> section.getBoundingBox().getCenter().distanceToSqr(eye)));
+        return sections;
+    }
+
+    /** Solid blocks the cut passes through. Terrain meshes are hollow, so without a fill cut ground shows through to the sky. */
+    private static List<BlockPos> cutBlocks(ClientLevel level, List<SectionRenderDispatcher.RenderSection> sections, Vec3 point, Vec3 normal) {
+        double offset = normal.dot(point), half = (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z)) / 2;
+        var cut = new ArrayList<BlockPos>();
+        for (var section : sections) {
+            var origin = section.getOrigin();
+            if (Math.abs(normal.dot(section.getBoundingBox().getCenter()) - offset) > half * 16) continue;
+            for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) {
+                // Strictly inside, so a cut along a block face leaves that face as it is.
+                double distance = normal.x * (origin.getX() + x + .5) + normal.y * (origin.getY() + y + .5) + normal.z * (origin.getZ() + z + .5) - offset;
+                if (Math.abs(distance) >= half - 1e-4) continue;
+                var pos = origin.offset(x, y, z);
+                if (level.getBlockState(pos).isSolidRender(level, pos)) cut.add(pos.immutable());
+                if (cut.size() >= 200_000) return cut;
+            }
+        }
+        return cut;
+    }
+
+    /** Fills each cut block's cross-section with its map color by drawing the inner faces the cut exposes. */
+    private static void drawCut(ClientLevel level, List<BlockPos> cut, Vec3 eye, Vec3 look, boolean ortho) {
+        var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        for (var pos : cut) {
+            int color = level.getBlockState(pos).getMapColor(level, pos).col;
+            if (color == 0) color = 0x707070;
+            int r = (color >> 16 & 255) * 3 / 4, g = (color >> 8 & 255) * 3 / 4, b = (color & 255) * 3 / 4;
+            float x0 = (float) (pos.getX() - eye.x), y0 = (float) (pos.getY() - eye.y), z0 = (float) (pos.getZ() - eye.z);
+            float x1 = x0 + 1, y1 = y0 + 1, z1 = z0 + 1;
+            for (var face : net.minecraft.core.Direction.values()) {
+                var n = face.getNormal();
+                float cx = (x0 + x1) / 2 + n.getX() * (x1 - x0) / 2, cy = (y0 + y1) / 2 + n.getY() * (y1 - y0) / 2, cz = (z0 + z1) / 2 + n.getZ() * (z1 - z0) / 2;
+                // Only faces turned away from the camera: the inside of the block, seen through the cut.
+                double facing = ortho ? n.getX() * look.x + n.getY() * look.y + n.getZ() * look.z : n.getX() * cx + n.getY() * cy + n.getZ() * cz;
+                if (facing <= 0) continue;
+                float[][] corners = switch (face.getAxis()) {
+                    case X -> new float[][] { {cx, y0, z0}, {cx, y1, z0}, {cx, y1, z1}, {cx, y0, z1} };
+                    case Y -> new float[][] { {x0, cy, z0}, {x1, cy, z0}, {x1, cy, z1}, {x0, cy, z1} };
+                    case Z -> new float[][] { {x0, y0, cz}, {x1, y0, cz}, {x1, y1, cz}, {x0, y1, cz} };
+                };
+                for (var c : corners) buffer.addVertex(c[0], c[1], c[2]).setColor(r, g, b, 255);
+            }
+        }
+        var mesh = buffer.build();
+        if (mesh == null) return;
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
+        RenderSystem.disableCull();
+        // Win depth ties with real faces on the same plane without opening seams between blocks.
+        RenderSystem.enablePolygonOffset();
+        RenderSystem.polygonOffset(-1, -4);
+        BufferUploader.drawWithShader(mesh);
+        RenderSystem.polygonOffset(0, 0);
+        RenderSystem.disablePolygonOffset();
     }
 
     private void afterWeather(RenderLevelStageEvent event) {
@@ -202,19 +331,24 @@ public final class PovCapture {
         }
     }
 
-    private NativeImage render(Minecraft client, Camera camera, Matrix4f projection, Matrix4f view, Frustum frustum,
-                               List<SectionRenderDispatcher.RenderSection> sections, Settings settings) {
+    private NativeImage render(Minecraft client, Camera camera, Matrix4f projection, Matrix4f rotation, Frustum frustum,
+                               List<SectionRenderDispatcher.RenderSection> sections, View view, float far, List<BlockPos> cut) {
         // The isolated target also bounds GPU readback. No normal framebuffer pixels are overwritten.
         NativeImage image = null;
         try (var state = new RenderState(client)) {
-            state.target = new TextureTarget(settings.width(), settings.height(), true, Minecraft.ON_OSX);
+            state.target = new TextureTarget(view.width(), view.height(), true, Minecraft.ON_OSX);
             client.mainRenderTarget = state.target;
             state.target.bindWrite(true);
             client.profiler = InactiveProfiler.INSTANCE;
             client.hitResult = null;
             client.crosshairPickEntity = null;
             client.gameRenderer.setPanoramicMode(true); // Vanilla's capture mode suppresses hand/outline postprocessing.
-            client.gameRenderer.renderDistance = RANGE;
+            // Fog fades the far edge of a perspective view; an orthographic view has no far edge to fade.
+            client.gameRenderer.renderDistance = view.ortho() > 0 ? far * 4 : far;
+            // Clouds only hide the world from a camera above them.
+            client.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);
+            // Draw every loaded entity in view, however far the camera is from it.
+            Entity.setViewScale(Math.max(Entity.getViewScale(), far / 32));
             client.gameRenderer.mainCamera = camera;
             var renderer = client.levelRenderer;
             renderer.cloudBuffer = null;
@@ -237,7 +371,7 @@ public final class PovCapture {
             renderer.zTransparentOld = camera.getPosition().z;
             RenderSystem.modelViewStack = new Matrix4fStack(16);
             RenderSystem.applyModelViewMatrix();
-            RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+            RenderSystem.setProjectionMatrix(projection, view.ortho() > 0 ? VertexSorting.ORTHOGRAPHIC_Z : VertexSorting.DISTANCE_TO_ORIGIN);
             rendering = true;
             RemoteTerrain.drawing(true);
             var extra = RemoteTerrain.globalEntities();
@@ -246,7 +380,16 @@ public final class PovCapture {
                 renderer.globalBlockEntities.addAll(extra);
             }
             state.restore.add(() -> { synchronized (renderer.globalBlockEntities) { renderer.globalBlockEntities.removeAll(extra); } });
-            renderer.renderLevel(DeltaTracker.ONE, false, camera, client.gameRenderer, client.gameRenderer.lightTexture(), view, projection);
+            renderer.renderLevel(DeltaTracker.ONE, false, camera, client.gameRenderer, client.gameRenderer.lightTexture(), rotation, projection);
+            if (!cut.isEmpty()) {
+                state.target.bindWrite(false);
+                RenderSystem.setProjectionMatrix(projection, view.ortho() > 0 ? VertexSorting.ORTHOGRAPHIC_Z : VertexSorting.DISTANCE_TO_ORIGIN);
+                RenderSystem.getModelViewStack().pushMatrix().set(rotation);
+                RenderSystem.applyModelViewMatrix();
+                drawCut(client.level, cut, camera.getPosition(), new Vec3(camera.getLookVector()), view.ortho() > 0);
+                RenderSystem.getModelViewStack().popMatrix();
+                RenderSystem.applyModelViewMatrix();
+            }
             image = Screenshot.takeScreenshot(state.target);
             return image;
         } catch (RuntimeException failure) {
@@ -258,8 +401,7 @@ public final class PovCapture {
     private void encode(Request request, NativeImage image, JsonObject metadata) {
         try (image) {
             if (request.result.isDone()) return;
-            byte[] png = image.asByteArray();
-            metadata.addProperty("imageDataUrl", "data:image/png;base64," + Base64.getEncoder().encodeToString(png));
+            metadata.addProperty("imageDataUrl", "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg(image)));
             Minecraft.getInstance().execute(() -> {
                 if (request.result.isDone()) return;
                 try { body(request); request.result.complete(metadata); }
@@ -268,11 +410,37 @@ public final class PovCapture {
         } catch (Exception failure) { request.result.completeExceptionally(failure); }
     }
 
-    private static final class BodyCamera extends Camera {
-        BodyCamera(ClientLevel level, Entity body) {
-            setup(level, body, false, false, 1);
-            setPosition(body.getEyePosition());
-            setRotation(body.getViewYRot(1), body.getViewXRot(1), 0);
+    /** Block textures are noisy: as PNG a large view can pass the 5 MB image limit models accept; as JPEG it stays well under. */
+    private static byte[] jpeg(NativeImage image) throws java.io.IOException {
+        var rgb = new java.awt.image.BufferedImage(image.getWidth(), image.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < image.getHeight(); y++) for (int x = 0; x < image.getWidth(); x++) {
+            int abgr = image.getPixelRGBA(x, y);
+            rgb.setRGB(x, y, (abgr & 0xFF) << 16 | (abgr & 0xFF00) | (abgr >> 16 & 0xFF));
+        }
+        var writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next();
+        var options = writer.getDefaultWriteParam();
+        options.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+        options.setCompressionQuality(0.9F);
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var output = javax.imageio.ImageIO.createImageOutputStream(bytes)) {
+            writer.setOutput(output);
+            writer.write(null, new javax.imageio.IIOImage(rgb, null, null), options);
+        } finally { writer.dispose(); }
+        return bytes.toByteArray();
+    }
+
+    private static final class ViewCamera extends Camera {
+        ViewCamera(ClientLevel level, Entity body, View view) {
+            // Away from the eyes the body is part of the picture.
+            setup(level, body, view.from() != null, false, 1);
+            var from = view.from() != null ? view.from() : body.getEyePosition();
+            setPosition(from);
+            if (view.at() == null) { setRotation(body.getViewYRot(1), body.getViewXRot(1), 0); return; }
+            var d = view.at().subtract(from).normalize();
+            double horizontal = Math.sqrt(d.x * d.x + d.z * d.z);
+            // Straight down or up has no heading of its own; face north so north is at the top.
+            float yaw = horizontal < 1e-6 ? 180 : (float) Math.toDegrees(Math.atan2(-d.x, d.z));
+            setRotation(yaw, (float) Math.toDegrees(Math.atan2(-d.y, horizontal)), 0);
         }
     }
 
@@ -290,6 +458,8 @@ public final class PovCapture {
             var hit = client.hitResult;
             var crosshair = client.crosshairPickEntity;
             boolean panoramic = client.gameRenderer.isPanoramicMode();
+            double viewScale = Entity.getViewScale();
+            var clouds = client.options.cloudStatus().get();
             float distance = client.gameRenderer.renderDistance;
             var mainCamera = client.gameRenderer.getMainCamera();
             restore.add(() -> {
@@ -300,6 +470,8 @@ public final class PovCapture {
                 client.gameRenderer.setPanoramicMode(panoramic);
                 client.gameRenderer.renderDistance = distance;
                 client.gameRenderer.mainCamera = mainCamera;
+                Entity.setViewScale(viewScale);
+                client.options.cloudStatus().set(clouds);
             });
             var visible = new ArrayList<>(renderer.visibleSections);
             var frustum = renderer.capturedFrustum;

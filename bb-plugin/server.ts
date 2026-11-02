@@ -8,7 +8,6 @@ import { minecraftThreads } from "./threads.js";
 import { minecraftAgents } from "./agents.js";
 import { minecraftProjects } from "./projects.js";
 import { describe } from "./protocol.js";
-import { savePovSnapshot } from "./images.js";
 import { loadDevelopment, publishDiscovery } from "./discovery.js";
 import { namespace } from "./stage-development.mjs";
 import { minecraftScripts } from "./scripts.js";
@@ -52,12 +51,11 @@ export default async function tma(bb: BbPluginApi) {
       try {
         const { live, agent } = await worlds.caller(ctx.threadId);
         if (tool.name === "minecraft_run") return await scripts(args, ctx, live, agent.agentId);
-        const result = (await worlds.toolCallback(live, ctx, "tool", {
+        return (await worlds.toolCallback(live, ctx, "tool", {
           agentId: agent.agentId,
           tool: tool.name,
           arguments: args,
         })) as PluginAgentToolResult;
-        return tool.name === "minecraft_pov" ? await savePovSnapshot(bb, ctx, result) : result;
       } catch (error) {
         return {
           content: [

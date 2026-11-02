@@ -37,7 +37,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
 
-/** A small client cache for requested POVs. Server data crosses threads only as serialized packets and NBT. */
+/** A small client cache for camera images. Server data crosses threads only as serialized packets and NBT. */
 public final class RemoteTerrain {
     private static final int RADIUS = 64, MAX_BYTES = 32 * 1024 * 1024, MAX_ENTITIES = 256;
     private static final Map<Long, LevelChunk> chunks = new ConcurrentHashMap<>();
@@ -129,7 +129,7 @@ public final class RemoteTerrain {
                     }
                     if (world == null || found == null) throw new IllegalStateException("body_unloaded");
                     if (!world.dimension().location().toString().equals(dimension))
-                        throw new IllegalStateException("POV in another dimension is not available yet.");
+                        throw new IllegalStateException("The camera can't show another dimension yet.");
                     var origin = found.blockPosition();
                     var source = world;
                     RemoteChunks.get(server).prepare(source, origin, RADIUS, valid).whenComplete((ready, failure) -> {

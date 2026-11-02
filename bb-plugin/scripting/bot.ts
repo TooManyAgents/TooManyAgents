@@ -200,7 +200,20 @@ export function createBot(initial: InitialFrame) {
 
     // The plugin checks the report; scripts can reach the bridge directly.
     reportBug: report => request<{ id: string }>('reportBug', report),
-  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug'>;
+
+    async camera(options = {}) {
+      const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height'];
+      const unknown = Object.keys(options).filter(key => !known.includes(key));
+      if (unknown.length) throw new TypeError(`Unknown camera option ${unknown.join(', ')}; options are ${known.join(', ')}`);
+      const point = (p: Vec3 | undefined) => p == null ? undefined : { x: p.x, y: p.y, z: p.z };
+      type Point = { x: number; y: number; z: number };
+      const reply = await request<{ file: string; camera: { position: Point; direction: Point; up: Point; fov?: number; ortho?: number; width: number; height: number } }>(
+        'camera', { ...options, from: point(options.from), at: point(options.at) });
+      const vec = (p: Point) => new Vec3(p.x, p.y, p.z);
+      const { camera } = reply;
+      return { file: reply.file, camera: { ...camera, position: vec(camera.position), direction: vec(camera.direction), up: vec(camera.up) } };
+    },
+  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'camera'>;
   Object.assign(bot, stationMethods);
 
   async function action(args: object) {
