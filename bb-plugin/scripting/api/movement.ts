@@ -4,6 +4,8 @@ import type { Block, ItemMatch, Entity } from './index.js';
 export interface MovementAPI {
   /** rejects with MovementFailed, MovementStopped or MovementAlreadyRunning @core */
   moveTo(position: Vec3): Promise<void>;
+  /** plan with your body's own pathfinder without moving; end is where the path stops, distance how far that is from goal @core */
+  findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;
   /** walk until the block (that face, kept clear of the body) is within reach and in view @core */
   approach(block: Block | Vec3, faceVector?: Vec3): Promise<void>;
   /** jump and place underfoot; resolves with the new position @core */

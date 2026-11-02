@@ -369,6 +369,14 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     return moveTo(block && 'position' in block ? block.position : block, 'approach', extra);
   };
   const flyTo: Bot['creative']['flyTo'] = destination => moveTo(destination, 'creative_fly');
+  const findPath: Bot['findPath'] = async goal => {
+    ready();
+    need(!activeMovement, 'MovementAlreadyRunning', 'Await or stop the current movement first');
+    const reply = await request('findPath', { position: vector(goal, 'path goal') }) as unknown as
+      { status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number };
+    const cell = (p: Vec3) => new Vec3(p.x, p.y, p.z);
+    return { status: reply.status, path: reply.path.map(cell), end: cell(reply.end), distance: reply.distance };
+  };
   const stopMoving: Bot['stopMoving'] = async () => {
     ready();
     const active = activeMovement;
@@ -498,7 +506,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     targetDigBlock: bot.targetDigBlock, digTime: botDigTime, tool, canDigBlock, stopDigging, dig, look, lookAt,
     _genericPlace, _placeBlockWithOptions, placeBlock, _placeEntityWithOptions, placeEntity, activateBlock,
     activateEntity, activateEntityAt, attack, swingArm, updateSign, mount, moveVehicle, dismount, activateItem,
-    deactivateItem, consume, elytraFly, moveTo: botMoveTo, approach, stopMoving, setCommandBlock, tabComplete,
+    deactivateItem, consume, elytraFly, moveTo: botMoveTo, approach, findPath, stopMoving, setCommandBlock, tabComplete,
     chat, whisper, sleep, wake, fish, setSettings, setControlState, getControlState, clearControlStates,
   } satisfies Partial<Bot>;
   const creativeMethods = { startFlying, stopFlying, flyTo } satisfies Pick<Bot['creative'], 'startFlying' | 'stopFlying' | 'flyTo'>;

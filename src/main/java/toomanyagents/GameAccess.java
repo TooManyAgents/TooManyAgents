@@ -1197,6 +1197,7 @@ final class GameAccess {
                 // The guest waits for a stream frame captured after this server-thread mutation.
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
+            case "findPath" -> controller.findPath(args);
             case "heartbeat" -> JsonState.object("pausedMs", controller.scriptPausedMillis(), "paused", isPaused());
             case "action" -> controller.startScriptAction(args.getAsJsonObject("action"));
             case "status" -> controller.status(args.has("id") ? string(args, "id", 80) : "");

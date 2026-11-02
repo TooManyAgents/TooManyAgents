@@ -303,7 +303,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         if (terminalReadRejection) return waitForStreamAbort(requestSignal);
         const request = object(value);
         if (operation === 'reportBug') return reportBug(request, ctx.threadId, live, agentId);
-        if (operation === 'configureProjectBlock')
+        if (operation === 'configureProjectBlock' || operation === 'findPath')
           return call(operation, request, requestSignal);
         if (operation === 'startAction') return startAction(request, requestSignal);
         if (operation === 'awaitAction') return awaitAction(request.id, requestSignal);

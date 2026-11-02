@@ -468,7 +468,11 @@ final class AgentActions {
                     var wanted = target();
                     // A goal must reach the requested tile, not just come within distance of it.
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
-                    boolean tileReached = BlockPos.containing(wanted).equals(mob.blockPosition());
+                    // Bodies wider than a block steer to cell corners, so for them a finished path to the tile is arriving.
+                    var tile = BlockPos.containing(wanted);
+                    var path = mob.getNavigation().getPath();
+                    boolean tileReached = tile.equals(mob.blockPosition()) || mob.getBbWidth() > 1 && path != null && path.isDone()
+                        && path.canReach() && path.getEndNode().asBlockPos().equals(tile);
                     if (tileReached && (!args.has("entity") || mob.position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
                     else navigate(wanted);
                 }
@@ -965,6 +969,32 @@ final class AgentActions {
         if (mob.position().distanceToSqr(lastPosition) < 0.0001) stillTicks++; else stillTicks = 0;
         lastPosition = mob.position();
         if (stillTicks > 80) throw error("stuck");
+    }
+
+    /** The body's own pathfinder asked for a path to goal, as moveTo would, without moving. */
+    JsonObject findPath(JsonObject args) {
+        var goal = BlockPos.containing(position(args));
+        // Vanilla keeps the last planned target in the navigation, which a running action relies on.
+        if (busy()) throw error("await_or_stop_the_current_action_first");
+        if (!mob.level().hasChunkAt(goal)) throw error("target_unloaded_or_outside_world");
+        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround() && !mob.isInLiquid())
+            throw error("body_not_on_ground");
+        var path = mob.getNavigation().createPath(goal, 0, 64);
+        var cells = new com.google.gson.JsonArray();
+        if (path != null) for (int i = 0; i < path.getNodeCount(); i++) cells.add(cell(path.getNodePos(i)));
+        var end = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
+        var result = new JsonObject();
+        result.addProperty("status", path == null || path.getNodeCount() == 0 ? "noPath" : path.canReach() ? "success" : "partial");
+        result.add("path", cells);
+        result.add("end", cell(end));
+        result.addProperty("distance", Math.sqrt(end.distSqr(goal)));
+        return result;
+    }
+
+    private static JsonObject cell(BlockPos pos) {
+        var cell = new JsonObject();
+        cell.addProperty("x", pos.getX()); cell.addProperty("y", pos.getY()); cell.addProperty("z", pos.getZ());
+        return cell;
     }
 
     // Walk until the block is within reach and one of its faces is in view, as a player steps up to a block to use it.
