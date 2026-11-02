@@ -133,16 +133,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
     const signal = AbortSignal.any([ctx.signal, controller.signal]);
     const scriptId = randomUUID();
     const started = performance.now();
-    // The deadline is in game time: each heartbeat says how long the game has been paused, and moves it.
+    // The native lease and its deadline count only unpaused game time.
     const pause: { set?: (paused: boolean) => void } = {};
-    let timer: NodeJS.Timeout | undefined;
-    const armDeadline = (pausedMs: number) => {
-      const end = started + timeoutMs + pausedMs;
-      clearTimeout(timer);
-      timer = setTimeout(() => controller.abort(new Error('Script deadline exceeded')), end - performance.now());
-      deadlines.set(key, Date.now() + end - performance.now());
-    };
-    armDeadline(0);
     const actions: Array<Record<string, unknown>> = [];
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
@@ -185,6 +177,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       // If begin loses its reply, release is still attempted once for this ID.
       began = true;
       const initial = await call('begin', { timeoutMs });
+      const deadlineStarted = performance.now();
+      deadlines.set(key, Date.now() + timeoutMs);
       const decodeItem = createItemDecoder(initial.itemRegistries);
       const decodeMetadata = createMetadataDecoder(initial.itemRegistries);
       const encodeItem = createItemEncoder(initial.itemRegistries);
@@ -271,8 +265,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
           while (!signal.aborted && !terminalReadRejection) {
             await delay(2000, undefined, { signal });
             if (terminalReadRejection) break;
-            const beat = await call('heartbeat');
-            armDeadline(Number(beat.pausedMs) || 0);
+            const beat = await call('heartbeat', {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+            deadlines.set(key, Date.now() + deadlineStarted + timeoutMs + (Number(beat.pausedMs) || 0) - performance.now());
             pause.set?.(beat.paused === true);
           }
         } catch (error) { if (!signal.aborted && !deferToStream(error)) controller.abort(error); }
@@ -397,11 +391,14 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       });
     } catch (error) { failure = error; }
     finally {
-      clearTimeout(timer);
       controller.abort(new Error('Script stopped'));
       await heartbeat;
       if (began) {
-        try { await call('end', {}, AbortSignal.timeout(3000)); release = 'confirmed'; }
+        try {
+          const ended = await call('end', {}, AbortSignal.timeout(3000));
+          release = 'confirmed';
+          if (!failure && ended.deadlineExceeded === true) failure = new Error('Script deadline exceeded');
+        }
         catch { release = 'unconfirmed; the lease expires without heartbeats'; }
       }
       running.delete(key);

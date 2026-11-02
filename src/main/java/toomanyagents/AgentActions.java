@@ -137,10 +137,12 @@ final class AgentActions {
         return ((System.nanoTime() - scriptStartedWall) - (GameAccess.activeNanos() - scriptStartedGame)) / 1_000_000L;
     }
 
-    void endScript(String id) {
+    boolean endScript(String id) {
         if (!Objects.equals(lastScriptId, id) || (scripted() && !controlsScript(id)))
             throw error("script_no_longer_controls_body");
+        boolean deadlineExceeded = GameAccess.activeNanos() >= scriptDeadline;
         if (controlsScript(id)) releaseScript();
+        return deadlineExceeded;
     }
 
     void releaseScript() {
@@ -323,6 +325,7 @@ final class AgentActions {
         long now = GameAccess.activeNanos();
         if (scripted() && (now >= scriptDeadline || now >= scriptHeartbeat)) {
             if (busy()) finish("interrupted", "script_expired", null);
+            if (now >= scriptDeadline && stateStream != null) stateStream.fail(error("Script deadline exceeded"));
             releaseScript();
         }
     }
