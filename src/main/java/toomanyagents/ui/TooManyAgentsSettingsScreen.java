@@ -157,7 +157,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }
     }
 
-    @Override public boolean capturesKeys() { return listening != null; }
+    @Override public boolean capturesKeys() { return listening != null || super.capturesKeys(); }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (listening == null) return super.keyPressed(key, scan, modifiers);

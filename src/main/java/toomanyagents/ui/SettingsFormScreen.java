@@ -432,8 +432,8 @@ public abstract class SettingsFormScreen extends Screen {
         if(y>=formTop&&y<=formBottom){scroll-=(int)(vertical*28);layout();return true;}
         return super.mouseScrolled(x,y,horizontal,vertical);
     }
-    /** True while the form takes every key itself, such as while a key bind waits for its key. */
-    public boolean capturesKeys() { return false; }
+    /** True while the form takes every key itself, such as while a popup is open or a key bind waits for its key. */
+    public boolean capturesKeys() { return anchor!=null || bodyPicker!=null; }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
         if(bodyPicker!=null){if(!bodyPicker.keyPressed(key))bodyPicker=null;return true;}
         if(anchor!=null) {
