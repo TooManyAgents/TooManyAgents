@@ -57,7 +57,10 @@ final class FlightRoute {
     private final Mob mob;
     private final ServerLevel level;
     private final Pace pace;
-    private final Vec3 from, goal;
+    private final Vec3 from;
+    private Vec3 goal;
+    // Whether a route continues from its last lattice point to the goal, or ends on the lattice point itself.
+    private boolean toGoal = true;
     // Lattice points sit where the box fills whole cells: cell centres for odd widths, corners for even.
     private final double offset;
     private final Long2ObjectOpenHashMap<VoxelShape> shapes = new Long2ObjectOpenHashMap<>();
@@ -74,6 +77,31 @@ final class FlightRoute {
     private Plan plan;
 
     FlightRoute(Mob mob, Vec3 target, Pace pace, Arrival arrival) {
+        this(mob, pace);
+        if (from.distanceTo(target) > RANGE) throw new IllegalStateException("target_outside_flight_radius_" + RANGE);
+        this.goal = arrival == Arrival.EXACT || fits(box(target)) ? target : roomNear(target, arrival == Arrival.CELL);
+        if (!fits(box(goal))) { plan = new Plan(List.of(), false, from); return; }
+        closestLeft = from.distanceTo(goal);   // a partial route must end closer than the start
+        if (clear(from, goal)) { plan = new Plan(List.of(goal), true, goal); return; }
+        for (var node : near(goal)) if (clear(at(node), goal)) goals.add(node.asLong());
+        seed();
+    }
+
+    /** A route to the nearest lattice point within this radius of the target that the test accepts, such as one with a block in reach. */
+    FlightRoute(Mob mob, Vec3 target, int radius, java.util.function.Predicate<Vec3> accepts, Pace pace) {
+        this(mob, pace);
+        this.goal = target;
+        this.toGoal = false;
+        var centre = BlockPos.containing(target.x - offset + 0.5, target.y, target.z - offset + 0.5);
+        int below = radius + (int) Math.ceil(mob.getBbHeight());
+        for (var node : BlockPos.betweenClosed(centre.offset(-radius, -below, -radius), centre.offset(radius, radius, radius)))
+            if (fits(node) && accepts.test(at(node))) goals.add(node.asLong());
+        closestLeft = from.distanceTo(goal);
+        if (goals.isEmpty()) plan = new Plan(List.of(), false, from);
+        else seed();
+    }
+
+    private FlightRoute(Mob mob, Pace pace) {
         this.mob = mob;
         this.level = (ServerLevel) mob.level();
         this.pace = pace;
@@ -83,12 +111,9 @@ final class FlightRoute {
         var start = box(from);
         for (var cell : BlockPos.betweenClosed(BlockPos.containing(start.minX, start.minY, start.minZ), BlockPos.containing(start.maxX, start.maxY, start.maxZ)))
             if (blocks(cell.getX(), cell.getY(), cell.getZ(), start)) inside.add(cell.asLong());
-        if (from.distanceTo(target) > RANGE) throw new IllegalStateException("target_outside_flight_radius_" + RANGE);
-        this.goal = arrival == Arrival.EXACT || fits(box(target)) ? target : roomNear(target, arrival == Arrival.CELL);
-        if (!fits(box(goal))) { plan = new Plan(List.of(), false, from); return; }
-        closestLeft = from.distanceTo(goal);   // a partial route must end closer than the start
-        if (clear(from, goal)) { plan = new Plan(List.of(goal), true, goal); return; }
-        for (var node : near(goal)) if (clear(at(node), goal)) goals.add(node.asLong());
+    }
+
+    private void seed() {
         for (var node : near(from)) {
             if (!clear(from, at(node))) continue;
             double g = pace.time(at(node).subtract(from));
@@ -120,8 +145,8 @@ final class FlightRoute {
             if (left < closestLeft) { closestLeft = left; closest = key; }
             if (goals.contains(key)) {
                 var points = route(key);
-                points.add(goal);
-                return plan = new Plan(straighten(points), true, goal);
+                if (toGoal) points.add(goal);
+                return plan = new Plan(straighten(points), true, points.get(points.size() - 1));
             }
             for (var step : STEPS) {
                 var next = node.offset(step[0], step[1], step[2]);

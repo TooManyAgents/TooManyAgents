@@ -344,7 +344,7 @@ final class AgentActions {
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
         boolean walking = type.equals("walk") || type.equals("approach");
-        if (walking && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
+        if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
             || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_flight_state");
         if (type.equals("creative_fly") || type.equals("creative_flying") && request.get("state").getAsBoolean()) requireCreativeFlight();
@@ -544,7 +544,8 @@ final class AgentActions {
                     requireCreativeFlight();
                     creativeFlying = true;
                     travelled = true;
-                    flyAlong(position(args), FlightRoute.CREATIVE, FlightRoute.Arrival.EXACT);
+                    if (flyAlong(() -> new FlightRoute(mob, position(args), FlightRoute.CREATIVE, FlightRoute.Arrival.EXACT)))
+                        finish("completed", "flight_arrived", null);
                 }
                 case "set_command_block" -> finish("completed", "command_block_updated", hands.setCommandBlock(
                     checkedBlockTarget(), integer(args, "expectedStateId", -1), text(args, "command"), integer(args, "mode", 2), booleanOption(args, "trackOutput"),
@@ -751,23 +752,26 @@ final class AgentActions {
             var planned = flightSearch != null ? flightSearch.goal() : flightRoute != null ? flightRoute.get(flightRoute.size() - 1) : null;
             if (planned != null && planned.distanceTo(wanted) > 1.5) { flightSearch = null; flightRoute = null; flightLeg = 0; }
         } else wanted = Vec3.atBottomCenterOf(BlockPos.containing(wanted));
-        flyAlong(wanted, pace, args.has("entity") ? FlightRoute.Arrival.NEAR : FlightRoute.Arrival.CELL);
+        var destination = wanted;
+        var arrival = args.has("entity") ? FlightRoute.Arrival.NEAR : FlightRoute.Arrival.CELL;
+        if (flyAlong(() -> new FlightRoute(mob, destination, pace, arrival))) finish("completed", "arrived", null);
     }
 
-    // One tick of flight along the planned legs. Planned again if something moved into the way.
-    private void flyAlong(Vec3 destination, FlightRoute.Pace pace, FlightRoute.Arrival arrival) {
-        boolean creative = kind.equals("creative_fly");
+    // One tick of flight along the planned legs; true on arriving. Planned again if something moved into the way.
+    private boolean flyAlong(java.util.function.Supplier<FlightRoute> planner) {
         if (flightRoute == null) {
             // Hover while the route is searched a slice per tick.
-            if (flightSearch == null) flightSearch = new FlightRoute(mob, destination, pace, arrival);
+            if (flightSearch == null) flightSearch = planner.get();
             var plan = flightSearch.search(4_000_000);   // 4 ms
             action.addProperty("phase", "planning");
-            if (plan == null) return;
+            if (plan == null) return false;
+            var destination = flightSearch.goal();
             flightSearch = null;
             if (!plan.reached()) throw error(String.format("unreachable: no flight route with room for this body to %.1f,%.1f,%.1f; the closest point reached is %.1f,%.1f,%.1f, %.1f blocks away. Clear a way, or fly part of the way first",
                 destination.x, destination.y, destination.z, plan.end().x, plan.end().y, plan.end().z, plan.end().distanceTo(destination)));
             flightRoute = plan.waypoints();
         }
+        var pace = flightPace();
         var waypoint = flightRoute.get(flightLeg);
         var delta = waypoint.subtract(mob.position());
         double ticks = pace.time(delta);
@@ -777,15 +781,19 @@ final class AgentActions {
         flyStep(step);
         action.addProperty("phase", "flying");
         if (mob.position().distanceToSqr(expected) > 1e-4) {
-            if (++flightReplans > 3) throw error(creative ? "creative_flight_obstructed" : "flight_obstructed");
+            if (++flightReplans > 3) throw error(creativeFlying ? "creative_flight_obstructed" : "flight_obstructed");
             flightRoute = null;
             flightLeg = 0;
         } else if (ticks <= 1) {
             // Land exactly on the waypoint so a push or rounding can't leave the box grazing a surface on the next leg.
             if (mob.level().noBlockCollision(mob, mob.getBoundingBox().move(waypoint.subtract(mob.position())))) mob.setPos(waypoint);
-            if (++flightLeg == flightRoute.size()) finish("completed", creative ? "flight_arrived" : "arrived", null);
+            return ++flightLeg == flightRoute.size();
         }
+        return false;
     }
+
+    // How the body flies now: creative flight or its species' own; null for bodies that walk.
+    private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : FlightRoute.nativePace(mob); }
 
     private void tickCreativeFlight() {
         requireCreativeFlight();
@@ -1032,7 +1040,7 @@ final class AgentActions {
         // Vanilla keeps the last planned target in the navigation, which a running action relies on.
         if (busy()) throw error("await_or_stop_the_current_action_first");
         if (!mob.level().hasChunkAt(goal)) throw error("target_unloaded_or_outside_world");
-        var pace = creativeFlying ? FlightRoute.CREATIVE : FlightRoute.nativePace(mob);
+        var pace = flightPace();
         if (pace != null) {
             // Plan to where flyTo or moveTo would go: the exact point, or the requested tile.
             // Answered within one tick: a search that needs longer reports how far it got.
@@ -1074,28 +1082,58 @@ final class AgentActions {
     private void approach() {
         var pos = checkedBlockTarget();
         Direction face = args.has("face") ? blockFace() : null;
-        // Finish on the ground: a body still stepping or falling would lose sight of the block.
-        if (mob.onGround() && hands.canWork(pos, face) && (face == null || !mob.getBoundingBox().intersects(new AABB(pos.relative(face)))))
-            { finish("completed", "in_reach", null); return; }
-        if (approachCell != null && mob.blockPosition().equals(approachCell) && mob.onGround()) {
+        var pace = flightPace();
+        // Walkers finish on the ground: a body still stepping or falling would lose sight of the block.
+        boolean settled = pace != null || mob.onGround() || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation);
+        if (settled && inReach(pos, face)) { finish("completed", "in_reach", null); return; }
+        if (pace != null) { approachByAir(pos, face, pace); return; }
+        if (approachCell != null && mob.blockPosition().equals(approachCell) && settled) {
             // The prediction from this cell was wrong (a partial block or an entity); try another.
             approachRejected.add(approachCell);
             approachCell = null;
         }
         if (approachCell == null) {
-            if (approachRejected.size() >= 4) throw error(unreachable("the body reached several spots near " + at(pos) + " but none had it in view", pos, null));
-            approachCell = approachSpot(pos, face);
+            try {
+                if (approachRejected.size() >= 4) throw error(unreachable("the body reached several spots near " + at(pos) + " but none had it in view", pos, null));
+                approachCell = approachSpot(pos, face);
+            } catch (RuntimeException noWalk) {
+                // A creative body takes off when it can't walk there, as a player would.
+                if (!hands.mode().creative) throw noWalk;
+                requireCreativeFlight();
+                creativeFlying = true;
+                mob.getNavigation().stop();
+                approachByAir(pos, face, FlightRoute.CREATIVE);
+                return;
+            }
         }
         navigate(Vec3.atBottomCenterOf(approachCell));
     }
 
+    private boolean inReach(BlockPos pos, Direction face) {
+        return hands.canWork(pos, face) && (face == null || !mob.getBoundingBox().intersects(new AABB(pos.relative(face))));
+    }
+
+    // Fly to the nearest point with the block in reach and in view (and, given a face, the box clear of the cell in front).
+    private void approachByAir(BlockPos pos, Direction face, FlightRoute.Pace pace) {
+        travelled = true;
+        int range = (int) Math.ceil(hands.blockInteractionRange()) + 1;
+        if (!flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(pos), range, feet ->
+            (face == null || !mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face))))
+                && hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face), pace))) return;
+        if (inReach(pos, face)) finish("completed", "in_reach", null);
+        else throw error("unreachable: the body flew to a spot near " + at(pos) + " but it was not in view");
+    }
+
     // The nearest cell the body can walk to and stand in with the block within reach and in view.
+    // Species with their own flying navigation (allays, bees, parrots) may also hover in open air.
     private BlockPos approachSpot(BlockPos pos, Direction face) {
         int range = (int) Math.ceil(hands.blockInteractionRange()) + 1;
+        boolean hovers = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
         var spots = new ArrayList<BlockPos>();
         for (var cell : BlockPos.betweenClosed(pos.offset(-range, -range - 1, -range), pos.offset(range, range, range))) {
             if (approachRejected.contains(cell)) continue;
-            if (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell) != net.minecraft.world.level.pathfinder.PathType.WALKABLE) continue;
+            var type = net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell);
+            if (type != net.minecraft.world.level.pathfinder.PathType.WALKABLE && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
             var feet = Vec3.atBottomCenterOf(cell);
             if (face != null && mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face)))) continue;
             if (hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face)) spots.add(cell.immutable());
