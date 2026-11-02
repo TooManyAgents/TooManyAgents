@@ -229,7 +229,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
         remaining -= moved;
       }
       await storeCursor(ctx, sourceStart, sourceEnd, sourceSlot);
-    }, () => sourceSlot);
+    }, () => sourceSlot).catch(error => { throw Object.assign(error, { moved: count - remaining }); });
   }
   async function move(ctx: Context, source: number, dest: number) {
     validSlot(ctx, source); validSlot(ctx, dest);

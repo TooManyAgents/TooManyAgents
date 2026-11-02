@@ -198,6 +198,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         }
         catch (error) {
           if ((error as { code?: string }).code !== 'DestinationFull') throw error;
+          const partial = (error as { moved?: number }).moved;
+          if (partial) moved.set(item.name, (moved.get(item.name) ?? 0) + partial);
           throw Object.assign(failure('DestinationFull', `${direction === 'store' ? 'the container' : 'the inventory'} filled up${moved.size ? ` after moving ${[...moved].map(([name, n]) => `${n} ${name}`).join(', ')}` : ''}`), { moved: [...moved].map(([name, count]) => ({ name, count })) });
         }
         moved.set(item.name, (moved.get(item.name) ?? 0) + amount);
