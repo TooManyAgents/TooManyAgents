@@ -74,7 +74,7 @@ public final class ClientControls {
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Item event) ->
             event.register((stack, tint) -> {
                 var project = tint == 0 ? stationProject(stack) : null;
-                return project == null ? 0xFFFFFFFF : 0xFF000000 | ProjectColor.worldRgb(ProjectColor.of(project));
+                return project == null ? 0xFFFFFFFF : 0xFF000000 | ProjectColor.worldRgb(project.color());
             }, toomanyagents.stations.Stations.STATION_ITEM.get()));
         NeoForge.EVENT_BUS.addListener(this::registerCommands);
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -86,9 +86,15 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(DevelopmentClient::pauseMenu);
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id, chatKey);
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
-        var speech = new toomanyagents.ui.SpeechBubbles(() -> service.get());
-        new toomanyagents.ui.OverheadAgentCards(() -> service.get(), speech);
-        new toomanyagents.ui.BlockLabels(modBus, () -> service.get());
+        var speech = new toomanyagents.ui.SpeechBubbles();
+        new toomanyagents.ui.OverheadAgentCards(() -> {
+            var agents = service.get();
+            return agents == null ? java.util.Map.of() : agents.nameTags();
+        }, speech);
+        new toomanyagents.ui.BlockLabels(modBus, id -> {
+            var project = projectLabel(id);
+            return project == null ? "" : project.name();
+        });
         new toomanyagents.ui.RodPicker(modBus, () -> service.get());
         toomanyagents.ui.RodModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
@@ -105,21 +111,20 @@ public final class ClientControls {
         if (station == null || station.projectId().isEmpty()) return;
         var project = stationProject(event.getItemStack());
         if (project != null) {
-            event.getToolTip().add(Component.literal(project.get("name").getAsString()).withColor(ProjectColor.rgb(ProjectColor.of(project))));
+            event.getToolTip().add(Component.literal(project.name()).withColor(ProjectColor.rgb(project.color())));
         } else {
             event.getToolTip().add(Component.literal("Unknown project").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
         }
     }
 
-    private JsonObject stationProject(net.minecraft.world.item.ItemStack stack) {
+    private AgentService.ProjectLabel stationProject(net.minecraft.world.item.ItemStack stack) {
         var station = stack.get(toomanyagents.stations.Stations.STATION_DATA.get());
+        return station == null ? null : projectLabel(station.projectId());
+    }
+
+    private AgentService.ProjectLabel projectLabel(String id) {
         var agents = service.get();
-        if (station == null || station.projectId().isEmpty() || agents == null) return null;
-        for (var item : agents.projects().getAsJsonArray("projects")) {
-            var project = item.getAsJsonObject();
-            if (project.get("id").getAsString().equals(station.projectId())) return project;
-        }
-        return null;
+        return agents == null || id.isBlank() ? null : agents.projectLabel(id);
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {

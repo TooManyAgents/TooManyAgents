@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.RenderType;
@@ -14,7 +13,6 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.world.entity.EntityAttachment;
 import net.neoforged.neoforge.client.ClientHooks;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
@@ -31,33 +29,26 @@ public final class SpeechBubbles {
 
     private record Bubble(List<String> lines, boolean dots) {}
 
-    private final Supplier<? extends AgentUiAccess> access;
     private Map<UUID, Bubble> bubbles = Map.of();
     private Map<String, Bubble> layouts = Map.of();
 
-    public SpeechBubbles(Supplier<? extends AgentUiAccess> access) {
-        this.access = access;
-        NeoForge.EVENT_BUS.addListener(this::tick);
+    public SpeechBubbles() {
         NeoForge.EVENT_BUS.addListener(this::render);
     }
 
     /** Snapshot once per tick so rendering never touches agent state. */
-    private void tick(ClientTickEvent.Post event) {
-        var current = access.get();
+    void update(Map<UUID, OverheadAgentCards.NameTag> agents) {
         var next = new HashMap<UUID, Bubble>();
         var nextLayouts = new HashMap<String, Bubble>();
-        if (Minecraft.getInstance().level != null && current != null)
-            for (var item : current.worldAgents()) {
-                var agent = item.getAsJsonObject();
-                var speech = AgentModels.object(agent, "speech");
-                String kind = AgentModels.text(speech, "kind"), text = AgentModels.text(speech, "text");
-                String body = AgentModels.text(AgentModels.object(agent, "body"), "entityUuid");
-                if (kind.isBlank() || body.isBlank() || AgentModels.text(agent, "status").equals("disconnected")) continue;
-                String key = kind + "\n" + text;
-                var bubble = layouts.containsKey(key) ? layouts.get(key) : layout(kind, text);
-                nextLayouts.put(key, bubble);
-                try { next.put(UUID.fromString(body), bubble); } catch (IllegalArgumentException ignored) {}
-            }
+        for (var entry : agents.entrySet()) {
+            var tag = entry.getValue();
+            String kind = tag.speechKind(), text = tag.speechText();
+            if (kind.isBlank()) continue;
+            String key = kind + "\n" + text;
+            var bubble = layouts.containsKey(key) ? layouts.get(key) : layout(kind, text);
+            nextLayouts.put(key, bubble);
+            next.put(entry.getKey(), bubble);
+        }
         bubbles = next;
         layouts = nextLayouts;
     }

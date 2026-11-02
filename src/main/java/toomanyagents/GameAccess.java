@@ -422,6 +422,15 @@ final class GameAccess {
         return info;
     }
 
+    /** Read just the occupant from the published snapshot, without copying the world for each agent. */
+    String stationId(String agentId) {
+        for (var row : JsonState.array(worldInfo, "stations")) {
+            var station = row.getAsJsonObject();
+            if (agentId.equals(JsonState.text(station, "agentId"))) return JsonState.text(station, "id");
+        }
+        return "";
+    }
+
     /** Read after a completed world edit, without waiting for the next tick's published snapshot. */
     CompletableFuture<JsonObject> worldMetadata(String expectedSession, long expiresAt) {
         return schedule(expectedSession, expiresAt, true, current -> {

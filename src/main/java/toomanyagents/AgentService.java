@@ -7,6 +7,7 @@ import java.util.concurrent.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import toomanyagents.ui.AgentUiAccess;
+import toomanyagents.ui.OverheadAgentCards.NameTag;
 import static toomanyagents.JsonState.*;
 import toomanyagents.screens.ScreenTools;
 
@@ -30,6 +31,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private final Set<String> localScreenScopes = new HashSet<>();
 
     private JsonArray projectRows = new JsonArray();
+    record ProjectLabel(String name, String color) {}
+    private volatile Map<String, ProjectLabel> projectLabels = Map.of();
     /** This world's project in the connected BB. BB's project list is the record; it is found by its workspace folder. */
     private volatile String worldProjectId = "";
     private Path records;
@@ -232,10 +235,17 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private void projectRows(JsonArray rows) {
         projectRows=rows;
-        for(var row:rows) if(text(row.getAsJsonObject(),"kind").equals("world") && !text(row.getAsJsonObject(),"id").equals("world"))
-            worldProjectId=text(row.getAsJsonObject(),"id");
+        var labels = new HashMap<String, ProjectLabel>();
+        for (var item : rows) {
+            var row = item.getAsJsonObject();
+            String id = text(row, "id");
+            labels.putIfAbsent(id, new ProjectLabel(text(row, "name"), ProjectColor.of(row)));
+            if (text(row, "kind").equals("world") && !id.equals("world")) worldProjectId = id;
+        }
+        projectLabels = Map.copyOf(labels);
         game.stationProjects(rows.isEmpty() ? "" : connectedInstance,rows);
     }
+    ProjectLabel projectLabel(String id) { return projectLabels.get(id); }
     /** Whether a project is this world's own project in the selected BB. */
     private boolean worldProject(String projectId) {
         return !projectId.isBlank() && projectId.equals(text(worldView(),"worldProjectId"));
@@ -256,11 +266,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private synchronized Agent agentForThread(String threadId) {
         if(threadId.isBlank()) return null;
         return agents.values().stream().filter(agent -> agent.threadId.equals(threadId)).findFirst().orElse(null);
-    }
-    /** The station this agent occupies, from the index's published snapshot, or "". */
-    private String stationId(Agent agent) {
-        for(var row:array(game.worldInfo(),"stations")) if(text(row.getAsJsonObject(),"agentId").equals(agent.id)) return text(row.getAsJsonObject(),"id");
-        return "";
     }
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
     private JsonObject worldView() { return worldView(game.worldInfo(),BbSetup.get().selectedInstance()); }
@@ -308,7 +313,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var result=new HashMap<String,GameAccess.AgentState>();
         if(!currentSession(loadedSession)) return result;
         for(var agent:agents.values()) if(!agent.removed() && !agent.archived()) {
-            String activity=text(snapshot(agent.id),"activity");
+            String activity=connected && ownsConnection(agent) && text(agent.remote,"error").isBlank() && agent.remote.has("activity")
+                ? text(agent.remote,"activity") : "idle";
             boolean active = connected && ownsConnection(agent) && (flag(agent.remote,"hasPendingInteraction")
                 || Set.of("active","pending","starting","stopping").contains(text(agent.remote,"status")));
             result.put(agent.id,new GameAccess.AgentState(agent.projectId,activity,minecraftAccess(agent),finishedAt(agent),
@@ -329,21 +335,36 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     @Override public synchronized JsonArray list() { var rows=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.deleted()) rows.add(snapshot(agent.id)); return rows; }
     @Override public synchronized JsonArray worldAgents() { var rows=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.removed() && !agent.archived() && game.belongsToCurrentWorld(agent.body)) rows.add(snapshot(agent.id)); return rows; }
+    /** Only the fields drawn above bodies. Read once per client tick for both cards and speech. */
+    synchronized Map<UUID, NameTag> nameTags() {
+        if (!currentSession(loadedSession)) return Map.of();
+        var tags = new HashMap<UUID, NameTag>();
+        for (var agent : agents.values()) {
+            if (agent.removed() || agent.archived() || !game.belongsToCurrentWorld(agent.body) || agent.body.entityUuid() == null) continue;
+            var view = agent.remote;
+            boolean owned = ownsConnection(agent);
+            var project = owned ? projectLabel(agent.projectId) : null;
+            boolean speaking = connected && owned && text(view, "error").isBlank() && !text(view, "status").equals("disconnected");
+            var speech = speaking ? obj(view, "speech") : null;
+            var tag = new NameTag(agent.name, text(agent.threadId.isBlank() ? agent.spawn : view, "providerId"),
+                project == null ? text(view, "projectColor") : project.color(), text(view, "taskTitle"),
+                speech == null ? "" : text(speech, "kind"), speech == null ? "" : text(speech, "text"));
+            try { tags.put(UUID.fromString(agent.body.entityUuid()), tag); } catch (IllegalArgumentException ignored) {}
+        }
+        return tags;
+    }
     @Override public synchronized JsonObject snapshot(String id) {
         var agent=agents.get(id); if(agent==null || !currentSession(loadedSession)) return object("id",id,"status","unavailable");
         String agentError=text(agent.remote,"error");
         var state=agent.remote.deepCopy();
-        for(var row:ownsConnection(agent)?projectRows:new JsonArray()) {
-            var project=row.getAsJsonObject();
-            if(agent.projectId.equals(text(project,"id"))) {
-                state.addProperty("projectColor",ProjectColor.of(project));
-                state.addProperty("projectName",text(project,"name"));
-                break;
-            }
+        var project=ownsConnection(agent) ? projectLabel(agent.projectId) : null;
+        if(project!=null) {
+            state.addProperty("projectColor",project.color());
+            state.addProperty("projectName",project.name());
         }
         var physical=object("id",agent.id,"name",agent.name,"body",agent.body,"settings",agent.settings,"projectId",agent.projectId,
             "threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"connectionId",connectionId,"bodyState",name(agent.bodyState),"conversation",name(agent.conversation),
-            "minecraftAccess",minecraftAccess(agent),"stationId",stationId(agent),"currentWorld",game.belongsToCurrentWorld(agent.body),
+            "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"currentWorld",game.belongsToCurrentWorld(agent.body),
             "bodyType",text(agent.settings,"body"),"gamePaused",game.isPaused());
         for(var entry:physical.entrySet()) state.add(entry.getKey(),entry.getValue());
         if(agent.threadId.isBlank()) { state.add("executionOptions",agent.spawn); state.addProperty("providerId",text(agent.spawn,"providerId")); }
@@ -524,7 +545,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private JsonObject bodyRecord(Agent agent) {
         return object("agentId",agent.id,"name",agent.name,"threadId",agent.threadId,"projectId",agent.projectId,
-            "minecraftAccess",minecraftAccess(agent),"stationId",stationId(agent),"settings",agent.settings,"draft",agent.spawn,"body",agent.body,
+            "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"settings",agent.settings,"draft",agent.spawn,"body",agent.body,
             "bodyState",name(agent.bodyState),"conversation",name(agent.conversation),"startNonce",agent.startNonce);
     }
     @Override public CompletableFuture<Void> updateSettings(String id,JsonObject settings) {

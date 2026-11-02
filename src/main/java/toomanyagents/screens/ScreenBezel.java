@@ -37,11 +37,11 @@ final class ScreenBezel {
     private ScreenBezel() {}
 
     /** Keys' icons as 7x7 masks, carved into the key faces: back, forward, reload and power. */
-    static final String[][] ICONS = {
-        {"...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."},
-        {"...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."},
-        {"..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."},
-        {"...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###.."}};
+    private static final Stroke[][] ICONS = {
+        carve("...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."),
+        carve("...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."),
+        carve("..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."),
+        carve("...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###..")};
     private static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.POWER};
 
     static void draw(PoseStack pose, MultiBufferSource buffers, ScreenView view, int light, int tint) {
@@ -114,7 +114,7 @@ final class ScreenBezel {
      * A key stands proud of the chin, cut from its stone but lighter, with its icon carved on a 9x9 grid across the
      * face. Pressed, it sinks flush for a moment. Disabled, its carving fades.
      */
-    private static void key(VertexConsumer out, PoseStack.Pose p, ScreenView view, ScreenView.Part part, String[] icon, double top, double bottom, int light) {
+    private static void key(VertexConsumer out, PoseStack.Pose p, ScreenView view, ScreenView.Part part, Stroke[] icon, double top, double bottom, int light) {
         double left = column(view.start(part)), right = column(view.end(part));
         boolean pressed = ScreenInput.keyDown(view, part);
         boolean hovered = !pressed && ScreenInput.hoveredPart(view) == part;
@@ -136,13 +136,32 @@ final class ScreenBezel {
         face(out, p, left, top, right, bottom, z, gray(base), light);
         // Carving: an enabled glyph is cut nearly black, a disabled one only a little darker than the key. The cell
         // below a glyph catches light.
-        float cut = enabled ? 0.12F : 0.78F, lip = enabled ? 1.15F : 1.05F;
+        int cut = gray(base * (enabled ? 0.12F : 0.78F)), lip = gray(base * (enabled ? 1.15F : 1.05F));
         double cw = (right - left) / 9, ch = (bottom - top) / 9;
-        for (int j = 0; j < 9; j++)
-            for (int i = 0; i < 9; i++) {
-                float factor = glyph(icon, i - 1, j - 1) ? cut : glyph(icon, i - 1, j - 2) ? lip : 1;
-                if (factor != 1) face(out, p, left + i * cw, top + j * ch, left + (i + 1) * cw, top + (j + 1) * ch, z - 0.0005, gray(base * factor), light);
+        for (var stroke : icon)
+            face(out, p, left + stroke.left * cw, top + stroke.row * ch, left + stroke.right * cw,
+                top + (stroke.row + 1) * ch, z - 0.0005, stroke.cut ? cut : lip, light);
+    }
+
+    /** Adjacent pixels of the same shade share a textured face. All four icons are fixed. */
+    private record Stroke(int left, int right, int row, boolean cut) {}
+
+    private static Stroke[] carve(String... icon) {
+        var strokes = new ArrayList<Stroke>();
+        for (int row = 0; row < 9; row++) {
+            for (int left = 0; left < 9;) {
+                int shade = shade(icon, left, row);
+                int right = left + 1;
+                while (right < 9 && shade(icon, right, row) == shade) right++;
+                if (shade != 0) strokes.add(new Stroke(left, right, row, shade < 0));
+                left = right;
             }
+        }
+        return strokes.toArray(Stroke[]::new);
+    }
+
+    private static int shade(String[] icon, int x, int y) {
+        return glyph(icon, x - 1, y - 1) ? -1 : glyph(icon, x - 1, y - 2) ? 1 : 0;
     }
 
     private static boolean glyph(String[] icon, int x, int y) {
@@ -299,9 +318,10 @@ final class ScreenBezel {
 
     /** A face toward the viewer, its texture tiled one texel per pixel. */
     private static void face(VertexConsumer out, PoseStack.Pose p, double left, double top, double right, double bottom, double z, int color, int light) {
-        quad(out, p, new double[][] {
-            {left, top, z, left / 16, top / 16}, {left, bottom, z, left / 16, bottom / 16},
-            {right, bottom, z, right / 16, bottom / 16}, {right, top, z, right / 16, top / 16}}, color, light, false);
+        vertex(out, p, left, top, z, left / 16, top / 16, color, light);
+        vertex(out, p, left, bottom, z, left / 16, bottom / 16, color, light);
+        vertex(out, p, right, bottom, z, right / 16, bottom / 16, color, light);
+        vertex(out, p, right, top, z, right / 16, top / 16, color, light);
     }
 
     /** A wall along a line of pixels between two depths, drawn from both sides. Its texture runs along the line and a texel per pixel of depth. */
@@ -321,8 +341,12 @@ final class ScreenBezel {
     }
 
     private static void vertex(VertexConsumer out, PoseStack.Pose p, double[] q, int color, int light) {
-        out.addVertex(p.pose(), (float) ((q[0] - 1) * PX), (float) ((q[1] - 1) * PX), (float) q[2])
-            .setColor(color).setUv((float) q[3], (float) q[4]).setLight(light).setNormal(p, 0, 0, -1);
+        vertex(out, p, q[0], q[1], q[2], q[3], q[4], color, light);
+    }
+
+    private static void vertex(VertexConsumer out, PoseStack.Pose p, double x, double y, double z, double u, double v, int color, int light) {
+        out.addVertex(p.pose(), (float) ((x - 1) * PX), (float) ((y - 1) * PX), (float) z)
+            .setColor(color).setUv((float) u, (float) v).setLight(light).setNormal(p, 0, 0, -1);
     }
 
     private static void load() {

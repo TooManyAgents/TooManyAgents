@@ -1,8 +1,6 @@
 package toomanyagents.ui;
 
-import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -26,12 +24,13 @@ public final class OverheadAgentCards {
     static final float SCALE = 2F / 3F;
     private static final int TITLE_Y = 11, MAX_WIDTH = 110;
     private static final float TITLE_SCALE = 0.65F;
-    private final Supplier<? extends AgentUiAccess> access;
+    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText) {}
+    private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
-    private Map<UUID, JsonObject> agents = Map.of();
+    private Map<UUID, NameTag> agents = Map.of();
 
-    public OverheadAgentCards(Supplier<? extends AgentUiAccess> access, SpeechBubbles speech) {
-        this.access = access;
+    public OverheadAgentCards(Supplier<Map<UUID, NameTag>> nameTags, SpeechBubbles speech) {
+        this.nameTags = nameTags;
         this.speech = speech;
         NeoForge.EVENT_BUS.addListener(this::tick);
         // Speech observes the original event first; suppress vanilla only after it has drawn.
@@ -39,16 +38,8 @@ public final class OverheadAgentCards {
     }
 
     private void tick(ClientTickEvent.Post event) {
-        var next = new HashMap<UUID, JsonObject>();
-        var current = access.get();
-        if (Minecraft.getInstance().level != null && current != null) {
-            for (var item : current.worldAgents()) {
-                var agent = item.getAsJsonObject();
-                String body = AgentModels.text(AgentModels.object(agent, "body"), "entityUuid");
-                try { next.put(UUID.fromString(body), agent); } catch (IllegalArgumentException ignored) {}
-            }
-        }
-        agents = next;
+        agents = Minecraft.getInstance().level == null ? Map.of() : nameTags.get();
+        speech.update(agents);
     }
 
     private void render(RenderNameTagEvent event) {
@@ -75,8 +66,8 @@ public final class OverheadAgentCards {
         int light = event.getPackedLight();
         boolean seeThrough = !entity.isDiscrete();
 
-        var header = header(agent);
-        String title = AgentModels.text(agent, "taskTitle").replace('\n', ' ');
+        var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()));
+        String title = agent.title().replace('\n', ' ');
         int width = Math.min(MAX_WIDTH, Math.max(header.width(), (int)Math.ceil(client.font.width(title) * TITLE_SCALE)));
         // The card's bottom edge stays where the vanilla badge sits.
         int top = title.isBlank() ? 0 : -TITLE_Y, left = -width / 2;
@@ -105,12 +96,6 @@ public final class OverheadAgentCards {
             text(shown, nameX, y, 0xFFFFFFFF, 1, matrix, buffers, light, seeThrough);
             if (provider != null) icon(matrix, buffers, provider, (int)(nameX + font.width(shown) + 4), y - 1, light);
         }
-    }
-
-    static Header header(JsonObject agent) {
-        String color = AgentModels.text(agent, "projectColor");
-        return new Header(AgentModels.text(agent, "name").replace('\n', ' '),
-            ProviderIcon.textureFor(AgentModels.text(agent, "providerId")), ProjectColor.rgb(color));
     }
 
     private static void text(String text, float x, float y, int color, float scale, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {

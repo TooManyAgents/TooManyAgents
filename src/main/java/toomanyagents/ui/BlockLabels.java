@@ -1,7 +1,7 @@
 package toomanyagents.ui;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
@@ -30,15 +30,12 @@ import toomanyagents.stations.Stations;
  * show through walls.
  */
 public final class BlockLabels {
-    private final Supplier<? extends AgentUiAccess> access;
-
-    public BlockLabels(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
-        this.access = access;
+    public BlockLabels(IEventBus modBus, Function<String, String> projectName) {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerBlockEntityRenderer(Stations.STATION_ENTITY.get(), context -> new Label<StationBlockEntity>((block, pose, buffers) ->
                 draw(pose, buffers, block.getBlockPos(), block.station().name(), block.projectColor(), TooManyAgentsClientSettings.get().stationNames())));
             event.registerBlockEntityRenderer(Stations.PROJECT_ENTITY.get(), context -> new Label<ProjectBlockEntity>((block, pose, buffers) ->
-                draw(pose, buffers, block.getBlockPos(), projectName(block.projectId()), block.color(), TooManyAgentsClientSettings.get().projectNames())));
+                draw(pose, buffers, block.getBlockPos(), projectName.apply(block.projectId()), block.color(), TooManyAgentsClientSettings.get().projectNames())));
         });
     }
 
@@ -48,15 +45,6 @@ public final class BlockLabels {
     private record Label<T extends BlockEntity>(Drawer<T> drawer) implements BlockEntityRenderer<T> {
         @Override public void render(T block, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) { drawer.draw(block, pose, buffers); }
         @Override public AABB getRenderBoundingBox(T block) { return new AABB(block.getBlockPos()).inflate(3); }
-    }
-
-    /** BB's name for a project, or blank when it has none or BB isn't connected. */
-    private String projectName(String projectId) {
-        var current = access.get();
-        if (projectId.isBlank() || current == null) return "";
-        for (var item : AgentModels.array(current.projects(), "projects"))
-            if (AgentModels.text(item.getAsJsonObject(), "id").equals(projectId)) return AgentModels.text(item.getAsJsonObject(), "name");
-        return "";
     }
 
     private static void draw(PoseStack pose, MultiBufferSource buffers, BlockPos pos, String name, String color, boolean always) {

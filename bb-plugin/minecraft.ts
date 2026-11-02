@@ -274,8 +274,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
     }
     let source = typeof own.adoptedFrom === "string" ? own.adoptedFrom : null;
     if (owned && !source && (!owner || owner === bb.pluginId)) {
-      if (!(await bodyFor(threadId, own))) return;
-      if (!owner) await register(threadId); // created before the registry existed
+      // Verify the saved body before filling in an owner that was never recorded.
+      if (!owner && await bodyFor(threadId, own)) await register(threadId);
       return;
     }
     source ??= owner;
