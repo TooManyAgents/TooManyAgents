@@ -394,11 +394,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       controller.abort(new Error('Script stopped'));
       await heartbeat;
       if (began) {
-        try {
-          const ended = await call('end', {}, AbortSignal.timeout(3000));
-          release = 'confirmed';
-          if (!failure && ended.deadlineExceeded === true) failure = new Error('Script deadline exceeded');
-        }
+        try { await call('end', {}, AbortSignal.timeout(3000)); release = 'confirmed'; }
         catch { release = 'unconfirmed; the lease expires without heartbeats'; }
       }
       running.delete(key);

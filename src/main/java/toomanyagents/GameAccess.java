@@ -1188,7 +1188,7 @@ final class GameAccess {
     private JsonObject script(MinecraftServer current, Body body, Mob mob, AgentActions controller, JsonObject args) {
         String id = string(args, "scriptId", 80);
         String operation = string(args, "operation", 40);
-        if (operation.equals("end")) return JsonState.object("deadlineExceeded", controller.endScript(id));
+        if (operation.equals("end")) { controller.endScript(id); return new JsonObject(); }
         if (operation.equals("begin")) {
             int timeout = args.get("timeoutMs").getAsInt();
             controller.claimScript(id, timeout);
