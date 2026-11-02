@@ -156,12 +156,13 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private String whereLabel() {
         if (projectId.isBlank() || projectMissing) return "Choose a project first";
         if (machines.isEmpty()) return "…";
-        String kind = worktree() ? "worktree" : "checkout";
-        if (machines.size() == 1) return worktree() ? "Worktree" : "Checkout";
+        String kind = worktree() ? "worktree" : personal() ? "workspace" : "checkout";
+        if (machines.size() == 1) return kind.substring(0, 1).toUpperCase() + kind.substring(1);
         var row = stationMachine();
         if (row.size() == 0) return "Machine removed";
         return (AgentModels.flag(row, "local") ? "Local" : AgentModels.text(row, "name")) + " " + kind;
     }
+    private boolean personal() { return block != null && AgentModels.personalProject(block.access().projects(), projectId); }
     private String projectUrl() {
         for (var item : AgentModels.array(block.access().projects(), "projects"))
             if (AgentModels.text(item.getAsJsonObject(), "id").equals(projectId)) return AgentModels.text(item.getAsJsonObject(), "url");
@@ -207,14 +208,15 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             // The screen is too narrow for BB's name and "this computer" badge, so this computer goes by that alone.
             if (machines.size() > 1) rows.add(new Row("", local ? "This computer" : name, online ? 0xFF5FD068 : 0, true, false, false, local || online ? "" : AgentModels.lastSeen(m)));
             if (!setUp) rows.add(new Row("setup", "+ Set up on " + name + "…", !projectUrl().isBlank(), false));
-            else if (!online) rows.add(new Row("", "Project checkout", false, false));
+            else if (!online) rows.add(new Row("", checkoutLabel(), false, false));
             else {
-                rows.add(new Row(id + ":checkout", "Project checkout", true, chosen && !worktree()));
+                rows.add(new Row(id + ":checkout", checkoutLabel(), true, chosen && !worktree()));
                 if (AgentModels.flag(m, "worktree")) rows.add(new Row(id + ":worktree", "Worktree", true, chosen && worktree()));
             }
         }
         return rows;
     }
+    private String checkoutLabel() { return personal() ? "Personal workspace" : "Project checkout"; }
     private int visibleRows() { return Math.max(3, Math.min(rows().size(), (height - dropdownY() - 4) / ROW)); }
 
     @Override protected void init() {
@@ -271,7 +273,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             .bounds(leftPos + 7, y, 80, 20).build());
         area.active = ready;
         var settings = addRenderableWidget(Button.builder(Component.literal("Settings…"), b -> settings()).bounds(leftPos + 89, y, 80, 20).build());
-        settings.active = ready && (station() || choices().stream().anyMatch(c -> !c.id().isBlank() && c.id().equals(projectId)));
+        settings.active = ready && (station() || !personal() && choices().stream().anyMatch(c -> !c.id().isBlank() && c.id().equals(projectId)));
     }
     // The occupant's name, with what it is doing at the right; clicking opens its chat.
     private Button occupantButton(String agent, int y) {

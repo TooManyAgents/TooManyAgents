@@ -174,10 +174,12 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const own = !projectId || projectId === "world" || projectId === world.worldProjectId;
     const { primaryHostId, hosts } = await machines();
     const project = own || !projectId ? null : await bb.sdk.projects.get({ projectId });
+    // "No project" has no folders; BB gives each of its threads a personal workspace on any machine.
+    const personal = project?.kind === "personal";
     return {
       machines: await Promise.all(hosts.filter((host) => !own || host.id === primaryHostId).map(async (host) => {
         const connected = host.status === "connected";
-        const setUp = own || !!project?.sources.some((row) => row.hostId === host.id);
+        const setUp = own || personal || !!project?.sources.some((row) => row.hostId === host.id);
         return {
           id: host.id,
           name: host.name,
@@ -185,7 +187,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
           connected,
           lastSeenAt: host.lastSeenAt,
           setUp,
-          worktree: !own && setUp && connected && await worktreeAvailable(projectId, host.id).catch(() => false),
+          worktree: !own && !personal && setUp && connected && await worktreeAvailable(projectId, host.id).catch(() => false),
           providers: connected ? await readyProviders(host.id).catch(() => []) : [],
         };
       })),
@@ -237,7 +239,14 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const { primaryHostId } = await machines();
     if (own && machine && machine !== primaryHostId)
       throw new ApiError("world_agent_remote", "World agents run on this computer. Choose a project to use another machine.");
-    const sources = (await bb.sdk.projects.get({ projectId })).sources;
+    const project = await bb.sdk.projects.get({ projectId });
+    if (project.kind === "personal" && environment.type === "project-default") {
+      if (worktree) throw new ApiError("worktree_unavailable", "Choose a project to work in a worktree.");
+      environment = { type: "host", hostId: machine || primaryHostId, workspace: { type: "personal" } };
+      await checkMachine(projectId, own, environment);
+      return { ...selection, projectId, environment };
+    }
+    const sources = project.sources;
     const folder = source(sources, primaryHostId, machine);
     if (machine && !folder) throw new ApiError("machine_not_set_up", "This project isn't set up on that machine. Add its folder in BB's project settings.");
     if (worktree !== undefined || machine) {
@@ -315,7 +324,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const hosts = new Map((await bb.sdk.hosts.list()).map((host) => [host.id, host.name]));
     return rows.map((project) => ({
       id: project.id,
-      url: project.id === "world" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
+      url: project.id === "world" || project.kind === "personal" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
       name: project.name,
       kind: project.kind,
       color: colors.get(project.id)!,

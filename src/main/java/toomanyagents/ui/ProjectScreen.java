@@ -36,7 +36,7 @@ public final class ProjectScreen extends SettingsFormScreen {
     public static ProjectScreen create(AgentUiAccess access,Screen parent){return new ProjectScreen(access,parent,"");}
     public static ProjectScreen create(AgentUiAccess access,Screen parent,Consumer<String> created){var screen=create(access,parent);screen.created=created;return screen;}
     public static ProjectScreen edit(AgentUiAccess access,Screen parent,String projectId){
-        for(var item:array(access.projects(),"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId)&&text(item.getAsJsonObject(),"kind").equals("world"))throw new IllegalArgumentException("World projects have no settings.");
+        for(var item:array(access.projects(),"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId)&&Set.of("world","personal").contains(text(item.getAsJsonObject(),"kind")))throw new IllegalArgumentException("This project has no settings.");
         return new ProjectScreen(access,parent,projectId);}
     ProjectScreen returningTo(Runnable back){this.back=back;return this;}
     private ProjectScreen(AgentUiAccess access,Screen parent,String projectId){
@@ -67,8 +67,6 @@ public final class ProjectScreen extends SettingsFormScreen {
     @Override protected int controlColumn(){return 140;}
     @Override protected String heading(){return projectId.isBlank()?"New project":name.isBlank()?"Project settings":name;}
     public String projectId(){return projectId;}
-    // "No project" keeps BB's managed name and folder.
-    private boolean automatic(){return Set.of("personal","world").contains(text(project(),"kind"));}
     private boolean deciding(){return world().has("needsDecision")&&world().get("needsDecision").getAsBoolean();}
 
     @Override protected void init(){
@@ -83,11 +81,10 @@ public final class ProjectScreen extends SettingsFormScreen {
             note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
             done();return;
         }
-        boolean creating=projectId.isBlank(),editable=!busy&&!automatic();
-        if(automatic())value("Name",name);
-        else {var nameField=input("Name",name,80,v->name=v,!busy);if(creating)setInitialFocus(nameField);}
+        boolean creating=projectId.isBlank();
+        var nameField=input("Name",name,80,v->name=v,!busy);if(creating)setInitialFocus(nameField);
         colorRow(!busy);
-        for(var folder:folders)folderRow(folder,editable);
+        for(var folder:folders)folderRow(folder,!busy);
         String url=text(project(),"url");
         if(creating)submit("Create project",this::save,!busy);
         else {
@@ -160,10 +157,10 @@ public final class ProjectScreen extends SettingsFormScreen {
         if(creating)defaultName();
         if(name.isBlank()||creating&&folders.get(0).path.isBlank()){feedback="Enter a name and choose a folder.";cancelClose();return;}
         var req=request(creating?"create":"configure");req.addProperty("projectId",projectId);
-        if(!automatic())req.addProperty("name",name.strip());
+        req.addProperty("name",name.strip());
         req.addProperty("color",color);
         if(creating)req.addProperty("folder",folders.get(0).path.strip());
-        else if(!automatic()){
+        else {
             var rows=new JsonArray();
             // Only this computer's folder is sent; a new one is added.
             for(var f:folders)if(f.local&&!f.path.isBlank()){var row=new JsonObject();if(f.id!=null)row.addProperty("id",f.id);row.addProperty("path",f.path.strip());rows.add(row);}

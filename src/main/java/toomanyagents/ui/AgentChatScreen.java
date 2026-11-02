@@ -515,8 +515,9 @@ public final class AgentChatScreen extends Screen {
                 else result.add(Composer.Option.note("Not set up for this project"));
                 continue;
             }
-            if (!connected) { result.add(Composer.Option.note("Project checkout")); continue; }
-            result.add(new Composer.Option(id + ":checkout", "Project checkout", 0, false, id.equals(machine) && !worktree()));
+            String checkout = personal() ? "Personal workspace" : "Project checkout";
+            if (!connected) { result.add(Composer.Option.note(checkout)); continue; }
+            result.add(new Composer.Option(id + ":checkout", checkout, 0, false, id.equals(machine) && !worktree()));
             if (AgentModels.flag(row, "worktree")) result.add(new Composer.Option(id + ":worktree", "Worktree", 0, false, id.equals(machine) && worktree()));
         }
         return result;
@@ -542,8 +543,8 @@ public final class AgentChatScreen extends Screen {
     }
 
     private String environmentLabel() {
-        String machine = AgentModels.text(creationSettings, "machine"), kind = worktree() ? "worktree" : "checkout";
-        if (creationMachines.size() <= 1) return worktree() ? "Worktree" : "Checkout";
+        String machine = AgentModels.text(creationSettings, "machine"), kind = worktree() ? "worktree" : personal() ? "workspace" : "checkout";
+        if (creationMachines.size() <= 1) return kind.substring(0, 1).toUpperCase() + kind.substring(1);
         // "Local checkout", or "cachybon worktree" with long machine names cut short.
         for (var item : creationMachines) {
             var row = item.getAsJsonObject();
@@ -568,6 +569,7 @@ public final class AgentChatScreen extends Screen {
         return "";
     }
 
+    private boolean personal() { return AgentModels.personalProject(access.projects(), AgentModels.text(creationSettings, "projectId")); }
     private String projectUrl() {
         String projectId = AgentModels.text(creationSettings, "projectId");
         for (var item : AgentModels.array(access.projects(), "projects"))

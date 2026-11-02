@@ -337,7 +337,7 @@ public final class InventoryAgentSidebar extends Screen {
         boolean overPlus = within(mouseX, mouseY, plusX - 3, top - 1, plusX + 8, top + 11);
         label(g, "+", plusX, middle(top + 1, type()), alpha(overPlus ? WHITE : over ? MUTED : DIM, alpha), type(), false);
         hits.add(new Hit(plusX - 3, top - 1, plusX + 8, top + 11, () -> newAgent.accept(id)));
-        if (world || !over) return;
+        if (world || text(project, "kind").equals("personal") || !over) return;
         int editX = plusX - 12;
         boolean overEdit = within(mouseX, mouseY, editX - 3, top - 1, editX + 9, top + 11);
         label(g, "…", editX, middle(top + 1, type()), alpha(overEdit ? WHITE : MUTED, alpha), type(), false);

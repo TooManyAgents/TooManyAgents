@@ -34,6 +34,13 @@ final class AgentModels {
             && projectId.equals(text(object(projects, "world"), "worldProjectId"));
     }
 
+    /** BB's "No project": not a real project, so it has no settings and runs in a personal workspace on any machine. */
+    static boolean personalProject(JsonObject projects, String projectId) {
+        for (var item : array(projects, "projects"))
+            if (text(item.getAsJsonObject(), "id").equals(projectId)) return text(item.getAsJsonObject(), "kind").equals("personal");
+        return false;
+    }
+
     void load(JsonObject catalog) {
         models.clear();
         for (var item : array(catalog, "models")) models.add(item.getAsJsonObject());
