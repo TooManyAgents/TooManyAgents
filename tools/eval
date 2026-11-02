@@ -142,7 +142,7 @@ def build_worlds(game, tasks):
 
 def fresh_world(game, seed, tick_rate=20):
     cache = cached_world(seed)
-    if not cache.is_dir(): raise SystemExit('Build the worlds first: tools/eval world --client ' + game.client)
+    if not cache.is_dir(): raise RuntimeError('Build the worlds first: tools/eval world --client ' + game.client)
     world_id = str(UUID(json.loads((cache / 'too-many-agents/world.json').read_text())['id']))
     game.leave()
     shutil.rmtree(game.save(), ignore_errors=True)
