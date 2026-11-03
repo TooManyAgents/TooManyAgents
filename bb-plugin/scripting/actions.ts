@@ -56,9 +56,16 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   let activeDig: Active | undefined, activeConsume: Active | undefined, activeFishing: Active | undefined, targetOwner: Active | undefined, poisoned: unknown, controlFailure: unknown;
   const stops = new Set<Promise<void>>();
   bot.targetDigBlock = null;
+  // A control the game refused is reported once, at the next call, so a script can catch it and go on.
+  function reportControlFailure() {
+    if (!controlFailure) return;
+    const failure = controlFailure;
+    controlFailure = undefined;
+    throw failure;
+  }
   function ready() {
     if (poisoned) throw poisoned;
-    if (controlFailure) throw controlFailure;
+    reportControlFailure();
     need(snapshot().session === session, 'WorldChanged', 'The native world session changed');
   }
   async function native(operation: string, args: object) {

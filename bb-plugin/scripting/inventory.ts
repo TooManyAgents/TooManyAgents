@@ -77,7 +77,14 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
   const controls = new Set<Promise<void>>();
   const current = () => bot.currentWindow || bot.inventory;
   const nativeMenu = () => snapshot().hands.menu;
-  function ready() { if (poisoned) throw poisoned; if (controlFailure) throw controlFailure; assertActive(); }
+  // A control the game refused is reported once, at the next call, so a script can catch it and go on.
+  function reportControlFailure() {
+    if (!controlFailure) return;
+    const failure = controlFailure;
+    controlFailure = undefined;
+    throw failure;
+  }
+  function ready() { if (poisoned) throw poisoned; reportControlFailure(); assertActive(); }
   function enqueue<T>(work: (ticket: number) => Promise<T>) {
     const ticket = ++order;
     const result = tail.then(() => { ready(); return work(ticket); });
@@ -599,7 +606,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
   return { methods, syncWindow, windowClosed, enqueueControl, transferStack, selection: () => pendingSelection?.slot,
     async drainControls() {
       while (controls.size) await Promise.allSettled([...controls]);
-      if (controlFailure) throw controlFailure;
+      reportControlFailure();
       if (poisoned) throw poisoned;
     },
   };

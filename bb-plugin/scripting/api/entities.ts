@@ -4,7 +4,7 @@ import type { Block, Item, ChatMessage } from './index.js';
 export interface EntitiesAPI {
   /** within 16 blocks @core */
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
-  /** queued; the body hits only what it's right next to and doesn't walk @core */
+  /** queued; the body hits only what it's right next to (moveTo it first) and doesn't walk @core */
   attack(entity: Entity, swing?: boolean): void;
   /** use it like a right-click @core */
   activateEntity(entity: Entity): Promise<void>;

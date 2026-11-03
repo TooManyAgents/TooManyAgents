@@ -118,7 +118,7 @@ interface Bot {
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // within 16 blocks
-  attack(entity: Entity, swing?: boolean): void;   // queued; the body hits only what it's right next to and doesn't walk
+  attack(entity: Entity, swing?: boolean): void;   // queued; the body hits only what it's right next to (moveTo it first) and doesn't walk
   activateEntity(entity: Entity): Promise<void>;   // use it like a right-click
   consume(): Promise<void>;   // eat or drink the held item
 

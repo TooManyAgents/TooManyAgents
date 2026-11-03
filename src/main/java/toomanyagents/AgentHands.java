@@ -721,7 +721,7 @@ public final class AgentHands extends FakePlayer {
         if (!target.isAttackable()) throw error("entity_not_attackable");
         if (!canReach(target)) throw error("entity_out_of_reach_or_obstructed");
         if (target instanceof LivingEntity living && !body.isWithinMeleeAttackRange(living))
-            throw error("entity_out_of_melee_range: the body hits only what it is right next to; approach the target first");
+            throw error("entity_out_of_melee_range: the body hits only what it is right next to; walk up to it first with moveTo(entity.position)");
         // Use the actual body as attacker: retaliation, enchantments, health and
         // species attack effects must not belong to the invisible hands player.
         long now = level().getGameTime();
@@ -1633,6 +1633,8 @@ public final class AgentHands extends FakePlayer {
         BlockPos blockerPos = null;
         var candidates = face == null ? Direction.values() : new Direction[]{face};
         var shape = level().getBlockState(pos).getShape(level(), pos, net.minecraft.world.phys.shapes.CollisionContext.of(body));
+        // An empty cell (where an entity stands, say) is in view when its cube is.
+        if (shape.isEmpty() && face == null) shape = net.minecraft.world.phys.shapes.Shapes.block();
         // Aim just inside the real outline: chests, slabs and stairs do not fill their block cube.
         for (var box : shape.toAabbs()) {
             for (var candidate : candidates) {
