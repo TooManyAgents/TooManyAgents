@@ -78,6 +78,8 @@ final class AgentActions {
     private double liftScale;
     // approach: the cell being walked to, and cells that turned out not to work.
     private BlockPos approachCell;
+    // approach: the side of the block underfoot to step to the edge of, when no spot has the face in view.
+    private Direction edgeFace;
     private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
     // creative_fly: the search under way, its legs, the one being flown, and how often the route was planned again.
     private FlightRoute flightSearch;
@@ -102,8 +104,9 @@ final class AgentActions {
         this.chatAction = chatAction;
         this.tabComplete = tabComplete;
         hands = new AgentHands(mob, mode);
-        // Paths may go through wooden doors; walking opens them (useDoors).
-        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) ground.setCanOpenDoors(true);
+        // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, which
+        // costs more than land, so only when there's no way round; steering floats the body up (GameAccess.steer).
+        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) { ground.setCanOpenDoors(true); ground.setCanFloat(true); }
         // Search paths as far as the 64-block navigation range, whatever this species' own follow range.
         var follow = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
         if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
@@ -420,7 +423,7 @@ final class AgentActions {
         original = args.has("position") && List.of("mine", "place", "interact", "place_entity").contains(kind)
             ? mob.level().getBlockState(BlockPos.containing(position(args))) : null;
         mining = false;
-        approachCell = null; approachRejected.clear();
+        approachCell = null; approachRejected.clear(); edgeFace = null;
         flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
         buildJob = null; buildTarget = null;
         pillarCell = null; lift = -1;
@@ -1033,7 +1036,8 @@ final class AgentActions {
         var level = (ServerLevel) mob.level();
         if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
         var pos = BlockPos.containing(target);
-        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround()) {
+        // A body in the air lands before it plans; one in water or lava swims from where it is.
+        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround() && !mob.isInWater() && !mob.isInLava()) {
             travelled = true;
             GameAccess.travelFollowingBody(mob, null);
             action.addProperty("phase","landing");
@@ -1046,8 +1050,10 @@ final class AgentActions {
             // Coordinate goals need the actual target tile before our arrival check.
             // Use the physical tool's range rather than this mob species' follow range.
             var path = mob.getNavigation().createPath(pos, 0, 64);
+            // A path ending on the target reaches it, though some species' pathfinders (bees beside water) say not.
             // Navigation keeps a path it already has; once walked to its end, the body is there.
-            boolean found = path != null && path.canReach() && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
+            boolean reaches = path != null && (path.canReach() || path.getEndNode() != null && path.getEndNode().asBlockPos().equals(pos));
+            boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
                 case BLOCKED -> at(pos) + " is solid";
@@ -1226,6 +1232,9 @@ final class AgentActions {
         boolean settled = settled();
         if (settled && inReach(pos, face)) { finish("completed", "in_reach", null); return; }
         if (pace != null) { approachByAir(pos, face, pace); return; }
+        // Already on the block whose side the block goes against: step to its edge from here.
+        if (edgeFace == null && settled && standsAt(pos.above()) && canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; }
+        if (edgeFace != null && standsAt(approachCell) && settled) { stepToEdge(pos, edgeFace); return; }
         if (approachCell != null && standsAt(approachCell) && settled) {
             // The prediction from this cell was wrong (a partial block or an entity); try another.
             approachRejected.add(approachCell);
@@ -1236,6 +1245,7 @@ final class AgentActions {
                 if (approachRejected.size() >= 4) throw error(unreachable("the body reached several spots near " + at(pos) + " but none had it in view", pos, null));
                 approachCell = approachSpot(pos, face);
             } catch (RuntimeException noWalk) {
+                if (canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; navigate(Vec3.atBottomCenterOf(approachCell)); return; }
                 // A creative body takes off when it can't walk there, as a player would.
                 if (!hands.mode().creative) throw noWalk;
                 requireCreativeFlight();
@@ -1470,7 +1480,7 @@ final class AgentActions {
     }
 
     private void resetMovement() {
-        approachCell = null;
+        approachCell = null; edgeFace = null;
         flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
         mob.getNavigation().stop();
     }
@@ -1490,6 +1500,39 @@ final class AgentActions {
         else throw error("unreachable: the body flew to a spot near " + at(pos) + " but it was not in view");
     }
 
+    // A player reaches the side of the block underfoot by stepping to its edge until the eyes are past it.
+    // The body steps out as far as it can while its box still rests on the block, so it never falls.
+    private Vec3 edgeSpot(BlockPos pos, Direction face) {
+        double out = 0.5 + mob.getBbWidth() / 2 - 0.05;
+        return Vec3.atBottomCenterOf(pos.above()).add(face.getStepX() * out, 0, face.getStepZ() * out);
+    }
+
+    private boolean canStepToEdge(BlockPos pos, Direction face) {
+        // Bodies that fly or hover just go out over the gap.
+        if (face == null || !face.getAxis().isHorizontal() || flightPace() != null
+            || mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation) return false;
+        if (!standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos.above()))) return false;
+        var feet = edgeSpot(pos, face);
+        return mob.level().noCollision(mob, mob.getDimensions(mob.getPose()).makeBoundingBox(feet))
+            && hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face);
+    }
+
+    // Steps out toward the edge a little each tick, looking down at where the block goes.
+    private void stepToEdge(BlockPos pos, Direction face) {
+        var axis = face.getAxis();
+        double edge = edgeSpot(pos, face).get(axis), now = mob.position().get(axis);
+        face(Vec3.atCenterOf(pos.relative(face)));
+        if (Math.abs(edge - now) > 0.01) {
+            double step = Mth.clamp(edge - now, -0.1, 0.1);
+            mob.move(net.minecraft.world.entity.MoverType.SELF, axis == Direction.Axis.X ? new Vec3(step, 0, 0) : new Vec3(0, 0, step));
+            if (Math.abs(mob.position().get(axis) - now) < 1e-3) throw error("unreachable: something stopped the body stepping to the edge of " + at(pos));
+            hands.syncBody();
+            return;
+        }
+        if (inReach(pos, face)) finish("completed", "in_reach", null);
+        else throw error("unreachable: stepped to the edge of " + at(pos) + " but its " + face.getName() + " face was not in view");
+    }
+
     // The nearest cell the body can walk to and stand in with the block within reach and in view.
     private BlockPos approachSpot(BlockPos pos, Direction face) {
         return standingSpot(pos, feet -> (face == null || !mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face))))
@@ -1505,7 +1548,7 @@ final class AgentActions {
         for (var cell : BlockPos.betweenClosed(pos.offset(-range, -range - 1, -range), pos.offset(range, range, range))) {
             if (approachRejected.contains(cell)) continue;
             var type = net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell);
-            if (type != net.minecraft.world.level.pathfinder.PathType.WALKABLE && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
+            if (!standable(type) && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
             if (works.test(Vec3.atBottomCenterOf(cell))) spots.add(cell.immutable());
         }
         if (spots.isEmpty()) throw error(unreachable("nowhere to stand " + what, pos, null));
@@ -1518,6 +1561,11 @@ final class AgentActions {
         var nearest = spots.get(0);
         throw error(unreachable("no walking path to a spot " + what + ", the nearest being " + at(nearest),
             nearest, mob.getNavigation().createPath(nearest, 0, 64)));
+    }
+
+    // Ground the body can stand on; the pathfinder marks ground beside water apart from other ground.
+    private static boolean standable(net.minecraft.world.level.pathfinder.PathType type) {
+        return type == net.minecraft.world.level.pathfinder.PathType.WALKABLE || type == net.minecraft.world.level.pathfinder.PathType.WATER_BORDER;
     }
 
     // Why walking can't get there, the closest the body can get, and what a player would do instead.

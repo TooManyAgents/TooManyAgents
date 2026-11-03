@@ -1550,6 +1550,10 @@ final class GameAccess {
         // Slimes hop the way their move control is turned, not toward where it wants to go.
         if (mob.getMoveControl() instanceof net.minecraft.world.entity.monster.Slime.SlimeMoveControl hop && hop.hasWanted())
             hop.setDirection((float) (Math.toDegrees(Math.atan2(hop.getWantedZ() - mob.getZ(), hop.getWantedX() - mob.getX())) - 90), false);
+        // Walking bodies float up in deep water and lava, as most species' own AI makes them.
+        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
+            && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava()))
+            mob.getJumpControl().jump();
         mob.getMoveControl().tick(); mob.getLookControl().tick(); mob.getJumpControl().tick();
     }
 
