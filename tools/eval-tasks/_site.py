@@ -10,3 +10,7 @@ def clear_trees(x1, z1, x2, z2, y1, y2):
         for kind in ('#minecraft:logs', '#minecraft:leaves', 'minecraft:vine'):
             lines.append(f'fill {x1} {y} {z1} {x2} {top} {z2} air replace {kind}')
     return lines
+
+
+# The forest west of the usual spawn, cleared to grass at y 66: room for a task's own setup.
+flat = ['fill -62 67 -32 -40 90 8 air', 'fill -62 66 -32 -40 66 8 grass_block']
