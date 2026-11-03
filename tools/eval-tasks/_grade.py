@@ -1,6 +1,7 @@
 """Grading helpers that read the world through vanilla commands."""
 
 # Blocks are counted by cloning the matches this far up, into empty sky, and clearing them again.
+# Copies that can't stand there (crops, torches) break, so drops are off meanwhile.
 UP = 150
 
 
@@ -12,10 +13,11 @@ def count(game, a, b, block):
     lo = [min(a[i], b[i]) for i in range(3)]
     hi = [max(a[i], b[i]) for i in range(3)]
     up = lambda cell: [cell[0], cell[1] + UP, cell[2]]
+    game.command('gamerule doTileDrops false')
     done, n = game.check(f'clone {xyz(lo)} {xyz(hi)} {xyz(up(lo))} filtered {block} force')
-    if not done: return 0
-    game.command(f'fill {xyz(up(lo))} {xyz(up(hi))} air')
-    return n
+    game.check(f'fill {xyz(up(lo))} {xyz(up(hi))} air')
+    game.command('gamerule doTileDrops true')
+    return n if done else 0
 
 
 def find(game, a, b, block):
