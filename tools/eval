@@ -10,6 +10,7 @@ the agent's report.
   tools/eval run --client eval,eval2 ...    run on several clients at once; compare runs at the same count
   tools/eval compare run/eval/<a> run/eval/<b>
   tools/eval refresh run/eval/<a>           recompute measures from saved transcripts
+  tools/eval judge run/eval/<a> <thread> 4 'note'   record a judgement by eye, 1 to 5, for tasks without a score
 """
 import argparse
 import importlib.util
@@ -243,6 +244,15 @@ def refresh(path):
     print(f'Refreshed {len(rows)} rows in {results}')
 
 
+def judge(path, thread, judged, note):
+    results = Path(path, 'results.jsonl')
+    rows = [json.loads(line) for line in results.read_text().splitlines()]
+    row = next((row for row in rows if row['thread'] == thread), None)
+    if not row: raise SystemExit(f'No run {thread} in {path}')
+    row.update(judged=judged, note=note)
+    results.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+
+
 def error_kind(result):
     """The error's type for bucketing, with an action's reason: RangeError, Error: target_out_of_reach."""
     try:
@@ -255,7 +265,7 @@ def error_kind(result):
 
 
 class Timelapse:
-    """Frames of a task's site from its camera, every few seconds of the run, made into a video and a final still.
+    """Frames of a task's site from its camera, every half second of the run, made into a video, then stills of the result from four sides.
 
     The player watches as a spectator with the GUI hidden.
     """
@@ -289,19 +299,24 @@ class Timelapse:
         """Stops recording and writes the stills and the video; frames that didn't change are dropped."""
         self.stopped.set()
         self.thread.join()
-        # Stills from the camera, then from the other three sides of its target.
-        (x, y, z), (tx, ty, tz) = self.camera
-        dx, dz = x - tx, z - tz
-        self.shot(self.path.with_suffix('.jpg'))
-        for turn in (90, 180, 270):
-            dx, dz = -dz, dx
-            self.game.command(f'tp @p {tx + dx} {y} {tz + dz} facing {tx} {ty} {tz}')
-            time.sleep(2)
-            self.shot(self.path.parent / f'{self.path.name}-{turn}.jpg')
-        self.game.call('ui', 'dev_hide_gui', '--json', '{"hidden": false}')
         subprocess.run(['ffmpeg', '-loglevel', 'error', '-framerate', '10', '-pattern_type', 'glob', '-i', str(self.frames / '*.jpg'),
                         '-vf', 'mpdecimate,setpts=N/10/TB,scale=trunc(iw/2)*2:trunc(ih/2)*2', '-r', '10', '-pix_fmt', 'yuv420p',
                         str(self.path.with_suffix('.mp4'))], check=False)
+        shutil.rmtree(self.frames)
+        self.frames.mkdir()
+        # Stills from the camera, then from the other three sides of its target, as one 2x2 sheet.
+        (x, y, z), (tx, ty, tz) = self.camera
+        dx, dz = x - tx, z - tz
+        sides = [self.frames / f'{turn}.jpg' for turn in (0, 90, 180, 270)]
+        self.shot(sides[0])
+        for side in sides[1:]:
+            dx, dz = -dz, dx
+            self.game.command(f'tp @p {tx + dx} {y} {tz + dz} facing {tx} {ty} {tz}')
+            time.sleep(2)
+            self.shot(side)
+        self.game.call('ui', 'dev_hide_gui', '--json', '{"hidden": false}')
+        subprocess.run(['ffmpeg', '-loglevel', 'error', *(arg for side in sides for arg in ('-i', str(side))),
+                        '-filter_complex', '[0][1]hstack[a];[2][3]hstack[b];[a][b]vstack', str(self.path.with_suffix('.jpg'))], check=False)
         shutil.rmtree(self.frames)
 
 
@@ -310,7 +325,11 @@ def run_once(game, task, args, out, lanes):
     workspace = fresh_world(game, task.seed, args.tick_rate)
     game.load(*task.spawn)
     game.load(*task.player)
-    for line in getattr(task, 'setup', []): game.command(line)
+    for line in getattr(task, 'setup', []):
+        result = game.call('command', line)
+        # A fill that finds nothing to replace already holds.
+        if not result.get('success') and result.get('output') != ['No blocks were filled']:
+            raise RuntimeError(f'/{line}: {" ".join(result.get("output", []))}')
     # Files the task hands the agent, in its working folder.
     for name, data in getattr(task, 'files', {}).items():
         (workspace / name).parent.mkdir(parents=True, exist_ok=True)
@@ -388,7 +407,7 @@ def commit():
     return head + ('+dirty' if dirty else '')
 
 
-MEASURES = ['score', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
+MEASURES = ['score', 'judged', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
 
 
 def summary(path):
@@ -410,7 +429,7 @@ def compare(a, b):
         x, y = left.get(task, []), right.get(task, [])
         print(f'\n{task}  done {sum(bool(r["done"]) for r in x)}/{len(x)} -> {sum(bool(r["done"]) for r in y)}/{len(y)}')
         for measure in MEASURES:
-            xs, ys = [r[measure] for r in x if r[measure] is not None], [r[measure] for r in y if r[measure] is not None]
+            xs, ys = [r[measure] for r in x if r.get(measure) is not None], [r[measure] for r in y if r.get(measure) is not None]
             if not xs or not ys: continue
             mx, my = statistics.median(xs), statistics.median(ys)
             change = f'{(my - mx) / mx:+.0%}' if mx else ''
@@ -437,6 +456,11 @@ def main():
     run.add_argument('--effort', default='medium')
     again = commands.add_parser('refresh', help="recompute a result folder's measures from its saved transcripts")
     again.add_argument('path')
+    mark = commands.add_parser('judge', help='record a judgement by eye for one run')
+    mark.add_argument('path')
+    mark.add_argument('thread')
+    mark.add_argument('judged', type=int, choices=range(1, 6))
+    mark.add_argument('note', nargs='?', default='')
     diff = commands.add_parser('compare', help='compare two result folders')
     diff.add_argument('a')
     diff.add_argument('b')
@@ -444,6 +468,7 @@ def main():
 
     if args.command == 'compare': return compare(args.a, args.b)
     if args.command == 'refresh': return refresh(args.path)
+    if args.command == 'judge': return judge(args.path, args.thread, args.judged, args.note)
     tasks = load_tasks(args.tasks.split(',') if getattr(args, 'tasks', None) else None)
     check_versions(tasks)
     games = [Game(client) for client in args.client.split(',')]

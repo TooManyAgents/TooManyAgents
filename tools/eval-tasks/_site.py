@@ -1,0 +1,12 @@
+"""Setup for design tasks: forest sites cleared enough for the camera to see the build."""
+
+
+def clear_trees(x1, z1, x2, z2, y1, y2):
+    """Commands that remove logs and leaves in the box, in slices under the fill limit."""
+    lines = []
+    step = max(1, 32768 // ((x2 - x1 + 1) * (z2 - z1 + 1)))
+    for y in range(y1, y2 + 1, step):
+        top = min(y2, y + step - 1)
+        for kind in ('#minecraft:logs', '#minecraft:leaves', 'minecraft:vine'):
+            lines.append(f'fill {x1} {y} {z1} {x2} {top} {z2} air replace {kind}')
+    return lines
