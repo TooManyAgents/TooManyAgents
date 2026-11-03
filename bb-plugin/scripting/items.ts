@@ -30,6 +30,7 @@ export function createItemClass (registry: ItemRegistry) {
     if (registry[field] == null) throw new Error(`Item registry is missing ${field}`)
   }
   const items = Object.fromEntries(registry.itemsArray.map(item => [item.id, item]))
+  const ids = Object.fromEntries(registry.itemsArray.map(item => [item.name, item.id]))
   const enchantmentsByName = registry.enchantmentsByName
   class Item implements PublicItem {
     declare type: number;
@@ -44,8 +45,10 @@ export function createItemClass (registry: ItemRegistry) {
     declare stackSize: number;
     declare maxDurability?: number;
     declare slot?: number;
-    constructor (type: number | null, count: number, metadata?: Dynamic, nbt?: Dynamic, stackId?: Dynamic, sentByServer?: boolean) {
+    constructor (type: number | string | null, count: number, metadata?: Dynamic, nbt?: Dynamic, stackId?: Dynamic, sentByServer?: boolean) {
       if (type == null) return
+      // Names work wherever ids do.
+      if (typeof type === 'string') type = ids[type.replace(/^minecraft:/, '')] ?? (() => { throw new TypeError(`Unknown item ${type}`) })()
 
       if (metadata instanceof Object) {
         sentByServer = stackId

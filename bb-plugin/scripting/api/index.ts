@@ -35,7 +35,7 @@ export interface ScriptGlobals {
   /** Construct a vector in block coordinates. */
   Vec3: typeof Vec3;
   /** Build a local stack, for example to set a creative slot. */
-  Item: new (type: number, count: number) => Item;
+  Item: new (type: number | string, count: number) => Item;   // an item id or name
   /** Read a native chat component or formatted string. */
   ChatMessage: new (message: unknown) => ChatMessage;
   /** Build components from color-coded strings. */
