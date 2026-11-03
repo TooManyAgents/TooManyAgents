@@ -1232,20 +1232,24 @@ final class AgentActions {
         boolean settled = settled();
         if (settled && inReach(pos, face)) { finish("completed", "in_reach", null); return; }
         if (pace != null) { approachByAir(pos, face, pace); return; }
-        // Already on the block whose side the block goes against: step to its edge from here.
-        if (edgeFace == null && settled && standsAt(pos.above()) && canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; }
-        if (edgeFace != null && standsAt(approachCell) && settled) { stepToEdge(pos, edgeFace); return; }
+        // Close to the edge, step there directly: a hop or a stride could carry the body over it.
+        if (edgeFace != null && settled && (standsAt(approachCell) || Math.abs(mob.getY() - approachCell.getY()) < 0.5
+            && edgeSpot(pos, edgeFace).subtract(mob.position()).horizontalDistance() < 1.5)) { stepToEdge(pos, edgeFace); return; }
         if (approachCell != null && standsAt(approachCell) && settled) {
             // The prediction from this cell was wrong (a partial block or an entity); try another.
             approachRejected.add(approachCell);
             approachCell = null;
         }
+        // Choose where to go from the ground: from mid-hop, paths start in the air.
+        if (approachCell == null && !settled) return;
         if (approachCell == null) {
             try {
                 if (approachRejected.size() >= 4) throw error(unreachable("the body reached several spots near " + at(pos) + " but none had it in view", pos, null));
-                approachCell = approachSpot(pos, face);
+                // Against the side of a block it can walk onto, the body steps to that block's edge, as a player
+                // bridges, rather than climbing down to reach it from below.
+                if (canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; }
+                else approachCell = approachSpot(pos, face);
             } catch (RuntimeException noWalk) {
-                if (canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; navigate(Vec3.atBottomCenterOf(approachCell)); return; }
                 // A creative body takes off when it can't walk there, as a player would.
                 if (!hands.mode().creative) throw noWalk;
                 requireCreativeFlight();
@@ -1486,7 +1490,7 @@ final class AgentActions {
     }
 
     private boolean inReach(BlockPos pos, Direction face) {
-        return hands.canWork(pos, face) && (face == null || !mob.getBoundingBox().intersects(new AABB(pos.relative(face))));
+        return hands.canWork(pos, face, AgentHands.APPROACH_SLACK) && (face == null || !mob.getBoundingBox().intersects(new AABB(pos.relative(face))));
     }
 
     // Fly to the nearest point with the block in reach and in view (and, given a face, the box clear of the cell in front).
@@ -1512,20 +1516,22 @@ final class AgentActions {
         if (face == null || !face.getAxis().isHorizontal() || flightPace() != null
             || mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation) return false;
         if (!standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos.above()))) return false;
+        var path = mob.getNavigation().createPath(pos.above(), 0, 64);
+        if (path == null || !path.canReach()) return false;
         var feet = edgeSpot(pos, face);
         return mob.level().noCollision(mob, mob.getDimensions(mob.getPose()).makeBoundingBox(feet))
             && hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face);
     }
 
-    // Steps out toward the edge a little each tick, looking down at where the block goes.
+    // Steps toward the edge a little each tick, looking down at where the block goes.
     private void stepToEdge(BlockPos pos, Direction face) {
-        var axis = face.getAxis();
-        double edge = edgeSpot(pos, face).get(axis), now = mob.position().get(axis);
+        var left = edgeSpot(pos, face).subtract(mob.position()).multiply(1, 0, 1);
         face(Vec3.atCenterOf(pos.relative(face)));
-        if (Math.abs(edge - now) > 0.01) {
-            double step = Mth.clamp(edge - now, -0.1, 0.1);
-            mob.move(net.minecraft.world.entity.MoverType.SELF, axis == Direction.Axis.X ? new Vec3(step, 0, 0) : new Vec3(0, 0, step));
-            if (Math.abs(mob.position().get(axis) - now) < 1e-3) throw error("unreachable: something stopped the body stepping to the edge of " + at(pos));
+        mob.setDeltaMovement(0, mob.getDeltaMovement().y, 0);
+        if (left.length() > 0.01) {
+            var before = mob.position();
+            mob.move(net.minecraft.world.entity.MoverType.SELF, left.length() > 0.1 ? left.normalize().scale(0.1) : left);
+            if (mob.position().distanceToSqr(before) < 1e-6) throw error("unreachable: something stopped the body stepping to the edge of " + at(pos));
             hands.syncBody();
             return;
         }

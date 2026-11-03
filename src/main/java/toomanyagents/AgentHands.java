@@ -1608,17 +1608,22 @@ public final class AgentHands extends FakePlayer {
             + " at " + blockerPos.getX() + "," + blockerPos.getY() + "," + blockerPos.getZ() + " is in the way");
     }
 
-    // Whether the body could dig or use the block now: allowed, within reach and with a face in view.
+    // Walking up to a block stops this far inside reach, so a body that drifts a little (hovering, settling) keeps it.
+    static final double APPROACH_SLACK = 0.25;
+
+    // Whether the body could dig or use the block now: allowed, within reach (less slack) and with a face in view.
     // Given a face, whether it could place against that face.
-    boolean canWork(BlockPos pos, Direction face) {
+    boolean canWork(BlockPos pos, Direction face) { return canWork(pos, face, 0); }
+
+    boolean canWork(BlockPos pos, Direction face, double slack) {
         syncBody();
         try { checkBlockAccess(pos); } catch (IllegalStateException denied) { return false; }
-        return canInteractWithBlock(pos, 0) && inView(getEyePosition(), pos, face);
+        return canInteractWithBlock(pos, -slack) && inView(getEyePosition(), pos, face);
     }
 
-    // Whether eyes at this point would have the block within reach and in view, as canWork.
+    // Whether eyes at this point would have the block within reach, with the approach's slack, and in view.
     boolean canWorkFrom(Vec3 eye, BlockPos pos, Direction face) {
-        double range = blockInteractionRange();
+        double range = blockInteractionRange() - APPROACH_SLACK;
         return new AABB(pos).distanceToSqr(eye) < range * range && inView(eye, pos, face);
     }
 
