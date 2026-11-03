@@ -716,10 +716,12 @@ public final class AgentHands extends FakePlayer {
     JsonObject attackTarget(Entity target, boolean swing) {
         syncBody();
         requireIdleHands();
-        if (!canReach(target) || (target instanceof LivingEntity living && !body.isWithinMeleeAttackRange(living)))
-            throw error("entity_out_of_reach_or_obstructed");
+        // What can never work goes first, so no one tries to get closer for nothing.
+        if (body.getAttribute(Attributes.ATTACK_DAMAGE) == null) throw error("body_melee_attack_unavailable: this body can't attack");
         if (!target.isAttackable()) throw error("entity_not_attackable");
-        if (body.getAttribute(Attributes.ATTACK_DAMAGE) == null) throw error("body_melee_attack_unavailable");
+        if (!canReach(target)) throw error("entity_out_of_reach_or_obstructed");
+        if (target instanceof LivingEntity living && !body.isWithinMeleeAttackRange(living))
+            throw error("entity_out_of_melee_range: the body hits only what it is right next to; approach the target first");
         // Use the actual body as attacker: retaliation, enchantments, health and
         // species attack effects must not belong to the invisible hands player.
         long now = level().getGameTime();
