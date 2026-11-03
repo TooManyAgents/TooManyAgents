@@ -2,7 +2,7 @@ import type { Vec3 } from 'vec3';
 import type { Block, Item, ChatMessage } from './index.js';
 
 export interface EntitiesAPI {
-  /** @core */
+  /** within 16 blocks @core */
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
   /** queued; the body hits only what it's right next to and doesn't walk @core */
   attack(entity: Entity, swing?: boolean): void;

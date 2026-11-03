@@ -12,7 +12,7 @@ export interface BodyAPI {
   entity: Entity;
   /** In-game player name. */
   username: string;
-  /** observed entities by id @core */
+  /** entities within 16 blocks, by id @core */
   entities: Record<number, Entity>;
   /** Whether the body is currently using its held item. */
   usingHeldItem: boolean;
