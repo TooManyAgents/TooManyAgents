@@ -21,7 +21,7 @@ import java.util.function.Supplier;
 
 /** One body's server-thread action state. Models choose goals; native controls advance each tick. */
 final class AgentActions {
-    private static final Set<String> TYPES = Set.of("walk", "approach", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly", "build");
+    private static final Set<String> TYPES = Set.of("walk", "approach", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly", "build", "pillar");
     private static final Set<String> CONTROLS = Set.of("forward", "back", "left", "right", "jump", "sprint", "sneak");
     private final java.util.function.Function<JsonObject, JsonObject> chatAction;
     private final java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete;
@@ -71,6 +71,11 @@ final class AgentActions {
     private final List<BlockPos> tower = new ArrayList<>();
     private BlockPos towerDig;
     private int towerSettle;
+    // Pillaring: the cell the next block goes in and the block, and how far through the lift the body is (-1 before it).
+    private BlockPos pillarCell;
+    private BlockState pillarBlock;
+    private int lift = -1;
+    private double liftScale;
     // approach: the cell being walked to, and cells that turned out not to work.
     private BlockPos approachCell;
     private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
@@ -99,6 +104,9 @@ final class AgentActions {
         hands = new AgentHands(mob, mode);
         // Paths may go through wooden doors; walking opens them (useDoors).
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) ground.setCanOpenDoors(true);
+        // Search paths as far as the 64-block navigation range, whatever this species' own follow range.
+        var follow = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+        if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
         hands.messageSink = (message, overlay) -> recordMessage(GameAccess.chatRecord((ServerLevel) mob.level(), message,
             overlay ? "game_info" : "system", null));
         hands.presentationSink = this::recordMessage;
@@ -360,7 +368,7 @@ final class AgentActions {
         if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
-        boolean walking = type.equals("walk") || type.equals("approach") || type.equals("build");
+        boolean walking = type.equals("walk") || type.equals("approach") || type.equals("build") || type.equals("pillar");
         if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
             || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_flight_state");
@@ -415,6 +423,7 @@ final class AgentActions {
         approachCell = null; approachRejected.clear();
         flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
         buildJob = null; buildTarget = null;
+        pillarCell = null; lift = -1;
         stopMotion();
         return action.deepCopy();
     }
@@ -494,16 +503,13 @@ final class AgentActions {
                     if (pace != null) { flyingWalk(wanted, pace); return; }
                     // A goal must reach the requested tile, not just come within distance of it.
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
-                    // Bodies wider than a block steer to cell corners, so for them a finished path to the tile is arriving.
                     var tile = BlockPos.containing(wanted);
-                    var path = mob.getNavigation().getPath();
-                    boolean tileReached = tile.equals(mob.blockPosition()) || mob.getBbWidth() > 1 && path != null && path.isDone()
-                        && path.canReach() && path.getEndNode().asBlockPos().equals(tile);
-                    if (tileReached && (!args.has("entity") || mob.position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
+                    if (standsAt(tile) && (!args.has("entity") || mob.position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
                     else navigate(wanted);
                 }
                 case "approach" -> approach();
                 case "build" -> build();
+                case "pillar" -> pillar();
                 case "look" -> {
                     if (!args.has("yaw") || !args.has("pitch")) { face(target()); finish("completed", "looking", null); }
                     else if (lookAngles()) finish("completed", "looking", null);
@@ -548,8 +554,11 @@ final class AgentActions {
                         InteractionHand swingHand = args.has("swingArm") && text(args, "swingArm").equals("left") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
                         boolean showHand = !args.has("showHand") || args.get("showHand").getAsBoolean();
                         BlockPos destination = args.has("expectedDestination") ? BlockPos.containing(point(args.getAsJsonObject("expectedDestination"))) : null;
+                        // A player sneaks to place a block against one that does something when clicked (a bed, a chest).
+                        boolean sneak = mob.isShiftKeyDown() || (args.has("secondaryUse") && args.get("secondaryUse").getAsBoolean())
+                            || kind.equals("place") && hands.getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem;
                         var result = kind.equals("place_entity") ? hands.placeEntity(pos, face, cursor, hand, swingHand, showHand)
-                            : hands.useBlock(pos, face, mob.isShiftKeyDown() || (args.has("secondaryUse") && args.get("secondaryUse").getAsBoolean()), cursor,
+                            : hands.useBlock(pos, face, sneak, cursor,
                                 hand, destination, swingHand, showHand);
                         finish("completed", "interaction_finished_check_result", result);
                     }
@@ -1032,7 +1041,8 @@ final class AgentActions {
             // Coordinate goals need the actual target tile before our arrival check.
             // Use the physical tool's range rather than this mob species' follow range.
             var path = mob.getNavigation().createPath(pos, 0, 64);
-            boolean found = path != null && path.canReach() && mob.getNavigation().moveTo(path, 1.0);
+            // Navigation keeps a path it already has; once walked to its end, the body is there.
+            boolean found = path != null && path.canReach() && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
                 case BLOCKED -> at(pos) + " is solid";
@@ -1211,7 +1221,7 @@ final class AgentActions {
         boolean settled = pace != null || mob.onGround() || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation);
         if (settled && inReach(pos, face)) { finish("completed", "in_reach", null); return; }
         if (pace != null) { approachByAir(pos, face, pace); return; }
-        if (approachCell != null && mob.blockPosition().equals(approachCell) && settled) {
+        if (approachCell != null && standsAt(approachCell) && settled) {
             // The prediction from this cell was wrong (a partial block or an entity); try another.
             approachRejected.add(approachCell);
             approachCell = null;
@@ -1335,31 +1345,76 @@ final class AgentActions {
         return true;
     }
 
-    // Walks to the tower's spot, then jumps and places the spare block underfoot until the feet reach the top.
+    // Walks to the tower's spot, then pillars up with the spare block until the feet reach the top.
     private void climbTower() {
-        var level = (ServerLevel) mob.level();
         int floor = towerBase.getY() + tower.size();
-        if (tower.isEmpty() && mob.onGround() && !mob.blockPosition().equals(towerBase)) { navigate(Vec3.atBottomCenterOf(towerBase)); return; }
+        if (lift < 0 && tower.isEmpty() && mob.onGround() && !standsAt(towerBase)) { navigate(Vec3.atBottomCenterOf(towerBase)); return; }
         mob.getNavigation().stop();
-        if (floor >= towerTop) {
-            mob.setJumping(false);
-            if (mob.onGround()) towerBase = null;
-            return;
-        }
+        if (lift < 0 && floor >= towerTop) { towerBase = null; return; }
         var cell = new BlockPos(towerBase.getX(), floor, towerBase.getZ());
-        face(Vec3.atCenterOf(cell));
-        // Straight up: no drift, or the block lands beside the body instead of under it.
-        mob.setZza(0); mob.setXxa(0);
-        mob.setDeltaMovement(0, mob.getDeltaMovement().y, 0);
-        if (mob.onGround()) {
-            mob.setPos(cell.getX() + 0.5, mob.getY(), cell.getZ() + 0.5);
-            mob.setJumping(true);
-        } else if (mob.getY() >= floor + 1 && level.getBlockState(cell).canBeReplaced()) {
-            mob.setJumping(false);
-            mob.swing(InteractionHand.MAIN_HAND);
-            Building.set(level, hands, cell, towerBlock, false);
-            tower.add(cell);
+        try {
+            if (pillarStep(cell, towerBlock)) tower.add(cell);
+        } catch (RuntimeException stuck) {
+            // Something overhead: give the cell up and take down what's there.
+            buildJob.unreachable(towerFor);
+            towerBase = null; towerFor = null;
         }
+    }
+
+    // A vanilla jump's rise, tick by tick. Pillaring replays it instead of timing a real jump,
+    // so every body clears the block, whatever its jump, gravity or AI.
+    private static final double[] JUMP = {0.42, 0.333, 0.248, 0.165, 0.083};
+
+    /** One block of a pillar at cell, under the body: rise as a jump does, set the block underfoot once the feet clear it, land on it. True once landed. */
+    private boolean pillarStep(BlockPos cell, BlockState block) {
+        var level = (ServerLevel) mob.level();
+        mob.getNavigation().stop();
+        mob.setJumping(false);
+        mob.setZza(0); mob.setXxa(0);
+        face(Vec3.atCenterOf(cell));
+        if (lift < 0) {
+            // Straight up from the middle of the cell, or the block lands beside the body instead of under it.
+            var middle = new Vec3(cell.getX() + 0.5, mob.getY(), cell.getZ() + 0.5);
+            if (level.noCollision(mob, mob.getBoundingBox().move(middle.subtract(mob.position())))) mob.setPos(middle);
+            // Higher than a jump when the body starts low in the cell (standing on a slab under it).
+            liftScale = Math.max(1, cell.getY() + 1.05 - mob.getY());
+            lift = 0;
+        }
+        boolean placed = !level.getBlockState(cell).canBeReplaced();
+        if (!placed && mob.getY() >= cell.getY() + 1) {
+            mob.swing(InteractionHand.MAIN_HAND);
+            Building.set(level, hands, cell, block, hands.mode().creative);
+            placed = true;
+        }
+        if (lift < JUMP.length) { mob.setDeltaMovement(0, JUMP[lift++] * liftScale, 0); return false; }
+        if (!placed) { lift = -1; throw error("pillar_blocked_overhead: the body couldn't rise above " + at(cell)); }
+        if (mob.onGround()) { lift = -1; return true; }
+        // Settle onto the block; this lands flying and floating bodies too.
+        mob.setDeltaMovement(0, -0.2, 0);
+        if (++lift > JUMP.length + 40) { lift = -1; throw error("pillar_did_not_land on " + at(cell)); }
+        return false;
+    }
+
+    // Pillars one block up with the held block.
+    private void pillar() {
+        if (pillarCell == null) {
+            if (creativeFlying) throw error("stop_creative_flight_before_pillaring");
+            var held = hands.getMainHandItem();
+            if (!(held.getItem() instanceof net.minecraft.world.item.BlockItem item)) throw error("hold_a_block_to_pillar_with");
+            var state = item.getBlock().defaultBlockState();
+            var level = (ServerLevel) mob.level();
+            if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO)) throw error(held.getItem() + " isn't a full block to stand on");
+            // A body still falling lands first.
+            if (!mob.onGround() && FlightRoute.nativePace(mob) == null && ticks < 40) return;
+            var cell = mob.blockPosition();
+            if (!level.getBlockState(cell).canBeReplaced()) cell = cell.above();
+            // Room above the middle of the cell, where the lift starts.
+            var room = mob.getBoundingBox().move(cell.getX() + 0.5 - mob.getX(), cell.getY() + 1 - mob.getY(), cell.getZ() + 0.5 - mob.getZ());
+            if (!level.noCollision(mob, room)) throw error("blocked_overhead: no room for the body above " + at(cell));
+            pillarCell = cell;
+            pillarBlock = state;
+        }
+        if (pillarStep(pillarCell, pillarBlock)) finish("completed", "pillared", null);
     }
 
     // Digs the tower down from under the body's feet; the blocks drop and are picked up as the body comes down.
@@ -1394,9 +1449,19 @@ final class AgentActions {
             return flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(cell), (int) Math.ceil(range) + 1, works, pace));
         }
         if (approachCell == null) approachCell = standingSpot(cell, works, "with " + at(cell) + " in reach");
-        if (mob.blockPosition().equals(approachCell) && mob.onGround()) return true;
+        if (standsAt(approachCell) && mob.onGround()) return true;
         navigate(Vec3.atBottomCenterOf(approachCell));
         return false;
+    }
+
+    // Whether the body stands in the cell as its pathfinder counts it: a body wider than a block
+    // has its middle on the far corner of the cell, at the middle of the blocks it spans, and
+    // navigation calls it there once within half its width. On a chest or slab the feet are
+    // partway up the cell below.
+    private boolean standsAt(BlockPos cell) {
+        double span = (int) (mob.getBbWidth() + 1), near = Math.max(0.5, mob.getBbWidth() / 2);
+        return Math.abs(mob.getX() - cell.getX() - span / 2) < near && Math.abs(mob.getZ() - cell.getZ() - span / 2) < near
+            && Math.abs(mob.getY() - cell.getY()) < 1;
     }
 
     private void resetMovement() {

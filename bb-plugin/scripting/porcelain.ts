@@ -8,7 +8,8 @@ import type { ItemClass } from './items.js';
 
 const failure = (code: string, message: string) => Object.assign(new Error(message), { name: 'ActionError', code });
 
-export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof installInventory>['transferStack'], Item: ItemClass) {
+export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof installInventory>['transferStack'], Item: ItemClass,
+  action: (args: object) => Promise<unknown>) {
   const isDrop = (entity: Entity) => entity?.isValid && !!entity.getDroppedItem?.();
 
   function hasDroppedItem(value: unknown): value is Entity {
@@ -90,26 +91,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   // Blocks a player would pillar with, cheapest first.
   const FILLER = ['dirt', 'cobblestone', 'cobbled_deepslate', 'netherrack', 'stone', 'andesite', 'diorite', 'granite', 'tuff', 'deepslate'];
 
-  // Step to the middle of the cell, so the body doesn't bump its head on a neighbouring ceiling.
-  async function centre(cell: Vec3) {
-    const middle = cell.offset(0.5, 0, 0.5);
-    for (let step = 0; step < 20; step++) {
-      const here = bot.entity.position;
-      if (Math.hypot(middle.x - here.x, middle.z - here.z) < 0.15) {
-        // Stepping off an edge drops the body; land before jumping.
-        for (let t = 0; t < 60 && !bot.entity.onGround; t++) await bot.waitForTicks(1);
-        return;
-      }
-      await bot.lookAt(middle.offset(0, here.y - middle.y + 1, 0), true);
-      bot.setControlState('forward', true);
-      await bot.waitForTicks(1);
-      bot.setControlState('forward', false);
-      await bot.waitForTicks(2);
-    }
-    throw failure('NotCentred', `couldn't step to the middle of ${cell.x},${cell.y},${cell.z}`);
-  }
-
-  // Pillar as a player does: jump, and place a block under the feet once they clear it.
+  // Pillar as a player does, one block at a time; the game lifts the body like a jump and sets the block underfoot.
   // Uses only matching blocks if given; otherwise the held block, then filler.
   const pillarUp: Bot['pillarUp'] = async (height = 1, { matching } = {}) => {
     if (!(Number.isInteger(height) && height > 0 && height <= 64)) throw failure('InvalidHeight', 'height must be a whole number of blocks, 1 to 64');
@@ -117,33 +99,13 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     const heldType = held && bot.registry.blocksByName[held.name]?.boundingBox === 'block' ? held.type : null;
     const usable = matching == null ? (item: Item) => item.type === heldType || FILLER.includes(item.name) : itemMatcher(matching);
     const rank = (item: Item) => item.type === heldType ? -1 : FILLER.indexOf(item.name) >>> 0;
-    const cell = bot.entity.position.floored();
-    await centre(cell);
     for (let level = 0; level < height; level++) {
-      const y = Math.floor(bot.entity.position.y);
-      const above = bot.blockAt(new Vec3(cell.x, Math.floor(y + 1 + bot.entity.height), cell.z));
-      if (above && above.boundingBox !== 'empty') throw failure('Blocked', `${above.name} at ${above.position} is overhead; dig it first`);
       const item = bot.inventory.items()
         .filter(usable)
         .sort((a, b) => rank(a) - rank(b))[0];
       if (!item) throw failure('NoBlocks', matching == null ? `no filler block to place (${FILLER.slice(0, 4).join(', ')}, ...); pass matching to use others` : 'no more matching blocks to place');
       if (bot.heldItem?.type !== item.type) await bot.equip(item, 'hand');
-      // The body is above the cell for only a few ticks of each jump; if it falls back
-      // before the placement lands, the placement is refused, so jump again.
-      for (let attempt = 1; ; attempt++) {
-        bot.setControlState('jump', true);
-        try {
-          for (let t = 0; t < 15 && bot.entity.position.y < y + 1; t++) await bot.waitForTicks(1);
-          if (bot.entity.position.y < y + 1) throw failure('NoLift', `the jump didn't clear ${cell.x},${y},${cell.z}`);
-          await bot.placeBlock(bot.blockAt(new Vec3(cell.x, y - 1, cell.z))!, new Vec3(0, 1, 0));
-          break;
-        } catch (error) {
-          if (attempt >= 3 || !/own body/.test((error as Error).message)) throw error;
-        } finally {
-          bot.setControlState('jump', false);
-          for (let t = 0; t < 25 && !bot.entity.onGround; t++) await bot.waitForTicks(1);
-        }
-      }
+      await action({ type: 'pillar' });
     }
     return bot.entity.position.clone();
   };
