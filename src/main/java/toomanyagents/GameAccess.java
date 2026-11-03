@@ -1547,6 +1547,9 @@ final class GameAccess {
         mob.getNavigation().tick();
         // Rabbits only move by hopping, which their own AI step starts.
         if (mob instanceof Rabbit rabbit) rabbit.customServerAiStep();
+        // Slimes hop the way their move control is turned, not toward where it wants to go.
+        if (mob.getMoveControl() instanceof net.minecraft.world.entity.monster.Slime.SlimeMoveControl hop && hop.hasWanted())
+            hop.setDirection((float) (Math.toDegrees(Math.atan2(hop.getWantedZ() - mob.getZ(), hop.getWantedX() - mob.getX())) - 90), false);
         mob.getMoveControl().tick(); mob.getLookControl().tick(); mob.getJumpControl().tick();
     }
 
