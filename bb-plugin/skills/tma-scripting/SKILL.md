@@ -28,7 +28,7 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 
 - **Movement** uses your body's own navigation, so the body decides where it can go: a flying body plans through the air (ghasts, vexes, blazes, bats, phantoms and the ender dragon fly at their own speed), a large body needs more room. `findPath` asks it without moving. Movement reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`.
 - **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk; `approach` first. Without a direction they use whichever face the body can see.
-- **Building from a plan**: `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` keeps the world as its progress, so call it again after `time`, and after fixing what `stopped` names (fetch `need`, dig `blocked` cells, pillar or scaffold for `unreachable`, add support for `unsupported`). Air in a plan clears the cell; pass `ignoreAir` to keep what's there. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` keeps any plan as `.nbt`.
+- **Building from a plan**: `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` keeps the world as its progress, so call it again after `time`, and after fixing what `stopped` names (fetch `need`, dig `blocked` cells, bring spare blocks (dirt) to tower up with, or pillar, for `unreachable`, add support for `unsupported`). Air in a plan clears the cell; pass `ignoreAir` to keep what's there. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` keeps any plan as `.nbt`.
 - **Designing**: before building, look at your plan with `camera({ plan })`, which draws it alone, from a few sides and with `cut` for floor plans. Look at it critically, as a player would at a finished build: gaps, parts facing the wrong way, odd proportions. Revise and look again. Stairs face their tall back, so roof stairs face up the slope toward the ridge; a roof that shows as stripes has them backwards.
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
@@ -90,7 +90,7 @@ interface Bot {
   // Blocks
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face the body can see
-  placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name); walks into place
+  placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
 
@@ -100,7 +100,7 @@ interface Bot {
     save(path: string, plan: Schematic | SchematicSource): Promise<void>;   // write a plan as a vanilla structure .nbt (what structure blocks and /place template read)
   };
   diff(target: BuildTarget): Promise<BuildDiff>;   // compare a plan with the world where target puts it; changes nothing
-  build(target: BuildTarget, options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing, lowest first, until done, about 55 s pass or something needs you; run again to continue. Survival walks and uses the inventory; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks
+  build(target: BuildTarget, options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing, lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks
 
   // Inventory and containers
   heldItem: Item | null;

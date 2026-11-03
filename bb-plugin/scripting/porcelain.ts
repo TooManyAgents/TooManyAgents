@@ -159,6 +159,12 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     const cell = new Vec3(position.x, position.y, position.z).floored();
     const target = bot.blockAt(cell);
     if (!target) throw failure('BlockUnavailable', `${at(cell)} is not loaded`);
+    // A block state such as 'oak_stairs[facing=north]' is placed exactly, as build places plans.
+    if (typeof matching === 'string' && matching.includes('[')) {
+      const result = await bot.build({ schematic: [[0, 0, 0, matching]], origin: cell });
+      if (result.stopped !== 'done') throw failure('NotPlaced', `${matching} at ${at(cell)} was not placed: ${result.stopped}`);
+      return bot.blockAt(cell)!;
+    }
     const heldBlock = bot.heldItem && bot.registry.blocksByName[bot.heldItem.name] ? bot.heldItem : null;
     let item = matching == null ? heldBlock : bot.inventory.items().find(itemMatcher(matching));
     // Creative picks any block, as a player does from the creative menu.

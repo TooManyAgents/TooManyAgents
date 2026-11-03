@@ -140,6 +140,8 @@ final class Building {
         // The lowest layer with a cell ready to place, from next(); placing stays within it and the one above,
         // so a floor is finished before walls close it in.
         private int layer = Integer.MIN_VALUE;
+        // Set by next() once no structure is ready: then furnishings go in, as a player furnishes a room last.
+        private boolean furnishing;
         private int placed;
 
         Job(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Clear clear, AgentHands hands) {
@@ -189,15 +191,15 @@ final class Building {
             return result(null);
         }
 
-        /** Whether a cell is ready to place now and its eyes are in reach; places it too when asked. */
-        BlockPos inReach(Vec3 eye, double range, boolean place) {
+        /** Whether a cell is ready to place now and its eyes are in reach; places it too when asked. Up a tower, any layer goes. */
+        BlockPos inReach(Vec3 eye, double range, boolean place, boolean anyLayer) {
             int r = (int) Math.ceil(range);
             BlockPos best = null;
             double bestDistance = Double.MAX_VALUE;
             var centre = BlockPos.containing(eye);
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
-                if (want == null || cell.getY() > layer + 1) continue;
+                if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
                 double distance = new net.minecraft.world.phys.AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 // Lowest first, so blocks go down before what stands on them.
@@ -215,11 +217,18 @@ final class Building {
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
                 if (unreachable.contains(pos)) continue;
-                double order = pos.getY() * 100_000.0 + pos.distSqr(from);
+                double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
                 if (order < bestOrder && ready(pos, entry.getValue()) == null) { best = pos; bestOrder = order; }
             }
-            if (best != null) layer = best.getY();
+            if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
             return best;
+        }
+
+        // Chests, beds, lights, carpets, plants: what goes in a room rather than making it.
+        private static boolean furnishing(BlockState state) {
+            if (state.isAir()) return false;
+            var shape = state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            return state.hasBlockEntity() || shape.isEmpty() || shape.max(net.minecraft.core.Direction.Axis.Y) < 0.5;
         }
 
         void unreachable(BlockPos pos) { unreachable.add(pos); }
@@ -264,19 +273,21 @@ final class Building {
             var have = level.getBlockState(pos);
             if (!have.isAir()) level.levelEvent(2001, pos, Block.getId(have));   // break particles and sound
             if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); return; }
-            if (!creative) hands.getInventory().clearOrCountMatchingItems(stack -> stack.is(item(want)), count(want), hands.inventoryMenu.getCraftSlots());
-            if (item(want) != null) hands.show(new ItemStack(item(want)));
             var pair = pair(pos, want);
-            if (pair == null) level.setBlock(pos, Block.updateFromNeighbourShapes(want, level, pos), Block.UPDATE_ALL);
+            if (pair == null) set(level, hands, pos, Block.updateFromNeighbourShapes(want, level, pos), creative);
             else {
-                level.setBlock(pos, want, Block.UPDATE_ALL);
+                set(level, hands, pos, want, creative);
                 level.setBlock(pair, pending.containsKey(pair) ? pending.remove(pair) : paired(want), Block.UPDATE_ALL);
             }
             loadData(pos);
-            var sound = want.getSoundType(level, pos, hands);
-            level.playSound(null, pos, sound.getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8F);
-            level.gameEvent(net.minecraft.world.level.gameevent.GameEvent.BLOCK_PLACE, pos, net.minecraft.world.level.gameevent.GameEvent.Context.of(hands, want));
             placed++;
+        }
+
+        /** Items still to place of this kind. */
+        int needs(Item item) {
+            int count = 0;
+            for (var want : pending.values()) if (item(want) == item) count += count(want);
+            return count;
         }
 
         private void loadData(BlockPos pos) {
@@ -363,6 +374,17 @@ final class Building {
         }
 
         private static String at(BlockPos pos) { return pos.getX() + "," + pos.getY() + "," + pos.getZ(); }
+    }
+
+    /** Puts a block in as a player's click would: uses the item in survival, shows it in hand, and sounds. */
+    static void set(ServerLevel level, AgentHands hands, BlockPos pos, BlockState state, boolean creative) {
+        var item = item(state);
+        if (!creative && item != null) hands.getInventory().clearOrCountMatchingItems(stack -> stack.is(item), count(state), hands.inventoryMenu.getCraftSlots());
+        if (item != null) hands.show(new ItemStack(item));
+        level.setBlock(pos, state, Block.UPDATE_ALL);
+        var sound = state.getSoundType(level, pos, hands);
+        level.playSound(null, pos, sound.getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8F);
+        level.gameEvent(net.minecraft.world.level.gameevent.GameEvent.BLOCK_PLACE, pos, net.minecraft.world.level.gameevent.GameEvent.Context.of(hands, state));
     }
 
     static boolean matches(BlockState want, BlockState have) {
