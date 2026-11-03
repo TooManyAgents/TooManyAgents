@@ -4,10 +4,11 @@
 import { Vec3 } from 'vec3';
 import type { Bot, Item, Entity, Block, ItemMatch, Recipe } from './api/index.js';
 import type { installInventory } from './inventory.js';
+import type { ItemClass } from './items.js';
 
 const failure = (code: string, message: string) => Object.assign(new Error(message), { name: 'ActionError', code });
 
-export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof installInventory>['transferStack']) {
+export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof installInventory>['transferStack'], Item: ItemClass) {
   const isDrop = (entity: Entity) => entity?.isValid && !!entity.getDroppedItem?.();
 
   function hasDroppedItem(value: unknown): value is Entity {
@@ -159,7 +160,13 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     const target = bot.blockAt(cell);
     if (!target) throw failure('BlockUnavailable', `${at(cell)} is not loaded`);
     const heldBlock = bot.heldItem && bot.registry.blocksByName[bot.heldItem.name] ? bot.heldItem : null;
-    const item = matching == null ? heldBlock : bot.inventory.items().find(itemMatcher(matching));
+    let item = matching == null ? heldBlock : bot.inventory.items().find(itemMatcher(matching));
+    // Creative picks any block, as a player does from the creative menu.
+    const named = typeof matching === 'string' ? bot.registry.itemsByName[matching] : undefined;
+    if (!item && named && bot.game.gameMode === 'creative') {
+      await bot.creative.setInventorySlot(36 + bot.quickBarSlot!, new Item(named.id, 1));
+      item = bot.heldItem ?? undefined;
+    }
     if (!item) throw failure('NoBlocks', matching == null ? 'hold a block, or pass the block to place' : `no ${typeof matching === 'function' ? 'matching block' : [matching].flat().join(' or ')} in the inventory`);
     if (target.name === item.name) return target;
     if (target.boundingBox !== 'empty') throw failure('Occupied', `${target.name} is already at ${at(cell)}; dig it first`);

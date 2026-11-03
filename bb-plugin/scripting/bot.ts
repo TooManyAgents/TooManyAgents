@@ -461,7 +461,7 @@ export function createBot(initial: InitialFrame) {
   async function drainControls() { await inventory.drainControls(); await actions.drainControls(); }
   lastPhysicsTick = initial.tick;
   const recipeMethods = installRecipeQueries(bot, recipeFactory);
-  const porcelainMethods = installPorcelain(bot, inventory.transferStack);
+  const porcelainMethods = installPorcelain(bot, inventory.transferStack, Item);
   const buildingMethods = building.methods;
   Object.assign(bot, buildingMethods);
   // Each method group is the object its installer actually attached. Check their

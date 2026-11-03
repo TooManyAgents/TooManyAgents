@@ -90,7 +90,7 @@ interface Bot {
   // Blocks
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face the body can see
-  placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block; walks into place
+  placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name); walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
 

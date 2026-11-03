@@ -10,7 +10,7 @@ export interface BlocksAPI {
   canDigBlock(block: Block): boolean;
   /** mines a face the body can see @core */
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;
-  /** fill the cell, default the held block; walks into place @core */
+  /** fill the cell, default the held block (creative takes any block by name); walks into place @core */
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;
   /** places the held block against a face @core */
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;
