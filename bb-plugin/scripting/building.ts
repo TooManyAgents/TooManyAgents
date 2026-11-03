@@ -8,26 +8,27 @@ type Action = (args: object) => Promise<{ result?: unknown }>;
 // Plans live in Java for the script's lifetime; scripts hold a summary that remembers its id.
 export function installBuilding(request: Request, action: Action) {
   const ids = new WeakMap<Schematic, string>();
-  const byFile = new Map<string, Schematic>();
+  // Files by path and block lists by content, so building again doesn't load the plan again.
+  const bySource = new Map<string, Schematic>();
   const vec = ([x, y, z]: Point) => new Vec3(x, y, z);
 
   const isPoint = (point: Vec3) => !!point && [point.x, point.y, point.z].every(Number.isFinite);
 
   async function load(source: SchematicSource): Promise<Schematic> {
-    if (typeof source === 'string') {
-      const loaded = byFile.get(source);
-      if (loaded) return loaded;
-    } else if (!Array.isArray(source)) {
-      if (!source || !isPoint(source.from) || !isPoint(source.to))
-        throw new TypeError("Expected a file path, blocks as [x, y, z, 'block[state]'] rows (the array itself), or a box as { from: Vec3, to: Vec3 }");
-    } else if (source.some(row => !Array.isArray(row) || row.length !== 4 || !row.slice(0, 3).every(Number.isSafeInteger) || typeof row[3] !== 'string'))
-      throw new TypeError("Expected a file path, a box, or blocks as [x, y, z, 'block[state]'] rows with whole-number coordinates");
+    if (Array.isArray(source)) {
+      if (source.some(row => !Array.isArray(row) || row.length !== 4 || !row.slice(0, 3).every(Number.isSafeInteger) || typeof row[3] !== 'string'))
+        throw new TypeError("Expected a file path, a box, or blocks as [x, y, z, 'block[state]'] rows with whole-number coordinates");
+    } else if (typeof source !== 'string' && (!source || !isPoint(source.from) || !isPoint(source.to)))
+      throw new TypeError("Expected a file path, blocks as [x, y, z, 'block[state]'] rows (the array itself), or a box as { from: Vec3, to: Vec3 }");
+    const key = typeof source === 'string' ? source : Array.isArray(source) ? JSON.stringify(source) : undefined;
+    const known = key === undefined ? undefined : bySource.get(key);
+    if (known) return known;
     const reply = await request<{ id: string; size: Point; blocks: number; materials: Record<string, number>; unknown: string[] }>('schematic',
       typeof source === 'string' ? { path: source } : Array.isArray(source) ? { blocks: source }
         : { from: { x: source.from.x, y: source.from.y, z: source.from.z }, to: { x: source.to.x, y: source.to.y, z: source.to.z } });
     const plan: Schematic = { size: vec(reply.size), blocks: reply.blocks, materials: reply.materials, unknown: reply.unknown };
     ids.set(plan, reply.id);
-    if (typeof source === 'string') byFile.set(source, plan);
+    if (key !== undefined) bySource.set(key, plan);
     return plan;
   }
 
