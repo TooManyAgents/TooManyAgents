@@ -421,12 +421,12 @@ public final class ClientControls {
                         boolean on = request.has("on") ? request.get("on").getAsBoolean() : !survey.on();
                         survey.setOn(on);
                     }
-                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit" -> {
+                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui" -> {
                         var server = client.getSingleplayerServer();
                         String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
-                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
+                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {
@@ -536,6 +536,8 @@ public final class ClientControls {
                             client.resizeDisplay();
                         }
                         else if (action.equals("dev_pause")) client.setScreen(new PauseScreen(true));
+                        // F1, for clean recordings.
+                        else if (action.equals("dev_hide_gui")) client.options.hideGui = request.get("hidden").getAsBoolean();
                         // Quit Game and Cmd+Q both end here; the game disconnects and saves on its way out.
                         else if (action.equals("dev_quit")) client.stop();
                         else if (action.equals("dev_leave")) {

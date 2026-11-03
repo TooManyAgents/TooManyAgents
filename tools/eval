@@ -111,8 +111,10 @@ def check_versions(tasks):
 
 def load_tasks(names):
     tasks = []
+    sys.path.insert(0, str(TASKS))
     for path in sorted(TASKS.glob('*.py')):
-        if names and path.stem not in names: continue
+        # Modules starting with _ are shared helpers, not tasks.
+        if path.stem.startswith('_') or names and path.stem not in names: continue
         spec = importlib.util.spec_from_file_location(path.stem, path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -154,6 +156,7 @@ def fresh_world(game, seed, tick_rate=20):
     for rule in RULES: game.command(rule)
     # Game-time measures don't change with the rate; wall time does.
     if tick_rate != 20: game.command(f'tick rate {tick_rate}')
+    return workspace
 
 
 def bb(*args):
@@ -251,12 +254,67 @@ def error_kind(result):
     return f'{kind}: {parts[-1][:60]}' if kind in ('ActionError', 'Error') and len(parts) > 1 else kind
 
 
+class Timelapse:
+    """Frames of a task's site from its camera, every few seconds of the run, made into a video and a final still.
+
+    The player watches as a spectator with the GUI hidden.
+    """
+    EVERY_S = 0.5
+
+    def __init__(self, game, camera, path):
+        self.game, self.camera, self.path, self.frames = game, camera, path, path.with_suffix('')
+        (eye, target) = camera
+        game.command('gamemode spectator @p')
+        game.command(f'tp @p {" ".join(map(str, eye))} facing {" ".join(map(str, target))}')
+        game.call('ui', 'dev_hide_gui', '--json', '{"hidden": true}')
+        self.frames.mkdir(parents=True)
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self.record, daemon=True)
+        self.thread.start()
+
+    def shot(self, path):
+        try:
+            screen = self.game.call('ui', 'screenshot')['path']
+        except RuntimeError:
+            return
+        subprocess.run(['sips', '-s', 'format', 'jpeg', '-Z', '1280', screen, '--out', path], capture_output=True)
+
+    def record(self):
+        count = 0
+        while not self.stopped.wait(self.EVERY_S):
+            self.shot(self.frames / f'{count:05}.jpg')
+            count += 1
+
+    def finish(self):
+        """Stops recording and writes the stills and the video; frames that didn't change are dropped."""
+        self.stopped.set()
+        self.thread.join()
+        # Stills from the camera, then from the other three sides of its target.
+        (x, y, z), (tx, ty, tz) = self.camera
+        dx, dz = x - tx, z - tz
+        self.shot(self.path.with_suffix('.jpg'))
+        for turn in (90, 180, 270):
+            dx, dz = -dz, dx
+            self.game.command(f'tp @p {tx + dx} {y} {tz + dz} facing {tx} {ty} {tz}')
+            time.sleep(2)
+            self.shot(self.path.parent / f'{self.path.name}-{turn}.jpg')
+        self.game.call('ui', 'dev_hide_gui', '--json', '{"hidden": false}')
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-framerate', '10', '-pattern_type', 'glob', '-i', str(self.frames / '*.jpg'),
+                        '-vf', 'mpdecimate,setpts=N/10/TB,scale=trunc(iw/2)*2:trunc(ih/2)*2', '-r', '10', '-pix_fmt', 'yuv420p',
+                        str(self.path.with_suffix('.mp4'))], check=False)
+        shutil.rmtree(self.frames)
+
+
 def run_once(game, task, args, out, lanes):
     """One fresh run of a task; appends its row to results.jsonl and keeps its transcript beside it."""
-    fresh_world(game, task.seed, args.tick_rate)
+    workspace = fresh_world(game, task.seed, args.tick_rate)
     game.load(*task.spawn)
     game.load(*task.player)
     for line in getattr(task, 'setup', []): game.command(line)
+    # Files the task hands the agent, in its working folder.
+    for name, data in getattr(task, 'files', {}).items():
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        (workspace / name).write_bytes(data)
     ticks_before = game.command('time query gametime')['result']
     x, y, z = task.spawn
     # The body is fixed too: species navigate differently.
@@ -276,6 +334,7 @@ def run_once(game, task, args, out, lanes):
     game.call('send', agent_id, task.prompt)
     game.wait(lambda: game.call('get', agent_id)['threadId'], 60, 'the agent thread')
     thread = game.call('get', agent_id)['threadId']
+    timelapse = Timelapse(game, task.camera, out / thread) if hasattr(task, 'camera') else None
     # Let the turn begin before waiting for it to finish.
     bb('thread', 'wait', thread, '--event', 'turn/started', '--timeout', '120s')
     finished = True
@@ -285,10 +344,12 @@ def run_once(game, task, args, out, lanes):
         finished = False
         game.call('stop', agent_id)
         bb('thread', 'wait', thread, '--status', 'idle', '--timeout', '120s')
-    score = min(1.0, task.score(game, agent_id))
+    if timelapse: timelapse.finish()
+    # Tasks without a score are judged by eye from their stills and timelapse.
+    score = min(1.0, task.score(game, agent_id)) if hasattr(task, 'score') else None
     events = thread_events(thread)
     row = {'task': task.name, 'label': args.label, 'model': args.model, 'effort': args.effort, 'commit': commit(),
-           'lanes': lanes, 'tick_rate': args.tick_rate, 'thread': thread, 'finished': finished, 'done': score == 1, 'score': round(score, 2),
+           'lanes': lanes, 'tick_rate': args.tick_rate, 'thread': thread, 'finished': finished, 'done': None if score is None else score == 1, 'score': None if score is None else round(score, 2),
            'game_ticks': game.command('time query gametime')['result'] - ticks_before, **metrics(events)}
     game.call('archive', agent_id)
     (out / f'{thread}.json').write_text(json.dumps(events))
@@ -347,7 +408,7 @@ def compare(a, b):
         if sides[0] != sides[1]: print(f'Runs used different {what} ({sides[0]} vs {sides[1]}); {measures} are not comparable.')
     for task in sorted(set(left) | set(right)):
         x, y = left.get(task, []), right.get(task, [])
-        print(f'\n{task}  done {sum(r["done"] for r in x)}/{len(x)} -> {sum(r["done"] for r in y)}/{len(y)}')
+        print(f'\n{task}  done {sum(bool(r["done"]) for r in x)}/{len(x)} -> {sum(bool(r["done"]) for r in y)}/{len(y)}')
         for measure in MEASURES:
             xs, ys = [r[measure] for r in x if r[measure] is not None], [r[measure] for r in y if r[measure] is not None]
             if not xs or not ys: continue
@@ -372,8 +433,8 @@ def main():
     run.add_argument('--reps', type=int, default=3)
     run.add_argument('--tick-rate', type=int, default=20, help='game ticks per second; faster saves wall time on game-heavy tasks')
     run.add_argument('--provider', default='claude-code')
-    run.add_argument('--model', default='claude-haiku-5-5')
-    run.add_argument('--effort', default='high')
+    run.add_argument('--model', default='claude-sonnet-5-5')
+    run.add_argument('--effort', default='medium')
     again = commands.add_parser('refresh', help="recompute a result folder's measures from its saved transcripts")
     again.add_argument('path')
     diff = commands.add_parser('compare', help='compare two result folders')

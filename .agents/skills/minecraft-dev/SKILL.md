@@ -25,6 +25,7 @@ Always target a client explicitly: `tools/game --client alpha ...`. `tools/game 
 - `ui click|hover|text|key|scroll --json '{...}'` - real screen event handlers, in the open screen's coordinates. `ui hover` moves Minecraft's own cursor, so tooltips show in screenshots.
 - `ui list` (inventory with agent panels), `ui inventory --agent ID`, `ui vanilla_chat`, `ui mod_settings`, `ui bb_setup` open those views. Setup and lifecycle UI work at the dev title screen without a world.
 - Agents: `spawn`, `send`, `transcript`, `tool` drive real turns and physical tools; confirm their effects with independent observations of the world, not the agent's own report.
+- Spawn test agents with `--provider claude-code --model claude-sonnet-5-5 --effort medium` unless the change is about another model.
 - `dev native-checks` spawns a native interaction fixture body that some `dev` operations need.
 
 Development-world controls (require the dev flag and the guarded world):
