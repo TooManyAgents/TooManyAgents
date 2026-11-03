@@ -820,6 +820,11 @@ final class AgentActions {
         return false;
     }
 
+    // Whether the body can start a move from where it is: a walker once on the ground, a flyer anywhere.
+    private boolean settled() {
+        return flightPace() != null || mob.onGround() || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation);
+    }
+
     // How the body flies now: creative flight or its species' own; null for bodies that walk.
     private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : FlightRoute.nativePace(mob); }
 
@@ -1218,7 +1223,7 @@ final class AgentActions {
         Direction face = args.has("face") ? blockFace() : null;
         var pace = flightPace();
         // Walkers finish on the ground: a body still stepping or falling would lose sight of the block.
-        boolean settled = pace != null || mob.onGround() || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation);
+        boolean settled = settled();
         if (settled && inReach(pos, face)) { finish("completed", "in_reach", null); return; }
         if (pace != null) { approachByAir(pos, face, pace); return; }
         if (approachCell != null && standsAt(approachCell) && settled) {
@@ -1269,7 +1274,7 @@ final class AgentActions {
         double range = hands.blockInteractionRange();
         hands.syncBody();
         boolean place = ticks % (hands.mode().creative ? 2 : 4) == 0;
-        var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && (pace != null || mob.onGround()) ? buildJob.inReach(mob.getEyePosition(), range, place, !tower.isEmpty()) : null;
+        var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && settled() ? buildJob.inReach(mob.getEyePosition(), range, place, !tower.isEmpty()) : null;
         if (ready != null) {
             face(Vec3.atCenterOf(ready));
             if (place) mob.swing(InteractionHand.MAIN_HAND);
@@ -1283,7 +1288,7 @@ final class AgentActions {
         // Then gather the tower's blocks where they fell, before moving on.
         if (towerSettle > 0) { towerSettle--; hands.pickup(2); return; }
         // Land before planning the next move; paths start from the ground.
-        if (survival && !mob.onGround()) return;
+        if (survival && !settled()) return;
         if (buildTarget == null) {
             buildTarget = buildJob.next(mob.blockPosition());
             if (buildTarget == null) { finish("completed", "built", buildJob.result(null)); return; }
