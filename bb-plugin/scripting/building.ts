@@ -1,0 +1,79 @@
+import { Vec3 } from 'vec3';
+import type { Bot, BuildTarget, Schematic, SchematicSource } from './api/index.js';
+
+type Point = [number, number, number];
+type Request = <T>(operation: string, value: unknown) => Promise<T>;
+type Action = (args: object) => Promise<{ result?: unknown }>;
+
+// Plans live in Java for the script's lifetime; scripts hold a summary that remembers its id.
+export function installBuilding(request: Request, action: Action) {
+  const ids = new WeakMap<Schematic, string>();
+  const byFile = new Map<string, Schematic>();
+  const vec = ([x, y, z]: Point) => new Vec3(x, y, z);
+
+  const isPoint = (point: Vec3) => !!point && [point.x, point.y, point.z].every(Number.isFinite);
+
+  async function load(source: SchematicSource): Promise<Schematic> {
+    if (typeof source === 'string') {
+      const loaded = byFile.get(source);
+      if (loaded) return loaded;
+    } else if (!Array.isArray(source)) {
+      if (!source || !isPoint(source.from) || !isPoint(source.to))
+        throw new TypeError("Expected a file path, blocks as [x, y, z, 'block[state]'] rows (the array itself), or a box as { from: Vec3, to: Vec3 }");
+    } else if (source.some(row => !Array.isArray(row) || row.length !== 4 || !row.slice(0, 3).every(Number.isSafeInteger) || typeof row[3] !== 'string'))
+      throw new TypeError("Expected a file path, a box, or blocks as [x, y, z, 'block[state]'] rows with whole-number coordinates");
+    const reply = await request<{ id: string; size: Point; blocks: number; materials: Record<string, number>; unknown: string[] }>('schematic',
+      typeof source === 'string' ? { path: source } : Array.isArray(source) ? { blocks: source }
+        : { from: { x: source.from.x, y: source.from.y, z: source.from.z }, to: { x: source.to.x, y: source.to.y, z: source.to.z } });
+    const plan: Schematic = { size: vec(reply.size), blocks: reply.blocks, materials: reply.materials, unknown: reply.unknown };
+    ids.set(plan, reply.id);
+    if (typeof source === 'string') byFile.set(source, plan);
+    return plan;
+  }
+
+  const loaded = async (plan: Schematic | SchematicSource) => ids.has(plan as Schematic) ? plan as Schematic : load(plan as SchematicSource);
+
+  async function save(path: string, plan: Schematic | SchematicSource) {
+    if (typeof path !== 'string' || !path) throw new TypeError('Expected a file path to save to');
+    await request('saveSchematic', { path, schematic: ids.get(await loaded(plan)) });
+  }
+
+  const schematic = Object.assign(load, { save });
+
+  // The target as the game takes it, loading the plan if needed.
+  async function placement(target: BuildTarget) {
+    if (!target || typeof target !== 'object') throw new TypeError('Expected a target: { schematic, origin, rotation?, mirror?, ignoreAir? }');
+    const known = ['schematic', 'origin', 'rotation', 'mirror', 'ignoreAir'];
+    const unknown = Object.keys(target).filter(key => !known.includes(key));
+    if (unknown.length) throw new TypeError(`Unknown target option ${unknown.join(', ')}; options are ${known.join(', ')}`);
+    const { origin } = target;
+    if (!origin || ![origin.x, origin.y, origin.z].every(Number.isFinite)) throw new TypeError('target.origin must be a Vec3');
+    const id = ids.get(await loaded(target.schematic));
+    return { schematic: id, origin: { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) },
+      rotation: target.rotation ?? 0, mirror: target.mirror, ignoreAir: target.ignoreAir ?? false };
+  }
+  // A plan for the camera, drawn alone: a target's turn and mirror apply, its origin doesn't.
+  async function view(plan: BuildTarget | Schematic | SchematicSource) {
+    if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !('schematic' in plan)) return { schematic: ids.get(await loaded(plan)) };
+    const { origin: _, ignoreAir: __, ...alone } = await placement({ ...plan, origin: new Vec3(0, 0, 0) });
+    return alone;
+  }
+
+  type Rows = Record<string, { at: Point; has?: string; wants: string }[]>;
+  const atVec = (examples: Rows) => Object.fromEntries(Object.entries(examples).map(([kind, rows]) => [kind, rows.map(row => ({ ...row, at: vec(row.at) }))]));
+
+  async function diff(target: BuildTarget) {
+    const reply = await request<Record<string, unknown> & { size: Point; origin: Point; examples: Rows }>('diff', await placement(target));
+    return { ...reply, size: vec(reply.size), origin: vec(reply.origin), examples: atVec(reply.examples) } as unknown as Awaited<ReturnType<Bot['diff']>>;
+  }
+
+  async function build(target: BuildTarget, options: { clear?: 'none' | 'replaceable' | 'all' } = {}) {
+    const unknown = Object.keys(options).filter(key => key !== 'clear');
+    if (unknown.length) throw new TypeError(`Unknown build option ${unknown.join(', ')}; the option is clear`);
+    const reply = (await action({ type: 'build', ...await placement(target), ...(options.clear ? { clear: options.clear } : {}) })).result as
+      Record<string, unknown> & { examples: Rows };
+    return { ...reply, examples: atVec(reply.examples) } as unknown as Awaited<ReturnType<Bot['build']>>;
+  }
+
+  return { methods: { schematic, diff, build } satisfies Pick<Bot, 'schematic' | 'diff' | 'build'>, view };
+}

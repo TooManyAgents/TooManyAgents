@@ -48,5 +48,43 @@ interface PlaceOptions {
   swingArm?: 'left' | 'right';   // Swing the specified arm.
   showHand?: boolean;   // Whether to show the hand swing.
 }
+
+type SchematicSource = string | [number, number, number, string][] | { from: Vec3; to: Vec3 };   // A file in your working folder, your own blocks, or a box of the world.
+
+type BuildTarget = {   // Where a plan goes. Blocks are [x, y, z, 'oak_stairs[facing=east]'] relative to any corner you like.
+  schematic: Schematic | SchematicSource;   // a .schem, .litematic or .nbt file in your working folder, a loaded Schematic, or your own blocks
+  origin: Vec3;   // the build's min corner (lowest x, y and z) after turning
+  rotation?: 0 | 90 | 180 | 270;   // clockwise seen from above, default 0
+  mirror?: 'x' | 'z';   // flip along this axis before turning
+  ignoreAir?: boolean;   // air in the plan means "don't care" instead of "must be empty"
+};
+
+type Schematic = {
+  size: Vec3;
+  blocks: number;   // non-air blocks
+  materials: Record<string, number>;   // items to place all of it, by name
+  unknown: string[];   // block names this game doesn't know (other versions or mods); those cells are skipped
+};
+
+type BuildDiff = {
+  size: Vec3; origin: Vec3;
+  cells: number; done: number;   // cells the plan cares about, and how many already match
+  missing: number;   // a block is wanted where there is air, water or grass
+  wrongState: number;   // the right block, facing or set up differently
+  conflicts: number;   // another block is in the way (or any block where air is wanted)
+  floating: number;   // bottom-layer blocks with nothing under them
+  unloaded: number;   // cells in chunks that aren't loaded
+  conflicting: Record<string, number>;   // what the conflicts are, most common first
+  materials: Record<string, { need: number; have: number }>;   // for the blocks not yet done
+  examples: Record<'missing' | 'wrongState' | 'conflicts', { at: Vec3; has?: string; wants: string }[]>;
+};
+
+type BuildResult = {
+  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported';   // done; time (it ran out of action time: build again to carry on); or what is waiting on you
+  placed: number; remaining: number;
+  waiting: Record<string, number>;   // cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet)
+  examples: Record<string, { at: Vec3; has?: string; wants: string }[]>;
+  need?: Record<string, { need: number; have: number }>;
+};
 ```
 <!-- /api -->

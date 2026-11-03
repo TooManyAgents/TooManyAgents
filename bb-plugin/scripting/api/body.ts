@@ -1,5 +1,5 @@
 import type { Vec3 } from 'vec3';
-import type { Bot, SearchBlock, Block, Entity, ChatMessage } from './index.js';
+import type { Bot, SearchBlock, Block, Entity, ChatMessage, BuildTarget, Schematic, SchematicSource } from './index.js';
 
 export interface BodyAPI {
   /** List loaded stations within 32 blocks of the body. */
@@ -60,6 +60,7 @@ export interface BodyAPI {
     fov?: number;         // vertical degrees, default 70
     width?: number;       // pixels, default 960
     height?: number;      // pixels, default 540
+    plan?: BuildTarget | Schematic | SchematicSource;   // draw a plan alone instead of the world, its lowest corner at 0,0,0 (a target's rotation and mirror apply; its origin doesn't). Without from it is shown whole, isometric from the southeast
   }): Promise<{ file: string; camera: { position: Vec3; direction: Vec3; up: Vec3; fov?: number; ortho?: number; width: number; height: number } }>;
   /** rejects with BugReportsOff, BugReportLimit or BugReportFailed @core */
   reportBug(report: {

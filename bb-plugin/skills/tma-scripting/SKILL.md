@@ -28,6 +28,8 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 
 - **Movement** uses your body's own navigation, so the body decides where it can go: a flying body plans through the air (ghasts, vexes, blazes, bats, phantoms and the ender dragon fly at their own speed), a large body needs more room. `findPath` asks it without moving. Movement reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`.
 - **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk; `approach` first. Without a direction they use whichever face the body can see.
+- **Building from a plan**: `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` keeps the world as its progress, so call it again after `time`, and after fixing what `stopped` names (fetch `need`, dig `blocked` cells, pillar or scaffold for `unreachable`, add support for `unsupported`). Air in a plan clears the cell; pass `ignoreAir` to keep what's there. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` keeps any plan as `.nbt`.
+- **Designing**: before building, look at your plan with `camera({ plan })`, which draws it alone, from a few sides and with `cut` for floor plans. Look at it critically, as a player would at a finished build: gaps, parts facing the wrong way, odd proportions. Revise and look again. Stairs face their tall back, so roof stairs face up the slope toward the ridge; a roof that shows as stripes has them backwards.
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
 - **Limits**: 120 s deadline (300 s max). Code may run 1 s without awaiting, or it stops with `CpuLimit`. Your script holds the body until it ends.
@@ -65,6 +67,7 @@ interface Bot {
     fov?: number;         // vertical degrees, default 70
     width?: number;       // pixels, default 960
     height?: number;      // pixels, default 540
+    plan?: BuildTarget | Schematic | SchematicSource;   // draw a plan alone instead of the world, its lowest corner at 0,0,0 (a target's rotation and mirror apply; its origin doesn't). Without from it is shown whole, isometric from the southeast
   }): Promise<{ file: string; camera: { position: Vec3; direction: Vec3; up: Vec3; fov?: number; ortho?: number; width: number; height: number } }>;
   reportBug(report: {   // rejects with BugReportsOff, BugReportLimit or BugReportFailed
     attempted: string;          // what you did: the call and its arguments
@@ -90,6 +93,14 @@ interface Bot {
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block; walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
+
+  // Building from plans
+  schematic: {
+    (source: SchematicSource): Promise<Schematic>;   // load a .schem, .litematic or .nbt file (up to 2 MB, 1M cells), check your own blocks (with suggestions for bad names), or capture the world in a box, corner to corner
+    save(path: string, plan: Schematic | SchematicSource): Promise<void>;   // write a plan as a vanilla structure .nbt (what structure blocks and /place template read)
+  };
+  diff(target: BuildTarget): Promise<BuildDiff>;   // compare a plan with the world where target puts it; changes nothing
+  build(target: BuildTarget, options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing, lowest first, until done, about 55 s pass or something needs you; run again to continue. Survival walks and uses the inventory; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks
 
   // Inventory and containers
   heldItem: Item | null;
@@ -176,7 +187,7 @@ interface Files {
 Each reference adds types and notes for one area. Open one when a task needs it:
 
 - [workstations.md](references/workstations.md): smelting in furnaces, enchanting, anvils, villager trading, and Recipe objects.
-- [building.md](references/building.md): placing against a chosen face or half (slabs, stairs), signs, placing entities like boats, and mining details.
+- [building.md](references/building.md): placing against a chosen face or half (slabs, stairs), signs, placing entities like boats, mining details, and the build target and result types.
 - [inventory.md](references/inventory.md): exact slots, hotbar, item components, and recovering after a failed inventory operation.
 - [movement.md](references/movement.md): direct controls (jump, sprint, sneak), looking, vehicles and elytra.
 - [entities.md](references/entities.md): combat, using held items, sleeping, fishing, and all entity fields.

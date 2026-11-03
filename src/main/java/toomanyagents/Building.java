@@ -1,0 +1,404 @@
+package toomanyagents;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.Fluids;
+import java.util.*;
+import java.util.stream.Stream;
+import net.minecraft.world.phys.Vec3;
+
+/** Compares a placed plan with the world. Server thread only. */
+final class Building {
+    private Building() {}
+
+    private static final int EXAMPLES = 5;
+    // Properties the game sets itself, from neighbours or while running; a block that differs only in these is done.
+    private static final Set<String> DERIVED = Set.of("shape", "distance", "persistent", "power", "powered", "triggered", "lit",
+        "snowy", "waterlogged", "instrument", "in_wall", "occupied", "attached", "disarmed", "has_book", "has_record", "bottom", "enabled");
+    private static final Set<String> SIDES = Set.of("north", "east", "south", "west", "up", "down");
+
+    /** Counts of each kind of difference, a few examples of each, and the materials still needed. */
+    static JsonObject diff(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Inventory inventory) {
+        var size = placement.size(plan);
+        var top = placement.origin().getY() + size.getY() - 1;
+        if (placement.origin().getY() < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
+            throw new IllegalStateException("build_outside_world: it spans y " + placement.origin().getY() + " to " + top
+                + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
+        int cells = 0, done = 0, missing = 0, wrong = 0, conflicts = 0, floating = 0, unloaded = 0;
+        var examples = new JsonObject();
+        for (var kind : List.of("missing", "wrongState", "conflicts")) examples.add(kind, new JsonArray());
+        var conflicting = new HashMap<String, Integer>();
+        var need = new HashMap<Item, Integer>();
+        for (int y = 0; y < plan.sizeY; y++) for (int z = 0; z < plan.sizeZ; z++) for (int x = 0; x < plan.sizeX; x++) {
+            var planned = plan.at(plan.index(x, y, z));
+            if (planned == null || ignoreAir && planned.isAir()) continue;
+            cells++;
+            var want = placement.state(planned);
+            var pos = placement.world(plan, x, y, z);
+            if (!level.hasChunkAt(pos)) { unloaded++; continue; }
+            var have = level.getBlockState(pos);
+            if (matches(want, have)) { done++; continue; }
+            if (!want.isAir()) need.merge(item(want), count(want), Integer::sum);
+            String kind;
+            if (have.getBlock() == want.getBlock()) { wrong++; kind = "wrongState"; }
+            else if (!want.isAir() && (have.isAir() || have.canBeReplaced())) { missing++; kind = "missing"; }
+            else { conflicts++; kind = "conflicts"; conflicting.merge(name(have.getBlock()), 1, Integer::sum); }
+            if (y == 0 && !want.isAir() && level.getBlockState(pos.below()).canBeReplaced()) floating++;
+            var list = examples.getAsJsonArray(kind);
+            if (list.size() < EXAMPLES) {
+                var example = new JsonObject();
+                example.add("at", Observations.coordinates(pos.getX(), pos.getY(), pos.getZ()));
+                if (!kind.equals("missing")) example.addProperty("has", text(have));
+                example.addProperty("wants", text(want));
+                list.add(example);
+            }
+        }
+        need.remove(null);
+        var result = new JsonObject();
+        result.add("size", Observations.coordinates(size.getX(), size.getY(), size.getZ()));
+        result.add("origin", Observations.coordinates(placement.origin().getX(), placement.origin().getY(), placement.origin().getZ()));
+        result.addProperty("cells", cells);
+        result.addProperty("done", done);
+        result.addProperty("missing", missing);
+        result.addProperty("wrongState", wrong);
+        result.addProperty("conflicts", conflicts);
+        result.addProperty("floating", floating);
+        result.addProperty("unloaded", unloaded);
+        var byBlock = new JsonObject();
+        conflicting.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(10)
+            .forEach(entry -> byBlock.addProperty(entry.getKey(), entry.getValue()));
+        result.add("conflicting", byBlock);
+        var materials = new JsonObject();
+        need.entrySet().stream().sorted(Map.Entry.<Item, Integer>comparingByValue().reversed()).forEach(entry -> {
+            var row = new JsonObject();
+            row.addProperty("need", entry.getValue());
+            row.addProperty("have", inventory.countItem(entry.getKey()));
+            materials.add(name(entry.getKey()), row);
+        });
+        result.add("materials", materials);
+        result.add("examples", examples);
+        return result;
+    }
+
+    /** Size, block count and materials for the whole plan, before it is placed anywhere. */
+    static JsonObject summary(Schematic plan) {
+        int blocks = 0;
+        var need = new HashMap<Item, Integer>();
+        for (int i = 0; i < plan.cells.length; i++) {
+            var state = plan.at(i);
+            if (state == null || state.isAir()) continue;
+            blocks++;
+            need.merge(item(state), count(state), Integer::sum);
+        }
+        need.remove(null);
+        var result = new JsonObject();
+        result.add("size", Observations.coordinates(plan.sizeX, plan.sizeY, plan.sizeZ));
+        result.addProperty("blocks", blocks);
+        var materials = new JsonObject();
+        need.entrySet().stream().sorted(Map.Entry.<Item, Integer>comparingByValue().reversed())
+            .forEach(entry -> materials.addProperty(name(entry.getKey()), entry.getValue()));
+        result.add("materials", materials);
+        var unknown = new JsonArray();
+        plan.unknown.forEach(unknown::add);
+        result.add("unknown", unknown);
+        return result;
+    }
+
+    enum Clear { NONE, REPLACEABLE, ALL }
+
+    /**
+     * One build: the cells still to place and the rules for placing them. A body places a cell like a player would,
+     * minus the click: the cell is in reach and free, something is beside it to place against, the block can stand
+     * there, and in survival one item is used. It sets the exact planned state, so orientation comes from the plan.
+     */
+    static final class Job {
+        private final ServerLevel level;
+        private final Schematic plan;
+        private final Schematic.Placement placement;
+        private final AgentHands hands;
+        private final Clear clear;
+        private final boolean creative;
+        // World position to wanted state, for cells that don't match yet.
+        private final Map<BlockPos, BlockState> pending = new HashMap<>();
+        private final Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new HashMap<>();
+        private final Set<BlockPos> unreachable = new HashSet<>();
+        // The lowest layer with a cell ready to place, from next(); placing stays within it and the one above,
+        // so a floor is finished before walls close it in.
+        private int layer = Integer.MIN_VALUE;
+        private int placed;
+
+        Job(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Clear clear, AgentHands hands) {
+            this.level = level; this.plan = plan; this.placement = placement; this.hands = hands; this.clear = clear;
+            this.creative = hands.mode().creative;
+            if (clear == Clear.ALL && !creative) throw new IllegalStateException("survival_cannot_clear: dig what's in the way first (bot.dig), then build");
+            var size = placement.size(plan);
+            int top = placement.origin().getY() + size.getY() - 1;
+            if (placement.origin().getY() < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
+                throw new IllegalStateException("build_outside_world: it spans y " + placement.origin().getY() + " to " + top);
+            for (int y = 0; y < plan.sizeY; y++) for (int z = 0; z < plan.sizeZ; z++) for (int x = 0; x < plan.sizeX; x++) {
+                int index = plan.index(x, y, z);
+                var planned = plan.at(index);
+                if (planned == null || ignoreAir && planned.isAir()) continue;
+                var pos = placement.world(plan, x, y, z);
+                var want = placement.state(planned);
+                if (!level.hasChunkAt(pos)) throw new IllegalStateException("build_unloaded: " + at(pos) + " is in an unloaded chunk; move closer first");
+                if (matches(want, level.getBlockState(pos))) continue;
+                pending.put(pos, want);
+                // Survival builds place blocks, not their contents.
+                if (creative && plan.blockEntities.containsKey(index)) data.put(pos, plan.blockEntities.get(index));
+            }
+        }
+
+        boolean finished() { return pending.isEmpty(); }
+
+        /** Creative with commands: writes the whole plan at once, like /place, leaving protected and blocked cells. */
+        JsonObject writeAll() {
+            var written = new ArrayList<BlockPos>();
+            for (var entry : List.copyOf(pending.entrySet())) {
+                var pos = entry.getKey();
+                var have = level.getBlockState(pos);
+                if (protectedBlock(have) || !clearable(have) || !level.mayInteract(hands, pos)) continue;
+                level.setBlock(pos, entry.getValue(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                loadData(pos);
+                written.add(pos);
+            }
+            // Then let blocks settle against their new neighbours, as structure placement does.
+            for (var pos : written) {
+                var state = level.getBlockState(pos);
+                var shaped = Block.updateFromNeighbourShapes(state, level, pos);
+                if (shaped != state && !shaped.isAir()) level.setBlock(pos, shaped, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                level.blockUpdated(pos, shaped.getBlock());
+            }
+            refresh();
+            placed += written.size();
+            return result(null);
+        }
+
+        /** Whether a cell is ready to place now and its eyes are in reach; places it too when asked. */
+        BlockPos inReach(Vec3 eye, double range, boolean place) {
+            int r = (int) Math.ceil(range);
+            BlockPos best = null;
+            double bestDistance = Double.MAX_VALUE;
+            var centre = BlockPos.containing(eye);
+            for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
+                var want = pending.get(cell);
+                if (want == null || cell.getY() > layer + 1) continue;
+                double distance = new net.minecraft.world.phys.AABB(cell).distanceToSqr(eye);
+                if (distance >= range * range) continue;
+                // Lowest first, so blocks go down before what stands on them.
+                double order = cell.getY() * 1000 + distance;
+                if (order < bestDistance && ready(cell.immutable(), want) == null) { best = cell.immutable(); bestDistance = order; }
+            }
+            if (best != null && place) place(best);
+            return best;
+        }
+
+        /** The nearest cell that is ready to place and not given up on, lowest layer first; null if there is none. */
+        BlockPos next(BlockPos from) {
+            BlockPos best = null;
+            double bestOrder = Double.MAX_VALUE;
+            for (var entry : pending.entrySet()) {
+                var pos = entry.getKey();
+                if (unreachable.contains(pos)) continue;
+                double order = pos.getY() * 100_000.0 + pos.distSqr(from);
+                if (order < bestOrder && ready(pos, entry.getValue()) == null) { best = pos; bestOrder = order; }
+            }
+            if (best != null) layer = best.getY();
+            return best;
+        }
+
+        void unreachable(BlockPos pos) { unreachable.add(pos); }
+
+        /** Whether the body's box at these feet would sit in a cell still to be filled. */
+        boolean inTheWay(net.minecraft.world.phys.AABB box) {
+            for (var cell : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX - 1e-6, box.maxY - 1e-6, box.maxZ - 1e-6)))
+                if (pending.containsKey(cell) && !pending.get(cell).isAir()) return true;
+            return false;
+        }
+
+        // Why a cell can't be placed yet, or null when it can.
+        private String ready(BlockPos pos, BlockState want) {
+            var have = level.getBlockState(pos);
+            if (matches(want, have)) return null;
+            if (protectedBlock(have)) return "protected";
+            if (!clearable(have)) return "blocked";
+            if (!level.mayInteract(hands, pos)) return "protected";
+            if (want.isAir()) return null;
+            // The second half of a door, bed or tall plant goes in with the first.
+            if (second(want)) return "pair";
+            if (!creative && hands.getInventory().countItem(item(want) == null ? Items.AIR : item(want)) < count(want)) return "materials";
+            boolean against = false;
+            for (var side : net.minecraft.core.Direction.values()) {
+                var neighbour = level.getBlockState(pos.relative(side));
+                if (!neighbour.isAir() && !neighbour.canBeReplaced()) { against = true; break; }
+            }
+            if (!against || !want.canSurvive(level, pos)) return "unsupported";
+            if (want.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below()))) return "unsupported";
+            if (!level.isUnobstructed(want, pos, net.minecraft.world.phys.shapes.CollisionContext.empty())) return "occupied";
+            return null;
+        }
+
+        private boolean clearable(BlockState have) {
+            if (have.isAir()) return true;
+            if (have.canBeReplaced() && have.getFluidState().isEmpty()) return clear != Clear.NONE;
+            return clear == Clear.ALL;
+        }
+
+        private void place(BlockPos pos) {
+            var want = pending.remove(pos);
+            var have = level.getBlockState(pos);
+            if (!have.isAir()) level.levelEvent(2001, pos, Block.getId(have));   // break particles and sound
+            if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); return; }
+            if (!creative) hands.getInventory().clearOrCountMatchingItems(stack -> stack.is(item(want)), count(want), hands.inventoryMenu.getCraftSlots());
+            if (item(want) != null) hands.show(new ItemStack(item(want)));
+            var pair = pair(pos, want);
+            if (pair == null) level.setBlock(pos, Block.updateFromNeighbourShapes(want, level, pos), Block.UPDATE_ALL);
+            else {
+                level.setBlock(pos, want, Block.UPDATE_ALL);
+                level.setBlock(pair, pending.containsKey(pair) ? pending.remove(pair) : paired(want), Block.UPDATE_ALL);
+            }
+            loadData(pos);
+            var sound = want.getSoundType(level, pos, hands);
+            level.playSound(null, pos, sound.getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8F);
+            level.gameEvent(net.minecraft.world.level.gameevent.GameEvent.BLOCK_PLACE, pos, net.minecraft.world.level.gameevent.GameEvent.Context.of(hands, want));
+            placed++;
+        }
+
+        private void loadData(BlockPos pos) {
+            var tag = data.remove(pos);
+            var entity = tag == null ? null : level.getBlockEntity(pos);
+            if (entity == null) return;
+            var copy = tag.copy();
+            copy.putInt("x", pos.getX()); copy.putInt("y", pos.getY()); copy.putInt("z", pos.getZ());
+            entity.loadWithComponents(copy, level.registryAccess());
+            entity.setChanged();
+        }
+
+        // Where the other half of a two-block state goes, or null for single blocks.
+        private static BlockPos pair(BlockPos pos, BlockState state) {
+            if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return pos.above();
+            if (state.hasProperty(BlockStateProperties.BED_PART)) return pos.relative(state.getValue(BlockStateProperties.HORIZONTAL_FACING));
+            return null;
+        }
+
+        private static BlockState paired(BlockState state) {
+            return state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) ? state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER)
+                : state.setValue(BlockStateProperties.BED_PART, BedPart.HEAD);
+        }
+
+        private static boolean second(BlockState state) {
+            return state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER
+                || state.hasProperty(BlockStateProperties.BED_PART) && state.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD;
+        }
+
+        private static boolean protectedBlock(BlockState state) {
+            return state.getBlock() instanceof toomanyagents.stations.StationBlock || state.getBlock() instanceof toomanyagents.stations.ProjectBlock;
+        }
+
+        // Drops cells that match now, whoever placed them.
+        private void refresh() { pending.entrySet().removeIf(entry -> matches(entry.getValue(), level.getBlockState(entry.getKey()))); }
+
+        /** What was placed, what is left, and why it stopped: done, time, or what the agent has to sort out. */
+        JsonObject result(String stopped) {
+            refresh();
+            var reasons = new TreeMap<String, List<BlockPos>>();
+            var need = new HashMap<Item, Integer>();
+            for (var entry : pending.entrySet()) {
+                var reason = ready(entry.getKey(), entry.getValue());
+                if (reason == null) reason = unreachable.contains(entry.getKey()) ? "unreachable" : "ready";
+                if (reason.equals("pair")) continue;
+                reasons.computeIfAbsent(reason, key -> new ArrayList<>()).add(entry.getKey());
+                if (reason.equals("materials") && item(entry.getValue()) != null) need.merge(item(entry.getValue()), count(entry.getValue()), Integer::sum);
+            }
+            if (stopped == null) stopped = pending.isEmpty() ? "done"
+                : Stream.of("materials", "blocked", "protected", "unreachable", "occupied", "unsupported").filter(reasons::containsKey).findFirst()
+                    .map(reason -> reason.equals("materials") ? "needMaterials" : reason).orElse("unsupported");
+            var result = new JsonObject();
+            result.addProperty("stopped", stopped);
+            result.addProperty("placed", placed);
+            result.addProperty("remaining", pending.size());
+            var counts = new JsonObject();
+            var examples = new JsonObject();
+            reasons.forEach((reason, cells) -> {
+                counts.addProperty(reason, cells.size());
+                var rows = new JsonArray();
+                cells.stream().sorted(Comparator.comparingInt(BlockPos::getY)).limit(EXAMPLES).forEach(pos -> {
+                    var row = new JsonObject();
+                    row.add("at", Observations.coordinates(pos.getX(), pos.getY(), pos.getZ()));
+                    var have = level.getBlockState(pos);
+                    if (!have.isAir()) row.addProperty("has", text(have));
+                    row.addProperty("wants", text(pending.get(pos)));
+                    rows.add(row);
+                });
+                examples.add(reason, rows);
+            });
+            result.add("waiting", counts);
+            result.add("examples", examples);
+            if (!need.isEmpty()) {
+                var materials = new JsonObject();
+                need.forEach((item, count) -> {
+                    var row = new JsonObject();
+                    row.addProperty("need", count);
+                    row.addProperty("have", hands.getInventory().countItem(item));
+                    materials.add(name(item), row);
+                });
+                result.add("need", materials);
+            }
+            return result;
+        }
+
+        private static String at(BlockPos pos) { return pos.getX() + "," + pos.getY() + "," + pos.getZ(); }
+    }
+
+    static boolean matches(BlockState want, BlockState have) {
+        if (want == have) return true;
+        if (want.getBlock() != have.getBlock()) return false;
+        for (var property : want.getProperties())
+            if (!derived(want.getBlock(), property) && !want.getValue(property).equals(have.getValue(property))) return false;
+        return true;
+    }
+
+    private static boolean derived(Block block, Property<?> property) {
+        var name = property.getName();
+        if (DERIVED.contains(name)) return true;
+        // Connections to neighbours, and which half of a double chest.
+        if (SIDES.contains(name)) return block instanceof CrossCollisionBlock || block instanceof WallBlock
+            || block instanceof RedStoneWireBlock || block instanceof TripWireBlock || block instanceof FireBlock;
+        return name.equals("type") && block instanceof ChestBlock;
+    }
+
+    // The item a player places for this state; null for the second half of a door, bed or tall plant.
+    private static Item item(BlockState state) {
+        if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) return null;
+        if (state.hasProperty(BlockStateProperties.BED_PART) && state.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD) return null;
+        if (state.getFluidState().isSource() && state.getBlock() instanceof LiquidBlock)
+            return state.getFluidState().is(Fluids.WATER) ? Items.WATER_BUCKET : Items.LAVA_BUCKET;
+        var item = state.getBlock().asItem();
+        return item == Items.AIR ? null : item;
+    }
+
+    private static int count(BlockState state) {
+        return state.hasProperty(BlockStateProperties.SLAB_TYPE) && state.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE ? 2 : 1;
+    }
+
+    static String text(BlockState state) { return BlockStateParser.serialize(state).replaceFirst("^minecraft:", ""); }
+
+    static String name(Block block) { return BuiltInRegistries.BLOCK.getKey(block).toString().replaceFirst("^minecraft:", ""); }
+
+    static String name(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString().replaceFirst("^minecraft:", ""); }
+}

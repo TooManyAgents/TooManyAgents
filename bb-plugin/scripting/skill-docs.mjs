@@ -10,6 +10,7 @@ const areas = [
   ['body.ts', 'Body and world', 'references/world.md'],
   ['movement.ts', 'Movement', 'references/movement.md'],
   ['blocks.ts', 'Blocks', 'references/building.md'],
+  ['building.ts', 'Building from plans', 'references/building.md'],
   ['inventory.ts', 'Inventory and containers', 'references/inventory.md'],
   ['workstations.ts', 'Workstations', 'references/workstations.md'],
   ['crafting.ts', 'Crafting', 'references/workstations.md'],

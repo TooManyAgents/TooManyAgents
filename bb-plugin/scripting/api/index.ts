@@ -10,6 +10,7 @@ import type { CraftingAPI } from './crafting.js';
 import type { EntitiesAPI } from './entities.js';
 import type { ChatAPI } from './chat.js';
 import type { CreativeAPI } from './creative.js';
+import type { BuildingAPI } from './building.js';
 import type { Files } from './files.js';
 
 export type * from './body.js';
@@ -21,10 +22,11 @@ export type * from './crafting.js';
 export type * from './entities.js';
 export type * from './chat.js';
 export type * from './creative.js';
+export type * from './building.js';
 export type * from './files.js';
 
 /** The observed body and the operations a script can perform with it. */
-export interface Bot extends BodyAPI, MovementAPI, BlocksAPI, InventoryAPI, WorkstationsAPI, CraftingAPI, EntitiesAPI, ChatAPI, CreativeAPI {}
+export interface Bot extends BodyAPI, MovementAPI, BlocksAPI, InventoryAPI, WorkstationsAPI, CraftingAPI, EntitiesAPI, ChatAPI, CreativeAPI, BuildingAPI {}
 
 /** Objects available by name inside a running script. */
 export interface ScriptGlobals {

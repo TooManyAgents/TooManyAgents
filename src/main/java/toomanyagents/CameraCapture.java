@@ -42,6 +42,7 @@ import net.neoforged.neoforge.client.GlStateBackup;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 import org.joml.Quaternionf;
@@ -57,8 +58,8 @@ public final class CameraCapture {
     // Terrain this far around the body is meshed and waited for; elsewhere the player's compiled sections are used as they are.
     private static final int BODY_RADIUS = 64, MAX_WAITING = 16;
     /** A camera. Without from and at it is the body's eyes and gaze; ortho is blocks across, 0 for perspective. */
-    public record View(Vec3 from, Vec3 at, float fov, double ortho, boolean cut, int width, int height) {
-        public static final View EYES = new View(null, null, 70, 0, false, 960, 540);
+    public record View(Vec3 from, Vec3 at, float fov, double ortho, boolean cut, int width, int height, Plan plan) {
+        public static final View EYES = new View(null, null, 70, 0, false, 960, 540, null);
         public View {
             if (width < 64 || width > 1920 || height < 64 || height > 1080)
                 throw new IllegalArgumentException("width must be 64-1920 and height 64-1080 pixels");
@@ -68,9 +69,19 @@ public final class CameraCapture {
             if (from != null && at != null && from.distanceToSqr(at) < 1e-4) throw new IllegalArgumentException("from and at must differ");
         }
 
-        static View of(JsonObject args) {
-            return new View(point(args, "from"), point(args, "at"), (float) number(args, "fov", 70), number(args, "ortho", 0),
-                args.has("cut") && args.get("cut").getAsBoolean(), (int) number(args, "width", 960), (int) number(args, "height", 540));
+        static View of(JsonObject args, Plan plan) {
+            Vec3 from = point(args, "from"), at = point(args, "at");
+            double ortho = number(args, "ortho", 0);
+            int width = (int) number(args, "width", 960), height = (int) number(args, "height", 540);
+            // A plan without a viewpoint is shown whole, isometric from the southeast.
+            if (plan != null && from == null) {
+                var size = plan.size();
+                if (at == null) at = size.scale(0.5);
+                from = at.add(new Vec3(1, 1, 1).normalize().scale(size.length() * 2 + 8));
+                double across = size.x + size.z;
+                if (!args.has("ortho")) ortho = Math.max(1, 1.15 * Math.max(0.7071 * across, (0.8165 * size.y + 0.4082 * across) * width / height));
+            } else if (plan != null && at == null) at = plan.size().scale(0.5);
+            return new View(from, at, (float) number(args, "fov", 70), ortho, args.has("cut") && args.get("cut").getAsBoolean(), width, height, plan);
         }
 
         private static Vec3 point(JsonObject args, String key) {
@@ -89,6 +100,15 @@ public final class CameraCapture {
             return args.get(key).getAsDouble();
         }
     }
+
+    /** A plan drawn alone instead of the world, turned and mirrored as placed, with its lowest corner at 0,0,0. */
+    record Plan(Schematic schematic, Schematic.Placement placement) {
+        Vec3 size() {
+            var size = placement.size(schematic);
+            return new Vec3(size.getX(), size.getY(), size.getZ());
+        }
+    }
+
     private final Supplier<String> worldSession;
     private final ConcurrentLinkedQueue<Request> queue = new ConcurrentLinkedQueue<>();
     private boolean rendering;
@@ -170,6 +190,7 @@ public final class CameraCapture {
                     || renderer.lastCameraSectionY != SectionPos.posToSectionCoord(client.player.getY())
                     || renderer.lastCameraSectionZ != SectionPos.posToSectionCoord(client.player.getZ())) return;
             var view = request.view;
+            boolean alone = view.plan() != null;
             var camera = new ViewCamera(request.level, body, view);
             var eye = camera.getPosition();
             var look = camera.getLookVector();
@@ -179,16 +200,20 @@ public final class CameraCapture {
             // Cull with a distant far plane, then fit the far plane to the terrain found.
             var frustum = new Frustum(rotation, projection(view, near, 4096));
             frustum.prepare(eye.x, eye.y, eye.z);
-            List<SectionRenderDispatcher.RenderSection> sections = sections(renderer, eye, frustum, body.blockPosition());
+            List<SectionRenderDispatcher.RenderSection> sections = alone ? List.of() : sections(renderer, eye, frustum, body.blockPosition());
             if (sections == null) return;
             float far = near + 16;
             for (var section : sections) far = (float) Math.max(far, Math.sqrt(section.getBoundingBox().getCenter().distanceToSqr(eye)) + 14);
+            var plan = view.plan() == null ? null : new PlanBlocks(request.level, view.plan(), body.blockPosition());
+            if (plan != null) far = (float) Math.max(far, view.plan().size().scale(0.5).distanceTo(eye) + view.plan().size().length() / 2 + 2);
             var projection = projection(view, near, far);
             frustum = new Frustum(rotation, projection);
             frustum.prepare(eye.x, eye.y, eye.z);
             RemoteTerrain.sortTransparency(sections, eye);
-            var cut = view.cut() ? cutBlocks(request.level, sections, eye.add(new Vec3(look).scale(near)), new Vec3(look)) : List.<BlockPos>of();
-            NativeImage image = render(client, camera, projection, rotation, frustum, sections, view, far, cut);
+            var cutAt = eye.add(new Vec3(look).scale(near));
+            var cut = view.cut() && !alone ? cutBlocks(request.level, sections, cutAt, new Vec3(look)) : List.<BlockPos>of();
+            var planCut = view.cut() && plan != null ? plan.cut(cutAt, new Vec3(look)) : List.<BlockPos>of();
+            NativeImage image = render(client, camera, projection, rotation, frustum, sections, view, far, cut, plan, planCut);
             request.encoding = true;
             var numbers = new JsonObject();
             numbers.add("position", rounded(eye));
@@ -287,7 +312,7 @@ public final class CameraCapture {
     }
 
     /** Fills each cut block's cross-section with its map color by drawing the inner faces the cut exposes. */
-    private static void drawCut(ClientLevel level, List<BlockPos> cut, Vec3 eye, Vec3 look, boolean ortho) {
+    private static void drawCut(net.minecraft.world.level.BlockGetter level, List<BlockPos> cut, Vec3 eye, Vec3 look, boolean ortho) {
         var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (var pos : cut) {
             int color = level.getBlockState(pos).getMapColor(level, pos).col;
@@ -324,6 +349,113 @@ public final class CameraCapture {
         RenderSystem.disablePolygonOffset();
     }
 
+    /** Draws the plan's blocks with their own models and block entity renderers, as falling blocks are drawn. */
+    private static void drawPlan(Minecraft client, PlanBlocks plan, Vec3 eye) {
+        var dispatcher = client.getBlockRenderer();
+        var buffers = client.renderBuffers().bufferSource();
+        var pose = new com.mojang.blaze3d.vertex.PoseStack();
+        var random = net.minecraft.util.RandomSource.create();
+        com.mojang.blaze3d.platform.Lighting.setupLevel();
+        for (var entry : plan.states.entrySet()) {
+            var pos = entry.getKey();
+            var state = entry.getValue();
+            pose.pushPose();
+            pose.translate(pos.getX() - eye.x, pos.getY() - eye.y, pos.getZ() - eye.z);
+            if (state.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL) {
+                var model = dispatcher.getBlockModel(state);
+                long seed = state.getSeed(pos);
+                for (var type : model.getRenderTypes(state, net.minecraft.util.RandomSource.create(seed), ModelData.EMPTY))
+                    dispatcher.getModelRenderer().tesselateBlock(plan, model, state, pos, pose,
+                        buffers.getBuffer(net.neoforged.neoforge.client.RenderTypeHelper.getMovingBlockRenderType(type)), true, random, seed,
+                        net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
+            }
+            // Liquids write section-local positions without the pose, so they are offset from the section's corner.
+            var fluid = state.getFluidState();
+            if (!fluid.isEmpty()) {
+                var type = net.neoforged.neoforge.client.RenderTypeHelper.getMovingBlockRenderType(net.minecraft.client.renderer.ItemBlockRenderTypes.getRenderLayer(fluid));
+                dispatcher.renderLiquid(pos, plan, new Offset(buffers.getBuffer(type), (float) ((pos.getX() & ~15) - eye.x),
+                    (float) ((pos.getY() & ~15) - eye.y), (float) ((pos.getZ() & ~15) - eye.z)), state, fluid);
+            }
+            if (state.getBlock() instanceof net.minecraft.world.level.block.EntityBlock block) {
+                try {
+                    var entity = block.newBlockEntity(pos, state);
+                    if (entity != null) {
+                        // Without a level, renderers draw item forms: chests facing south, beds whole from each half.
+                        entity.setLevel(client.level);
+                        var tag = plan.data.get(pos);
+                        if (tag != null) entity.loadWithComponents(tag, client.level.registryAccess());
+                        client.getBlockEntityRenderDispatcher().renderItem(entity, pose, buffers,
+                            net.minecraft.client.renderer.LightTexture.FULL_BRIGHT, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
+                    }
+                } catch (RuntimeException needsLevel) {
+                    // A renderer that needs a real level leaves the block as its model alone.
+                }
+            }
+            pose.popPose();
+        }
+        buffers.endBatch();
+    }
+
+    private record Offset(com.mojang.blaze3d.vertex.VertexConsumer to, float x, float y, float z) implements com.mojang.blaze3d.vertex.VertexConsumer {
+        @Override public com.mojang.blaze3d.vertex.VertexConsumer addVertex(float x, float y, float z) { to.addVertex(this.x + x, this.y + y, this.z + z); return this; }
+        @Override public com.mojang.blaze3d.vertex.VertexConsumer setColor(int r, int g, int b, int a) { to.setColor(r, g, b, a); return this; }
+        @Override public com.mojang.blaze3d.vertex.VertexConsumer setUv(float u, float v) { to.setUv(u, v); return this; }
+        @Override public com.mojang.blaze3d.vertex.VertexConsumer setUv1(int u, int v) { to.setUv1(u, v); return this; }
+        @Override public com.mojang.blaze3d.vertex.VertexConsumer setUv2(int u, int v) { to.setUv2(u, v); return this; }
+        @Override public com.mojang.blaze3d.vertex.VertexConsumer setNormal(float x, float y, float z) { to.setNormal(x, y, z); return this; }
+    }
+
+    /** A plan's blocks where the picture puts them, lit as by daylight whatever the time. Render thread only. */
+    private static final class PlanBlocks implements net.minecraft.world.level.BlockAndTintGetter {
+        private static final int MAX_BLOCKS = 1 << 18;
+        final ClientLevel level;
+        final BlockPos tint;
+        final java.util.Map<BlockPos, net.minecraft.world.level.block.state.BlockState> states = new HashMap<>();
+        final java.util.Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new HashMap<>();
+
+        PlanBlocks(ClientLevel level, Plan plan, BlockPos body) {
+            this.level = level;
+            this.tint = body;
+            var schematic = plan.schematic();
+            for (int y = 0; y < schematic.sizeY; y++) for (int z = 0; z < schematic.sizeZ; z++) for (int x = 0; x < schematic.sizeX; x++) {
+                int index = schematic.index(x, y, z);
+                var state = schematic.at(index);
+                if (state == null || state.isAir()) continue;
+                if (states.size() >= MAX_BLOCKS) throw new IllegalArgumentException("The plan has over " + MAX_BLOCKS + " blocks to draw; show part of it.");
+                var pos = plan.placement().world(schematic, x, y, z);
+                states.put(pos, plan.placement().state(state));
+                var tag = schematic.blockEntities.get(index);
+                if (tag != null) data.put(pos, tag);
+            }
+        }
+
+        /** Solid blocks the cut passes through, as cutBlocks finds them in the world. */
+        List<BlockPos> cut(Vec3 point, Vec3 normal) {
+            double offset = normal.dot(point), half = (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z)) / 2;
+            var cut = new ArrayList<BlockPos>();
+            for (var entry : states.entrySet()) {
+                var pos = entry.getKey();
+                double distance = normal.x * (pos.getX() + .5) + normal.y * (pos.getY() + .5) + normal.z * (pos.getZ() + .5) - offset;
+                if (Math.abs(distance) < half - 1e-4 && entry.getValue().isSolidRender(this, pos)) cut.add(pos);
+            }
+            return cut;
+        }
+
+        @Override public net.minecraft.world.level.block.state.BlockState getBlockState(BlockPos pos) {
+            return states.getOrDefault(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        }
+        @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
+        @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos pos) { return null; }
+        @Override public int getHeight() { return level.getHeight(); }
+        @Override public int getMinBuildHeight() { return level.getMinBuildHeight(); }
+        @Override public float getShade(net.minecraft.core.Direction side, boolean shade) { return level.getShade(side, shade); }
+        @Override public net.minecraft.world.level.lighting.LevelLightEngine getLightEngine() { return level.getLightEngine(); }
+        // Grass and leaf colors come from where the body stands.
+        @Override public int getBlockTint(BlockPos pos, net.minecraft.world.level.ColorResolver resolver) { return level.getBlockTint(tint, resolver); }
+        @Override public int getBrightness(net.minecraft.world.level.LightLayer layer, BlockPos pos) { return 15; }
+        @Override public int getRawBrightness(BlockPos pos, int darkening) { return 15; }
+    }
+
     private void afterWeather(RenderLevelStageEvent event) {
         // The fixed frustum is only a visibility lock; suppress vanilla's captured-frustum debug mesh.
         if (rendering && event.getStage() == RenderLevelStageEvent.Stage.AFTER_WEATHER) {
@@ -332,7 +464,8 @@ public final class CameraCapture {
     }
 
     private NativeImage render(Minecraft client, Camera camera, Matrix4f projection, Matrix4f rotation, Frustum frustum,
-                               List<SectionRenderDispatcher.RenderSection> sections, View view, float far, List<BlockPos> cut) {
+                               List<SectionRenderDispatcher.RenderSection> sections, View view, float far, List<BlockPos> cut,
+                               PlanBlocks plan, List<BlockPos> planCut) {
         // The isolated target also bounds GPU readback. No normal framebuffer pixels are overwritten.
         NativeImage image = null;
         try (var state = new RenderState(client)) {
@@ -380,13 +513,22 @@ public final class CameraCapture {
                 renderer.globalBlockEntities.addAll(extra);
             }
             state.restore.add(() -> { synchronized (renderer.globalBlockEntities) { renderer.globalBlockEntities.removeAll(extra); } });
-            renderer.renderLevel(DeltaTracker.ONE, false, camera, client.gameRenderer, client.gameRenderer.lightTexture(), rotation, projection);
-            if (!cut.isEmpty()) {
+            if (plan != null) {
+                // A plan alone, on a plain ground of light.
+                RenderSystem.clearColor(0.82F, 0.85F, 0.88F, 1);
+                RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                FogRenderer.setupNoFog();
+            } else renderer.renderLevel(DeltaTracker.ONE, false, camera, client.gameRenderer, client.gameRenderer.lightTexture(), rotation, projection);
+            if (plan != null || !cut.isEmpty()) {
                 state.target.bindWrite(false);
                 RenderSystem.setProjectionMatrix(projection, view.ortho() > 0 ? VertexSorting.ORTHOGRAPHIC_Z : VertexSorting.DISTANCE_TO_ORIGIN);
                 RenderSystem.getModelViewStack().pushMatrix().set(rotation);
                 RenderSystem.applyModelViewMatrix();
-                drawCut(client.level, cut, camera.getPosition(), new Vec3(camera.getLookVector()), view.ortho() > 0);
+                var eye = camera.getPosition();
+                var look = new Vec3(camera.getLookVector());
+                if (plan != null) drawPlan(client, plan, eye);
+                if (!cut.isEmpty()) drawCut(client.level, cut, eye, look, view.ortho() > 0);
+                if (!planCut.isEmpty()) drawCut(plan, planCut, eye, look, view.ortho() > 0);
                 RenderSystem.getModelViewStack().popMatrix();
                 RenderSystem.applyModelViewMatrix();
             }

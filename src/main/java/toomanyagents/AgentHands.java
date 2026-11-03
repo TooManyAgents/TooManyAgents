@@ -99,6 +99,8 @@ public final class AgentHands extends FakePlayer {
     private JsonObject tablist = JsonState.object("header", "", "footer", "");
     private final Mob body;
     private final EnumMap<EquipmentSlot, ItemStack> previousEquipment = new EnumMap<>(EquipmentSlot.class);
+    // What the body holds instead of the selected item while building; display only.
+    private ItemStack shown;
     private BlockPos miningPos;
     private BlockState miningState;
     private Direction miningFace;
@@ -1548,6 +1550,11 @@ public final class AgentHands extends FakePlayer {
         }
     }
 
+    /** Shows the stack in the body's hand without touching the inventory; null shows the selected item again. */
+    void show(ItemStack stack) {
+        shown = stack;
+    }
+
     private void syncEquipment() {
         for (var slot : EquipmentSlot.values()) {
             if (slot == EquipmentSlot.BODY) continue;
@@ -1571,7 +1578,8 @@ public final class AgentHands extends FakePlayer {
                 NeoForge.EVENT_BUS.post(new LivingEquipmentChangeEvent(this, slot, old, current));
                 previousEquipment.put(slot, current.copy());
             }
-            if (!ItemStack.matches(body.getItemBySlot(slot), current)) body.setItemSlot(slot, current.copy());
+            var visible = slot == EquipmentSlot.MAINHAND && shown != null ? shown : current;
+            if (!ItemStack.matches(body.getItemBySlot(slot), visible)) body.setItemSlot(slot, visible.copy());
             body.setDropChance(slot, 0);
         }
     }

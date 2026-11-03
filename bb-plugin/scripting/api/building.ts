@@ -1,0 +1,73 @@
+import type { Vec3 } from 'vec3';
+
+/** A file in your working folder, your own blocks, or a box of the world. */
+export type SchematicSource = string | [number, number, number, string][] | { from: Vec3; to: Vec3 };
+
+/** Where a plan goes. Blocks are [x, y, z, 'oak_stairs[facing=east]'] relative to any corner you like. */
+export type BuildTarget = {
+  /** a .schem, .litematic or .nbt file in your working folder, a loaded Schematic, or your own blocks */
+  schematic: Schematic | SchematicSource;
+  /** the build's min corner (lowest x, y and z) after turning */
+  origin: Vec3;
+  /** clockwise seen from above, default 0 */
+  rotation?: 0 | 90 | 180 | 270;
+  /** flip along this axis before turning */
+  mirror?: 'x' | 'z';
+  /** air in the plan means "don't care" instead of "must be empty" */
+  ignoreAir?: boolean;
+};
+
+export type Schematic = {
+  size: Vec3;
+  /** non-air blocks */
+  blocks: number;
+  /** items to place all of it, by name */
+  materials: Record<string, number>;
+  /** block names this game doesn't know (other versions or mods); those cells are skipped */
+  unknown: string[];
+};
+
+export type BuildDiff = {
+  size: Vec3; origin: Vec3;
+  /** cells the plan cares about, and how many already match */
+  cells: number; done: number;
+  /** a block is wanted where there is air, water or grass */
+  missing: number;
+  /** the right block, facing or set up differently */
+  wrongState: number;
+  /** another block is in the way (or any block where air is wanted) */
+  conflicts: number;
+  /** bottom-layer blocks with nothing under them */
+  floating: number;
+  /** cells in chunks that aren't loaded */
+  unloaded: number;
+  /** what the conflicts are, most common first */
+  conflicting: Record<string, number>;
+  /** for the blocks not yet done */
+  materials: Record<string, { need: number; have: number }>;
+  examples: Record<'missing' | 'wrongState' | 'conflicts', { at: Vec3; has?: string; wants: string }[]>;
+};
+
+export type BuildResult = {
+  /** done; time (it ran out of action time: build again to carry on); or what is waiting on you */
+  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported';
+  placed: number; remaining: number;
+  /** cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet) */
+  waiting: Record<string, number>;
+  examples: Record<string, { at: Vec3; has?: string; wants: string }[]>;
+  need?: Record<string, { need: number; have: number }>;
+};
+
+export interface BuildingAPI {
+  /** @core */
+  schematic: {
+    /** load a .schem, .litematic or .nbt file (up to 2 MB, 1M cells), check your own blocks (with suggestions for bad names), or capture the world in a box, corner to corner */
+    (source: SchematicSource): Promise<Schematic>;
+    /** write a plan as a vanilla structure .nbt (what structure blocks and /place template read) */
+    save(path: string, plan: Schematic | SchematicSource): Promise<void>;
+  };
+  /** compare a plan with the world where target puts it; changes nothing @core */
+  diff(target: BuildTarget): Promise<BuildDiff>;
+  /** place what's missing, lowest first, until done, about 55 s pass or something needs you; run again to continue. Survival walks and uses the inventory; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks @core */
+  build(target: BuildTarget, options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;
+}

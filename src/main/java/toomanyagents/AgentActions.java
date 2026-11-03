@@ -21,7 +21,7 @@ import java.util.function.Supplier;
 
 /** One body's server-thread action state. Models choose goals; native controls advance each tick. */
 final class AgentActions {
-    private static final Set<String> TYPES = Set.of("walk", "approach", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly");
+    private static final Set<String> TYPES = Set.of("walk", "approach", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly", "build");
     private static final Set<String> CONTROLS = Set.of("forward", "back", "left", "right", "jump", "sprint", "sneak");
     private final java.util.function.Function<JsonObject, JsonObject> chatAction;
     private final java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete;
@@ -58,6 +58,10 @@ final class AgentActions {
     private BlockState original;
     private boolean mining;
     private boolean travelled;
+    // Plans loaded by the running script, by id; the build in progress and the cell it is heading for.
+    private final Map<String, Schematic> schematics = new HashMap<>();
+    private Building.Job buildJob;
+    private BlockPos buildTarget;
     // approach: the cell being walked to, and cells that turned out not to work.
     private BlockPos approachCell;
     private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
@@ -118,6 +122,7 @@ final class AgentActions {
         particles.clear();
         blockEvents.clear();
         holdBehavior();
+        schematics.clear();
         scriptId = id;
         columns = new ScriptColumns();
         ScriptChunkChangeEvent.watched = true;
@@ -149,6 +154,7 @@ final class AgentActions {
 
     void releaseScript() {
         scriptId = null;
+        schematics.clear();
         columns = null;
         creativeFlying = false;
         stopElytraFlight();
@@ -343,7 +349,7 @@ final class AgentActions {
         if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
-        boolean walking = type.equals("walk") || type.equals("approach");
+        boolean walking = type.equals("walk") || type.equals("approach") || type.equals("build");
         if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
             || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_flight_state");
@@ -397,6 +403,7 @@ final class AgentActions {
         mining = false;
         approachCell = null; approachRejected.clear();
         flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
+        buildJob = null; buildTarget = null;
         stopMotion();
         return action.deepCopy();
     }
@@ -485,6 +492,7 @@ final class AgentActions {
                     else navigate(wanted);
                 }
                 case "approach" -> approach();
+                case "build" -> build();
                 case "look" -> {
                     if (!args.has("yaw") || !args.has("pitch")) { face(target()); finish("completed", "looking", null); }
                     else if (lookAngles()) finish("completed", "looking", null);
@@ -1034,6 +1042,77 @@ final class AgentActions {
         if (stillTicks > 80) throw error("stuck");
     }
 
+    /** Loads a schematic file's bytes or a block list for this script; its id and summary. */
+    JsonObject loadSchematic(JsonObject args) {
+        if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8");
+        var level = (ServerLevel) mob.level();
+        var blocks = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
+        Schematic plan;
+        if (args.has("base64")) plan = Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks, level.getServer().getFixerUpper());
+        else if (args.has("from")) plan = Schematic.capture(level, corner(args.getAsJsonObject("from")), corner(args.getAsJsonObject("to")));
+        else {
+            var cells = new ArrayList<Schematic.Cell>();
+            for (var value : args.getAsJsonArray("blocks")) {
+                var row = value.getAsJsonArray();
+                cells.add(new Schematic.Cell(row.get(0).getAsInt(), row.get(1).getAsInt(), row.get(2).getAsInt(), row.get(3).getAsString()));
+            }
+            plan = Schematic.of(cells, blocks);
+        }
+        var id = UUID.randomUUID().toString();
+        schematics.put(id, plan);
+        var result = Building.summary(plan);
+        result.addProperty("id", id);
+        return result;
+    }
+
+    private static BlockPos corner(JsonObject point) {
+        return BlockPos.containing(point.get("x").getAsDouble(), point.get("y").getAsDouble(), point.get("z").getAsDouble());
+    }
+
+    /** A loaded plan as a vanilla structure file. */
+    JsonObject schematicFile(JsonObject args) {
+        var plan = schematics.get(text(args, "schematic"));
+        if (plan == null) throw error("schematic_not_loaded");
+        var result = new JsonObject();
+        result.addProperty("base64", java.util.Base64.getEncoder().encodeToString(plan.write()));
+        return result;
+    }
+
+    /** The plan a camera picture shows alone, turned and mirrored, with its lowest corner at 0,0,0; null for none. */
+    CameraCapture.Plan cameraPlan(JsonObject args) {
+        if (!args.has("plan") || args.get("plan").isJsonNull()) return null;
+        var target = args.getAsJsonObject("plan").deepCopy();
+        var plan = schematics.get(text(target, "schematic"));
+        if (plan == null) throw error("schematic_not_loaded");
+        target.add("origin", Observations.position(Vec3.ZERO));
+        return new CameraCapture.Plan(plan, placement(target));
+    }
+
+    /** A loaded plan compared with the world where the target places it. */
+    JsonObject diff(JsonObject args) {
+        var plan = schematics.get(text(args, "schematic"));
+        if (plan == null) throw error("schematic_not_loaded");
+        return Building.diff((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), hands.getInventory());
+    }
+
+    private static Schematic.Placement placement(JsonObject args) {
+        var origin = args.getAsJsonObject("origin");
+        var rotation = switch (args.has("rotation") ? args.get("rotation").getAsInt() : 0) {
+            case 0 -> net.minecraft.world.level.block.Rotation.NONE;
+            case 90 -> net.minecraft.world.level.block.Rotation.CLOCKWISE_90;
+            case 180 -> net.minecraft.world.level.block.Rotation.CLOCKWISE_180;
+            case 270 -> net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90;
+            default -> throw error("rotation_must_be_0_90_180_or_270");
+        };
+        var mirror = switch (args.has("mirror") ? args.get("mirror").getAsString() : "") {
+            case "" -> net.minecraft.world.level.block.Mirror.NONE;
+            case "x" -> net.minecraft.world.level.block.Mirror.FRONT_BACK;
+            case "z" -> net.minecraft.world.level.block.Mirror.LEFT_RIGHT;
+            default -> throw error("mirror_must_be_x_or_z");
+        };
+        return new Schematic.Placement(new BlockPos(origin.get("x").getAsInt(), origin.get("y").getAsInt(), origin.get("z").getAsInt()), rotation, mirror);
+    }
+
     /** The body's own pathfinder asked for a path to goal, as moveTo would, without moving. */
     JsonObject findPath(JsonObject args) {
         var goal = BlockPos.containing(position(args));
@@ -1109,6 +1188,72 @@ final class AgentActions {
         navigate(Vec3.atBottomCenterOf(approachCell));
     }
 
+    // Places ready cells within reach, one every few ticks, and moves on to the nearest ready cell when none are.
+    private void build() {
+        if (buildJob == null) {
+            var plan = schematics.get(text(args, "schematic"));
+            if (plan == null) throw error("schematic_not_loaded");
+            var clear = switch (args.has("clear") ? text(args, "clear") : "replaceable") {
+                case "none" -> Building.Clear.NONE;
+                case "replaceable" -> Building.Clear.REPLACEABLE;
+                case "all" -> Building.Clear.ALL;
+                default -> throw error("clear_must_be_none_replaceable_or_all");
+            };
+            buildJob = new Building.Job((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), clear, hands);
+            if (hands.mode().commands) { finish("completed", "built", buildJob.writeAll()); return; }
+            // Creative bodies build from the air, as players do.
+            if (hands.mode().creative && !creativeFlying) { requireCreativeFlight(); creativeFlying = true; mob.getNavigation().stop(); }
+        }
+        // Stop before the action's time limit; running it again carries on.
+        if (ticks > 1100) { finish("completed", "built", buildJob.result("time")); return; }
+        var pace = flightPace();
+        double range = hands.blockInteractionRange();
+        hands.syncBody();
+        boolean place = ticks % (hands.mode().creative ? 2 : 4) == 0;
+        var ready = pace != null || mob.onGround() ? buildJob.inReach(mob.getEyePosition(), range, place) : null;
+        if (ready != null) {
+            face(Vec3.atCenterOf(ready));
+            if (place) mob.swing(InteractionHand.MAIN_HAND);
+            buildTarget = null;
+            resetMovement();
+            if (buildJob.finished()) finish("completed", "built", buildJob.result(null));
+            return;
+        }
+        if (buildTarget == null) {
+            buildTarget = buildJob.next(mob.blockPosition());
+            if (buildTarget == null) { finish("completed", "built", buildJob.result(null)); return; }
+            resetMovement();
+        }
+        try {
+            // Arriving without it in reach means the spot was misjudged; give the cell up.
+            if (reachToBuild(buildTarget, pace, range)) { buildJob.unreachable(buildTarget); buildTarget = null; }
+        } catch (RuntimeException unreachable) {
+            buildJob.unreachable(buildTarget);
+            buildTarget = null;
+            resetMovement();
+        }
+    }
+
+    // One tick toward a spot with the cell in reach and the body clear of cells still to fill; true on arriving.
+    private boolean reachToBuild(BlockPos cell, FlightRoute.Pace pace, double range) {
+        java.util.function.Predicate<Vec3> works = feet -> new AABB(cell).distanceToSqr(feet.add(0, mob.getEyeHeight(), 0)) < range * range
+            && !buildJob.inTheWay(mob.getDimensions(mob.getPose()).makeBoundingBox(feet));
+        if (pace != null) {
+            travelled = true;
+            return flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(cell), (int) Math.ceil(range) + 1, works, pace));
+        }
+        if (approachCell == null) approachCell = standingSpot(cell, works, "with " + at(cell) + " in reach");
+        if (mob.blockPosition().equals(approachCell) && mob.onGround()) return true;
+        navigate(Vec3.atBottomCenterOf(approachCell));
+        return false;
+    }
+
+    private void resetMovement() {
+        approachCell = null;
+        flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
+        mob.getNavigation().stop();
+    }
+
     private boolean inReach(BlockPos pos, Direction face) {
         return hands.canWork(pos, face) && (face == null || !mob.getBoundingBox().intersects(new AABB(pos.relative(face))));
     }
@@ -1125,8 +1270,14 @@ final class AgentActions {
     }
 
     // The nearest cell the body can walk to and stand in with the block within reach and in view.
-    // Species with their own flying navigation (allays, bees, parrots) may also hover in open air.
     private BlockPos approachSpot(BlockPos pos, Direction face) {
+        return standingSpot(pos, feet -> (face == null || !mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face))))
+            && hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face), "with " + (face == null ? "" : "the " + face.getName() + " face of ") + at(pos) + " in reach and in view");
+    }
+
+    // The nearest cell near pos the body can walk to whose feet position the test accepts.
+    // Species with their own flying navigation (allays, bees, parrots) may also hover in open air.
+    private BlockPos standingSpot(BlockPos pos, java.util.function.Predicate<Vec3> works, String what) {
         int range = (int) Math.ceil(hands.blockInteractionRange()) + 1;
         boolean hovers = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
         var spots = new ArrayList<BlockPos>();
@@ -1134,12 +1285,9 @@ final class AgentActions {
             if (approachRejected.contains(cell)) continue;
             var type = net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell);
             if (type != net.minecraft.world.level.pathfinder.PathType.WALKABLE && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
-            var feet = Vec3.atBottomCenterOf(cell);
-            if (face != null && mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face)))) continue;
-            if (hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face)) spots.add(cell.immutable());
+            if (works.test(Vec3.atBottomCenterOf(cell))) spots.add(cell.immutable());
         }
-        if (spots.isEmpty()) throw error(unreachable("nowhere to stand with " + (face == null ? "" : "the " + face.getName() + " face of ")
-            + at(pos) + " in reach and in view", pos, null));
+        if (spots.isEmpty()) throw error(unreachable("nowhere to stand " + what, pos, null));
         spots.sort(java.util.Comparator.comparingDouble(cell -> cell.distSqr(mob.blockPosition())));
         // Pathfinding is costly, so only the nearest few are tried.
         for (var cell : spots.subList(0, Math.min(8, spots.size()))) {
@@ -1147,7 +1295,7 @@ final class AgentActions {
             if (path != null && path.canReach()) return cell;
         }
         var nearest = spots.get(0);
-        throw error(unreachable("no walking path to a spot with " + at(pos) + " in reach, the nearest being " + at(nearest),
+        throw error(unreachable("no walking path to a spot " + what + ", the nearest being " + at(nearest),
             nearest, mob.getNavigation().createPath(nearest, 0, 64)));
     }
 
@@ -1169,6 +1317,7 @@ final class AgentActions {
         if (suggestions != null) { suggestions.cancel(false); suggestions = null; }
         if ("fish".equals(kind)) hands.cancelFishing();
         hands.cancelMine();
+        hands.show(null);
         stopMotion();
         action.addProperty("terminal",true); action.addProperty("status",status); action.addProperty("detail",detail == null ? "action_failed" : detail);
         action.addProperty("ticks",ticks);

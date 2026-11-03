@@ -27,6 +27,7 @@ import { installBlockEvents } from './block-events.js';
 import { createRegistry } from './registry.js';
 import { guardBot } from './guard.js';
 import { installPorcelain } from './porcelain.js';
+import { installBuilding } from './building.js';
 
 // Only native observation fields may be copied onto a shared Entity instance.
 const entityFields = ['uuid', 'width', 'height', 'onGround', 'eyePosition', 'alive',
@@ -183,6 +184,7 @@ export function createBot(initial: InitialFrame) {
     copy.pos = new Vec3(...(copy.pos as [number, number, number]));
     return copy;
   }
+  const building = installBuilding(request, action);
   const stationMethods = { stations: () => snapshot.stationBlocks.stations.map(stationRow),
     projectBlocks: () => snapshot.stationBlocks.projectBlocks.map(stationRow),
     async configureProjectBlock(pos, settings) {
@@ -202,13 +204,13 @@ export function createBot(initial: InitialFrame) {
     reportBug: report => request<{ id: string }>('reportBug', report),
 
     async camera(options = {}) {
-      const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height'];
+      const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height', 'plan'];
       const unknown = Object.keys(options).filter(key => !known.includes(key));
       if (unknown.length) throw new TypeError(`Unknown camera option ${unknown.join(', ')}; options are ${known.join(', ')}`);
       const point = (p: Vec3 | undefined) => p == null ? undefined : { x: p.x, y: p.y, z: p.z };
       type Point = { x: number; y: number; z: number };
       const reply = await request<{ file: string; camera: { position: Point; direction: Point; up: Point; fov?: number; ortho?: number; width: number; height: number } }>(
-        'camera', { ...options, from: point(options.from), at: point(options.at) });
+        'camera', { ...options, from: point(options.from), at: point(options.at), plan: options.plan == null ? undefined : await building.view(options.plan) });
       const vec = (p: Point) => new Vec3(p.x, p.y, p.z);
       const { camera } = reply;
       return { file: reply.file, camera: { ...camera, position: vec(camera.position), direction: vec(camera.direction), up: vec(camera.up) } };
@@ -460,11 +462,13 @@ export function createBot(initial: InitialFrame) {
   lastPhysicsTick = initial.tick;
   const recipeMethods = installRecipeQueries(bot, recipeFactory);
   const porcelainMethods = installPorcelain(bot, inventory.transferStack);
+  const buildingMethods = building.methods;
+  Object.assign(bot, buildingMethods);
   // Each method group is the object its installer actually attached. Check their
   // combined surface independently of the reference used during construction.
   type Installed = typeof core & typeof stationMethods & typeof entityMethods & typeof worldMethods
     & typeof columns.methods & typeof patternMethods & typeof scoreboards.methods & typeof bossBars.methods
-    & typeof recipeMethods & typeof porcelainMethods & typeof actions.methods & typeof inventory.methods
+    & typeof recipeMethods & typeof porcelainMethods & typeof buildingMethods & typeof actions.methods & typeof inventory.methods
     & { creative: typeof inventory.methods.creative & typeof actions.creativeMethods;
         settings: typeof settings; heldItem: ReturnType<typeof heldItem>; tablist: typeof tablist }
     // Observed state, assigned by update() and installState.

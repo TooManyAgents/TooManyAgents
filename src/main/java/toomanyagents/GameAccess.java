@@ -312,8 +312,10 @@ final class GameAccess {
                 call.terrain.join();
                 synchronized (queueLock) { if (call.scope.closed != null) throw error(call.scope.closed); }
                 if (call.operation == Operation.SCRIPT && "camera".equals(JsonState.text(call.args, "operation"))) {
-                    actions(call.body, body(current, call.body)).requireScript(string(call.args, "scriptId", 80));
-                    cameras.capture(UUID.fromString(call.body.entityUuid()), call.scope.session, CameraCapture.View.of(call.args)).whenComplete((result, failure) -> {
+                    var controller = actions(call.body, body(current, call.body));
+                    controller.requireScript(string(call.args, "scriptId", 80));
+                    var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
+                    cameras.capture(UUID.fromString(call.body.entityUuid()), call.scope.session, view).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
                     });
@@ -1219,6 +1221,9 @@ final class GameAccess {
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
             case "findPath" -> controller.findPath(args);
+            case "schematic" -> controller.loadSchematic(args);
+            case "diff" -> controller.diff(args);
+            case "schematicFile" -> controller.schematicFile(args);
             case "heartbeat" -> JsonState.object("pausedMs", controller.scriptPausedMillis(), "paused", isPaused());
             case "action" -> controller.startScriptAction(args.getAsJsonObject("action"));
             case "status" -> controller.status(args.has("id") ? string(args, "id", 80) : "");

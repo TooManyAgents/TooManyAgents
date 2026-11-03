@@ -342,7 +342,18 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
           const image = String(imageDataUrl).replace(/^data:image\/jpeg;base64,/, '');
           return { file: await saveImage(bb, ctx.threadId, requestSignal, image, 'camera', capturedAtMs), camera };
         }
-        if (operation === 'configureProjectBlock' || operation === 'findPath')
+        // Schematic files go to the game as bytes; Java parses and keeps them for this script.
+        if (operation === 'schematic' && request.path != null) {
+          const bytes = await readWorkingFile(bb, ctx.threadId, request.path);
+          if (bytes.length > BINARY_FILE_BYTES) throw new Error(`${request.path} is ${megabytes(bytes.length)}; schematics can be up to ${megabytes(BINARY_FILE_BYTES)}`);
+          return call('schematic', { base64: bytes.toString('base64') }, requestSignal);
+        }
+        if (operation === 'saveSchematic') {
+          const { base64 } = await call('schematicFile', { schematic: request.schematic }, requestSignal);
+          await bb.sdk.files.write({ ...await workingFile(bb, ctx.threadId, request.path), content: base64 as string, contentEncoding: 'base64', createParents: true });
+          return null;
+        }
+        if (operation === 'configureProjectBlock' || operation === 'findPath' || operation === 'schematic' || operation === 'diff')
           return call(operation, request, requestSignal);
         if (operation === 'startAction') return startAction(request, requestSignal);
         if (operation === 'awaitAction') return awaitAction(request.id, requestSignal);
