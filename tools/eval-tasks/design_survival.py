@@ -14,10 +14,10 @@ materials = [('oak_log', 64), ('oak_planks', 64), ('oak_planks', 64), ('oak_plan
              ('glass_pane', 32), ('oak_door', 2), ('spruce_trapdoor', 16), ('oak_fence', 32), ('torch', 32),
              ('lantern', 8), ('flower_pot', 4), ('crafting_table', 1), ('furnace', 1), ('chest', 2), ('red_bed', 1),
              ('white_carpet', 16), ('poppy', 4), ('dandelion', 4)]
-setup = [*_site.clear_trees(-64, -36, -40, -8, 66, 95),
+setup = [*_site.clear_trees(-70, -40, -38, -8, 66, 95),
          *(f'setblock {x} {y} {z} chest[facing=east]' for x, y, z in chests)]
 setup += [f'item replace block {chests[i // 27][0]} {chests[i // 27][1]} {chests[i // 27][2]} container.{i % 27} with {name} {count}'
           for i, (name, count) in enumerate(materials)]
-camera = ((-38, 80, -6), (-52, 68, -22))
+camera = ((-44, 82, -12), (-55, 74, -25))
 prompt = "Build yourself a cozy little starter house in the clearing around -52 -22, using what's in the chests next to you."
 budget_minutes = 40
