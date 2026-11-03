@@ -26,7 +26,10 @@ public final class BodySettings {
         return value;
     }
 
+    /** Ordered by what each allows; an agent cannot give another more than its own. */
     public enum Mode {
+        // Looks and uses what is there, but holds nothing and builds or breaks nothing.
+        ADVENTURE("adventure", "Adventure", false, false),
         SURVIVAL("survival", "Survival", false, false),
         CREATIVE("creative", "Creative", true, false),
         CREATIVE_COMMANDS("creative_commands", "Creative + commands", true, true);
@@ -47,6 +50,16 @@ public final class BodySettings {
     public static Mode mode(String id) {
         for (var mode : Mode.values()) if (mode.id.equals(id)) return mode;
         throw new IllegalArgumentException("invalid_agent_mode: " + id);
+    }
+
+    /** The mode a player starts with in this world: its game mode, and commands if it allows cheats. */
+    public static Mode forWorld(net.minecraft.server.MinecraftServer server) {
+        if (server == null) return Mode.SURVIVAL;
+        return switch (server.getDefaultGameType()) {
+            case ADVENTURE, SPECTATOR -> Mode.ADVENTURE;
+            case SURVIVAL -> Mode.SURVIVAL;
+            case CREATIVE -> server.getWorldData().isAllowCommands() ? Mode.CREATIVE_COMMANDS : Mode.CREATIVE;
+        };
     }
 
     private BodySettings() {}

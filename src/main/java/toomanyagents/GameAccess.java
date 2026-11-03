@@ -611,6 +611,7 @@ final class GameAccess {
             var viewer = player(current);
             requireInReach(current, ref, viewer, name);
             var mob = body(current, ref);
+            if (agentState(mob).mode() == BodySettings.Mode.ADVENTURE) throw error(name + " carries nothing in Adventure.");
             var controller = actions.get(ref);
             if (controller == null || controller.mob != mob) throw error(name + " is still loading. Try again in a moment.");
             java.util.function.BooleanSupplier valid = () -> expectedSession.equals(worldSession.get())
@@ -714,6 +715,9 @@ final class GameAccess {
             boolean physicalChange = List.of("name", "body", "mode").stream()
                 .anyMatch(key -> values.has(key) && !Objects.equals(values.get(key), settings(initialRef).get(key)));
             if (controller.busy() && physicalChange) throw error("interrupt_action_before_changing_settings");
+            // Adventure hands hold nothing, so they can't keep what they carry.
+            if (values.has("mode") && BodySettings.mode(values.get("mode").getAsString()) == BodySettings.Mode.ADVENTURE
+                && !controller.hands.getInventory().isEmpty()) throw error("Empty its inventory before switching to Adventure.");
             String typeName = values.has("body") ? string(values,"body",200) : BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
             if (!typeName.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString())) {
                 var typeId = ResourceLocation.tryParse(typeName);

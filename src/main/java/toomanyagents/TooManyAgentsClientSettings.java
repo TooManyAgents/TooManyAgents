@@ -39,7 +39,7 @@ public final class TooManyAgentsClientSettings {
     private JsonObject providerBodies = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
-    private String worldBehavior = "stand", worldMode = "survival";
+    private String worldBehavior = "stand", worldMode = "world";
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
@@ -142,13 +142,17 @@ public final class TooManyAgentsClientSettings {
     /** What new world agents do, and their game mode. */
     public String worldBehavior() { return worldBehavior; }
     public void setWorldBehavior(String value) { worldBehavior = value; save(); }
+    /** "world" means the game mode the world itself starts players in. */
     public String worldMode() { return worldMode; }
+    public String newWorldMode() {
+        return worldMode.equals("world") ? BodySettings.forWorld(net.minecraft.client.Minecraft.getInstance().getSingleplayerServer()).id : worldMode;
+    }
     public void setWorldMode(String value) { worldMode = value; save(); }
     /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */
     public void addSpawnDefaults(JsonObject request) {
         if (!request.has("behaviors") && !behaviors.isEmpty()) request.add("behaviors", behaviors.deepCopy());
         if (!request.has("behavior")) request.addProperty("behavior", worldBehavior);
-        if (!request.has("mode")) request.addProperty("mode", worldMode);
+        if (!request.has("mode")) request.addProperty("mode", newWorldMode());
     }
     public String error() { return error; }
 

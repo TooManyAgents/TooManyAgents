@@ -262,8 +262,8 @@ public final class AgentHands extends FakePlayer {
         setXRot(body.getXRot());
         setOnGround(body.onGround());
         setShiftKeyDown(body.isShiftKeyDown());
-        var mode = mode().creative
-            ? GameType.CREATIVE : GameType.SURVIVAL;
+        var mode = mode().creative ? GameType.CREATIVE
+            : mode() == BodySettings.Mode.ADVENTURE ? GameType.ADVENTURE : GameType.SURVIVAL;
         if (gameMode.getGameModeForPlayer() != mode) gameMode.changeGameModeForPlayer(mode);
         getAbilities().flying = false;
         syncEquipment();
@@ -983,6 +983,7 @@ public final class AgentHands extends FakePlayer {
     }
 
     void pickupNearby() {
+        if (mode() == BodySettings.Mode.ADVENTURE) return;
         syncBody();
         var bounds = body.getBoundingBox().inflate(1.0, 0.5, 1.0);
         boolean collected = false;

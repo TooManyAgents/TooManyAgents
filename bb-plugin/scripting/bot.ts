@@ -332,7 +332,7 @@ export function createBot(initial: InitialFrame) {
     }
     for (const username of Object.keys(bot.players)) if (!presentPlayers.has(username)) delete bot.players[username];
     const game: Game = { minY: next.minY, height: next.height, dimension: next.dimension.replace(/^minecraft:/, ''),
-      gameMode: next.hands.mode === 'survival' ? 'survival' : 'creative' };
+      gameMode: next.hands.mode === 'survival' || next.hands.mode === 'adventure' ? next.hands.mode : 'creative' };
     for (const key of ['difficulty', 'hardcore'] as const)
       if (next.worldState?.[key] !== undefined) Object.assign(game, { [key]: next.worldState[key] });
     Object.assign(bot.game ??= {} as Bot['game'], game);

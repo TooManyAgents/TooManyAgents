@@ -13,7 +13,7 @@ Stations and project blocks are placed blocks; survival needs the item. `bot.sta
 
 A station's area is a square of radius 0-49 (width `2r+1`) and height 1-99 upwards from the block, default radius 1 and height 3. Only stationed project agents are confined to it, except while following. Its behaviors map `working`, `wants_you` and `idle` to a `{ type }` of stand, wander, follow, jump, spin or look (at the player); area and behaviors apply to its occupant at once, the rest to future spawns.
 
-World agents like you are never stationed. Set your own behavior with `bb tma agents set --self --behavior stand` (or `wander`, `follow`) and see it with `bb tma agents show --self`. Your first script or physical action in a turn holds the behavior until the turn ends; it then resumes from where you are. World-agent `--mode` is `survival`, `creative` or `creative_commands`, and only the last allows commands.
+World agents like you are never stationed. Set your own behavior with `bb tma agents set --self --behavior stand` (or `wander`, `follow`) and see it with `bb tma agents show --self`. Your first script or physical action in a turn holds the behavior until the turn ends; it then resumes from where you are. World-agent `--mode` is `adventure`, `survival`, `creative` or `creative_commands`, and only the last allows commands. Adventure carries nothing and changes nothing by hand: it walks, looks, rides and uses doors, levers, buttons and chests (to look inside).
 
 <!-- api -->
 ```ts

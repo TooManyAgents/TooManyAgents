@@ -91,7 +91,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Behavior"), settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
             v -> { settings.setWorldBehavior(v); rebuildForm(); }, true);
         dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
-            java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values()).map(m -> new Choice(m.id, m.label)).toList(),
+            java.util.stream.Stream.concat(java.util.stream.Stream.of(new Choice("world", "Match world")),
+                java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values()).map(m -> new Choice(m.id, m.label))).toList(),
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
         toggle("Send API bug reports", "Let agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);

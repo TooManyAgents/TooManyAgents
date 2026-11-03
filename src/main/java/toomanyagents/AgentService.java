@@ -489,8 +489,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(world && caller!=null) {
             var mode=BodySettings.mode(text(settings,"mode"));
             var callerMode=BodySettings.mode(text(caller.settings,"mode"));
-            if(mode.commands && !callerMode.commands) return failed("A body cannot gain world commands that its caller lacks.");
-            if(mode.creative && !callerMode.creative) return failed("A Survival caller cannot give another body Creative access.");
+            if(mode.ordinal()>callerMode.ordinal()) return failed("A body cannot get a game mode above its caller's ("+callerMode.label+").");
         }
         synchronized(this) {
             if(!currentSession(session)) return failed("world_session_changed");

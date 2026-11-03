@@ -21,7 +21,8 @@ final class ModSettings {
                            Supplier<JsonElement> value, Consumer<String> set) {}
 
     private static final List<String> BEHAVIORS = List.of("stand", "wander", "follow", "jump", "spin", "look");
-    private static final List<String> MODES = Arrays.stream(BodySettings.Mode.values()).map(mode -> mode.id).toList();
+    private static final List<String> MODES = java.util.stream.Stream.concat(java.util.stream.Stream.of("world"),
+        Arrays.stream(BodySettings.Mode.values()).map(mode -> mode.id)).toList();
 
     private ModSettings() {}
 
@@ -87,7 +88,7 @@ final class ModSettings {
             }));
         add.accept(choice("worldBehavior", "World agent behavior", "What new agents that play the game do between tasks.",
             BodySettings.WORLD_BEHAVIORS, false, s::worldBehavior, s::setWorldBehavior));
-        add.accept(choice("worldMode", "World agent game mode", "The game mode of new agents that play the game. Only the user can change it.",
+        add.accept(choice("worldMode", "World agent game mode", "The game mode of new agents that play the game; world matches the world's own. Only the user can change it.",
             MODES, true, s::worldMode, s::setWorldMode));
         for (String[] state : new String[][] {{"working", "working"}, {"wants_you", "wanting you"}, {"idle", "idle"}})
             add.accept(choice("behaviors." + state[0], "Project agent behavior when " + state[1],

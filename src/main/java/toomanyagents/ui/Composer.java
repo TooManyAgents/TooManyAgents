@@ -89,7 +89,7 @@ final class Composer {
             result.world = world;
             result.states = settings.behaviors();
             result.behavior = settings.worldBehavior();
-            result.mode = settings.worldMode();
+            result.mode = settings.newWorldMode();
             return result;
         }
 

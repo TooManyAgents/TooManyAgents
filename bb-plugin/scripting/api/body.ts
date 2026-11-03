@@ -103,7 +103,7 @@ export interface Game {
   /** @core */
   dimension: string;
   /** @core */
-  gameMode: 'survival' | 'creative';
+  gameMode: 'adventure' | 'survival' | 'creative';
   /** Difficulty when reported by the world. */
   difficulty?: string;
   /** Whether the world is hardcore, when reported. */

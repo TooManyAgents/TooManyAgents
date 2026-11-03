@@ -6,7 +6,14 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChiseledBookShelfBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.entity.animal.allay.Allay;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -22,6 +29,8 @@ import java.util.function.Supplier;
 /** One body's server-thread action state. Models choose goals; native controls advance each tick. */
 final class AgentActions {
     private static final Set<String> TYPES = Set.of("walk", "approach", "look", "mine", "place", "use", "release", "interact", "menu_click", "menu_close", "set_settings", "select_hotbar", "menu_button", "anvil_name", "select_trade", "edit_book", "attack", "swing", "place_entity", "control", "consume", "dismount", "update_sign", "fish", "vehicle_control", "wake", "chat", "tab_complete", "creative_slot", "creative_flying", "creative_fly", "set_command_block", "elytra_fly", "build", "pillar");
+    // Adventure bodies move, look and use what is there with empty hands; nothing that takes, gives, builds or breaks.
+    private static final Set<String> ADVENTURE_TYPES = Set.of("walk", "approach", "look", "interact", "menu_close", "release", "swing", "control", "dismount", "vehicle_control", "wake", "chat", "tab_complete", "set_settings");
     private static final Set<String> CONTROLS = Set.of("forward", "back", "left", "right", "jump", "sprint", "sneak");
     private final java.util.function.Function<JsonObject, JsonObject> chatAction;
     private final java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete;
@@ -371,6 +380,8 @@ final class AgentActions {
         if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
+        boolean adventure = hands.mode() == BodySettings.Mode.ADVENTURE;
+        if (adventure && !ADVENTURE_TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("adventure_mode_cannot_" + type);
         boolean walking = type.equals("walk") || type.equals("approach") || type.equals("build") || type.equals("pillar");
         if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
@@ -403,6 +414,7 @@ final class AgentActions {
                 if (args.has("expectedStateId") && Block.getId(level.getBlockState(pos)) != integer(args, "expectedStateId", -1)) throw ScriptRequestRejection.beforeStart("target_changed");
             }
         }
+        if (adventure && type.equals("interact")) refuseAdventureHarm();
         if (List.of("place", "interact", "place_entity").contains(type) && args.has("position")) blockFace();
         // From here preparation can change native controls before a sequence
         // is published. Failures must remain uncertain, never before-start.
@@ -985,6 +997,23 @@ final class AgentActions {
         Direction face = Direction.byName(args.has("face") ? text(args, "face") : "up");
         if (face == null) throw error("invalid_face");
         return face;
+    }
+
+    // Interactions that would hand an empty hand an item, or blow up the block.
+    private void refuseAdventureHarm() {
+        if (args.has("entity")) {
+            Entity target;
+            try { target = entity(); } catch (RuntimeException missing) { return; } // The action reports it.
+            if (target instanceof ArmorStand || target instanceof ItemFrame || target instanceof Allay)
+                throw ScriptRequestRejection.beforeStart("adventure_mode_cannot_take_items");
+            return;
+        }
+        var level = mob.level();
+        var block = level.getBlockState(BlockPos.containing(position(args))).getBlock();
+        if (block instanceof FlowerPotBlock || block instanceof ChiseledBookShelfBlock)
+            throw ScriptRequestRejection.beforeStart("adventure_mode_cannot_take_items");
+        if (block instanceof BedBlock && !BedBlock.canSetSpawn(level) || block instanceof RespawnAnchorBlock && !RespawnAnchorBlock.canSetSpawn(level))
+            throw ScriptRequestRejection.beforeStart("adventure_mode_cannot_explode_blocks");
     }
 
     private Entity entity() {
