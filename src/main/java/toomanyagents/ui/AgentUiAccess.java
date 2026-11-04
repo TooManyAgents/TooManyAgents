@@ -35,7 +35,7 @@ public interface AgentUiAccess {
     void markRead(String agentId, long replyVersion);
     CompletableFuture<Void> markUnread(String agentId);
     CompletableFuture<Void> updateSettings(String agentId, JsonObject settings);
-    /** {@code text}, and optionally {@code model}, {@code reasoningLevel}, {@code serviceTier}, {@code permissionMode}, {@code delivery}, {@code pointing}, {@code images}. */
+    /** {@code text}, and optionally {@code model}, {@code reasoningLevel}, {@code serviceTier}, {@code permissionMode}, {@code delivery}, {@code images}. */
     CompletableFuture<Void> send(String agentId, JsonObject message);
     CompletableFuture<Void> steerQueued(String agentId, String messageId);
     CompletableFuture<Void> cancelQueued(String agentId, String messageId);

@@ -280,7 +280,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var snapshot = block.access().snapshot(agent);
         String name = AgentModels.text(snapshot, "name").isBlank() ? agent : AgentModels.text(snapshot, "name");
         boolean working = List.of("active", "pending", "starting", "stopping").contains(AgentModels.text(snapshot, "status"));
-        return new Button(leftPos + 7, y, 162, 20, Component.literal(name), b -> { leaveContainer(); minecraft.setScreen(new AgentWorkspaceScreen(agent, null)); }, n -> n.get()) {
+        return new Button(leftPos + 7, y, 162, 20, Component.literal(name), b -> { leaveContainer(); minecraft.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
             @Override public void renderString(GuiGraphics g, Font font, int color) {
                 String state = working ? "working" : "idle";
                 int ty = getY() + (getHeight() - 8) / 2, right = getX() + getWidth() - 6 - font.width(state);

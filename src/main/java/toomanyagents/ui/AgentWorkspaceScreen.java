@@ -1,6 +1,5 @@
 package toomanyagents.ui;
 
-import com.google.gson.JsonObject;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
@@ -11,7 +10,6 @@ import net.minecraft.network.chat.Component;
 /** A game-scaled shell for the shared agent sidebar and conversation panes. */
 public final class AgentWorkspaceScreen extends Screen {
     private final String initialAgentId;
-    private final JsonObject pointing;
     private Consumer<List<Path>> fileDropHandler;
     private boolean modSettings;
     private java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> form;
@@ -19,22 +17,21 @@ public final class AgentWorkspaceScreen extends Screen {
     private Runnable back;
     private boolean offeredSetup;
 
-    public AgentWorkspaceScreen(String agentId, JsonObject pointing) {
+    public AgentWorkspaceScreen(String agentId) {
         super(Component.literal("Agents"));
         initialAgentId = agentId == null ? "" : agentId;
-        this.pointing = pointing == null ? null : pointing.deepCopy();
     }
 
     /** Opens with the mod settings in the chat's place. */
     public static AgentWorkspaceScreen modSettings() {
-        var screen = new AgentWorkspaceScreen(null, null);
+        var screen = new AgentWorkspaceScreen(null);
         screen.modSettings = true;
         return screen;
     }
 
     /** Opens with a block's settings form in the chat's place; leaving runs back. */
     public static AgentWorkspaceScreen form(java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> form, Runnable back) {
-        var screen = new AgentWorkspaceScreen(null, null);
+        var screen = new AgentWorkspaceScreen(null);
         screen.form = form;
         screen.back = back;
         return screen;
@@ -52,7 +49,6 @@ public final class AgentWorkspaceScreen extends Screen {
         }
     }
     public String initialAgentId() { return initialAgentId; }
-    public JsonObject pointingContext() { return pointing == null ? null : pointing.deepCopy(); }
     public void setFileDropHandler(Consumer<List<Path>> handler) { fileDropHandler = handler; }
 
     /** The world blurs behind the workspace, by Minecraft's own menu blur setting, then darkens. */

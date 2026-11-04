@@ -24,7 +24,6 @@ final class AgentMentions {
     private final Supplier<AgentService> service;
     private ChatScreen chat;
     private AgentService openedService;
-    private JsonObject pointing;
     private String queryValue = "";
     private int queryCursor = -1;
     private String completedValue;
@@ -50,7 +49,6 @@ final class AgentMentions {
         if (!(event.getNewScreen() instanceof ChatScreen next)) return;
         chat = next;
         openedService = service.get();
-        pointing = ClientControls.capturePointing();
         queryValue = "";
         queryCursor = -1;
         completedValue = null;
@@ -260,7 +258,7 @@ final class AgentMentions {
         var agent = found.getFirst().agent;
         client.gui.getChat().addMessage(Component.translatable("chat.type.text",
             client.player.getDisplayName(), Component.literal(event.getMessage())));
-        openedService.sendMention(agent.get("id").getAsString(), body, pointing == null ? null : pointing.deepCopy())
+        openedService.sendMention(agent.get("id").getAsString(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
                 if(failure!=null)error("Agent message was not delivered: " + failure.getMessage());
             }));
@@ -271,13 +269,12 @@ final class AgentMentions {
         if (player != null) player.displayClientMessage(Component.literal(message), false);
     }
 
-    /** The live popup and context, for diagnostics driving the actual vanilla screen. */
+    /** The live popup, for diagnostics driving the actual vanilla screen. */
     JsonObject diagnostics(Screen screen) {
         var result = new JsonObject();
         if (!active(screen)) return result;
         var edit = input(screen);
         if (edit != null) refresh(edit);
-        if (pointing != null) result.add("pointing", pointing.deepCopy());
         var suggestions = new JsonArray();
         for (var candidate : matches) {
             var entry = new JsonObject();

@@ -210,13 +210,9 @@ export function minecraftAgents(
   }
 
   async function send(live: Session, agent: Agent, message: ObjectValue) {
-    const pointing = message.pointing ? object(message.pointing) : {};
     const input: ObjectValue[] = [
       inputText(
-        String(message.text ?? "") +
-          (Object.keys(pointing).length
-            ? `\n\n[minecraft user context]\n${Object.entries(pointing).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n")}\n[/minecraft user context]`
-            : ""),
+        String(message.text ?? ""),
         // Commands, skills and @ mentions, as ranges of the player's text.
         Array.isArray(message.mentions) ? message.mentions : [],
       ),

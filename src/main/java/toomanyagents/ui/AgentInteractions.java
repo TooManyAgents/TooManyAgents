@@ -136,7 +136,7 @@ final class AgentInteractions {
         return String.join("\n", lines);
     }
 
-    // The plugin appends the player's view to a world agent's message between these lines.
+    // Older messages carry the player's view between these lines; the transcript hides it.
     static final String CONTEXT_OPEN = "\n\n[minecraft user context]\n", CONTEXT_CLOSE = "\n[/minecraft user context]";
 
     /** Where that trailing context begins in a message's text, or -1. */
