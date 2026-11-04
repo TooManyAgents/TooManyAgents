@@ -110,6 +110,9 @@ final class ModSettings {
         add.accept(toggle("sendBugReports", "Send API bug reports",
             "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             true, s::sendBugReports, s::setSendBugReports));
+        add.accept(toggle("onlySelectedBodies", "Choose only from selections",
+            "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
+            s::onlySelectedBodies, s::setOnlySelectedBodies));
         add.accept(toggle("bodiesByProvider", "Choose bodies by provider", "Draw new agents' bodies from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
         add.accept(bodies(mobs, "defaultBodies", "Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.",

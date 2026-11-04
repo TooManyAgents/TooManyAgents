@@ -33,6 +33,8 @@ public final class TooManyAgentsClientSettings {
     private JsonObject behaviors = new JsonObject();
     // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
     private boolean bodiesByProvider;
+    // Whether spawns may choose only from those bodies.
+    private boolean onlySelectedBodies = true;
     // Whether world agents may send scripting API bug reports to the developers.
     private boolean sendBugReports = true;
     private JsonArray defaultBodies;
@@ -68,6 +70,7 @@ public final class TooManyAgentsClientSettings {
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("bodiesByProvider")) bodiesByProvider = json.get("bodiesByProvider").getAsBoolean();
+            if (json.has("onlySelectedBodies")) onlySelectedBodies = json.get("onlySelectedBodies").getAsBoolean();
             if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
             if (json.get("defaultBodies") instanceof JsonArray saved) defaultBodies = saved;
             if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
@@ -125,6 +128,8 @@ public final class TooManyAgentsClientSettings {
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
     public boolean bodiesByProvider() { return bodiesByProvider; }
     public void setBodiesByProvider(boolean byProvider) { bodiesByProvider = byProvider; save(); }
+    public boolean onlySelectedBodies() { return onlySelectedBodies; }
+    public void setOnlySelectedBodies(boolean only) { onlySelectedBodies = only; save(); }
     public boolean sendBugReports() { return sendBugReports; }
     public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
     public synchronized List<String> defaultBodies() { return defaultBodies == null ? StarterAgents.BODIES : strings(defaultBodies); }
@@ -136,6 +141,13 @@ public final class TooManyAgentsClientSettings {
     /** A body for a new agent that nothing else chose one for. */
     public String fallbackBody(String providerId) {
         return StarterAgents.body(bodiesByProvider && !providerId.isBlank() ? providerBodies(providerId) : defaultBodies());
+    }
+    /** Every body the default lists hold; by provider, the union of these providers' lists. */
+    public synchronized java.util.Set<String> selectedBodies(java.util.Collection<String> providerIds) {
+        if (!bodiesByProvider) return new java.util.HashSet<>(defaultBodies());
+        var result = new java.util.HashSet<String>();
+        for (var id : providerIds) result.addAll(providerBodies(id));
+        return result;
     }
     private static List<String> strings(JsonArray values) { var result = new ArrayList<String>(); values.forEach(v -> result.add(v.getAsString())); return result; }
     private static JsonArray array(List<String> values) { var result = new JsonArray(); values.forEach(result::add); return result; }
@@ -175,6 +187,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("screenNames", screenNames);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("bodiesByProvider", bodiesByProvider);
+        result.addProperty("onlySelectedBodies", onlySelectedBodies);
         result.addProperty("sendBugReports", sendBugReports);
         if (defaultBodies != null) result.add("defaultBodies", defaultBodies.deepCopy());
         result.add("providerBodies", providerBodies.deepCopy());
@@ -206,6 +219,7 @@ public final class TooManyAgentsClientSettings {
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
             json.addProperty("bodiesByProvider", bodiesByProvider);
+            json.addProperty("onlySelectedBodies", onlySelectedBodies);
             json.addProperty("sendBugReports", sendBugReports);
             if (defaultBodies != null) json.add("defaultBodies", defaultBodies);
             json.add("providerBodies", providerBodies);
