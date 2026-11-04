@@ -7,10 +7,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.BodySettings;
 import toomanyagents.TooManyAgentsClientSettings;
@@ -48,9 +51,12 @@ final class Composer {
         Runnable action;
         Mark mark = Mark.NONE;
         Supplier<String> markValue = () -> "";
-        int color = WHITE;
+        IntSupplier color = () -> WHITE;
 
         Control(String letter, int key, String title) { this.letter = letter; this.key = key; this.title = title; }
+        /** A control with no key: clicked only, with no badge. */
+        Control(String title) { this("", GLFW.GLFW_KEY_UNKNOWN, title); }
+        boolean keyed() { return !letter.isEmpty(); }
         Control label(Supplier<String> value) { label = value; return this; }
         Control options(Supplier<List<Option>> value, Consumer<String> chosen) { options = value; choose = chosen; return this; }
         Control shown(BooleanSupplier value) { shown = value; return this; }
@@ -59,7 +65,8 @@ final class Composer {
         Control toggle(BooleanSupplier value, Runnable flip) { on = value; action = flip; return this; }
         Control action(Runnable value) { action = value; return this; }
         Control mark(Mark kind, Supplier<String> value) { mark = kind; markValue = value; return this; }
-        Control color(int value) { color = value; return this; }
+        Control color(int value) { color = () -> value; return this; }
+        Control color(IntSupplier value) { color = value; return this; }
         boolean list() { return action == null; }
     }
 
@@ -214,10 +221,13 @@ final class Composer {
     void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
 
     private Control stop;
+    // A world agent's undo row, under its game mode.
+    private Control undo = new Control("Undo").shown(() -> false);
     private static final String ENTER = "\u21B5";
 
     /** Sits where Enter's hint does, shown while there is nothing to send. */
     void stop(Control control) { stop = control; }
+    void undo(Control control) { undo = control; }
 
     private Runnable send = () -> {};
 
@@ -453,7 +463,7 @@ final class Composer {
     }
 
     private java.util.Optional<Control> control(int key) {
-        for (var control : controls()) if (control.key == key && control.shown.getAsBoolean()) return java.util.Optional.of(control);
+        for (var control : controls()) if (control.keyed() && control.key == key && control.shown.getAsBoolean()) return java.util.Optional.of(control);
         return java.util.Optional.empty();
     }
 
@@ -618,22 +628,38 @@ final class Composer {
         graphics.drawString(font, AgentCard.ellipsis(bodyLabel(body.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
         // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
-        if (behaviors.get().station) return y;
-        var rows = behaviors.get().rows();
-        next = detailRow(graphics, behavior, rows.size() * 12 - 2, x, y, x1, behaviorsOpen, clipTop, clipBottom, mouseX, mouseY);
-        int labels = rows.stream().mapToInt(row -> row[0].isEmpty() ? 0 : font.width(row[0]) + 8).max().orElse(0);
-        for (int i = 0; i < rows.size(); i++) {
-            int rowY = y + 1 + i * 12;
-            graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
-            graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
+        if (!behaviors.get().station) {
+            var rows = behaviors.get().rows();
+            next = detailRow(graphics, behavior, rows.size() * 12 - 2, x, y, x1, behaviorsOpen, clipTop, clipBottom, mouseX, mouseY);
+            int labels = rows.stream().mapToInt(row -> row[0].isEmpty() ? 0 : font.width(row[0]) + 8).max().orElse(0);
+            for (int i = 0; i < rows.size(); i++) {
+                int rowY = y + 1 + i * 12;
+                graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
+                graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
+            }
+            y = next;
         }
-        y = next;
         // G: a world agent's game mode.
-        if (!mode.shown.getAsBoolean()) return y;
-        next = detailRow(graphics, mode, 10, x, y, x1, open == mode, clipTop, clipBottom, mouseX, mouseY);
-        graphics.drawString(font, AgentCard.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
-        return next;
+        if (mode.shown.getAsBoolean()) {
+            next = detailRow(graphics, mode, 10, x, y, x1, open == mode, clipTop, clipBottom, mouseX, mouseY);
+            graphics.drawString(font, AgentCard.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
+            y = next;
+        }
+        // Undo: clicked only, so its gutter shows an arrow instead of a key.
+        if (undo.shown.getAsBoolean()) {
+            // Its label's lines wrap, so a warning can follow it.
+            var lines = new ArrayList<FormattedCharSequence>();
+            for (String line : undo.label.get().split("\n")) lines.addAll(font.split(Component.literal(line), x1 - at));
+            next = detailRow(graphics, undo, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
+            int color = usable(undo) ? undo.color.getAsInt() : DIM;
+            if (!typing) AgentCard.pattern(graphics, UNDO, x + 1, y + 1, 1, color);
+            for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), at, y + 1 + i * 12, color, false);
+            y = next;
+        }
+        return y;
     }
+
+    private static final String[] UNDO = {"..#....", ".##....", "######.", ".##...#", "..#...#", "......#", "..####."};
 
     /** A details row's key, hover and click; height is its content's. Returns where the next row starts. */
     private int detailRow(GuiGraphics graphics, Control control, int height, int x, int y, int x1, boolean active,
@@ -644,7 +670,7 @@ final class Composer {
             if (active || within(mouseX, mouseY, x - 4, y0, x1 + 4, y1)) graphics.fill(x - 4, y0, x1 + 4, y1, active ? 0x18FFFFFF : 0x0CFFFFFF);
             hits.add(new Hit(x - 4, y0, x1 + 4, y1, () -> press(control), control));
         }
-        if (!typing && editable) KeyBadge.draw(graphics, control.letter, x, y + (Math.min(height, 12) - KeyBadge.ROW) / 2);
+        if (!typing && editable && control.keyed()) KeyBadge.draw(graphics, control.letter, x, y + (Math.min(height, 12) - KeyBadge.ROW) / 2);
         return y1 + 4;
     }
 
@@ -698,12 +724,12 @@ final class Composer {
     int chipWidth(Control control) {
         int label = control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null ? ProviderIcon.SIZE : font.width(control.label.get());
         int mark = control.mark == Mark.PROJECT ? 9 : control.on != null ? 7 : 0;
-        return (typing || control.locked.getAsBoolean() ? 0 : KeyBadge.width(control.letter) + 4) + mark + label;
+        return (typing || control.locked.getAsBoolean() || !control.keyed() ? 0 : KeyBadge.width(control.letter) + 4) + mark + label;
     }
 
     /** While typing a chip's key badge is hidden and its space goes before the chip, so settings keep their places. */
     private int gapBefore(Control control) {
-        return 6 + (typing && !control.locked.getAsBoolean() ? KeyBadge.width(control.letter) + 4 : 0);
+        return 6 + (typing && !control.locked.getAsBoolean() && control.keyed() ? KeyBadge.width(control.letter) + 4 : 0);
     }
 
     private static List<Control> shown(List<Control> controls) { return controls.stream().filter(control -> control.shown.getAsBoolean()).toList(); }
@@ -731,8 +757,8 @@ final class Composer {
             hits.add(new Hit(x - 3, y - 2, x1 + 3, y + ROW, () -> press(control), control));
         }
         int at = x;
-        if (!typing && !control.locked.getAsBoolean()) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
-        int color = control.color;
+        if (!typing && !control.locked.getAsBoolean() && control.keyed()) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
+        int color = control.color.getAsInt();
         if (control.mark == Mark.PROJECT) {
             graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16));
             at += 9;

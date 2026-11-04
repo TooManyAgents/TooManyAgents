@@ -1430,6 +1430,7 @@ final class AgentActions {
         }
         boolean placed = !level.getBlockState(cell).canBeReplaced();
         if (!placed && mob.getY() >= cell.getY() + 1) {
+            if (toomanyagents.wards.Wards.locked(level, cell)) { lift = -1; throw error("block_is_warded: " + at(cell) + " is inside a ward"); }
             mob.swing(InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);
             placed = true;

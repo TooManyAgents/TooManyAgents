@@ -41,7 +41,8 @@ final class ScriptRegistryData {
      */
     static JsonArray ownBlocks(ServerLevel level) {
         var result = new JsonArray();
-        for (var block : java.util.List.of(toomanyagents.stations.Stations.STATION.get(), toomanyagents.stations.Stations.PROJECT.get())) {
+        for (var block : java.util.List.of(toomanyagents.stations.Stations.STATION.get(), toomanyagents.stations.Stations.PROJECT.get(),
+                toomanyagents.wards.Wards.WARD.get())) {
             var properties = block.getStateDefinition().getProperties();
             var states = new JsonArray();
             for (var property : properties) {

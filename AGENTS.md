@@ -9,6 +9,8 @@
 
 Compiling proves nothing about runtime. Verify what you changed by doing it in a test client: use the `minecraft-dev` skill. There is no test suite to run, and don't write unit tests after implementing. Report what you actually exercised and what you couldn't.
 
+Test game agents run Claude Code on Sonnet 5.5 at medium effort: `spawn --provider claude-code --model claude-sonnet-5-5 --effort medium`.
+
 `tools/dev start|reload` run outside the sandbox (they open a window) and return once the game is ready or has failed: run each on its own, never inside your own wait loop, and put a bound on any other wait.
 
 ## Boundaries

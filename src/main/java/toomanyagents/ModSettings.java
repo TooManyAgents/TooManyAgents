@@ -113,6 +113,9 @@ final class ModSettings {
         add.accept(toggle("onlySelectedBodies", "Choose only from selections",
             "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
             s::onlySelectedBodies, s::setOnlySelectedBodies));
+        add.accept(toggle("undoAgentEdits", "Undo creative agents' turns",
+            "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes.",
+            s::undoAgentEdits, s::setUndoAgentEdits));
         add.accept(toggle("bodiesByProvider", "Choose bodies by provider", "Draw new agents' bodies from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
         add.accept(bodies(mobs, "defaultBodies", "Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.",

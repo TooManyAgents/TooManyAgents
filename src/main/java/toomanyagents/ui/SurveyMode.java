@@ -30,10 +30,12 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.ProjectColor;
+import toomanyagents.wards.Wards;
 
-/** Shows every station's area as an outline, with its name and occupant. View only; nothing is ever edited here. */
+/** Shows every station's and ward's area as an outline, with its name. View only; nothing is ever edited here. */
 public final class SurveyMode {
     static final int ACCENT = 0xFFFFFF;
+    private static final int WARD = 0xEEDDAD;
     private static SurveyMode instance;
     // Lines and faces draw straight to the main target so they also show under Fabulous graphics.
     private static final RenderType LINES = lines("too_many_agents_survey_lines", RenderStateShard.LEQUAL_DEPTH_TEST);
@@ -72,7 +74,7 @@ public final class SurveyMode {
                 .createCompositeState(false));
     }
 
-    /** Shows station areas from station or project settings. */
+    /** Shows areas from station, project or ward settings. */
     public static void start() {
         if (instance == null) return;
         instance.setOn(true);
@@ -130,6 +132,15 @@ public final class SurveyMode {
         return shown;
     }
 
+    private List<Wards.Ward> wards() {
+        var client = Minecraft.getInstance();
+        if (!on || client.level == null || client.getSingleplayerServer() == null) return List.of();
+        String dimension = client.level.dimension().location().toString();
+        return Wards.all(client.getSingleplayerServer()).stream().filter(ward -> ward.dimension().equals(dimension)).toList();
+    }
+
+    private static AABB area(Wards.Ward ward) { return AABB.encapsulatingFullBlocks(ward.min(), ward.max()); }
+
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         if (client.level == null && on) setOn(false);
@@ -144,6 +155,7 @@ public final class SurveyMode {
         pose.mulPose(event.getModelViewMatrix());
         var buffers = client.renderBuffers().bufferSource();
         var shown = visible();
+        var wards = wards();
 
         // Occupied stations get a soft fill; free ones stay as outlines.
         var faces = buffers.getBuffer(FACES);
@@ -153,13 +165,23 @@ public final class SurveyMode {
 
         var lines = buffers.getBuffer(LINES);
         for (var box : shown) outline(pose, lines, box.area().inflate(0.004).move(camera.reverse()), color(box.projectId()), 0.85F);
+        // An inactive ward shows faintly.
+        for (var ward : wards) outline(pose, lines, area(ward).inflate(0.004).move(camera.reverse()), WARD, ward.active() ? 0.85F : 0.3F);
         linkedScreens(pose,lines,camera,shown);
         buffers.endBatch(LINES);
 
         // Faint copies through blocks keep areas readable behind walls and floors.
         var ghosts = buffers.getBuffer(GHOST_LINES);
         for (var box : shown) outline(pose, ghosts, box.area().inflate(0.004).move(camera.reverse()), color(box.projectId()), 0.18F);
+        for (var ward : wards) outline(pose, ghosts, area(ward).inflate(0.004).move(camera.reverse()), WARD, ward.active() ? 0.18F : 0.08F);
         buffers.endBatch(GHOST_LINES);
+
+        for (var ward : wards) {
+            var area = area(ward);
+            var at = new Vec3(area.getCenter().x, area.maxY + 0.3, area.getCenter().z);
+            float alpha = (float) Math.clamp((48 - at.distanceTo(camera)) / 8, 0, 1);
+            if (alpha > 0) label(pose, buffers, event, camera, at, Component.literal(ward.active() ? "Ward" : "Ward - off").withColor(WARD), alpha);
+        }
 
         for (var box : shown) {
             var area = box.area();
@@ -237,7 +259,7 @@ public final class SurveyMode {
         if (client.screen != null || client.options.hideGui || !on) return;
         var g = event.getGuiGraphics();
         var font = client.font;
-        String mark = "◇ Station areas", hint = "Esc - Hide station areas";
+        String mark = "◇ Areas", hint = "Esc - Hide areas";
         int gap = 8, width = font.width(mark) + gap + font.width(hint), x = (g.guiWidth() - width) / 2, y = g.guiHeight() - 78;
         g.fill(x - 6, y - 4, x + width + 6, y + 12, 0xD0101010);
         g.fill(x - 6, y + 12, x + width + 6, y + 13, 0xFF000000 | ACCENT);

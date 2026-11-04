@@ -96,6 +96,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
         toggle("Send API bug reports", "Let agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);
+        toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
+            settings.undoAgentEdits(), v -> { settings.setUndoAgentEdits(v); rebuildForm(); }, true);
         gap();
         group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
         for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})

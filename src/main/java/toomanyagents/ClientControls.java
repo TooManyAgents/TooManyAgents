@@ -99,6 +99,7 @@ public final class ClientControls {
         new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey);
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
+        toomanyagents.ui.WardRenderer.register(modBus);
         new toomanyagents.ui.UnownedBodiesPrompt(service);
     }
 
@@ -200,7 +201,8 @@ public final class ClientControls {
 
     private void interactBlock(PlayerInteractEvent.RightClickBlock event) {
         var block=event.getLevel().getBlockState(event.getPos()).getBlock();
-        if (!(block instanceof toomanyagents.stations.StationBlock || block instanceof toomanyagents.stations.ProjectBlock)) return;
+        if (!(block instanceof toomanyagents.stations.StationBlock || block instanceof toomanyagents.stations.ProjectBlock
+            || block instanceof toomanyagents.wards.WardBlock)) return;
         if (event.getEntity().isShiftKeyDown()) return;
         // A summoning rod dips into project blocks instead.
         if (block instanceof toomanyagents.stations.ProjectBlock && event.getItemStack().getItem() instanceof toomanyagents.stations.SummoningRod) return;
@@ -214,7 +216,12 @@ public final class ClientControls {
         var client=Minecraft.getInstance();var agents=service.get();
         var block=client.level.getBlockEntity(pos);
         String dimension=client.level.dimension().location().toString();
-        if(block instanceof toomanyagents.stations.StationBlockEntity station)
+        if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
+            var ward=toomanyagents.wards.Wards.all(client.getSingleplayerServer()).stream()
+                .filter(w -> w.dimension().equals(dimension) && w.pos().equals(pos)).findFirst();
+            if(ward.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,ward.get()));
+        }
+        else if(block instanceof toomanyagents.stations.StationBlockEntity station)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,station.station().id());
         else if(block instanceof toomanyagents.stations.ProjectBlockEntity)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,"");
@@ -300,7 +307,7 @@ public final class ClientControls {
                     throw new IllegalStateException("Open a local singleplayer world first");
                 }
                 switch (action) {
-                    case "station", "project_block" -> {
+                    case "station", "project_block", "ward" -> {
                         var server=client.getSingleplayerServer();
                         if(!DevelopmentWorld.ENABLED || server==null || !server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME))
@@ -313,10 +320,11 @@ public final class ClientControls {
                             var row=toomanyagents.ui.StationScreen.find(agents,request.has("id")?JsonState.text(request,"id"):JsonState.text(request,"name"));
                             if(!JsonState.text(row,"dimension").equals(client.level.dimension().location().toString()))throw new IllegalArgumentException("Station is in another dimension.");
                             var xyz=row.getAsJsonArray("pos");pos=new net.minecraft.core.BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
-                        } else throw new IllegalArgumentException("A project block is identified by pos:[x,y,z].");
+                        } else throw new IllegalArgumentException("A project block or ward is identified by pos:[x,y,z].");
                         var block=client.level.getBlockEntity(pos);
                         if(action.equals("station") && !(block instanceof toomanyagents.stations.StationBlockEntity)
-                            || action.equals("project_block") && !(block instanceof toomanyagents.stations.ProjectBlockEntity))
+                            || action.equals("project_block") && !(block instanceof toomanyagents.stations.ProjectBlockEntity)
+                            || action.equals("ward") && !(block instanceof toomanyagents.wards.WardBlockEntity))
                             throw new IllegalArgumentException("The requested block is not loaded at that position.");
                         openBlock(pos);
                     }
@@ -617,7 +625,7 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
+        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }

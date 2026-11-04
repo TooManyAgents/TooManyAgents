@@ -1,0 +1,7 @@
+{
+  "parent": "too_many_agents:block/ward_crystal",
+  "textures": {
+    "particle": "too_many_agents:block/ward_crystal_off",
+    "crystal": "too_many_agents:block/ward_crystal_off"
+  }
+}

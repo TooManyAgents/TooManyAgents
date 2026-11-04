@@ -8,5 +8,6 @@
   "entity.too_many_agents.screen": "Screen",
   "block.too_many_agents.station": "Station",
   "block.too_many_agents.project_block": "Project Block",
+  "block.too_many_agents.ward": "Ward",
   "item.too_many_agents.summoning_rod": "Summoning Rod"
 }

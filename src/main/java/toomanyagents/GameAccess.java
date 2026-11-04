@@ -482,6 +482,8 @@ final class GameAccess {
 
     /** Close the archived occupant's built-in pages before its station loses that association. */
     CompletableFuture<Void> releaseArchivedStation(String agentId, String expectedSession) {
+        // An archived agent's turns can't be undone.
+        AgentEdits.forget(agentId);
         return schedule(expectedSession, current -> {
             var stations = StationIndex.get(current);
             var station = stations.occupiedBy(agentId);
@@ -489,6 +491,11 @@ final class GameAccess {
             stations.release(current, agentId);
             return null;
         });
+    }
+
+    /** Puts back the blocks the agent changed in its latest turn. */
+    CompletableFuture<JsonObject> undo(String agentId, String expectedSession) {
+        return schedule(expectedSession, current -> AgentEdits.undo(current, agentId));
     }
 
     /** A BB project was removed: its stations and project blocks become blank. */
@@ -505,6 +512,10 @@ final class GameAccess {
             if (!level.dimension().location().toString().equals(JsonState.text(request,"dimension"))
                 || !level.isLoaded(pos) || viewer.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos))>64)
                 throw error("Move within eight blocks of the block.");
+            if (level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
+                if (!JsonState.text(request,"operation").equals("save")) throw error("Unknown block UI operation.");
+                return toomanyagents.wards.Wards.get(current).configure(level,pos,request.getAsJsonObject("fields")).json();
+            }
             var block=level.getBlockEntity(pos);
             var station=block instanceof toomanyagents.stations.StationBlockEntity b ? b : null;
             var project=block instanceof toomanyagents.stations.ProjectBlockEntity b ? b : null;
@@ -767,6 +778,7 @@ final class GameAccess {
     }
 
     void stopped(MinecraftServer current) {
+        AgentEdits.clear();
         publishedWorld = null;
         worldInfo = new JsonObject();
         unownedBodies = 0;
@@ -1196,7 +1208,7 @@ final class GameAccess {
         var mob = body(current, body);
         var controller = actions(body,mob);
         return switch (operation) {
-            case SCRIPT -> script(current, body, mob, controller, arguments);
+            case SCRIPT -> AgentEdits.as(controller.hands, agentState(mob).active(), () -> script(current, body, mob, controller, arguments));
             case SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE -> throw error("screen_tools_use_their_own_callback");
         };
     }
@@ -1280,6 +1292,7 @@ final class GameAccess {
         worldInfo = worldSnapshot(current);
         publishedWorld = new PublishedWorld(world(current), worldSession.get());
         drainActionStops();
+        AgentEdits.tick();
         ScriptChunkChangeEvent.watched = actions.values().stream().anyMatch(AgentActions::scripted);
         var records = registry == null ? null : registry.get();
         var stations = StationIndex.get(current);
@@ -1362,7 +1375,8 @@ final class GameAccess {
                         boolean wasBusy = controller.busy();
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (agentState(mob).finishedAt() > controller.heldSince()) controller.releaseBehavior();
-                        controller.tick(agentState(mob).minecraftAccess());
+                        var state = agentState(mob);
+                        AgentEdits.as(controller.hands, state.active(), () -> controller.tick(state.minecraftAccess()));
                         if (!wasBusy && !controller.scripted()) idle(current,mob,controller);
                         cacheBody(body,mob);
                     }
@@ -1645,6 +1659,7 @@ final class GameAccess {
     }
 
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved, ToolScope scope, long expiresAt) {
+        AgentEdits.forget(agentId);
         var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, scope, expiresAt, 0);
         return ready.thenCompose(ignored -> schedule(expectedSession, expiresAt, current -> {
             synchronized(queueLock) { if(scope!=null && scope.closed!=null) throw error(scope.closed); }
