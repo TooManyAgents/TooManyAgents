@@ -1,10 +1,7 @@
 {
   "variants": {
-    "active=true": {
+    "": {
       "model": "too_many_agents:block/ward"
-    },
-    "active=false": {
-      "model": "too_many_agents:block/ward_inactive"
     }
   }
 }

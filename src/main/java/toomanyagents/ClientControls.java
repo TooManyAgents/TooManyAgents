@@ -99,6 +99,7 @@ public final class ClientControls {
         new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey);
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
+        toomanyagents.ui.WardRenderer.register(modBus);
         new toomanyagents.ui.UnownedBodiesPrompt(service);
     }
 
@@ -306,7 +307,7 @@ public final class ClientControls {
                     throw new IllegalStateException("Open a local singleplayer world first");
                 }
                 switch (action) {
-                    case "station", "project_block" -> {
+                    case "station", "project_block", "ward" -> {
                         var server=client.getSingleplayerServer();
                         if(!DevelopmentWorld.ENABLED || server==null || !server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME))
@@ -319,10 +320,11 @@ public final class ClientControls {
                             var row=toomanyagents.ui.StationScreen.find(agents,request.has("id")?JsonState.text(request,"id"):JsonState.text(request,"name"));
                             if(!JsonState.text(row,"dimension").equals(client.level.dimension().location().toString()))throw new IllegalArgumentException("Station is in another dimension.");
                             var xyz=row.getAsJsonArray("pos");pos=new net.minecraft.core.BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
-                        } else throw new IllegalArgumentException("A project block is identified by pos:[x,y,z].");
+                        } else throw new IllegalArgumentException("A project block or ward is identified by pos:[x,y,z].");
                         var block=client.level.getBlockEntity(pos);
                         if(action.equals("station") && !(block instanceof toomanyagents.stations.StationBlockEntity)
-                            || action.equals("project_block") && !(block instanceof toomanyagents.stations.ProjectBlockEntity))
+                            || action.equals("project_block") && !(block instanceof toomanyagents.stations.ProjectBlockEntity)
+                            || action.equals("ward") && !(block instanceof toomanyagents.wards.WardBlockEntity))
                             throw new IllegalArgumentException("The requested block is not loaded at that position.");
                         openBlock(pos);
                     }

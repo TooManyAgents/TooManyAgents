@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -17,6 +18,7 @@ import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
@@ -26,6 +28,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -37,10 +40,13 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class Wards extends SavedData {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("too_many_agents");
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "too_many_agents");
     public static final DeferredBlock<WardBlock> WARD = BLOCKS.register("ward", () -> new WardBlock(BlockBehaviour.Properties.of()
-        .noOcclusion().lightLevel(state -> state.getValue(WardBlock.ACTIVE) ? 6 : 0).mapColor(MapColor.STONE).requiresCorrectToolForDrops()
-        .strength(3.0F, 3_600_000F).sound(SoundType.STONE).pushReaction(PushReaction.BLOCK)));
+        .noOcclusion().lightLevel(state -> state.getValue(WardBlock.ACTIVE) ? 7 : 0).mapColor(MapColor.COLOR_PURPLE).requiresCorrectToolForDrops()
+        .strength(3.0F, 3_600_000F).sound(SoundType.AMETHYST).pushReaction(PushReaction.BLOCK)));
     public static final DeferredItem<BlockItem> WARD_ITEM = ITEMS.registerSimpleBlockItem(WARD, new Item.Properties());
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WardBlockEntity>> WARD_ENTITY = BLOCK_ENTITIES.register("ward",
+        () -> BlockEntityType.Builder.of(WardBlockEntity::new, WARD.get()).build(null));
 
     public static final int MAX_SIZE = 129;
     private static final String FILE = "too_many_agents_wards";
@@ -76,6 +82,7 @@ public final class Wards extends SavedData {
     public static void register(IEventBus modBus) {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
+        BLOCK_ENTITIES.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(WARD_ITEM);
         });

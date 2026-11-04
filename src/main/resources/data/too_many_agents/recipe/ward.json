@@ -1,21 +1,11 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "pattern": [
-    " S ",
-    "SCS",
-    "SSS"
-  ],
+  "pattern": [" A ", "SCS", " S "],
   "key": {
-    "S": {
-      "item": "minecraft:stone_bricks"
-    },
-    "C": {
-      "item": "minecraft:copper_ingot"
-    }
+    "A": {"item": "minecraft:amethyst_shard"},
+    "S": {"item": "minecraft:stone_bricks"},
+    "C": {"item": "minecraft:copper_ingot"}
   },
-  "result": {
-    "id": "too_many_agents:ward",
-    "count": 1
-  }
+  "result": {"id": "too_many_agents:ward", "count": 1}
 }

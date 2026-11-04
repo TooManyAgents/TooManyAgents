@@ -2,13 +2,21 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.item.ItemStack;
 import toomanyagents.wards.Wards;
 
 /** Whether a ward keeps agents out, and how far it reaches. Saves as it closes. */
 public final class WardScreen extends SettingsFormScreen {
+    // What a ward does runs on from its title, wrapping under it.
+    private static final String ABOUT = "Ward - agents can't place or break blocks in the protected area";
     private final AgentUiAccess access;
     private final Wards.Ward ward;
     private int size, height;
@@ -22,16 +30,35 @@ public final class WardScreen extends SettingsFormScreen {
         panel(new Panel.Tab("Ward", new ItemStack(Wards.WARD_ITEM.get())));
     }
 
-    @Override protected int[] panelSize() { return new int[] {176, 168}; }
+    @Override protected int[] panelSize() { return new int[] {176, 156}; }
 
     @Override protected void init() {
         begin();
-        toggle("Active", "", active, v -> active = v, !busy);
-        note("While active, agents can't place or break blocks in its area. You always can.");
+        rowY = (about().size() - 1) * 10 + 4;
+        var on = CycleButton.onOffBuilder(active).create(left, 0, contentWidth, 20, Component.literal("Active"), (b, v) -> active = v);
+        on.active = !busy;
+        place(on, rowY);
+        // Saves first, so the area shown is the one just set.
+        var show = Button.builder(Component.literal("Show area"), b -> closeThen(SurveyMode::start)).bounds(left, 0, contentWidth, 20).build();
+        show.active = !busy;
+        place(show, rowY + 24);
+        rowY += 52;
         stepper(controlX + controlWidth - 68, row("Width"), size, 1, Wards.MAX_SIZE, 2, v -> size = v, !busy);
         stepper(controlX + controlWidth - 68, row("Height"), height, 1, Wards.MAX_SIZE, 1, v -> height = v, !busy);
-        // Saves first, so the area shown is the one just set.
-        done("Show area", () -> closeThen(SurveyMode::start), !busy);
+        done();
+    }
+
+    private List<String> about() {
+        return font.getSplitter().splitLines(ABOUT, contentWidth, Style.EMPTY).stream().map(FormattedText::getString).toList();
+    }
+
+    @Override public void renderBackground(GuiGraphics g, int x, int y, float delta) {
+        super.renderBackground(g, x, y, delta);
+        // The panel draws the title; the rest of the first line, and the lines under it, are fainter.
+        var lines = about();
+        String title = heading();
+        g.drawString(font, lines.getFirst().substring(title.length()), panelX + 8 + font.width(title), panelY + 7, Panel.FAINT, false);
+        for (int i = 1; i < lines.size(); i++) g.drawString(font, lines.get(i), panelX + 8, panelY + 7 + i * 10, Panel.FAINT, false);
     }
 
     @Override public void onClose() {
