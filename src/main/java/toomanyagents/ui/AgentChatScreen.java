@@ -40,7 +40,7 @@ public final class AgentChatScreen extends Screen {
     private Runnable closePanel;
     private Runnable toggleInventory;
     private final AgentModels models = new AgentModels();
-    private JsonObject state = new JsonObject(), pointing;
+    private JsonObject state = new JsonObject();
     private String draft = "", feedback = "", transcriptKey = "";
     private boolean loadingModels, sending, stopping, bodyChecked;
     private long nextModelRequest;
@@ -158,7 +158,6 @@ public final class AgentChatScreen extends Screen {
     private boolean detailsLoading, hasRunningGroup;
     private long markedReply;
     private String before = "", expandedGroup = "";
-    private final Set<String> expandedContexts = new java.util.HashSet<>();
     /** Rows the reader opened or closed, overriding whether BB's rules would open them. */
     private final java.util.Map<String, Boolean> expansion = new java.util.HashMap<>();
     /** A system error that ends the chat opens once and stays open as later rows arrive. */
@@ -422,16 +421,10 @@ public final class AgentChatScreen extends Screen {
 
 
     public AgentChatScreen(AgentUiAccess access, String agentId) {
-        this(access, agentId, null);
-    }
-
-    public AgentChatScreen(AgentUiAccess access, String agentId, JsonObject pointing) {
         super(Component.literal("Agent chat"));
         this.access = access;
         this.agentId = agentId;
         state = access.snapshot(agentId);
-        this.pointing = pointing != null
-            ? pointing.deepCopy() : null;
         models.model = AgentModels.text(draft() ? state : AgentModels.settings(state), "model");
         models.effort = AgentModels.text(draft() ? state : AgentModels.settings(state), "reasoningLevel");
         String serviceTier = AgentModels.text(draft() ? state : AgentModels.settings(state), "serviceTier");
@@ -590,7 +583,6 @@ public final class AgentChatScreen extends Screen {
         result.addProperty("serviceTier", models.serviceTier);
         result.addProperty("executionEdited", executionEdited);
         if (permissionOverride != null) result.addProperty("permissionOverride", permissionOverride);
-        if (pointing != null) result.add("pointing", pointing.deepCopy());
         var attachments = new JsonArray();
         images().forEach(attachments::add);
         result.add("images", attachments);
@@ -611,19 +603,12 @@ public final class AgentChatScreen extends Screen {
         models.serviceTier = AgentModels.text(saved, "serviceTier");
         executionEdited = saved.has("executionEdited") && saved.get("executionEdited").getAsBoolean();
         permissionOverride = saved.has("permissionOverride") ? AgentModels.text(saved, "permissionOverride") : null;
-        pointing = saved.get("pointing") instanceof JsonObject context ? context.deepCopy() : null;
         if (composer != null) composer.setValue(draft);
         if (saved.get("mentions") instanceof JsonArray placed) mentions().restore(draft, placed);
         transcriptKey = "";
     }
     public boolean draft() { return agentId.isBlank(); }
     public JsonObject creationSettings() { return draft() ? creationSettings : null; }
-
-    // Only world agents act in Minecraft, so only they get what the player was looking at. A draft keeps it in case its project changes.
-    private JsonObject context() {
-        boolean world = draft() ? worldDraft() : state.has("minecraftAccess") && state.get("minecraftAccess").getAsBoolean();
-        return world ? pointing : null;
-    }
 
     private boolean worldDraft() {
         return draft() && AgentModels.worldProject(access.projects(), AgentModels.text(creationSettings, "projectId"));
@@ -1305,7 +1290,6 @@ public final class AgentChatScreen extends Screen {
         String message = draft;
         var attachments = List.copyOf(images());
         String model = models.model, effort = models.effort, tier = models.serviceTier;
-        JsonObject captured = context() == null ? null : context().deepCopy();
         sending = true;
         feedback = draft() ? "Creating agent…" : working() ? steerOnEnter ? "Steering…" : "Queuing…" : "Sending…";
         controls.close();
@@ -1329,12 +1313,12 @@ public final class AgentChatScreen extends Screen {
                 feedback = "Sending…";
                 rebuildWidgets();
                 if (created != null) created.accept(id);
-                deliver(message, model, effort, tier, captured, attachments);
+                deliver(message, model, effort, tier, attachments);
             }));
-        } else deliver(message, model, effort, tier, captured, attachments);
+        } else deliver(message, model, effort, tier, attachments);
     }
 
-    private void deliver(String message, String model, String effort, String tier, JsonObject captured, List<String> attachments) {
+    private void deliver(String message, String model, String effort, String tier, List<String> attachments) {
         var request = new JsonObject();
         var outgoing = mentions().outgoing(message);
         request.addProperty("text", AgentModels.text(outgoing, "text"));
@@ -1346,7 +1330,6 @@ public final class AgentChatScreen extends Screen {
             request.addProperty("permissionMode", AgentModels.text(settings(), "permissionMode"));
         }
         request.addProperty("delivery", steerOnEnter ? "steer-if-active" : "queue");
-        if (captured != null) request.add("pointing", captured);
         var images = new com.google.gson.JsonArray();
         attachments.forEach(images::add);
         request.add("images", images);
@@ -1363,7 +1346,6 @@ public final class AgentChatScreen extends Screen {
                 permissionOverride = null;
                 executionEdited = false;
                 transcriptKey = "";
-                pointing = null;
                 feedback = "";
                 rebuildTranscript();
                 scroll = maxScroll;
@@ -1719,43 +1701,20 @@ public final class AgentChatScreen extends Screen {
             return;
         }
         String error=AgentModels.text(AgentModels.object(row,"turnRequest"),"status").equals("rejected")?"Not sent: "+AgentModels.text(row,"detail"):"";
-        // The plugin appends this block to the message sent to BB. Fold only that trailing block.
-        String context = "";
         int contextOffset = AgentInteractions.contextStart(text);
-        if (contextOffset >= 0) {
-            String trimmed = text.stripTrailing();
-            context = trimmed.substring(contextOffset + AgentInteractions.CONTEXT_OPEN.length(), trimmed.length() - AgentInteractions.CONTEXT_CLOSE.length());
-            text = text.substring(0, contextOffset);
-        }
-        String id = AgentModels.text(row, "id");
-        boolean contextExpanded = expandedContexts.contains(id);
-        String contextLabel = (contextExpanded ? "▾ " : "▸ ") + "Minecraft context";
+        if (contextOffset >= 0) text = text.substring(0, contextOffset);
         int attachments=attachmentCount(row);
         int maxWidth=Math.max(40,(contentWidth-40)*3/4);
         int textWidth=Math.min(maxWidth,100);
         String shown=senderMention(ComposerMentions.markdown(text,AgentModels.array(row,"mentions")));
         // Measure mentions as they are shown.
         for(var line:font.split(Component.literal(shown.replaceAll("\\[(.*?)\\]\\(<"+ComposerMentions.SCHEME+"[^>]*>\\)","$1")),maxWidth))textWidth=Math.max(textWidth,font.width(line));
-        if (!context.isEmpty()) {
-            textWidth = Math.min(maxWidth, Math.max(textWidth, font.width(contextLabel)));
-            if (contextExpanded)
-                for (var line : font.split(Component.literal(context), maxWidth)) textWidth = Math.max(textWidth, font.width(line));
-        }
         if(!error.isEmpty() || attachments>0)textWidth=maxWidth;
         int bubbleWidth=textWidth+16,inset=contentWidth-24-bubbleWidth;
-        if(!text.isBlank() || !context.isEmpty() || !error.isEmpty() || attachments>0) {
+        if(!text.isBlank() || !error.isEmpty() || attachments>0) {
             int firstLine=lines.size();
             lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
             markdown(shown,0xEEEEEE,0,inset+8,textWidth);
-            if (!context.isEmpty()) {
-                disclosure(contextLabel, () -> {
-                    if (!expandedContexts.add(id)) expandedContexts.remove(id);
-                    preserveScroll = true;
-                    transcriptKey = "";
-                    rebuildTranscript();
-                }, inset + 8);
-                if (contextExpanded) paragraph(context, 0xAAAAAA, 0, inset + 8, textWidth);
-            }
             if(!error.isEmpty())paragraph(error,0xFFAAAA,0,inset+8,textWidth);
             if(attachments>0)attachments(row,inset+8,textWidth);
             lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
@@ -1999,7 +1958,7 @@ public final class AgentChatScreen extends Screen {
 
     private void rebuildTranscript() {
         if(font==null)return;
-        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+queryVersion+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+context()+":"+composerFeedback()+":"+AgentModels.interactions(state);
+        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+queryVersion+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state);
         if(key.equals(transcriptKey))return;
         if(selectingText)return;
         var previousLines=new ArrayList<>(lines);
@@ -2101,7 +2060,7 @@ public final class AgentChatScreen extends Screen {
     private void rebuildQueue() {
         for(var button:attachmentControls)removeWidget(button);
         attachmentControls.clear();
-        int attachmentHeight = !images().isEmpty() ? THUMBNAIL + 4 : context() == null ? 0 : 22;
+        int attachmentHeight = images().isEmpty() ? 0 : THUMBNAIL + 4;
         // The message grows upward to a third of the chat, leaving the transcript at least a few lines.
         composer.setHeight(Math.clamp(composer.getInnerHeight() + 8, 17, Math.max(17, Math.min(height / 3, height - 200))));
         int chipsY = composerTop() - attachmentHeight;
@@ -2111,13 +2070,6 @@ public final class AgentChatScreen extends Screen {
         int stack = queueHeight + requestsHeight + (queueHeight > 0 && requestsHeight > 0 ? 4 : 0);
         transcriptBottom = chipsY - (stack == 0 ? 0 : stack + 4) - 2;
         int chipX = left;
-        if (context() != null) {
-            int chipWidth = Math.min(96, contentWidth - images().size() * (THUMBNAIL + 4));
-            attachmentControl("Context", pointingLabel(), chipX, chipsY + attachmentHeight - 22, chipWidth - 4, 0x5589BFA3, () -> {
-                pointing = null; rebuildTranscript(); refreshButtons();
-            });
-            chipX += chipWidth;
-        }
         for(String path:images()) {
             imageAttachment(path, chipX, chipsY);
             chipX += THUMBNAIL + 4;
@@ -2131,30 +2083,6 @@ public final class AgentChatScreen extends Screen {
 
     private String composerFeedback() {
         return feedback.isBlank() ? AgentModels.text(state, "error") : feedback;
-    }
-
-    private void attachmentControl(String label, String tooltip, int x, int y, int width, int tint, Runnable action) {
-        var button = addWidget(new Button(x, y, width, 20, Component.literal(label + " ×"), b -> action.run(), n -> n.get()) {
-            private boolean overRemove(double mouseX, double mouseY) {
-                return mouseX >= getX()+getWidth()-18 && mouseX < getX()+getWidth()
-                    && mouseY >= getY() && mouseY < getY()+getHeight();
-            }
-
-            @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-                return overRemove(mouseX, mouseY) && super.mouseClicked(mouseX, mouseY, button);
-            }
-
-            @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-                graphics.fill(getX(), getY(), getX()+getWidth(), getY()+getHeight(), tint);
-                if (active && (overRemove(mouseX, mouseY) || isFocused()))
-                    graphics.fill(getX()+getWidth()-18, getY(), getX()+getWidth(), getY()+getHeight(), 0x22FFFFFF);
-                String text = font.plainSubstrByWidth(label, Math.max(0, getWidth()-24));
-                graphics.drawString(font, text, getX()+5, getY()+6, active ? 0xFFE5EDF5 : 0xFF999999, ChatFont.shadow(font));
-                graphics.drawString(font, "×", getX()+getWidth()-11, getY()+6, 0xFFCCD7E0, ChatFont.shadow(font));
-            }
-        });
-        if (!tooltip.isBlank()) button.setTooltip(Tooltip.create(Component.literal(tooltip)));
-        attachmentControls.add(button);
     }
 
     private static final int THUMBNAIL = 40;
@@ -2682,33 +2610,10 @@ public final class AgentChatScreen extends Screen {
         if (sideChat != null) sideChat.mouseMoved(mouseX, mouseY);
     }
 
-    public JsonObject pointingContext() { return context() == null ? null : context().deepCopy(); }
-
-    public void capturePointing(JsonObject context) {
-        pointing = context != null
-            ? context.deepCopy() : null;
-    }
-
     private boolean actionWorking() {
         if (!state.has("action") || !state.get("action").isJsonObject()) return false;
         String status = AgentModels.text(state.getAsJsonObject("action"), "status");
         return status.equals("active") || status.equals("starting") || status.equals("stopping") || status.equals("running") || status.equals("queued") || status.equals("in_progress");
-    }
-
-    private String pointingLabel() {
-        if (pointing == null) return "No captured target";
-        if (!pointing.has("target")) return "Captured your position and view";
-        var target = pointing.getAsJsonObject("target");
-        String type = AgentModels.text(target, "type");
-        if (type.equals("miss")) return "Captured your position and view (no target)";
-        String name = AgentModels.text(target, type.equals("block") ? "block" : "name");
-        if (name.isBlank()) name = type;
-        String position = "";
-        if (target.has("position")) {
-            var pos = target.getAsJsonObject("position");
-            position = " @ " + (int) Math.floor(pos.get("x").getAsDouble()) + ", " + (int) Math.floor(pos.get("y").getAsDouble()) + ", " + (int) Math.floor(pos.get("z").getAsDouble());
-        }
-        return "Pointing: " + name + position;
     }
 
     @Override public boolean isPauseScreen() { return false; }

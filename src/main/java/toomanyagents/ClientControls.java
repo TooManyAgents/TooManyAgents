@@ -25,9 +25,6 @@ import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
@@ -155,7 +152,7 @@ public final class ClientControls {
             var agents = service.get();
             if (agents != null && client.hasSingleplayerServer() && client.level != null && !"unavailable".equals(agents.snapshot(id).get("status").getAsString())) {
                 selectedAgent = id;
-                inventoryAgents.openStandalone(id, capturePointing());
+                inventoryAgents.openStandalone(id);
             }
         }
         String archived = AgentChatScreen.archived;
@@ -165,7 +162,7 @@ public final class ClientControls {
             inventoryAgents.forget(archived);
             var agents = service.get();
             if (agents != null) {
-                if (inventoryAgents.standalone()) inventoryAgents.openStandalone(null, null);
+                if (inventoryAgents.standalone()) inventoryAgents.openStandalone(null);
                 else openInventory();
             }
             else client.setScreen(null);
@@ -174,18 +171,14 @@ public final class ClientControls {
             if (client.screen != null) continue;
             var agents = service.get();
             if (agents == null || !client.hasSingleplayerServer() || client.level == null) continue;
-            JsonObject pointing = capturePointing();
             String card = toomanyagents.ui.AgentQuickCard.openAgent();
             if (card != null) selectedAgent = card;
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
             boolean hidden = JsonState.text(selected, "bodyState").equals("removed")
                 || JsonState.text(selected, "conversation").equals("archived");
             if (hidden) selectedAgent = null;
-            if (selectedAgent != null && !"unavailable".equals(selected.get("status").getAsString())) {
-                inventoryAgents.openStandalone(selectedAgent, pointing);
-            } else {
-                inventoryAgents.openStandalone(null, pointing);
-            }
+            boolean available = selectedAgent != null && !"unavailable".equals(selected.get("status").getAsString());
+            inventoryAgents.openStandalone(available ? selectedAgent : null);
         }
         if (client.level == null) selectedAgent = null;
         if (openInventoryOnTick) {
@@ -258,59 +251,8 @@ public final class ClientControls {
         var agents = service.get();
         if (agents != null && event.getEntity() == client.player && client.hasSingleplayerServer()) {
             selectedAgent = agent;
-            if (client.screen == null) inventoryAgents.openStandalone(agent, capturePointing());
+            if (client.screen == null) inventoryAgents.openStandalone(agent);
         }
-    }
-
-    /** Capture on the client thread before opening any menu, never when Send is pressed. */
-    static JsonObject capturePointing() {
-        var client = Minecraft.getInstance();
-        if (client.player == null || client.level == null) return null;
-        var result = new JsonObject();
-        result.addProperty("dimension", client.level.dimension().location().toString());
-        var player = new JsonObject();
-        player.addProperty("uuid", client.player.getStringUUID());
-        player.add("position", vector(client.player.position()));
-        result.add("player", player);
-        var camera = client.gameRenderer.getMainCamera();
-        var view = new JsonObject();
-        view.add("position", vector(camera.getPosition()));
-        var direction = camera.getLookVector();
-        String[] compass = {"south", "southwest", "west", "northwest", "north", "northeast", "east", "southeast"};
-        int heading = Math.floorMod((int) Math.round(Math.atan2(-direction.x(), direction.z()) / (Math.PI / 4)), 8);
-        String facing = Math.abs(direction.y()) > 0.9 ? (direction.y() > 0 ? "up" : "down")
-            : compass[heading] + (direction.y() > 0.25 ? ", looking up" : direction.y() < -0.25 ? ", looking down" : ", level");
-        view.addProperty("facing", "approximately " + facing);
-        result.add("camera", view);
-        var target = new JsonObject();
-        var hit = client.hitResult;
-        target.addProperty("type", "miss");
-        if (hit != null) target.add("position", vector(hit.getLocation()));
-        if (hit instanceof BlockHitResult block && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
-            target.addProperty("type", "block");
-            var pos = block.getBlockPos();
-            target.add("position", vector(new Vec3(pos.getX(), pos.getY(), pos.getZ())));
-            target.addProperty("block", BuiltInRegistries.BLOCK.getKey(client.level.getBlockState(pos).getBlock()).toString());
-            target.addProperty("face", block.getDirection().getName());
-        } else if (hit instanceof EntityHitResult entity && entity.getEntity() instanceof toomanyagents.screens.ScreenEntity screen) {
-            target.addProperty("type", "screen");
-            target.addProperty("id", screen.record().id());
-            target.addProperty("name", screen.record().name());
-        } else if (hit instanceof EntityHitResult entity) {
-            target.addProperty("type", "entity");
-            target.addProperty("entity", entity.getEntity().getStringUUID());
-            target.addProperty("name", entity.getEntity().getName().getString());
-        }
-        result.add("target", target);
-        return result;
-    }
-
-    private static JsonObject vector(Vec3 value) {
-        var result = new JsonObject();
-        result.addProperty("x", Math.round(value.x));
-        result.addProperty("y", Math.round(value.y));
-        result.addProperty("z", Math.round(value.z));
-        return result;
     }
 
     /** Local diagnostics used to inspect real rendered screens; never submits an agent prompt. */
@@ -431,7 +373,7 @@ public final class ClientControls {
                         }
                         if (action.equals("dev_chat")) {
                             if (request.has("modernFont")) TooManyAgentsClientSettings.get().setModernChatFont(request.get("modernFont").getAsBoolean());
-                            var preview = new AgentChatScreen(agents, "preview", null);
+                            var preview = new AgentChatScreen(agents, "preview");
                             preview.preview(request.getAsJsonObject("fixture"), java.nio.file.Path.of(request.get("folder").getAsString()),
                                 request.has("expanded") && request.get("expanded").getAsBoolean());
                             inventoryAgents.showPreview(preview, request.getAsJsonObject("updates"));
@@ -556,7 +498,7 @@ public final class ClientControls {
                     case "chat" -> {
                         if (agentId == null || agentId.isBlank()) throw new IllegalArgumentException("agentId is required");
                         selectedAgent = agentId;
-                        inventoryAgents.openStandalone(agentId, capturePointing());
+                        inventoryAgents.openStandalone(agentId);
                     }
                     default -> throw new IllegalArgumentException("Unknown screen action: " + action);
                 }
@@ -696,7 +638,6 @@ public final class ClientControls {
         reply.add("survey", survey.diagnostics());
         if (screen instanceof ChatScreen) reply.add("mentions", mentions.diagnostics(screen));
         if (screen instanceof AgentChatScreen chat) {
-            reply.add("pointing", chat.pointingContext());
             reply.add("composer", chat.composerDiagnostics());
         }
         if (screen instanceof toomanyagents.ui.BlockScreen block) reply.add("stationItems",block.diagnostics());

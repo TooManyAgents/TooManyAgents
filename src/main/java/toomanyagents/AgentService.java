@@ -597,15 +597,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String session=loadedSession;
         return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(done -> { synchronized(this) { requireCurrent(a,session); a.bodyState=BodyState.PRESENT; } return save(); });
     }); }
-    CompletableFuture<Void> sendMention(String id,String message,JsonObject pointing) { return send(id,object("text",message,"pointing",pointing,"delivery","steer-if-active")); }
+    CompletableFuture<Void> sendMention(String id,String message) { return send(id,object("text",message,"delivery","steer-if-active")); }
     /** Something you did with an agent moves its project up the sidebar. */
     private synchronized void used(String id) { var agent=agents.get(id); if(agent!=null) TooManyAgentsClientSettings.get().useProject(agent.projectId); }
     @Override public CompletableFuture<Void> send(String id,JsonObject message) { return guarded(() -> {
-        // Only world agents act in Minecraft, so a project agent never gets the player's view.
-        var sent=message;
-        if(sent.has("pointing") && !minecraftAccess(require(id))) { sent=sent.deepCopy(); sent.remove("pointing"); }
         used(id);
-        return agentRpc("agent.message",id,object("message",sent)).thenApply(done -> null);
+        return agentRpc("agent.message",id,object("message",message)).thenApply(done -> null);
     }); }
     @Override public CompletableFuture<Void> steerQueued(String id,String messageId) { return agentRpc("agent.queue.steer",id,object("messageId",messageId)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelQueued(String id,String messageId) { return agentRpc("agent.queue.cancel",id,object("messageId",messageId)).thenApply(done -> null); }

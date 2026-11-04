@@ -110,7 +110,7 @@ public final class InventoryAgents {
     public void restoreDevelopmentState(JsonObject saved) {
         var client = Minecraft.getInstance();
         // prepare() establishes the new world's maps before restoring their contents.
-        client.setScreen(new AgentWorkspaceScreen(AgentModels.text(saved, "selected"), null));
+        client.setScreen(new AgentWorkspaceScreen(AgentModels.text(saved, "selected")));
         prepare(client.screen);
         if (saved.get("chats") instanceof JsonObject conversations) conversations.entrySet().forEach(entry -> {
             if (!entry.getValue().isJsonObject()) return;
@@ -182,10 +182,7 @@ public final class InventoryAgents {
                 boolean keepDraft = workspace.initialAgentId().isBlank() && chat != null && chat.draft();
                 selected = workspace.initialAgentId().isBlank() ? null : workspace.initialAgentId();
                 if (!keepDraft) chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
-                if (chat != null) {
-                    chat.capturePointing(workspace.pointingContext());
-                    select.accept(selected);
-                }
+                if (chat != null) select.accept(selected);
                 workspace.setFileDropHandler(paths -> {
                     if (form != null) form.onFilesDrop(paths);
                     else if (chat != null) chat.onFilesDrop(paths);
@@ -300,8 +297,8 @@ public final class InventoryAgents {
 
     private boolean keysShown() { return form == null && (chat == null || !chat.consumesEscape()); }
 
-    public void openStandalone(String id, JsonObject pointing) {
-        Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id, pointing));
+    public void openStandalone(String id) {
+        Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id));
     }
 
     /** Opens a project's settings, or a new project for "", in the chat's place. */
@@ -367,7 +364,7 @@ public final class InventoryAgents {
 
     public void newAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
-        if (!supports(client.screen)) openStandalone(null, null);
+        if (!supports(client.screen)) openStandalone(null);
         if (!prepare(client.screen)) return;
         navigate(() -> newClosedAgent(settings));
     }
@@ -421,7 +418,7 @@ public final class InventoryAgents {
     public void showPreview(AgentChatScreen preview, JsonObject updates) {
         var client = Minecraft.getInstance();
         // Always the workspace: an open inventory would otherwise keep its own layout.
-        if (!(client.screen instanceof AgentWorkspaceScreen)) openStandalone(null, null);
+        if (!(client.screen instanceof AgentWorkspaceScreen)) openStandalone(null);
         if (!prepare(client.screen)) throw new IllegalStateException("The agent view isn't ready");
         sidebar.previewUpdates(updates);
         navigate(() -> {
@@ -486,7 +483,6 @@ public final class InventoryAgents {
         var next = chats.computeIfAbsent(id, key -> new AgentChatScreen(access.get(), key));
         if (chat != null && chat != next) chat.removed();
         chat = next;
-        if (parent instanceof AgentWorkspaceScreen workspace) chat.capturePointing(workspace.pointingContext());
         chat.dock(parent, this::closeChat, this::toggleInventory);
         right = null;
         prepare(parent);
@@ -518,7 +514,7 @@ public final class InventoryAgents {
     }
 
     private void closeAgentInventory(AgentInventoryScreen inventory) {
-        inventory.closeAgentInventory(inventoryFromWorkspace ? new AgentWorkspaceScreen(selected, null) : null);
+        inventory.closeAgentInventory(inventoryFromWorkspace ? new AgentWorkspaceScreen(selected) : null);
     }
 
     private void requestInventory() {
@@ -731,10 +727,8 @@ public final class InventoryAgents {
             result.add("numbered", numbered);
             result.addProperty("keysShown", keysShown());
             if (chat != null) result.add("composer", chat.composerDiagnostics());
-            if (parent instanceof AgentWorkspaceScreen) {
+            if (parent instanceof AgentWorkspaceScreen)
                 result.addProperty("sidebarCollapsed", TooManyAgentsClientSettings.get().sidebarCollapsed());
-                if (chat != null) result.add("pointing", chat.pointingContext());
-            }
             if (parent instanceof AbstractContainerScreen<?> inventory) {
                 var bounds = new JsonObject();
                 bounds.addProperty("x", inventory.getGuiLeft()); bounds.addProperty("y", inventory.getGuiTop());
