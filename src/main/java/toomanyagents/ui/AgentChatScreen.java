@@ -42,8 +42,8 @@ public final class AgentChatScreen extends Screen {
     private final AgentModels models = new AgentModels();
     private JsonObject state = new JsonObject();
     private String draft = "", feedback = "", transcriptKey = "";
-    private boolean loadingModels, sending, stopping, undoing, bodyChecked;
-    private long undoArmedAt;
+    private boolean loadingModels, sending, stopping, undoing, archiving, bodyChecked;
+    private long undoArmedAt, archiveArmedAt;
     private long nextModelRequest;
     // The provider whose models are loaded.
     private String catalogProvider = "";
@@ -650,6 +650,25 @@ public final class AgentChatScreen extends Screen {
 
     public boolean docked() { return dockParent != null; }
 
+    /** Over the world, only the composer and what waits on it shows: requests, the queue and attachments. */
+    private boolean composerOnly() { return dockParent instanceof AgentComposerScreen; }
+
+    /** Without details beside it, a draft's identity sits on a line above its message. */
+    private boolean identityInline() { return composerOnly() && draft(); }
+
+    /** The same chat in the workspace, keeping its draft. */
+    private void expand() { minecraft.setScreen(new AgentWorkspaceScreen(draft() ? null : agentId)); }
+
+    /** Starts writing the answer to the agent's question instead of a message. */
+    /** Starts writing the answer to the open question after answers, the ones already given from the quick card. */
+    void answer(JsonObject answers) {
+        // A cached chat may not have the question yet.
+        state = access.snapshot(agentId);
+        refit();
+        controls.stopTyping();
+        requests().write(answers);
+    }
+
     /** Screen pixels per unit of the chat's text: docked panels draw below the game's GUI scale. */
     private int textPixels() {
         if (side != null) return side.host().textPixels();
@@ -831,7 +850,7 @@ public final class AgentChatScreen extends Screen {
             transcriptTop = headerTop + 16;
             return;
         }
-        int room = width - details.reserved(width);
+        int room = composerOnly() ? width : width - details.reserved(width);
         contentWidth = Math.max(180, Math.min(600, room - 24));
         left = Math.max(4, (room - contentWidth) / 2);
     }
@@ -907,22 +926,39 @@ public final class AgentChatScreen extends Screen {
             .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body()))).toList(), this::setBody);
         var result = new Composer(composer, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
-        result.revealDetails(details::reveal);
+        // Over the world there is no column to open, and nothing to edit there but a draft's inline identity.
+        result.revealDetails(() -> { if (!composerOnly()) details.reveal(); });
+        result.detailsShown(() -> !composerOnly());
         result.onSend(this::send);
         result.stop(stop);
-        // The first click arms it, as archiving does in the sidebar.
+        // The first click arms these, as archiving does in the sidebar.
+        result.archive(new Composer.Control("Archive")
+            .label(() -> archiving ? "Archiving..." : armed(archiveArmedAt) ? "Click again to archive" : "Archive")
+            .color(() -> armed(archiveArmedAt) ? 0xFFFF6858 : Composer.SOFT)
+            .shown(() -> !draft() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
+            .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
         result.undo(new Composer.Control("Undo")
-            .label(() -> undoing ? "Undoing..." : undoArmed() ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
-            .color(() -> undoArmed() ? 0xFFFF6858 : Composer.SOFT)
+            .label(() -> undoing ? "Undoing..." : armed(undoArmedAt) ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
+            .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
-            .action(() -> { if (undoConfirmable()) undo(); else if (!undoArmed()) undoArmedAt = System.currentTimeMillis(); }));
+            .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
         result.extras(List.of(
             new Composer.Control("I", GLFW.GLFW_KEY_I, "Inventory").label(() -> inventoryOpen() ? "Inventory ✔" : "Inventory")
-                .shown(() -> docked() && hasMinecraftInventory()).action(() -> toggleInventory.run()),
+                .shown(() -> docked() && !composerOnly() && hasMinecraftInventory()).action(() -> toggleInventory.run()),
             new Composer.Control("S", GLFW.GLFW_KEY_S, "Side chat").label(() -> openingSide ? "Side chat..." : "Side chat")
-                .shown(() -> sideChats() && !sideOpen() && !worldAgent()).locked(() -> openingSide || !backendAvailable())
+                .shown(() -> sideChats() && !sideOpen() && !worldAgent() && !composerOnly()).locked(() -> openingSide || !backendAvailable())
                 .action(() -> openSideChat("", -1))));
-        return result;
+        result.corner(openChat());
+        return identityInline() ? result.inline() : result;
+    }
+
+    /** Opens the composer's chat in full, by the key that opens it from the world when that is a key. */
+    private Composer.Control openChat() {
+        var key = InventoryAgents.workspaceKey();
+        var control = key == null || key.isUnbound() || key.getKey().getType() != com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM
+            ? new Composer.Control("Open chat")
+            : new Composer.Control(key.getTranslatedKeyMessage().getString(), key.getKey().getValue(), "Open chat");
+        return control.label(() -> "Open chat").color(Composer.SOFT).shown(this::composerOnly).action(this::expand);
     }
 
     private boolean worktree() { return creationSettings.has("worktree") && creationSettings.get("worktree").getAsBoolean(); }
@@ -1340,7 +1376,7 @@ public final class AgentChatScreen extends Screen {
         var images = new com.google.gson.JsonArray();
         attachments.forEach(images::add);
         request.add("images", images);
-        access.send(agentId, request).whenComplete((unused, failure) -> executeUi(() -> {
+        dismissForReply().thenCompose(unused -> access.send(agentId, request)).whenComplete((unused, failure) -> executeUi(() -> {
             sending = false;
             if (failure != null) feedback = "Send failed: " + AgentModels.error(failure);
             else {
@@ -1356,6 +1392,7 @@ public final class AgentChatScreen extends Screen {
                 feedback = "";
                 rebuildTranscript();
                 scroll = maxScroll;
+                sentFromOverlay();
             }
             refreshButtons();
         }));
@@ -1401,9 +1438,22 @@ public final class AgentChatScreen extends Screen {
     private int undoable() { return state.has("undoable") ? state.get("undoable").getAsInt() : 0; }
     private static String blocks(int count) { return count + (count == 1 ? " block" : " blocks"); }
 
-    private boolean undoArmed() { return System.currentTimeMillis() - undoArmedAt < 5000; }
+    private static boolean armed(long at) { return System.currentTimeMillis() - at < 5000; }
     // A double click arms but doesn't confirm.
-    private boolean undoConfirmable() { long since = System.currentTimeMillis() - undoArmedAt; return since > 400 && since < 5000; }
+    private static boolean confirmable(long at) { long since = System.currentTimeMillis() - at; return since > 400 && since < 5000; }
+
+    /** Archives the agent and its BB thread, as the sidebar does; restore lives in Mod settings. */
+    private void archive() {
+        if (archiving) return;
+        archiveArmedAt = 0;
+        archiving = true;
+        access.archiveConversation(agentId, true).whenComplete((unused, failure) -> executeUi(() -> {
+            archiving = false;
+            if (failure != null) feedback = AgentModels.error(failure);
+            // ClientControls clears the selection and closes the chat.
+            else archived = agentId;
+        }));
+    }
 
     private void undo() {
         if (undoing) return;
@@ -2085,7 +2135,42 @@ public final class AgentChatScreen extends Screen {
             return CompletableFuture.completedFuture(null);
         }
         return AgentInteractions.respond(access, agentId, pending, resolution)
-            .thenRun(() -> executeUi(() -> { state = access.snapshot(agentId); refit(); }));
+            .thenRun(() -> executeUi(() -> {
+                state = access.snapshot(agentId);
+                refit();
+                // Over the world, the last answer is the reply.
+                if (!asksAfter(pending)) sentFromOverlay();
+            }));
+    }
+
+    /** Whether another of the agent's questions still waits after this one. */
+    private boolean asksAfter(JsonObject answered) {
+        String id = AgentModels.text(answered, "id");
+        for (var item : AgentModels.interactions(state)) {
+            var interaction = item.getAsJsonObject();
+            if (AgentModels.text(interaction, "status").equals("pending") && !AgentModels.text(interaction, "id").equals(id)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Over the world, a message is said instead of the open prompt, as the quick card offers. BB holds a message while
+     * a provider prompt is pending and can't cancel one, so stopping the turn interrupts it; a plugin's form, such as
+     * a Codex question, doesn't hold the turn and is cancelled on its own.
+     */
+    private CompletableFuture<Void> dismissForReply() {
+        if (!composerOnly() || draft()) return CompletableFuture.completedFuture(null);
+        for (var item : AgentModels.interactions(state)) {
+            var interaction = item.getAsJsonObject();
+            if (!AgentModels.text(interaction, "status").equals("pending")) continue;
+            return AgentModels.text(AgentModels.object(interaction, "payload"), "kind").equals("plugin")
+                ? access.cancelForm(agentId, AgentModels.text(interaction, "id")) : access.interrupt(agentId);
+        }
+        return CompletableFuture.completedFuture(null);
+    }
+
+    private void sentFromOverlay() {
+        if (dockParent instanceof AgentComposerScreen overlay && minecraft.screen == overlay) overlay.sent();
     }
 
     private void rebuildQueue() {
@@ -2109,7 +2194,8 @@ public final class AgentChatScreen extends Screen {
 
     /** Where the composer's identity line, or the status above it, begins. */
     private int composerTop() {
-        return height - 2 - (composer.getHeight() + Composer.ROW + 10 + controls.settingsExtraHeight(contentWidth)) - (composerFeedback().isBlank() ? 0 : 12);
+        return height - 2 - (composer.getHeight() + Composer.ROW + 10 + controls.settingsExtraHeight(contentWidth))
+            - (composerFeedback().isBlank() ? 0 : 12) - (composerOnly() ? 12 : 0);
     }
 
     private String composerFeedback() {
@@ -2317,6 +2403,21 @@ public final class AgentChatScreen extends Screen {
 
     private void renderChat(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if(messageBubbles==null || attachmentControls==null)rebuildTranscript();
+        if (composerOnly()) {
+            super.render(graphics, mouseX, mouseY, partialTick);
+            // Framed like the quick card, so the identity and settings read over a bright world. The frame keeps the
+            // game's GUI size, like the card's, whatever the chat's scale.
+            float scale = InventoryAgents.panelScale();
+            graphics.pose().pushPose();
+            graphics.pose().scale(1 / scale, 1 / scale, 1);
+            AgentQuickCard.frame(graphics, Math.round((left - 4) * scale), Math.round((composerTop() - 4) * scale),
+                Math.round((left + contentWidth + 4) * scale), (int) (height * scale) - 1);
+            graphics.pose().popPose();
+            renderQueue(graphics, mouseX, mouseY, partialTick);
+            renderBar(graphics, mouseX, mouseY, partialTick);
+            renderPopups(graphics, mouseX, mouseY);
+            return;
+        }
         positionDisclosures();
         super.render(graphics, mouseX, mouseY, partialTick);
         renderHeader(graphics, mouseX, mouseY);
@@ -2372,25 +2473,35 @@ public final class AgentChatScreen extends Screen {
             if (side != null) graphics.fill(spanX1 - 3, y, spanX1 - 2, y + thumb, 0x60FFFFFF);
             else ChatDetails.guiBar(graphics, details.edge(width), y, y + thumb, -1, 0x80FFFFFF);
         }
-        String name = agentName().isBlank() ? "your agent" : agentName();
-        String prompt = draft() ? "What should " + name + " do?" : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
-        String send = sending ? "sending..." : !hasDraft() ? "" : draft() ? "create" : working() ? steerOnEnter ? "steer" : "queue" : "send";
-        String message = composerFeedback();
-        boolean error = feedback.isBlank() ? !message.isBlank() : feedback.matches("(?s)(Could not|Send failed|Model list unavailable|Choose a project).*");
-        controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
+        renderBar(graphics, mouseX, mouseY, partialTick);
         renderContext(graphics, left + contentWidth - font.lineHeight - 2, height - 3 - Composer.ROW, mouseX, mouseY);
         renderReply(graphics, mouseX, mouseY);
         visualCards().renderMenu(graphics, transcriptTop + 4, transcriptBottom - 4, mouseX, mouseY);
         if (side == null) details.render(graphics, width, height, mouseX, mouseY);
-        controls.renderPopups(graphics, width, mouseX, mouseY);
-        if (controls.typing) mentions().update(draft, composer.cursor());
-        mentions().render(graphics, left, left + contentWidth, composer.getY() - 6, mouseX, mouseY);
+        renderPopups(graphics, mouseX, mouseY);
         String hoverLink = linkAt(mouseX, mouseY);
         if (hoverLink != null && !selectingText && !controls.covers(mouseX, mouseY) && !visualCards().covers(mouseX, mouseY))
             renderTooltip(graphics, font.split(Component.literal(hoverLink), Math.max(80, contentWidth-24)), mouseX, mouseY);
         if (minecraft.screen == returnScreen() && minecraft.isWindowActive()) {
             if (seenReply > markedReply && preview == null) { markedReply=seenReply;access.markRead(agentId, seenReply); }
         }
+    }
+
+    /** The message, its settings and the status above it. */
+    private void renderBar(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        String name = agentName().isBlank() ? "your agent" : agentName();
+        String prompt = draft() ? "What should " + name + " do?" : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
+        String send = sending ? "sending..." : !hasDraft() ? "" : draft() ? "create" : working() ? steerOnEnter ? "steer" : "queue" : "send";
+        String message = composerFeedback();
+        boolean error = feedback.isBlank() ? !message.isBlank() : feedback.matches("(?s)(Could not|Send failed|Model list unavailable|Choose a project).*");
+        controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
+    }
+
+    /** The composer's open list and the mentions menu, over everything else. */
+    private void renderPopups(GuiGraphics graphics, int mouseX, int mouseY) {
+        controls.renderPopups(graphics, width, mouseX, mouseY);
+        if (controls.typing) mentions().update(draft, composer.cursor());
+        mentions().render(graphics, left, left + contentWidth, composer.getY() - 6, mouseX, mouseY);
     }
 
     /** The task it is on. Its status shows in the sidebar; where it works, in the details. */
@@ -2456,7 +2567,7 @@ public final class AgentChatScreen extends Screen {
             var close = closeButton();
             if (Composer.within((int) mouseX, (int) mouseY, close[0], close[1], close[2], close[3])) { side.close().run(); return true; }
         }
-        if (button == 0) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
+        if (button == 0 && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (controls.typing && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
         if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) {
             clearSelection();
@@ -2470,6 +2581,8 @@ public final class AgentChatScreen extends Screen {
         }
         if (controls.typing && composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); return composer.mouseClicked(mouseX, mouseY, button); }
         if (controls.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
+        // Over the world, the rest of the chat isn't there.
+        if (composerOnly()) return true;
         var replying=replyButtons();
         if (button==0 && replying!=null) {
             var r=replying[0];var f=replying[1];
@@ -2568,13 +2681,14 @@ public final class AgentChatScreen extends Screen {
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (sideChat != null && details.covering(mouseX, mouseY)) return sideChat.mouseScrolled(mouseX, mouseY, horizontal, vertical);
         if (controls.typing && mentions().mouseScrolled(mouseX, mouseY, vertical)) return true;
-        if (side == null && !controls.covers(mouseX, mouseY) && details.mouseScrolled(mouseX, mouseY, vertical)) return true;
+        if (side == null && !composerOnly() && !controls.covers(mouseX, mouseY) && details.mouseScrolled(mouseX, mouseY, vertical)) return true;
         if (controls.covers(mouseX, mouseY) || mouseY >= composerTop()) {
             if (controls.mouseScrolled(mouseX, mouseY, vertical)) return true;
             if (composer.isMouseOver(mouseX, mouseY)) return composer.mouseScrolled(mouseX, mouseY, horizontal, vertical);
             return true;
         }
         if (queue().mouseScrolled(mouseX, mouseY, vertical, left, left + contentWidth, transcriptBottom + 4, transcriptBottom + 4 + queueHeight)) return true;
+        if (composerOnly()) return true;
         // The margins beside the column scroll it too.
         if (mouseY >= transcriptTop && mouseY <= transcriptBottom) {
             if(horizontal!=0 || hasShiftDown()) for(var entry:richPanels) {

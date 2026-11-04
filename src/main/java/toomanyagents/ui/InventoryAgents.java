@@ -49,6 +49,8 @@ public final class InventoryAgents {
     private long newAgentRequest;
     // A panel edge under the pointer asks for the resize cursor while drawing; the next frame shows it.
     private static boolean resizeWanted, resizeShown;
+    // Wide enough to keep the composer's settings on one row.
+    private static final int OVERLAY_WIDTH = 540;
     private static long resizeCursor;
 
     /** Where the chat's details sit outside it, in screen coordinates, or null. */
@@ -90,6 +92,11 @@ public final class InventoryAgents {
     }
 
     public boolean standalone() { return parent instanceof AgentWorkspaceScreen; }
+
+    /** Only the composer, over the world. */
+    private boolean overlay() { return parent instanceof AgentComposerScreen; }
+
+    static KeyMapping workspaceKey() { return instance == null ? null : instance.workspaceKey; }
 
     public JsonObject developmentState() {
         var saved = new JsonObject();
@@ -156,7 +163,7 @@ public final class InventoryAgents {
         var client = Minecraft.getInstance();
         boolean inventory = screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen;
         return (inventory && TooManyAgentsClientSettings.get().inventoryAgents()
-            || screen instanceof AgentInventoryScreen || screen instanceof AgentWorkspaceScreen)
+            || screen instanceof AgentInventoryScreen || screen instanceof AgentWorkspaceScreen || screen instanceof AgentComposerScreen)
             && client.level != null && client.hasSingleplayerServer() && access.get() != null;
     }
 
@@ -187,6 +194,12 @@ public final class InventoryAgents {
                     if (form != null) form.onFilesDrop(paths);
                     else if (chat != null) chat.onFilesDrop(paths);
                 });
+            }
+            // A new agent's draft comes once its settings load.
+            if (screen instanceof AgentComposerScreen composer) {
+                selected = composer.agentId().isBlank() ? null : composer.agentId();
+                chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
+                if (chat != null) select.accept(selected);
             }
             if (screen instanceof AgentInventoryScreen inventory) {
                 inventory.onClose(this::hideInventory);
@@ -228,6 +241,19 @@ public final class InventoryAgents {
             prepareStandalone(screen);
             return true;
         }
+        if (screen instanceof AgentComposerScreen composer) {
+            details = null;
+            left = null;
+            if (chat != null) chat.dockDetails(null);
+            // Resting on the hotbar, and tall enough for the composer's lists to rise above it.
+            float scale = panelScale();
+            int width = Math.min(screen.width - 8, Math.round(OVERLAY_WIDTH * scale));
+            right = chat == null ? null : layout(right, chat, (screen.width - width) / 2, 0, width, screen.height - 25, scale);
+            if (focus == null && right != null) focus = right;
+            var answers = right == null ? null : composer.takeAnswers();
+            if (answers != null) chat.answer(answers);
+            return true;
+        }
         var inventory = (AbstractContainerScreen<?>) screen;
         int margin = 8;
         int leftEdge = inventory.getGuiLeft();
@@ -257,7 +283,7 @@ public final class InventoryAgents {
      * Panels draw the chosen number of steps below the game's GUI scale, since they hold more text than the HUD, but not
      * below 2 screen pixels, where text gets hard to read. They don't shrink to fit a small window; they narrow instead.
      */
-    private static float panelScale() {
+    static float panelScale() {
         int gui = (int) Minecraft.getInstance().getWindow().getGuiScale();
         return panelGuiScale(gui, TooManyAgentsClientSettings.get().panelScaleStep()) / (float) gui;
     }
@@ -353,7 +379,10 @@ public final class InventoryAgents {
         else guarded.run();
     }
 
-    /** Every new agent starts as a draft in the workspace: from the sidebar, the quick key + right-click, or a station. */
+    /**
+     * Every new agent starts as a draft: in the workspace from its sidebar, and from the world (the quick key +
+     * right-click, a summoning rod, a station) in the composer alone, over the world.
+     */
     public static void spawn(JsonObject settings) { if (instance != null) instance.newAgent(settings); }
 
     public static JsonObject projectSettings(String projectId) {
@@ -364,7 +393,7 @@ public final class InventoryAgents {
 
     public void newAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
-        if (!supports(client.screen)) openStandalone(null);
+        if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, null, () -> {}));
         if (!prepare(client.screen)) return;
         navigate(() -> newClosedAgent(settings));
     }
@@ -397,6 +426,7 @@ public final class InventoryAgents {
                 net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client.getToasts(),
                     net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                     net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(AgentModels.error(failure)));
+                if (overlay()) parent.onClose();
                 return;
             }
             var draft = settings.deepCopy();
@@ -540,7 +570,7 @@ public final class InventoryAgents {
     private void closeClosedChat() {
         newAgentRequest++;
         if(chat!=null)chat.removed();
-        if (parent instanceof AgentWorkspaceScreen) {
+        if (parent instanceof AgentWorkspaceScreen || overlay()) {
             parent.onClose();
             return;
         }
@@ -673,7 +703,7 @@ public final class InventoryAgents {
         shortcutCharacter = false;
         int key = event.getKeyCode();
         // The sidebar's letter and number keys, while nothing else takes typed keys; in the inventory only once a pane has focus.
-        boolean keys = keysShown() && (focus == left || focus == right || focus == null && standalone());
+        boolean keys = keysShown() && !overlay() && (focus == left || focus == right || focus == null && standalone());
         if (keys && !chatClaimsNumbers() && sidebar.shortcut(key)) { shortcutCharacter = true; event.setCanceled(true); return; }
         if (focus == null) return;
         event.setCanceled(true);

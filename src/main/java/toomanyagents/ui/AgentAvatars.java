@@ -115,7 +115,7 @@ public final class AgentAvatars {
     /** Where a bubble beside the faces starts in GUI units, leaving room for the bubble's tail. */
     static int right() { return Math.round((EDGE + CELL) * InventoryAgents.faceScale()) + 8; }
 
-    static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof QuickReplyScreen; }
+    static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof AgentComposerScreen; }
 
     private void render(GuiGraphics graphics) {
         var client = Minecraft.getInstance();

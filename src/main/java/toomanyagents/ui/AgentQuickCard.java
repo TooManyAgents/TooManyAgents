@@ -67,8 +67,6 @@ public final class AgentQuickCard {
     private int question;
     private JsonObject answers = new JsonObject();
     private final Set<String> picked = new LinkedHashSet<>();
-    // Where the composer's text box goes, measured when the card was last drawn.
-    private int inputX, inputY, inputWidth;
 
     // The pill: who, what, and until when.
     private String pill, pillText;
@@ -132,14 +130,14 @@ public final class AgentQuickCard {
         if (code == GLFW.GLFW_KEY_R && finished(access.get().snapshot(open))) { markRead(); return true; }
         if (busy || result != null) return code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER || slot >= 0;
         var choices = choices(access.get().snapshot(open));
-        if (client.options.keyChat.matches(code, scanCode)) { compose(false); return true; }
+        if (client.options.keyChat.matches(code, scanCode)) { compose(null); return true; }
         if (slot >= 0 && !choices.isEmpty()) { if (slot < choices.size()) choices.get(slot).pick().run(); return true; }
         if ((code == GLFW.GLFW_KEY_UP || code == GLFW.GLFW_KEY_DOWN) && !choices.isEmpty()) {
             highlight = Math.floorMod(highlight + (code == GLFW.GLFW_KEY_DOWN ? 1 : -1), choices.size());
             return true;
         }
         if (code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER) {
-            if (choices.isEmpty()) compose(false);
+            if (choices.isEmpty()) compose(null);
             else choices.get(Math.min(highlight, choices.size() - 1)).pick().run();
             return true;
         }
@@ -342,12 +340,12 @@ public final class AgentQuickCard {
                 String optionValue = AgentModels.text(option, "value");
                 String label = AgentModels.text(option, "label");
                 choices.add(new Choice(multi ? (picked.contains(optionValue) ? "[x] " : "[ ] ") + label : label, AgentModels.text(option, "description"), () -> {
-                    if (!multi) { answer(interaction, current, List.of(optionValue), null); return; }
+                    if (!multi) { answer(interaction, current, List.of(optionValue)); return; }
                     if (!picked.remove(optionValue)) picked.add(optionValue);
                 }));
             }
-            if (flag(current, "allowFreeText") || AgentModels.array(current, "options").isEmpty()) choices.add(new Choice(TYPE, "", () -> compose(true)));
-            if (multi) choices.add(new Choice(SUBMIT, "", () -> { if (!picked.isEmpty()) answer(interaction, current, List.copyOf(picked), null); }));
+            if (flag(current, "allowFreeText") || AgentModels.array(current, "options").isEmpty()) choices.add(new Choice(TYPE, "", () -> compose(answers.deepCopy())));
+            if (multi) choices.add(new Choice(SUBMIT, "", () -> { if (!picked.isEmpty()) answer(interaction, current, List.copyOf(picked)); }));
         }
         return choices;
     }
@@ -359,12 +357,11 @@ public final class AgentQuickCard {
         return question < questions.size() ? questions.get(question).getAsJsonObject() : null;
     }
 
-    private void answer(JsonObject interaction, JsonObject current, List<String> selected, String text) {
+    private void answer(JsonObject interaction, JsonObject current, List<String> selected) {
         var answer = new JsonObject();
         var values = new JsonArray();
         selected.forEach(values::add);
         answer.add("selected", values);
-        if (text != null) answer.addProperty("freeText", text);
         answers.add(AgentModels.text(current, "id"), answer);
         question++;
         picked.clear();
@@ -388,46 +385,21 @@ public final class AgentQuickCard {
         }));
     }
 
-    private void compose(boolean answer) {
+    /**
+     * The agent's composer under the card, over the world; answer opens it writing the answer to its question. Esc
+     * comes back to the card, and a sent message closes both.
+     */
+    private void compose(JsonObject answers) {
+        String id = open;
         // Open after this input poll, so the character of the key that opened it isn't typed into the box.
         var client = Minecraft.getInstance();
-        client.tell(() -> client.setScreen(new QuickReplyScreen(this, answer)));
+        client.tell(() -> client.setScreen(new AgentComposerScreen(id, answers, () -> { if (id.equals(open)) close(); })));
     }
 
-    /** The composer's text, as a free-text answer or a message that sets the pending prompt aside. */
-    void submit(String text, boolean answer) {
-        var agent = access.get().snapshot(open);
-        var interaction = pending(agent);
-        if (answer) {
-            var current = interaction == null ? null : currentQuestion(interaction);
-            if (current != null && !text.isBlank()) answer(interaction, current, List.of(), text);
-            return;
-        }
-        if (text.isBlank()) return;
-        String id = open;
-        var api = access.get();
-        busy = true;
-        var message = new JsonObject();
-        message.addProperty("text", text);
-        message.addProperty("delivery", "queue");
-        // BB holds a message while a provider prompt is pending and can't cancel one; stopping the turn interrupts it.
-        // A plugin's form, such as a Codex question, doesn't hold the turn and is cancelled on its own.
-        var dismissed = interaction == null ? CompletableFuture.<Void>completedFuture(null)
-            : AgentModels.text(AgentModels.object(interaction, "payload"), "kind").equals("plugin") ? api.cancelForm(id, AgentModels.text(interaction, "id"))
-            : api.interrupt(id);
-        dismissed.thenCompose(unused -> api.send(id, message)).whenComplete((unused, error) -> Minecraft.getInstance().execute(() -> {
-            if (!id.equals(open)) return;
-            busy = false;
-            if (error != null) failure = AgentModels.error(error);
-            else close();
-        }));
+    /** While the card's composer is open, it takes the choices; the card keeps what the agent said. */
+    private boolean composing() {
+        return Minecraft.getInstance().screen instanceof AgentComposerScreen composer && composer.agentId().equals(open);
     }
-
-    String agentName() { return open == null ? "" : AgentModels.text(access.get().snapshot(open), "name"); }
-    boolean pendingPrompt() { return open != null && pending(access.get().snapshot(open)) != null; }
-    int inputX() { return inputX; }
-    int inputY() { return inputY; }
-    int inputWidth() { return inputWidth; }
 
     // --- tick
 
@@ -503,8 +475,9 @@ public final class AgentQuickCard {
 
     private void card(GuiGraphics graphics, Font font, JsonObject agent) {
         int x0 = AgentAvatars.right(), width = Math.min(WIDTH, graphics.guiWidth() - x0 - MARGIN), inner = width - PAD_X * 2;
-        var choices = busy || result != null ? List.<Choice>of() : choices(agent);
-        var interaction = pending(agent);
+        boolean composing = composing();
+        var choices = busy || result != null || composing ? List.<Choice>of() : choices(agent);
+        var interaction = composing ? null : pending(agent);
 
         // Measure first, so the bubble fits on screen and its tail still points at the face.
         var body = new ArrayList<FormattedCharSequence>();
@@ -517,13 +490,10 @@ public final class AgentQuickCard {
             if (!choice.detail().isBlank()) lines.addAll(font.split(Component.literal(choice.detail()), inner - 10).stream().limit(2).toList());
             rows.add(lines);
         }
-        boolean composing = Minecraft.getInstance().screen instanceof QuickReplyScreen;
-        // A free-text answer types into its own row; a message gets a row below the choices.
-        boolean messageRow = composing && !pendingFreeText(choices);
         String status = busy ? "Sending…" : result != null ? result : failure;
-        var footer = font.split(Component.literal(footer(choices, agent)), inner);
+        var footer = composing ? List.<FormattedCharSequence>of() : font.split(Component.literal(footer(choices, agent)), inner);
         int height = PAD_Y + LINE + 2 + body.size() * LINE + rows.stream().mapToInt(lines -> lines.size() * LINE + 1).sum()
-            + (rows.isEmpty() ? 0 : 3) + (messageRow ? 16 : 0) + (status != null ? LINE + 2 : 0) + 4 + footer.size() * LINE + PAD_Y;
+            + (rows.isEmpty() ? 0 : 3) + (status != null ? LINE + 2 : 0) + (footer.isEmpty() ? 0 : 4 + footer.size() * LINE) + PAD_Y;
         int center = avatars.center(open);
         if (center < 0) center = 28 + 9;
         int y0 = Math.clamp(center - 12, MARGIN, Math.max(MARGIN, graphics.guiHeight() - height - MARGIN)), y1 = y0 + height;
@@ -544,19 +514,14 @@ public final class AgentQuickCard {
             if (i == highlight) graphics.fill(x - 2, y - 1, x0 + width - PAD_X + 2, y + lines.size() * LINE, HIGHLIGHT);
             graphics.drawString(font, String.valueOf(i + 1), x, y, MUTED, true);
             for (int j = 0; j < lines.size(); j++) graphics.drawString(font, lines.get(j), x + 10, y + j * LINE, j == 0 ? WHITE : MUTED, true);
-            if (composing && choices.get(i).label().equals(TYPE)) { inputX = x + 10; inputY = y - 2; inputWidth = inner - 10; }
             y += lines.size() * LINE + 1;
         }
-        if (messageRow) { inputX = x; inputY = y + 2; inputWidth = inner; y += 16; }
         if (status != null) { graphics.drawString(font, font.plainSubstrByWidth(status, inner), x, y + 2, failure != null && status.equals(failure) ? 0xFFFFAAAA : MUTED, true); y += LINE + 2; }
+        if (footer.isEmpty()) return;
         y += 2;
         graphics.fill(x, y, x0 + width - PAD_X, y + 1, 0x60FFFFFF);
         y += 2;
         for (var line : footer) { graphics.drawString(font, line, x, y, MUTED, true); y += LINE; }
-    }
-
-    private boolean pendingFreeText(List<Choice> choices) {
-        return Minecraft.getInstance().screen instanceof QuickReplyScreen reply && reply.answer() && choices.stream().anyMatch(choice -> choice.label().equals(TYPE));
     }
 
     private List<String> body(JsonObject agent, JsonObject interaction) {
@@ -589,7 +554,6 @@ public final class AgentQuickCard {
 
     private String footer(List<Choice> choices, JsonObject agent) {
         var client = Minecraft.getInstance();
-        if (client.screen instanceof QuickReplyScreen) return "Enter send - Esc back";
         if (armed()) return "X again to archive " + AgentModels.text(agent, "name") + " - any other key cancels";
         String talk = client.options.keyChat.getTranslatedKeyMessage().getString();
         String chat = chatKey.getTranslatedKeyMessage().getString();
@@ -601,15 +565,20 @@ public final class AgentQuickCard {
 
     /** The mod's speech bubble: a text background, a white border without corners, and a stepped tail pointing left. */
     static void bubble(GuiGraphics graphics, int x0, int y0, int x1, int y1, int tail) {
+        frame(graphics, x0, y0, x1, y1);
+        graphics.fill(x0 - 3, tail, x0 - 1, tail + 6, WHITE);
+        graphics.fill(x0 - 5, tail, x0 - 3, tail + 4, WHITE);
+        graphics.fill(x0 - 7, tail, x0 - 5, tail + 2, WHITE);
+    }
+
+    /** The bubble without its tail. */
+    static void frame(GuiGraphics graphics, int x0, int y0, int x1, int y1) {
         // Darker than the in-world bubble, like vanilla chat, so it reads over a bright sky.
         graphics.fill(x0, y0, x1, y1, Minecraft.getInstance().options.getBackgroundColor(0.5F));
         graphics.fill(x0, y0 - 1, x1, y0, WHITE);
         graphics.fill(x0, y1, x1, y1 + 1, WHITE);
         graphics.fill(x0 - 1, y0, x0, y1, WHITE);
         graphics.fill(x1, y0, x1 + 1, y1, WHITE);
-        graphics.fill(x0 - 3, tail, x0 - 1, tail + 6, WHITE);
-        graphics.fill(x0 - 5, tail, x0 - 3, tail + 4, WHITE);
-        graphics.fill(x0 - 7, tail, x0 - 5, tail + 2, WHITE);
     }
 
     private static boolean flag(JsonObject object, String key) {

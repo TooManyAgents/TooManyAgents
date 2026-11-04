@@ -93,6 +93,28 @@ final class ChatRequests {
 
     void blur() { focused = false; if (editor != null) editor.setFocused(false); }
 
+    /**
+     * Starts writing the open question's answer, as choosing Other does, after answers: those already given elsewhere,
+     * one per question in order, as the quick card gives them.
+     */
+    void write(JsonObject answers) {
+        var interaction = openInteraction();
+        if (interaction == null || approval(interaction)) return;
+        var questions = AgentInteractions.questions(interaction);
+        for (var item : questions) {
+            var given = AgentModels.object(answers, AgentModels.text(item.getAsJsonObject(), "id"));
+            for (var value : AgentModels.array(given, "selected")) answer(interaction, item.getAsJsonObject()).selected.add(value.getAsString());
+        }
+        form(interaction).page = Math.min(answers.size(), Math.max(0, questions.size() - 1));
+        var question = question(interaction);
+        if (question == null || !flag(question, "allowFreeText")) return;
+        var answer = answer(interaction, question);
+        if (!flag(question, "multiSelect")) answer.selected.clear();
+        answer.other = true;
+        focused = true;
+        relayout.run();
+    }
+
     // --- model
 
     private static String id(JsonObject interaction) { return AgentModels.text(interaction, "id"); }

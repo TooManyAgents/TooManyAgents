@@ -205,7 +205,7 @@ final class Composer {
         this.behaviorsChanged = behaviorsChanged;
         name = new Control("N", GLFW.GLFW_KEY_N, "Name").action(this::editName);
         behavior = new Control("V", GLFW.GLFW_KEY_V, "Behaviors").action(this::toggleBehaviors);
-        mode = new Control("G", GLFW.GLFW_KEY_G, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
+        mode = new Control("C", GLFW.GLFW_KEY_C, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
             .label(() -> BodySettings.mode(behaviors.get().mode).label)
             .options(() -> java.util.Arrays.stream(BodySettings.Mode.values())
                 .map(m -> new Option(m.id, m.label, 0, false, m.id.equals(behaviors.get().mode))).toList(),
@@ -217,17 +217,23 @@ final class Composer {
     /** Called when a key reaches for a details row, so the host can show it. */
     void revealDetails(Runnable reveal) { revealDetails = reveal; }
 
+    private BooleanSupplier detailsShown = () -> true;
+
+    /** Whether the host shows the details rows; without them or the inline identity their keys do nothing. */
+    void detailsShown(BooleanSupplier shown) { detailsShown = shown; }
+
     /** Actions after the left settings, like the inventory. */
     void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
 
     private Control stop;
-    // A world agent's undo row, under its game mode.
-    private Control undo = new Control("Undo").shown(() -> false);
+    // Clicked rows under the game mode: archive, then a world agent's undo.
+    private Control archive = new Control("Archive").shown(() -> false), undo = new Control("Undo").shown(() -> false);
     private static final String ENTER = "\u21B5";
 
     /** Sits where Enter's hint does, shown while there is nothing to send. */
     void stop(Control control) { stop = control; }
     void undo(Control control) { undo = control; }
+    void archive(Control control) { archive = control; }
 
     private Runnable send = () -> {};
 
@@ -247,6 +253,15 @@ final class Composer {
     /** Keeps the identity on a line above the message instead of in the host's details. */
     Composer inline() { inline = true; return this; }
 
+    private Control corner;
+
+    /** An action at the top right of the message, with an arrow. Its key comes before the others'. */
+    Composer corner(Control control) { corner = control; return this; }
+
+    private boolean cornerShown() { return corner != null && corner.shown.getAsBoolean(); }
+
+    private static final String[] UP = {"...#...", "..###..", ".#.#.#.", "...#...", "...#...", "...#...", "...#..."};
+
     private boolean detail(Control control) { return control == body || control == name || control == behavior || control == mode; }
 
     /** Typing or keys is one mode across every chat, so switching agents keeps it. */
@@ -259,7 +274,9 @@ final class Composer {
     boolean menuOpen() { return open != null || behaviorsOpen; }
 
     private List<Control> controls() {
-        var all = new ArrayList<Control>(left);
+        var all = new ArrayList<Control>();
+        if (corner != null) all.add(corner);
+        all.addAll(left);
         all.addAll(right);
         all.add(body);
         all.add(name);
@@ -463,7 +480,10 @@ final class Composer {
     }
 
     private java.util.Optional<Control> control(int key) {
-        for (var control : controls()) if (control.keyed() && control.key == key && control.shown.getAsBoolean()) return java.util.Optional.of(control);
+        for (var control : controls()) {
+            boolean reachable = !detail(control) || inline || detailsShown.getAsBoolean();
+            if (control.keyed() && control.key == key && control.shown.getAsBoolean() && reachable) return java.util.Optional.of(control);
+        }
         return java.util.Optional.empty();
     }
 
@@ -531,7 +551,7 @@ final class Composer {
         int chipsY = bottom - ROW - 2, extra = settingsExtraHeight(x1 - x0);
         int barY1 = chipsY - extra - 3, barY0 = barY1 - input.getHeight() - 3;
         barTop = barY0;
-        identityY = barY0 - (inline ? 13 : 1);
+        identityY = barY0 - (inline || cornerShown() ? 13 : 1);
         screenBottom = bottom;
         popupX0 = x0;
         popupX1 = x1;
@@ -568,7 +588,13 @@ final class Composer {
             graphics.drawString(font, stop.label.get(), x, barY1 - 14, usable(stop) ? MUTED : DIM, false);
         }
 
-        if (inline) identityLine(graphics, x0 + 3, identityY, x1 - 3, mouseX, mouseY);
+        int identityX1 = x1 - 3;
+        if (cornerShown()) {
+            int cornerX = x1 - 3 - chipWidth(corner);
+            chip(graphics, corner, cornerX, identityY, mouseX, mouseY);
+            identityX1 = cornerX - 10;
+        }
+        if (inline) identityLine(graphics, x0 + 3, identityY, identityX1, mouseX, mouseY);
 
         // Settings, under the composer: where it works on the left, how it thinks on the right.
         var left = shown(leftRow());
@@ -604,7 +630,7 @@ final class Composer {
     String stationName() { return behaviors.get().station ? behaviors.get().stationName : ""; }
 
     /**
-     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and body, [V] behaviors, [G] game mode.
+     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and body, [V] behaviors, [C] game mode, then Archive and Undo.
      * Only rows wholly between clipTop and clipBottom take clicks. Returns where the rows end.
      */
     int details(GuiGraphics graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
@@ -639,24 +665,28 @@ final class Composer {
             }
             y = next;
         }
-        // G: a world agent's game mode.
+        // C: a world agent's game mode.
         if (mode.shown.getAsBoolean()) {
             next = detailRow(graphics, mode, 10, x, y, x1, open == mode, clipTop, clipBottom, mouseX, mouseY);
             graphics.drawString(font, AgentCard.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
-        // Undo: clicked only, so its gutter shows an arrow instead of a key.
-        if (undo.shown.getAsBoolean()) {
-            // Its label's lines wrap, so a warning can follow it.
-            var lines = new ArrayList<FormattedCharSequence>();
-            for (String line : undo.label.get().split("\n")) lines.addAll(font.split(Component.literal(line), x1 - at));
-            next = detailRow(graphics, undo, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
-            int color = usable(undo) ? undo.color.getAsInt() : DIM;
-            if (!typing) AgentCard.pattern(graphics, UNDO, x + 1, y + 1, 1, color);
-            for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), at, y + 1 + i * 12, color, false);
-            y = next;
-        }
-        return y;
+        y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+        return clickedRow(graphics, undo, UNDO, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+    }
+
+    /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it. */
+    private int clickedRow(GuiGraphics graphics, Control control, String[] icon, int x, int y, int x1, int at,
+                           int clipTop, int clipBottom, int mouseX, int mouseY) {
+        if (!control.shown.getAsBoolean()) return y;
+        var lines = new ArrayList<FormattedCharSequence>();
+        for (String line : control.label.get().split("\n")) lines.addAll(font.split(Component.literal(line), x1 - at));
+        int next = detailRow(graphics, control, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
+        int color = usable(control) ? control.color.getAsInt() : DIM;
+        // Icons are drawn seven pixels wide.
+        if (!typing) AgentCard.pattern(graphics, icon, x + 1, y + 1, 7F / icon[0].length(), color);
+        for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), at, y + 1 + i * 12, color, false);
+        return next;
     }
 
     private static final String[] UNDO = {"..#....", ".##....", "######.", ".##...#", "..#...#", "......#", "..####."};
@@ -674,7 +704,7 @@ final class Composer {
         return y1 + 4;
     }
 
-    /** For hosts without details: [B] face  [N] name  [V] behaviors  [G] game mode on one line above the message. */
+    /** For hosts without details: [B] face  [N] name  [V] behaviors  [C] game mode on one line above the message. */
     private void identityLine(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
         int key = typing ? 0 : 3;
         // B: the face.
@@ -717,14 +747,19 @@ final class Composer {
         if (!typing && editable) at += KeyBadge.draw(graphics, "V", at, y - 1) + key;
         behaviorX = at;
         graphics.drawString(font, summary, at, y + 1, MUTED, true);
-        // G: a world agent's game mode.
+        // C: a world agent's game mode.
         if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10, y, mouseX, mouseY);
     }
 
     int chipWidth(Control control) {
         int label = control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null ? ProviderIcon.SIZE : font.width(control.label.get());
         int mark = control.mark == Mark.PROJECT ? 9 : control.on != null ? 7 : 0;
-        return (typing || control.locked.getAsBoolean() || !control.keyed() ? 0 : KeyBadge.width(control.letter) + 4) + mark + label;
+        return (badged(control) ? KeyBadge.width(control.letter) + 4 : 0) + mark + label + (control == corner ? 3 + UP.length : 0);
+    }
+
+    /** A key badge shows only where its key does this, not where another control takes the key first. */
+    private boolean badged(Control control) {
+        return !typing && !control.locked.getAsBoolean() && control.keyed() && control(control.key).orElse(null) == control;
     }
 
     /** While typing a chip's key badge is hidden and its space goes before the chip, so settings keep their places. */
@@ -757,7 +792,7 @@ final class Composer {
             hits.add(new Hit(x - 3, y - 2, x1 + 3, y + ROW, () -> press(control), control));
         }
         int at = x;
-        if (!typing && !control.locked.getAsBoolean() && control.keyed()) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
+        if (badged(control)) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
         int color = control.color.getAsInt();
         if (control.mark == Mark.PROJECT) {
             graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16));
@@ -769,6 +804,7 @@ final class Composer {
         }
         if (control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
         else graphics.drawString(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
+        if (control == corner) AgentCard.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
         return x1;
     }
 
