@@ -198,7 +198,10 @@ public abstract class SettingsFormScreen extends Screen {
         return place(field,y+6);
     }
     protected Checkbox toggle(String label,String description,boolean checked,Consumer<Boolean> change,boolean enabled) {
-        int y=row(label,description);
+        int first=labels.size(),y=row(label,description);
+        // A checkbox is narrow, so its label may run up to it.
+        var title=labels.get(first);
+        labels.set(first,new Text(title.value(),title.offset(),title.color(),false,false,left,contentWidth-Checkbox.getBoxSize(font)-6));
         var widget=Checkbox.builder(Component.empty(),font).pos(left+contentWidth-Checkbox.getBoxSize(font),0).selected(checked)
             .onValueChange((box,v)->change.accept(v)).build();
         widget.active=enabled;return place(widget,y+1);

@@ -125,10 +125,12 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             access.catalog().thenAccept(result -> minecraft.execute(() -> { catalog = result; rebuildForm(); }));
         }
         group("Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.");
+        toggle("Choose only from selections", "When spawning a new agent, only the selected mobs will be shown, also applies to agents spawning agents",
+            settings.onlySelectedBodies(), v -> { settings.setOnlySelectedBodies(v); rebuildForm(); }, true);
         toggle("Choose by provider", "", settings.bodiesByProvider(), v -> { settings.setBodiesByProvider(v); rebuildForm(); }, true);
         // Without a world there's no body list, so offer the bodies already in use.
         var bodies = new java.util.TreeSet<String>();
-        if (catalog != null) for (var body : AgentModels.array(catalog, "bodies")) bodies.add(body.getAsString());
+        if (catalog != null) for (var body : AgentModels.array(catalog, "allBodies")) bodies.add(body.getAsString());
         if (bodies.isEmpty()) bodies.addAll(toomanyagents.StarterAgents.BODIES);
         var all = List.copyOf(bodies);
         if (!settings.bodiesByProvider()) {

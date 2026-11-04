@@ -404,7 +404,28 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var args=new JsonObject(); if(providerId!=null && !providerId.isBlank()) args.addProperty("providerId",providerId);
         if(environmentId!=null && !environmentId.isBlank()) args.addProperty("environmentId",environmentId);
         else if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
-        return rpc("catalog",args).thenCombine(game.bodies(),(value,bodies) -> { var result=value.getAsJsonObject().deepCopy(); var names=new JsonArray(); for(var body:bodies) names.add(text(body.getAsJsonObject(),"id")); result.add("bodies",names); return result; });
+        return rpc("catalog",args).thenCombine(game.bodies(),(value,bodies) -> {
+            var result=value.getAsJsonObject().deepCopy(); var all=new JsonArray(); for(var body:bodies) all.add(text(body.getAsJsonObject(),"id"));
+            result.add("allBodies",all); result.add("bodies",choosable(result,all)); return result;
+        });
+    }
+    /** The bodies a new agent may get: every mob, or only the mod's selected bodies, across all providers. */
+    private static JsonArray choosable(JsonObject catalog,JsonArray all) {
+        var settings=TooManyAgentsClientSettings.get();
+        if(!settings.onlySelectedBodies()) return all;
+        var providers=new ArrayList<String>(); for(var row:array(catalog,"providers")) providers.add(text(row.getAsJsonObject(),"id"));
+        var selected=settings.selectedBodies(providers);
+        var result=new JsonArray(); for(var body:all) if(selected.contains(body.getAsString())) result.add(body);
+        return result;
+    }
+    /** Refuses a chosen body outside the catalog's bodies; blank leaves the choice to the defaults. */
+    private CompletableFuture<Void> allowBody(String body) {
+        if(body.isBlank() || !TooManyAgentsClientSettings.get().onlySelectedBodies()) return CompletableFuture.completedFuture(null);
+        return catalog().thenCompose(catalog -> {
+            var allowed=new ArrayList<String>(); for(var row:array(catalog,"bodies")) allowed.add(row.getAsString());
+            return allowed.contains(body) ? CompletableFuture.completedFuture(null)
+                : failed("Bodies are limited to the user's selection. Choose one of: "+String.join(", ",allowed)+".");
+        });
     }
     @Override public CompletableFuture<JsonObject> composer(String agentId,String op,JsonObject arguments) {
         var reply=agentId==null || agentId.isBlank() ? rpc(op,arguments.deepCopy()) : agentRpc(op,agentId,arguments);
@@ -792,7 +813,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 }
                 case "body.settings": {
                     var agent=require(text(request,"agentId"));
-                    return updateBodySettings(agent,obj(request,"settings"),session).thenApply(done -> new JsonObject());
+                    var settings=obj(request,"settings"); String body=text(settings,"body");
+                    return allowBody(body.equals(text(agent.settings,"body")) ? "" : body)
+                        .thenCompose(ok -> updateBodySettings(agent,settings,session)).thenApply(done -> new JsonObject());
                 }
                 case "body.sync": {
                     var agent=agents.get(text(request,"agentId"));
@@ -853,7 +876,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     var bodies=key.equals("defaultBodies") || key.startsWith("providerBodies.") ? game.bodies() : CompletableFuture.completedFuture(new JsonArray());
                     return bodies.thenCompose(mobs -> net.minecraft.client.Minecraft.getInstance().submit(() -> ModSettings.set(providers,mobs,key,value)));
                 }
-                case "station.configure": return game.configureStation(text(request,"station"),obj(request,"settings"),session,expiresAt);
+                case "station.configure": return allowBody(text(obj(request,"settings"),"body"))
+                    .thenCompose(ok -> game.configureStation(text(request,"station"),obj(request,"settings"),session,expiresAt));
                 case "screen": {
                     // Screen tools are for every agent, with or without a body or Minecraft access.
                     // Refusals are lifecycle failures, which the agent reads as screen errors.
@@ -886,7 +910,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "tool" -> game.callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),text(request,"tool")),obj(request,"arguments"),expiresAt)
                     .thenApply(AgentService::toolResult);
                 case "script" -> game.callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),"minecraft_run"),obj(request,"arguments"),expiresAt,stream);
-                case "body.create" -> createBody(request,agent,session,scope,expiresAt).thenApply(created -> { synchronized(this) { return bodyRecord(created); } });
+                case "body.create" -> allowBody(text(obj(request,"settings"),"body")).thenCompose(ok -> createBody(request,agent,session,scope,expiresAt)).thenApply(created -> { synchronized(this) { return bodyRecord(created); } });
                 default -> failed("unknown_callback_operation");
             };
             return work.whenComplete((done,failure) -> { synchronized(this) { if(scopes.remove(requestId)!=null) scope.close("tool_finished"); scopeAgents.remove(requestId); scopeScripts.remove(requestId); } });
