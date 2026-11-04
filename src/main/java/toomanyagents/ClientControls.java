@@ -200,7 +200,8 @@ public final class ClientControls {
 
     private void interactBlock(PlayerInteractEvent.RightClickBlock event) {
         var block=event.getLevel().getBlockState(event.getPos()).getBlock();
-        if (!(block instanceof toomanyagents.stations.StationBlock || block instanceof toomanyagents.stations.ProjectBlock)) return;
+        if (!(block instanceof toomanyagents.stations.StationBlock || block instanceof toomanyagents.stations.ProjectBlock
+            || block instanceof toomanyagents.wards.WardBlock)) return;
         if (event.getEntity().isShiftKeyDown()) return;
         // A summoning rod dips into project blocks instead.
         if (block instanceof toomanyagents.stations.ProjectBlock && event.getItemStack().getItem() instanceof toomanyagents.stations.SummoningRod) return;
@@ -214,7 +215,12 @@ public final class ClientControls {
         var client=Minecraft.getInstance();var agents=service.get();
         var block=client.level.getBlockEntity(pos);
         String dimension=client.level.dimension().location().toString();
-        if(block instanceof toomanyagents.stations.StationBlockEntity station)
+        if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
+            var ward=toomanyagents.wards.Wards.all(client.getSingleplayerServer()).stream()
+                .filter(w -> w.dimension().equals(dimension) && w.pos().equals(pos)).findFirst();
+            if(ward.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,ward.get()));
+        }
+        else if(block instanceof toomanyagents.stations.StationBlockEntity station)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,station.station().id());
         else if(block instanceof toomanyagents.stations.ProjectBlockEntity)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,"");
@@ -617,7 +623,7 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
+        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }

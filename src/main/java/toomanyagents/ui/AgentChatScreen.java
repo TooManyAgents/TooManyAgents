@@ -42,7 +42,8 @@ public final class AgentChatScreen extends Screen {
     private final AgentModels models = new AgentModels();
     private JsonObject state = new JsonObject();
     private String draft = "", feedback = "", transcriptKey = "";
-    private boolean loadingModels, sending, stopping, bodyChecked;
+    private boolean loadingModels, sending, stopping, undoing, bodyChecked;
+    private long undoArmedAt;
     private long nextModelRequest;
     // The provider whose models are loaded.
     private String catalogProvider = "";
@@ -899,7 +900,7 @@ public final class AgentChatScreen extends Screen {
             .shown(() -> !models.efforts().isEmpty()).label(() -> Composer.capitalize(models.effort))
             .options(() -> models.efforts().stream().map(effort -> new Composer.Option(effort, Composer.capitalize(effort), 0, false, effort.equals(models.effort))).toList(),
                 effort -> { executionEdited = true; models.effort = effort; });
-        var fast = new Composer.Control("F", GLFW.GLFW_KEY_F, "Fast").label(() -> "Fast").shown(models::hasSpeedChoices).locked(() -> !editable())
+        var fast = new Composer.Control("Fast").label(() -> "Fast").shown(models::hasSpeedChoices).locked(() -> !editable())
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
         var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Body").locked(() -> !identityEditable() || bodies.isEmpty())
             .mark(Composer.Mark.BODY, this::body).label(() -> Composer.bodyLabel(body()))
@@ -909,11 +910,17 @@ public final class AgentChatScreen extends Screen {
         result.revealDetails(details::reveal);
         result.onSend(this::send);
         result.stop(stop);
+        // The first click arms it, as archiving does in the sidebar.
+        result.undo(new Composer.Control("Undo")
+            .label(() -> undoing ? "Undoing..." : undoArmed() ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
+            .color(() -> undoArmed() ? 0xFFFF6858 : Composer.SOFT)
+            .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
+            .action(() -> { if (undoConfirmable()) undo(); else if (!undoArmed()) undoArmedAt = System.currentTimeMillis(); }));
         result.extras(List.of(
             new Composer.Control("I", GLFW.GLFW_KEY_I, "Inventory").label(() -> inventoryOpen() ? "Inventory ✔" : "Inventory")
                 .shown(() -> docked() && hasMinecraftInventory()).action(() -> toggleInventory.run()),
             new Composer.Control("S", GLFW.GLFW_KEY_S, "Side chat").label(() -> openingSide ? "Side chat..." : "Side chat")
-                .shown(() -> sideChats() && !sideOpen()).locked(() -> openingSide || !backendAvailable())
+                .shown(() -> sideChats() && !sideOpen() && !worldAgent()).locked(() -> openingSide || !backendAvailable())
                 .action(() -> openSideChat("", -1))));
         return result;
     }
@@ -1388,6 +1395,30 @@ public final class AgentChatScreen extends Screen {
         feedback = "Stopping…";
         refreshButtons();
         finish(access.interrupt(agentId), () -> stopping = false);
+    }
+
+    /** How many blocks the agent's latest turn changed, which Undo puts back. */
+    private int undoable() { return state.has("undoable") ? state.get("undoable").getAsInt() : 0; }
+    private static String blocks(int count) { return count + (count == 1 ? " block" : " blocks"); }
+
+    private boolean undoArmed() { return System.currentTimeMillis() - undoArmedAt < 5000; }
+    // A double click arms but doesn't confirm.
+    private boolean undoConfirmable() { long since = System.currentTimeMillis() - undoArmedAt; return since > 400 && since < 5000; }
+
+    private void undo() {
+        if (undoing) return;
+        undoArmedAt = 0;
+        undoing = true;
+        access.undo(agentId).whenComplete((result, failure) -> executeUi(() -> {
+            undoing = false;
+            if (failure != null) feedback = AgentModels.error(failure);
+            else if (minecraft != null && minecraft.player != null) {
+                int left = result.get("left").getAsInt();
+                minecraft.player.displayClientMessage(Component.literal("Put back " + blocks(result.get("undone").getAsInt())
+                    + (left > 0 ? " - left " + blocks(left) + " changed since" : "")), true);
+            }
+            refreshButtons();
+        }));
     }
 
     public void inventoryResult(CompletableFuture<Void> operation) { finish(operation, () -> {}); }

@@ -174,7 +174,8 @@ final class Building {
             for (var entry : List.copyOf(pending.entrySet())) {
                 var pos = entry.getKey();
                 var have = level.getBlockState(pos);
-                if (protectedBlock(have) || !clearable(have, entry.getValue()) || !level.mayInteract(hands, pos)) continue;
+                if (protectedBlock(have) || !clearable(have, entry.getValue()) || !level.mayInteract(hands, pos)
+                    || toomanyagents.wards.Wards.locked(level, pos)) continue;
                 level.setBlock(pos, entry.getValue(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 loadData(pos);
                 written.add(pos);
@@ -246,10 +247,12 @@ final class Building {
             if (matches(want, have)) return null;
             if (protectedBlock(have)) return "protected";
             if (!clearable(have, want)) return "blocked";
-            if (!level.mayInteract(hands, pos)) return "protected";
+            if (!level.mayInteract(hands, pos) || toomanyagents.wards.Wards.locked(level, pos)) return "protected";
             if (want.isAir()) return null;
             // The second half of a door, bed or tall plant goes in with the first.
             if (second(want)) return "pair";
+            var other = pair(pos, want);
+            if (other != null && toomanyagents.wards.Wards.locked(level, other)) return "protected";
             if (!creative && hands.getInventory().countItem(item(want) == null ? Items.AIR : item(want)) < count(want)) return "materials";
             boolean against = false;
             for (var side : net.minecraft.core.Direction.values()) {

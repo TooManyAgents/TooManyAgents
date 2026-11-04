@@ -365,7 +365,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var physical=object("id",agent.id,"name",agent.name,"body",agent.body,"settings",agent.settings,"projectId",agent.projectId,
             "threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"connectionId",connectionId,"bodyState",name(agent.bodyState),"conversation",name(agent.conversation),
             "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"currentWorld",game.belongsToCurrentWorld(agent.body),
-            "bodyType",text(agent.settings,"body"),"gamePaused",game.isPaused());
+            "bodyType",text(agent.settings,"body"),"gamePaused",game.isPaused(),"undoable",AgentEdits.undoable(agent.id));
         for(var entry:physical.entrySet()) state.add(entry.getKey(),entry.getValue());
         if(agent.threadId.isBlank()) { state.add("executionOptions",agent.spawn); state.addProperty("providerId",text(agent.spawn,"providerId")); }
         if(!state.has("status")) state.addProperty("status","idle");
@@ -634,6 +634,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var request=arguments.deepCopy(); request.addProperty("sideChatId",sideChatId);
         return agentRpc(op,id,request);
     }
+    @Override public synchronized CompletableFuture<JsonObject> undo(String id) { return guarded(() -> { require(id); return game.undo(id,loadedSession); }); }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
         var agent=require(id);
         closeScopes(id,"interrupted");

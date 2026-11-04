@@ -120,6 +120,7 @@ final class SideChatAccess implements AgentUiAccess {
     @Override public CompletableFuture<Void> markUnread(String id) { return CompletableFuture.completedFuture(null); }
     @Override public CompletableFuture<Void> checkBody(String id) { return CompletableFuture.completedFuture(null); }
     @Override public CompletableFuture<Void> updateSettings(String id, JsonObject settings) { return unsupported(); }
+    @Override public CompletableFuture<JsonObject> undo(String id) { return unsupported(); }
     @Override public CompletableFuture<Void> remove(String id, boolean archiveThread) { return unsupported(); }
     @Override public CompletableFuture<Void> archiveConversation(String id, boolean archived) { return unsupported(); }
     @Override public CompletableFuture<JsonObject> createSideChat(String id, String anchorText, long sourceSeqEnd) { return unsupported(); }

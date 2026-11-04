@@ -33,7 +33,7 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
 - **Limits**: 120 s deadline (300 s max). Code may run 1 s without awaiting, or it stops with `CpuLimit`. Your script holds the body until it ends.
-- **Permissions** are the game's: adventure looks and uses what's there with empty hands, survival rules, creative edits and flight, commands only in Creative + commands. A denial ends the script.
+- **Permissions** are the game's: adventure looks and uses what's there with empty hands, survival rules, creative edits and flight, commands only in Creative + commands. A denial ends the script. The user can put up **wards** around builds: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Ask the user to turn it off, or work elsewhere.
 - **Failures** reject with `error.code` and details. Inventory failures can leave items on the cursor; check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
 
 ## Core API

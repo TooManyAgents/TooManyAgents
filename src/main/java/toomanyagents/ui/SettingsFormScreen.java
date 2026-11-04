@@ -59,6 +59,8 @@ public abstract class SettingsFormScreen extends Screen {
     /** Draws the form as a vanilla container: a stone-gray panel with creative tabs above it. */
     protected void panel(Panel.Tab... tabs) { this.tabs = List.of(tabs); }
     protected boolean paneled() { return !tabs.isEmpty() && !docked(); }
+    /** The panel's width and height; a small block's form can be as compact as a furnace. */
+    protected int[] panelSize() { return new int[] {Panel.WIDTH, Panel.HEIGHT}; }
     /** Side panes use tighter padding than a pane covering a chat. */
     public void side(boolean value) { if (side != value) { side = value; if (minecraft != null) rebuildForm(); } }
     protected void leave(Screen parent) {
@@ -77,7 +79,7 @@ public abstract class SettingsFormScreen extends Screen {
     protected void begin() {
         closeDropdown(); bodyPicker = null; controls.clear(); labels.clear(); lights.clear(); rowY = 0;
         if (paneled()) {
-            panelWidth = Math.min(Panel.WIDTH, width - 16); panelHeight = Math.min(Panel.HEIGHT, height - (tabs.size() > 1 ? 36 : 12));
+            panelWidth = Math.min(panelSize()[0], width - 16); panelHeight = Math.min(panelSize()[1], height - (tabs.size() > 1 ? 36 : 12));
             panelX = (width - panelWidth) / 2; panelY = Panel.top(height, panelHeight, tabs.size() > 1);
             left = panelX + 8; contentWidth = panelWidth - 16; formTop = panelY + 20; formBottom = panelY + panelHeight - 8;
         }

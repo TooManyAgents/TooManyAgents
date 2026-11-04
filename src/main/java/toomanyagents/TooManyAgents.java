@@ -109,6 +109,8 @@ public final class TooManyAgents {
         toomanyagents.mobs.Mobs.register(modBus);
         toomanyagents.screens.Screens.register(modBus);
         toomanyagents.stations.Stations.register(modBus);
+        toomanyagents.wards.Wards.register(modBus);
+        NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) ->
             event.register(AgentInventoryMenu.TYPE.get(), toomanyagents.ui.AgentInventoryScreen::new));

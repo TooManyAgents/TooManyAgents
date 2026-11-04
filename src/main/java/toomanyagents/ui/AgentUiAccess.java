@@ -53,6 +53,8 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> timelineTurnSummaryDetails(String agentId, JsonObject query);
     CompletableFuture<Void> checkBody(String agentId);
     CompletableFuture<Void> interrupt(String agentId);
+    /** Puts back the blocks a world agent changed in its latest turn: {undone, left}. */
+    CompletableFuture<JsonObject> undo(String agentId);
     CompletableFuture<Void> remove(String agentId, boolean archiveThread);
     CompletableFuture<Void> archiveConversation(String agentId, boolean archived);
     CompletableFuture<Void> respond(String agentId, String requestId, JsonObject resolution);

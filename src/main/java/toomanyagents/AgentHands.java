@@ -130,6 +130,7 @@ public final class AgentHands extends FakePlayer {
     private final java.util.function.Supplier<BodySettings.Mode> mode;
 
     Mob visibleBody() { return body; }
+    String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }
 
@@ -302,6 +303,7 @@ public final class AgentHands extends FakePlayer {
         if (state.isAir()) throw error("mine_target_is_air");
         if (!isCreative() && state.getDestroySpeed(level(), pos) < 0) throw error("block_is_unbreakable");
         if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted");
+        requireUnwarded(pos);
         var event = CommonHooks.onLeftClickBlock(this, pos, hit.getDirection(), ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
         if (event.isCanceled() || event.getUseItem().isFalse()) throw error("mining_denied_by_event");
         miningPos = pos.immutable();
@@ -471,6 +473,7 @@ public final class AgentHands extends FakePlayer {
         if (getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem) {
             placement = new BlockPlaceContext(this, hand, getItemInHand(hand), hit);
             checkBlockAccess(placement.getClickedPos());
+            requireUnwarded(placement.getClickedPos());
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))
                 throw error("placement_destination_changed");
         }
@@ -858,6 +861,7 @@ public final class AgentHands extends FakePlayer {
         syncBody();
         requireIdleHands();
         checkBlockAccess(position);
+        requireUnwarded(position);
         if (!canInteractWithBlock(position, 0)) throw error("sign_out_of_reach");
         if (!(level().getBlockEntity(position) instanceof net.minecraft.world.level.block.entity.SignBlockEntity sign))
             throw error("target_not_sign");
@@ -1205,6 +1209,7 @@ public final class AgentHands extends FakePlayer {
         if (!getServer().isCommandBlockEnabled()) throw error("command_blocks_disabled");
         if (command == null || command.length() > 32767 || mode < 0 || mode > 2) throw error("invalid_command_block_options");
         checkedHit(pos, null);
+        requireUnwarded(pos);
         if (expectedStateId < 0 || net.minecraft.world.level.block.Block.getId(level().getBlockState(pos)) != expectedStateId)
             throw error("target_changed");
         if (!(level().getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.CommandBlockEntity entity))
@@ -1673,6 +1678,11 @@ public final class AgentHands extends FakePlayer {
         if (!serverLevel().hasChunkAt(pos)) throw error("target_chunk_unloaded");
         if (!level().getWorldBorder().isWithinBounds(pos)) throw error("target_outside_world_border");
         if (!serverLevel().mayInteract(this, pos)) throw error("world_interaction_denied");
+    }
+
+    /** Active wards keep agents from changing their blocks; see Wards. */
+    void requireUnwarded(BlockPos pos) {
+        if (toomanyagents.wards.Wards.locked(serverLevel(), pos)) throw error("block_is_warded");
     }
 
     private boolean clearLine(Vec3 point) {
