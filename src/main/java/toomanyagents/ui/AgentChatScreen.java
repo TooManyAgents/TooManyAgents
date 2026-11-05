@@ -155,16 +155,20 @@ public final class AgentChatScreen extends Screen {
         () -> draft() ? creationProjectName : AgentModels.text(state, "projectName"),
         () -> draft() ? projectColor(AgentModels.text(creationSettings, "projectId")) : AgentModels.text(state, "projectColor"),
         this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout);
-    private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject(), olderCursor = new JsonObject();
-    private boolean detailsLoading, hasRunningGroup;
-    private long markedReply;
-    private String before = "", expandedGroup = "";
+    private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject();
+    /** Rows older than the live page, oldest first, and the cursor before them; a null cursor means the live page's. */
+    private JsonArray earlier = new JsonArray();
+    private JsonObject earlierCursor;
+    private boolean detailsLoading, hasRunningGroup, loadingEarlier;
+    private long markedReply, nextEarlierRequest;
+    private int keepFromBottom = -1;
+    private String expandedGroup = "";
     /** Rows the reader opened or closed, overriding whether BB's rules would open them. */
     private final java.util.Map<String, Boolean> expansion = new java.util.HashMap<>();
     /** A system error that ends the chat opens once and stays open as later rows arrive. */
     private final Set<String> openedErrors = new java.util.HashSet<>();
     private final java.util.Map<String, Integer> outputOffsets = new java.util.HashMap<>();
-    private int groupOffset, queryVersion;
+    private int groupOffset;
     /** Running rows whose verb shimmers, drawn ahead of the rest of their line. */
     private record ShimmerLine(String verb, FormattedCharSequence rest) {}
     private final java.util.Map<Integer, ShimmerLine> shimmerLines = new java.util.HashMap<>();
@@ -701,7 +705,8 @@ public final class AgentChatScreen extends Screen {
         timeline.addProperty("deltaReads", deltaTranscriptReads);
         timeline.addProperty("unchangedReads", unchangedTranscriptReads);
         timeline.addProperty("resets", transcriptResets);
-        timeline.addProperty("older", !olderCursor.isEmpty());
+        timeline.addProperty("older", !olderCursor().isEmpty());
+        timeline.addProperty("earlierRows", earlier.size());
         timeline.add("snapshot", transcript);
         result.add("timeline", timeline);
         if (sideChat != null) {
@@ -1280,6 +1285,7 @@ public final class AgentChatScreen extends Screen {
         if (!models.available() && backendAvailable() && System.currentTimeMillis() >= nextModelRequest)
             requestModels(() -> {});
         requestTranscript();
+        requestEarlier();
         rebuildTranscript();
         if (feedback.equals(SENT_TO_MAIN) && System.currentTimeMillis() > sentToMainUntil) feedback = "";
         if (sideChat != null) sideChat.tick();
@@ -1490,22 +1496,20 @@ public final class AgentChatScreen extends Screen {
         long now=System.currentTimeMillis();
         if(transcriptLoading || now<nextTranscriptPoll) return;
         transcriptLoading=true; nextTranscriptPoll=now+750;
-        int version=queryVersion;
         String thread = AgentModels.text(state, "threadId");
         if (!thread.equals(transcriptThread)) {
             transcriptThread = thread;
             transcriptTag = "";
+            transcript = new JsonObject();
+            earlier = new JsonArray();
+            earlierCursor = null;
         }
         var query=new JsonObject();
         if (!transcriptTag.isBlank()) query.addProperty("afterTag", transcriptTag);
         query.addProperty("segmentLimit", "40");
-        if (!olderCursor.isEmpty()) {
-            query.addProperty("beforeAnchorSeq", AgentModels.text(olderCursor,"anchorSeq"));
-            query.add("beforeAnchorId", olderCursor.get("anchorId"));
-        }
         access.transcript(agentId,query).whenComplete((result,failure)->executeUi(()->{
             transcriptLoading=false;
-            if(version!=queryVersion || !thread.equals(AgentModels.text(state, "threadId")))return;
+            if(!thread.equals(AgentModels.text(state, "threadId")))return;
             if(failure!=null){feedback="History unavailable: "+AgentModels.error(failure);nextTranscriptPoll=System.currentTimeMillis()+2000;return;}
             if(feedback.startsWith("History unavailable"))feedback="";
             boolean delta = result.has("delta");
@@ -1526,14 +1530,67 @@ public final class AgentChatScreen extends Screen {
                     return;
                 }
             }
+            keepEarlier(next);
             transcript=next;transcriptTag=tag;loadedSequence=number(next,"maxSeq");
             transcriptKey="";rebuildTranscript();
         }));
     }
 
-    private void changeTranscript(Runnable change) {
-        change.run();queryVersion++;transcriptTag="";loadedSequence=-1;nextTranscriptPoll=0;preserveScroll=true;
-        requestTranscript();
+    /** BB pages history from the latest turn back; the next page to load sits before the oldest row shown. */
+    private JsonObject olderCursor() {
+        return earlierCursor != null ? earlierCursor : AgentModels.object(AgentModels.object(transcript, "timelinePage"), "olderCursor");
+    }
+
+    /** When the live page moves on to a newer turn, keep the rows it leaves behind so nothing shown disappears. */
+    private void keepEarlier(JsonObject next) {
+        var nextCursor = AgentModels.object(AgentModels.object(next, "timelinePage"), "olderCursor");
+        long start = number(nextCursor, "anchorSeq");
+        var live = new java.util.HashSet<String>();
+        for (var row : AgentModels.array(next, "rows")) live.add(AgentModels.text(row.getAsJsonObject(), "id"));
+        var kept = new JsonArray();
+        for (var rows : List.of(earlier, AgentModels.array(transcript, "rows")))
+            for (var value : rows) {
+                var row = value.getAsJsonObject();
+                if (number(row, "sourceSeqStart") < start && !live.contains(AgentModels.text(row, "id"))) kept.add(row);
+            }
+        // A page that reaches back past the loaded history makes it redundant.
+        if (nextCursor.isEmpty() || earlierCursor != null && start < number(earlierCursor, "anchorSeq")) earlierCursor = null;
+        else if (earlierCursor == null && !kept.isEmpty()) earlierCursor = olderCursor().deepCopy();
+        earlier = kept;
+    }
+
+    /** Loads the page before the oldest row once the reader is within a screen of the top. */
+    private void requestEarlier() {
+        var cursor = olderCursor();
+        long now = System.currentTimeMillis();
+        if (preview != null || loadingEarlier || cursor.isEmpty() || now < nextEarlierRequest
+            || scroll > transcriptBottom - transcriptTop) return;
+        loadingEarlier = true;
+        String thread = transcriptThread, anchor = AgentModels.text(cursor, "anchorSeq");
+        var query = new JsonObject();
+        query.addProperty("segmentLimit", "40");
+        query.addProperty("beforeAnchorSeq", anchor);
+        query.add("beforeAnchorId", cursor.get("anchorId"));
+        access.transcript(agentId, query).whenComplete((result, failure) -> executeUi(() -> {
+            loadingEarlier = false;
+            if (!thread.equals(transcriptThread) || !anchor.equals(AgentModels.text(olderCursor(), "anchorSeq"))) return;
+            if (failure != null) {
+                feedback = "History unavailable: " + AgentModels.error(failure);
+                nextEarlierRequest = System.currentTimeMillis() + 2000;
+                return;
+            }
+            var shown = new java.util.HashSet<String>();
+            for (var rows : List.of(earlier, AgentModels.array(transcript, "rows")))
+                for (var row : rows) shown.add(AgentModels.text(row.getAsJsonObject(), "id"));
+            var rows = new JsonArray();
+            for (var row : AgentModels.array(result, "rows"))
+                if (!shown.contains(AgentModels.text(row.getAsJsonObject(), "id"))) rows.add(row);
+            rows.addAll(earlier);
+            earlier = rows;
+            earlierCursor = AgentModels.object(AgentModels.object(result, "timelinePage"), "olderCursor").deepCopy();
+            keepFromBottom = maxScroll - scroll;
+            transcriptKey = ""; rebuildTranscript();
+        }));
     }
 
     private void disclosure(String label,Runnable action) { disclosure(label,action,0); }
@@ -1808,7 +1865,6 @@ public final class AgentChatScreen extends Screen {
     }
 
     private String lastReplyId() {
-        if (!olderCursor.isEmpty()) return "";
         String id="";
         for(var value:AgentModels.array(transcript,"rows")) {
             var row=value.getAsJsonObject();
@@ -2039,7 +2095,7 @@ public final class AgentChatScreen extends Screen {
 
     private void rebuildTranscript() {
         if(font==null)return;
-        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+queryVersion+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state);
+        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state);
         if(key.equals(transcriptKey))return;
         if(selectingText)return;
         var previousLines=new ArrayList<>(lines);
@@ -2061,18 +2117,12 @@ public final class AgentChatScreen extends Screen {
             disclosure("Modern font - " + (settings.modernChatFont() ? "on" : "off"), () -> settings.setModernChatFont(!settings.modernChatFont()));
         }
         if (side != null && !side.anchor().isBlank()) replyingTo();
-        var page = AgentModels.object(transcript, "timelinePage");
-        if (!AgentModels.object(page, "olderCursor").isEmpty())
-            disclosure("↑ Older messages",()->changeTranscript(()->{
-                olderCursor = AgentModels.object(page,"olderCursor").deepCopy(); before="older";
-                expandedGroup=""; scroll=0;
-            }));
-        if(!olderCursor.isEmpty())disclosure("↓ Latest messages",()->changeTranscript(()->{
-            olderCursor=new JsonObject();before="";expandedGroup="";scroll=Integer.MAX_VALUE;
-        }));
-        timelineRows(AgentModels.array(transcript,"rows"),false,working() && olderCursor.isEmpty(),0,false);
+        if (!olderCursor().isEmpty()) { paragraph("Loading earlier messages…", TIMELINE_PAST, 0, 0); gap(); }
+        var rows = earlier.deepCopy();
+        rows.addAll(AgentModels.array(transcript, "rows"));
+        timelineRows(rows,false,working(),0,false);
         var thinking=AgentModels.object(transcript,"activeThinking");
-        if(!thinking.isEmpty() && olderCursor.isEmpty()) {
+        if(!thinking.isEmpty()) {
             String id=AgentModels.text(thinking,"id"),text=AgentModels.text(thinking,"text");
             var title=new ChatTimeline.Title("Thinking…","",List.of());
             gap();
@@ -2082,7 +2132,7 @@ public final class AgentChatScreen extends Screen {
                 timelineHeader(title,0,TIMELINE,true,open,()->toggle(id,open));
                 if(open)paragraph(text,DETAIL,0,INDENT);
             }
-        } else if(working() && olderCursor.isEmpty() && !hasRunningGroup) {
+        } else if(working() && !hasRunningGroup) {
             gap();
             timelineLine(new ChatTimeline.Title("Working…","",List.of()),0,TIMELINE,true);
         }
@@ -2091,7 +2141,10 @@ public final class AgentChatScreen extends Screen {
             if (old.source.equals(current.source)) current.scroll = Math.min(old.scroll, current.maxScroll());
         }
         maxScroll=Math.max(0,lines.size()*LINE_HEIGHT-(transcriptBottom-transcriptTop-12));
-        scroll=follow?maxScroll:Math.clamp(scroll,0,maxScroll);
+        // Older history loaded above keeps the reader's place, measured from the bottom.
+        if (keepFromBottom >= 0) scroll = Math.max(0, maxScroll - keepFromBottom);
+        else scroll=follow?maxScroll:Math.clamp(scroll,0,maxScroll);
+        keepFromBottom = -1;
         if(hasSelection()) {
             var start=selectionStart();var end=selectionFinish();
             if(end.line()>=lines.size() || end.line()>=previousLines.size())clearSelection();
