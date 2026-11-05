@@ -97,7 +97,9 @@ def build(log_path, on_wait=None, on_ready=None):
     """
     with build_lock(on_wait):
         before = source_fingerprint()
-        reused = next((artifact for artifact in artifacts() if artifact['source'] == before), None)
+        # A wiped Gradle cache leaves an artifact's dependency JARs missing; rebuild to restore them.
+        reused = next((artifact for artifact in artifacts() if artifact['source'] == before and
+                       all(Path(entry).exists() for entry in artifact['launch']['classpath'])), None)
         if reused:
             Path(log_path).write_text(f'Sources unchanged since artifact {reused["id"]}; no build needed.\n')
             if on_ready:
