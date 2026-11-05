@@ -83,6 +83,7 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(DevelopmentClient::pauseMenu);
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id, chatKey);
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
+        toomanyagents.ui.LateOverlays.register();
         var speech = new toomanyagents.ui.SpeechBubbles();
         new toomanyagents.ui.OverheadAgentCards(() -> {
             var agents = service.get();

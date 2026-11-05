@@ -61,11 +61,15 @@ public final class OverheadAgentCards {
         pose.mulPose(dispatcher.cameraOrientation());
         pose.translate(0, speech.lift(entity.getUUID()), 0);
         pose.scale(0.025F * SCALE, -0.025F * SCALE, 0.025F * SCALE);
-        var matrix = pose.last().pose();
-        var buffers = event.getMultiBufferSource();
+        var matrix = new Matrix4f(pose.last().pose());
+        pose.popPose();
         int light = event.getPackedLight();
         boolean seeThrough = !entity.isDiscrete();
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(agent, matrix, buffers, light, seeThrough));
+    }
 
+    private static void draw(NameTag agent, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
+        var client = Minecraft.getInstance();
         var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()));
         String title = agent.title().replace('\n', ' ');
         int width = Math.min(MAX_WIDTH, Math.max(header.width(), (int)Math.ceil(client.font.width(title) * TITLE_SCALE)));
@@ -79,7 +83,6 @@ public final class OverheadAgentCards {
             text(shown, -client.font.width(shown) * TITLE_SCALE / 2, top + TITLE_Y, 0xFF000000 | header.color(), TITLE_SCALE,
                 matrix, buffers, light, seeThrough);
         }
-        pose.popPose();
     }
 
     /** One row: the agent's name and provider icon, centered together. */

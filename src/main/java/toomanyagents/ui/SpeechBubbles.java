@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
@@ -94,16 +95,21 @@ public final class SpeechBubbles {
         var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(event.getPartialTick()));
         if (anchor == null) return;
 
-        var font = client.font;
         var pose = event.getPoseStack();
         pose.pushPose();
         // The same frame as the vanilla name badge, so the bubble sits just above it.
         pose.translate(anchor.x, anchor.y + 0.5, anchor.z);
         pose.mulPose(dispatcher.cameraOrientation());
         pose.scale(UNIT, -UNIT, UNIT);
-        Matrix4f matrix = pose.last().pose();
+        Matrix4f matrix = new Matrix4f(pose.last().pose());
+        pose.popPose();
         // World-lit like the overhead cards and vanilla name tags, so the whites match.
         int light = event.getPackedLight();
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(bubble, matrix, buffers, light));
+    }
+
+    private static void draw(Bubble bubble, Matrix4f matrix, MultiBufferSource buffers, int light) {
+        var font = Minecraft.getInstance().font;
 
         int width = 0;
         for (int i = 0; i < bubble.lines().size(); i++)
@@ -112,7 +118,7 @@ public final class SpeechBubbles {
         int x0 = -width / 2 - PAD_X, x1 = x0 + width + 2 * PAD_X;
         int y1 = BOTTOM, y0 = y1 - height(bubble);
 
-        var fill = event.getMultiBufferSource().getBuffer(RenderType.textBackground());
+        var fill = buffers.getBuffer(RenderType.textBackground());
         quad(matrix, fill, x0, y0, x1, y1, AgentCard.background(), light);
         // Border strips skip the corner pixels, which rounds the bubble.
         quad(matrix, fill, x0, y0 - 1, x1, y0, BORDER, light);
@@ -124,7 +130,6 @@ public final class SpeechBubbles {
         quad(matrix, fill, -4, y1 + 3, 0, y1 + 5, BORDER, light);
         quad(matrix, fill, -4, y1 + 5, -2, y1 + 7, BORDER, light);
 
-        var buffers = event.getMultiBufferSource();
         int y = y0 + PAD_Y;
         int x = x0 + PAD_X;
         for (var line : bubble.lines()) { text(font, line, x0 + PAD_X, y, INK, matrix, buffers, light); x = x0 + PAD_X + font.width(line); y += LINE; }
@@ -134,10 +139,9 @@ public final class SpeechBubbles {
             if (bubble.lines().isEmpty()) text(font, dots, x0 + PAD_X, y, INK, matrix, buffers, light);
             else text(font, dots, x, y - LINE, INK, matrix, buffers, light);
         }
-        pose.popPose();
     }
 
-    private static void text(Font font, String text, int x, int y, int color, Matrix4f matrix, net.minecraft.client.renderer.MultiBufferSource buffers, int light) {
+    private static void text(Font font, String text, int x, int y, int color, Matrix4f matrix, MultiBufferSource buffers, int light) {
         font.drawInBatch(text, x, y, color, false, matrix, buffers, Font.DisplayMode.NORMAL, 0, light);
     }
 
