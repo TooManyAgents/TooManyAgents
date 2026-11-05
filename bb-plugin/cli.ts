@@ -174,7 +174,7 @@ export function registerTmaCli(
       `  Permission mode: ${pinned(station.permissionMode)}`,
       `  Body: ${station.body ? String(station.body) : "default"}`,
       `  Behaviors: ${behaviorText(station.behaviors)}`,
-      `  Area: radius ${String(station.radius)}, height ${String(station.height)}`,
+      `  Area: radius ${String(station.radius)}, up ${String(station.up)}, down ${String(station.down)}`,
       `  Screens: ${screens.length ? screens.join(", ") : "none"}`,
       `  Instructions:${station.instructions ? `\n${String(station.instructions).replace(/^/gm, "    ")}` : " none"}`,
     ].join("\n");
@@ -556,7 +556,7 @@ export function registerTmaCli(
           summary: "List stations: places with their own project, execution defaults and screens.",
           aliases: ["stations"],
           unexpectedPositionalHint: names.rewrite("For one station, use `bb tma stations show <station>`."),
-          description: shape("[{id, name, projectId, agentId, providerId, model, instructions, behaviors, radius, height, body, ...}]"),
+          description: shape("[{id, name, projectId, agentId, providerId, model, instructions, behaviors, radius, up, down, body, ...}]"),
           options: { json: json() },
           async run({ options: o }, ctx) {
             return attempt(async () => {
@@ -575,7 +575,7 @@ export function registerTmaCli(
         }),
         "stations show": cliCommand({
           summary: "Show one station's settings.",
-          description: shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, ...}"),
+          description: shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, up, down, body, ...}"),
           positionals: [{ name: "station", description: "Station ID or name.", required: true }],
           options: { json: json() },
           async run({ positionals, options: o }, ctx) {
@@ -590,7 +590,7 @@ export function registerTmaCli(
         "stations set": cliCommand({
           summary: "Change a station's settings.",
           description: "Pass '' to clear an execution choice so it follows BB's project defaults. Execution choices, body and instructions apply to future spawns; area and behaviors apply at once. An occupied station's project can't change.\n\n"
-            + shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, ...}"),
+            + shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, up, down, body, ...}"),
           positionals: [{ name: "station", description: "Station ID or name.", required: true }],
           options: {
             name: text("Unique station name."),
@@ -606,14 +606,15 @@ export function registerTmaCli(
             "instructions-file": text("UTF-8 instructions file on the calling thread's host; relative to the invoking directory."),
             behaviors: text("The occupant's behavior per status, as JSON: working, wants_you and idle, each {\"type\": stand|wander|follow|jump|spin|look}."),
             radius: { type: "integer", min: 0, max: 49, description: "How far the occupant may wander, in blocks." },
-            height: { type: "integer", min: 1, max: 99, description: "The area's height, in blocks." },
+            up: { type: "integer", min: 0, max: 99, description: "How far the area reaches above the station's layer, in blocks." },
+            down: { type: "integer", min: 0, max: 99, description: "How far the area reaches below the station's layer, in blocks." },
             body: text("Mob type for new agents, e.g. minecraft:fox; '' for the default bodies."),
             json: json(),
           },
           constraints: [
             { kind: "at-most-one", options: ["instructions", "instructions-file"] },
             { kind: "at-least-one", options: ["name", "project", "machine", "worktree", "provider", "model", "reasoning-level", "service-tier",
-              "permission-mode", "instructions", "instructions-file", "behaviors", "radius", "height", "body"] },
+              "permission-mode", "instructions", "instructions-file", "behaviors", "radius", "up", "down", "body"] },
           ],
           async run({ positionals, options: o }, ctx) {
             return attempt(async () => {
@@ -633,7 +634,8 @@ export function registerTmaCli(
               set("instructions", o.instructions ?? (file ? await readTextFile(file, "--instructions-file", ctx) : undefined));
               set("behaviors", behaviors ? behaviorsOption(behaviors) : undefined);
               set("radius", o.radius);
-              set("height", o.height);
+              set("up", o.up);
+              set("down", o.down);
               set("body", o.body);
               const station = findStation((await metadata(live)).stations, positionals.station);
               const updated = object(await worlds.callback(live, "station.configure", { station: String(station.id), settings: fields }));

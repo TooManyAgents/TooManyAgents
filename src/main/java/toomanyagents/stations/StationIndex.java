@@ -45,9 +45,8 @@ public final class StationIndex extends SavedData {
             row.addProperty("dimension", dimension);
             row.add("pos", xyz(pos));
             // The area as a block-inclusive box, for outlines and screen linking.
-            int r = station.radius();
-            row.add("min", xyz(pos.offset(-r, 0, -r)));
-            row.add("max", xyz(pos.offset(r, station.height() - 1, r)));
+            row.add("min", xyz(station.min(pos)));
+            row.add("max", xyz(station.max(pos)));
             return row;
         }
 

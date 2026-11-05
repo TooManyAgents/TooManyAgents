@@ -620,9 +620,8 @@ public final class ScreenTools {
         double nearest = Double.MAX_VALUE;
         for (var candidate : stations) {
             if (!candidate.dimension().equals(dimension)) continue;
-            int r = candidate.station().radius();
             var pos = candidate.pos();
-            var area = AABB.encapsulatingFullBlocks(pos.offset(-r, 0, -r), pos.offset(r, candidate.station().height() - 1, r));
+            var area = AABB.encapsulatingFullBlocks(candidate.station().min(pos), candidate.station().max(pos));
             if (!area.intersects(panel)) continue;
             double d = Vec3.atCenterOf(pos).distanceTo(center);
             if (d < nearest || d == nearest && candidate.station().id().compareTo(linked.station().id()) < 0) {

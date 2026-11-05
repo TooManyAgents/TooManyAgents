@@ -19,18 +19,18 @@ public final class WardScreen extends SettingsFormScreen {
     private static final String ABOUT = "Ward - agents can't place or break blocks in the protected area";
     private final AgentUiAccess access;
     private final Wards.Ward ward;
-    private int size, height;
+    private int size, up, down;
     private boolean active, busy;
 
     public WardScreen(AgentUiAccess access, Wards.Ward ward) {
         super(Component.literal("Ward"));
         this.access = access; this.ward = ward;
-        size = ward.size(); height = ward.height(); active = ward.active();
+        size = ward.size(); up = ward.up(); down = ward.down(); active = ward.active();
         // A block's own panel, like a furnace's.
         panel(new Panel.Tab("Ward", new ItemStack(Wards.WARD_ITEM.get())));
     }
 
-    @Override protected int[] panelSize() { return new int[] {176, 156}; }
+    @Override protected int[] panelSize() { return new int[] {176, 180}; }
 
     @Override protected void init() {
         begin();
@@ -44,7 +44,8 @@ public final class WardScreen extends SettingsFormScreen {
         place(show, rowY + 24);
         rowY += 52;
         stepper(controlX + controlWidth - 68, row("Width"), size, 1, Wards.MAX_SIZE, 2, v -> size = v, !busy);
-        stepper(controlX + controlWidth - 68, row("Height"), height, 1, Wards.MAX_SIZE, 1, v -> height = v, !busy);
+        stepper(controlX + controlWidth - 68, row("Up"), up, 0, Wards.MAX_REACH, 1, v -> up = v, !busy);
+        stepper(controlX + controlWidth - 68, row("Down"), down, 0, Wards.MAX_REACH, 1, v -> down = v, !busy);
         done();
     }
 
@@ -63,12 +64,13 @@ public final class WardScreen extends SettingsFormScreen {
 
     @Override public void onClose() {
         if (busy) return;
-        if (size == ward.size() && height == ward.height() && active == ward.active()) { leave(null); return; }
+        if (size == ward.size() && up == ward.up() && down == ward.down() && active == ward.active()) { leave(null); return; }
         busy = true;
         rebuildForm();
         var fields = new JsonObject();
         fields.addProperty("size", size);
-        fields.addProperty("height", height);
+        fields.addProperty("up", up);
+        fields.addProperty("down", down);
         fields.addProperty("active", active);
         var request = new JsonObject();
         request.addProperty("operation", "save");

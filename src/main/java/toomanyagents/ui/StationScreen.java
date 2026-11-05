@@ -27,7 +27,7 @@ public final class StationScreen extends SettingsFormScreen {
     private final AgentModels models = new AgentModels();
     // Terminal folders, asked of BB once each; a terminal's address names only its id.
     private final Map<String, String> terminalFolders = new HashMap<>();
-    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body"};
+    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "body"};
 
     public StationScreen(AgentUiAccess access, Screen parent, JsonObject station) {
         super(Component.literal("Station settings"));
@@ -61,7 +61,8 @@ public final class StationScreen extends SettingsFormScreen {
 
         int radius = draft.get("radius").getAsInt();
         stepper(controlX + controlWidth - 68, row("Area width", "In blocks. Screens placed inside the area link to this station."), radius * 2 + 1, 1, 99, 2, v -> draft.addProperty("radius", (v - 1) / 2), enabled);
-        stepper(controlX + controlWidth - 68, row("Area height"), draft.get("height").getAsInt(), 1, 99, 1, v -> draft.addProperty("height", v), enabled);
+        stepper(controlX + controlWidth - 68, row("Area up", "Blocks above the station's layer."), draft.get("up").getAsInt(), 0, 99, 1, v -> draft.addProperty("up", v), enabled);
+        stepper(controlX + controlWidth - 68, row("Area down", "Blocks below the station's layer."), draft.get("down").getAsInt(), 0, 99, 1, v -> draft.addProperty("down", v), enabled);
         if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean() && AgentModels.bbConnected(access))
             note("Project unavailable. Choose a project at this station to reconnect it.");
         gap();

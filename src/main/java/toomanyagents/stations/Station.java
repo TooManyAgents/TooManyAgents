@@ -3,9 +3,12 @@ package toomanyagents.stations;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
+import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -14,28 +17,44 @@ import net.minecraft.util.ExtraCodecs;
 
 /**
  * A station's portable settings and its resolved local projectId. Items omit id and agentId; saves omit projectId.
- * Blank execution fields and body inherit BB's and the game's defaults. radius and height are always in range here; configure() rejects
- * out-of-range requests instead of clamping them.
+ * Blank execution fields and body inherit BB's and the game's defaults. The area reaches radius blocks out from the block's column, and
+ * up and down blocks from its layer. These are always in range here; configure() rejects out-of-range requests instead of clamping them.
  */
 public record Station(String id, String name, String projectId, String projectRef, String machine, boolean worktree, String providerId, String model, String reasoningLevel,
-    String serviceTier, String permissionMode, String instructions, JsonObject behaviors, int radius, int height,
+    String serviceTier, String permissionMode, String instructions, JsonObject behaviors, int radius, int up, int down,
     String body, String agentId) {
     public static final int MAX_NAME = 32, MAX_RADIUS = 49, MAX_HEIGHT = 99, MAX_INSTRUCTIONS = 64_000;
     private static final int MAX_FIELD = 200;
-    static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 3, "", "");
+    static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 2, 0, "", "");
 
     public Station {
         behaviors = behaviors == null ? new JsonObject() : behaviors.deepCopy();
         try { validBehaviors(behaviors); }
         catch (IllegalArgumentException obsolete) { behaviors = new JsonObject(); }
         radius = Math.clamp(radius, 0, MAX_RADIUS);
-        height = Math.clamp(height, 1, MAX_HEIGHT);
+        up = Math.clamp(up, 0, MAX_HEIGHT);
+        down = Math.clamp(down, 0, MAX_HEIGHT);
     }
+
+    /** The area's corners, block-inclusive, for a station at this block. */
+    public BlockPos min(BlockPos at) { return at.offset(-radius, -down, -radius); }
+    public BlockPos max(BlockPos at) { return at.offset(radius, up, radius); }
 
     @Override public JsonObject behaviors() { return behaviors.deepCopy(); }
 
     private static final Codec<JsonObject> BEHAVIORS = ExtraCodecs.JSON.xmap(
         json -> json.isJsonObject() ? json.getAsJsonObject() : new JsonObject(), json -> json);
+
+    // A codec takes at most 16 fields, so the area's are one group.
+    private record Area(int radius, int up, int down) {}
+
+    // Older saves have one height, counted up from the block's own layer.
+    private static final MapCodec<Area> AREA = RecordCodecBuilder.mapCodec(instance -> instance.group(
+        Codec.INT.optionalFieldOf("radius", BLANK.radius).forGetter(Area::radius),
+        Codec.INT.optionalFieldOf("up").forGetter(area -> Optional.of(area.up())),
+        Codec.INT.optionalFieldOf("down", BLANK.down).forGetter(Area::down),
+        Codec.INT.optionalFieldOf("height").forGetter(area -> Optional.<Integer>empty())
+    ).apply(instance, (radius, up, down, height) -> new Area(radius, up.orElse(height.map(h -> h - 1).orElse(BLANK.up)), down)));
 
     static final Codec<Station> CODEC = toomanyagents.TooManyAgents.tolerant(RecordCodecBuilder.create(instance -> instance.group(
         Codec.STRING.optionalFieldOf("id", "").forGetter(Station::id),
@@ -50,13 +69,12 @@ public record Station(String id, String name, String projectId, String projectRe
         Codec.STRING.optionalFieldOf("permissionMode", "").forGetter(Station::permissionMode),
         Codec.STRING.optionalFieldOf("instructions", "").forGetter(Station::instructions),
         BEHAVIORS.optionalFieldOf("behaviors", new JsonObject()).forGetter(Station::behaviors),
-        Codec.INT.optionalFieldOf("radius", BLANK.radius).forGetter(Station::radius),
-        Codec.INT.optionalFieldOf("height", BLANK.height).forGetter(Station::height),
+        AREA.forGetter(station -> new Area(station.radius, station.up, station.down)),
         Codec.STRING.optionalFieldOf("body", "").forGetter(Station::body),
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
     ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, height, body, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
-                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, height, body, agentId))));
+            behaviors, area, body, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
+                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, area.radius(), area.up(), area.down(), body, agentId))));
 
     // Project IDs are synchronized for native UI, but never saved in world or item data.
     private static final Codec<Station> NETWORK_CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -70,22 +88,22 @@ public record Station(String id, String name, String projectId, String projectRe
 
     Station withIdentity(String id, String agentId) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, height, body, agentId);
+            behaviors, radius, up, down, body, agentId);
     }
 
     Station withProject(String projectId) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, height, body, agentId);
+            behaviors, radius, up, down, body, agentId);
     }
 
     Station withProjectRef(String projectRef) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, height, body, agentId);
+            behaviors, radius, up, down, body, agentId);
     }
 
     Station withName(String name) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, height, body, agentId);
+            behaviors, radius, up, down, body, agentId);
     }
 
     public boolean occupied() { return !agentId.isEmpty(); }
@@ -115,11 +133,12 @@ public record Station(String id, String name, String projectId, String projectRe
             text(request, "reasoningLevel", reasoningLevel, MAX_FIELD), text(request, "serviceTier", serviceTier, MAX_FIELD),
             text(request, "permissionMode", permissionMode, MAX_FIELD),
             text(request, "instructions", instructions, MAX_INSTRUCTIONS), behaviors,
-            number(request, "radius", radius, 0, MAX_RADIUS), number(request, "height", height, 1, MAX_HEIGHT), body, agentId);
+            number(request, "radius", radius, 0, MAX_RADIUS), number(request, "up", up, 0, MAX_HEIGHT),
+            number(request, "down", down, 0, MAX_HEIGHT), body, agentId);
     }
 
     private static final Set<String> SETTINGS = Set.of("name", "projectId", "machine", "worktree", "providerId", "model", "reasoningLevel",
-        "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "height", "body");
+        "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "body");
 
     static String validName(String name) {
         name = name.strip();
@@ -196,7 +215,8 @@ public record Station(String id, String name, String projectId, String projectRe
         result.addProperty("instructions", instructions);
         result.add("behaviors", behaviors());
         result.addProperty("radius", radius);
-        result.addProperty("height", height);
+        result.addProperty("up", up);
+        result.addProperty("down", down);
         result.addProperty("body", body);
         result.addProperty("agentId", agentId);
         return result;

@@ -118,8 +118,8 @@ A station needs a project before spawning, and its project cannot change while
 occupied. World projects cannot be assigned to station or project blocks.
 
 Stationed agents stay in a square area around the block, except while following.
-Radius is 0–49 (width `2r+1`), height 1–99 upwards from the block; defaults are
-3×3 and height 3. Press **B** to view named station-area outlines. Survey is
+Radius is 0–49 (width `2r+1`), and the area reaches 0–99 blocks up and down from
+the block's layer; defaults are 3×3, 2 up and 0 down. Press **B** to view named station-area outlines. Survey is
 view-only. Break a free station to carry its settings to another location;
 occupied stations cannot be broken. Archiving or deleting the occupant frees it;
 unarchiving restores the agent without a station.

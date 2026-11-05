@@ -48,13 +48,13 @@ public final class Wards extends SavedData {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WardBlockEntity>> WARD_ENTITY = BLOCK_ENTITIES.register("ward",
         () -> BlockEntityType.Builder.of(WardBlockEntity::new, WARD.get()).build(null));
 
-    public static final int MAX_SIZE = 129;
+    public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;
     private static final String FILE = "too_many_agents_wards";
 
-    /** A ward and its area: a box centered on the block, size blocks across and height blocks tall. */
-    public record Ward(String dimension, BlockPos pos, int size, int height, boolean active) {
-        public BlockPos min() { return pos.offset(-(size - 1) / 2, -(height - 1) / 2, -(size - 1) / 2); }
-        public BlockPos max() { return min().offset(size - 1, height - 1, size - 1); }
+    /** A ward and its area: size blocks across centered on the block, and up and down blocks from its layer. */
+    public record Ward(String dimension, BlockPos pos, int size, int up, int down, boolean active) {
+        public BlockPos min() { return pos.offset(-(size - 1) / 2, -down, -(size - 1) / 2); }
+        public BlockPos max() { return pos.offset((size - 1) / 2, up, (size - 1) / 2); }
 
         boolean covers(String dimension, BlockPos at) {
             var min = min();
@@ -68,7 +68,8 @@ public final class Wards extends SavedData {
             row.addProperty("dimension", dimension);
             row.add("pos", xyz(pos));
             row.addProperty("size", size);
-            row.addProperty("height", height);
+            row.addProperty("up", up);
+            row.addProperty("down", down);
             row.addProperty("active", active);
             return row;
         }
@@ -112,7 +113,7 @@ public final class Wards extends SavedData {
     }
 
     void placed(ServerLevel level, BlockPos pos) {
-        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 33, true));
+        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true));
         changed(level.getServer());
     }
 
@@ -120,13 +121,14 @@ public final class Wards extends SavedData {
         if (wards.remove(key(level, pos)) != null) changed(level.getServer());
     }
 
-    /** Applies the ward screen's size, height and whether it's active. The block shows whether it is. */
+    /** Applies the ward screen's size, reach up and down, and whether it's active. The block shows whether it is. */
     public Ward configure(ServerLevel level, BlockPos pos, JsonObject fields) {
         var ward = wards.get(key(level, pos));
         if (ward == null) throw new IllegalStateException("That ward no longer exists.");
         ward = new Ward(ward.dimension(), ward.pos(),
             fields.has("size") ? odd(fields.get("size").getAsInt()) : ward.size(),
-            fields.has("height") ? Math.clamp(fields.get("height").getAsInt(), 1, MAX_SIZE) : ward.height(),
+            fields.has("up") ? reach(fields.get("up").getAsInt()) : ward.up(),
+            fields.has("down") ? reach(fields.get("down").getAsInt()) : ward.down(),
             fields.has("active") ? fields.get("active").getAsBoolean() : ward.active());
         wards.put(key(level, pos), ward);
         var state = level.getBlockState(pos);
@@ -137,6 +139,7 @@ public final class Wards extends SavedData {
     }
 
     private static int odd(int size) { return Math.clamp(size | 1, 1, MAX_SIZE); }
+    private static int reach(int blocks) { return Math.clamp(blocks, 0, MAX_REACH); }
 
     private void changed(MinecraftServer server) {
         setDirty();
@@ -152,8 +155,10 @@ public final class Wards extends SavedData {
         for (var item : tag.getList("wards", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
             var pos = BlockPos.of(row.getLong("pos"));
-            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), Math.clamp(row.getInt("height"), 1, MAX_SIZE),
-                !row.contains("active") || row.getBoolean("active"));
+            // Older saves have one height, centered on the block.
+            int height = Math.clamp(row.getInt("height"), 1, MAX_SIZE), down = row.contains("down") ? reach(row.getInt("down")) : (height - 1) / 2;
+            int up = row.contains("up") ? reach(row.getInt("up")) : height - 1 - down;
+            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), up, down, !row.contains("active") || row.getBoolean("active"));
             result.wards.put(ward.dimension() + " " + pos.asLong(), ward);
         }
         return result;
@@ -166,7 +171,8 @@ public final class Wards extends SavedData {
             row.putString("dimension", ward.dimension());
             row.putLong("pos", ward.pos().asLong());
             row.putInt("size", ward.size());
-            row.putInt("height", ward.height());
+            row.putInt("up", ward.up());
+            row.putInt("down", ward.down());
             row.putBoolean("active", ward.active());
             list.add(row);
         }

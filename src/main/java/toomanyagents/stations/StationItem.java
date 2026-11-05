@@ -39,7 +39,7 @@ public final class StationItem extends BlockItem {
         var station = stack.get(Stations.STATION_DATA.get());
         if (station == null) return;
         int width = 2 * station.radius() + 1;
-        String area = width + "×" + width + ", " + station.height() + " high";
+        String area = width + "×" + width + ", " + station.up() + " up, " + station.down() + " down";
         lines.add(Component.literal(station.name().isEmpty() ? area : station.name() + " - " + area).withStyle(ChatFormatting.GRAY));
         if (!station.projectRef().isEmpty() && station.projectId().isEmpty())
             lines.add(Component.literal("Project checked on placement").withStyle(ChatFormatting.DARK_GRAY));
