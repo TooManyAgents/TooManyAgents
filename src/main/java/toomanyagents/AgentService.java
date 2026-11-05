@@ -494,7 +494,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(!world && projectRows.asList().stream().noneMatch(row -> text(row.getAsJsonObject(),"id").equals(projectId) && !text(row.getAsJsonObject(),"kind").equals("world")))
                 return failed("Choose this world's project or one of BB's projects. Another world's project can't be used.");
         }
-        if(caller!=null && !minecraftAccess(caller) && !caller.projectId.equals(projectId)) return failed("A project agent can spawn only in its own project.");
+        // Minecraft access is the world's to give: a project agent can start agents in any project but this world's.
+        if(caller!=null && !minecraftAccess(caller) && world) return failed("A project agent can't spawn a world agent. Choose one of BB's projects.");
         if(world && !stationId.isBlank()) return failed("Stations are for project agents. Spawn a world agent without a station.");
         // Explicit choices win. A station supplies its own body; a loose body starts from its parent's,
         // then the mod's defaults fill what the parent lacks, such as a world parent's project child's behaviors.
