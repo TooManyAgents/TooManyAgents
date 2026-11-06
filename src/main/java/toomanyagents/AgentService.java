@@ -24,6 +24,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private final Map<String,GameAccess.ToolScope> scopes = new HashMap<>();
     private final Map<String,String> scopeAgents = new HashMap<>();
     private final Map<String,String> scopeScripts = new HashMap<>();
+    // Agents whose script context is listening between scripts, with its script ID: a turn ending leaves it running.
+    private final Map<String,String> listeningScripts = new HashMap<>();
     // A cancel can arrive before the call it cancels.
     private final Set<String> cancelled = new HashSet<>();
     /** Requests that are screen calls, whose cancellation must not stop the body's physical work. */
@@ -904,7 +906,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(cancelled.remove(requestId) || scopes.containsKey(requestId)) return failed("tool_cancelled");
             var scope=game.newToolScope(session);
             scopes.put(requestId,scope); scopeAgents.put(requestId,actor);
+            String scriptOperation=op.equals("script") ? text(obj(request,"arguments"),"operation") : "";
             if(op.equals("script")) scopeScripts.put(requestId,text(obj(request,"arguments"),"scriptId"));
+            if(Set.of("begin","run","end").contains(scriptOperation)) listeningScripts.remove(actor);
             CompletableFuture<JsonObject> work=switch(op) {
                 case "tool" -> game.callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),text(request,"tool")),obj(request,"arguments"),expiresAt)
                     .thenApply(AgentService::toolResult);
@@ -912,7 +916,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "body.create" -> allowBody(text(obj(request,"settings"),"body")).thenCompose(ok -> createBody(request,agent,session,scope,expiresAt)).thenApply(created -> { synchronized(this) { return bodyRecord(created); } });
                 default -> failed("unknown_callback_operation");
             };
-            return work.whenComplete((done,failure) -> { synchronized(this) { if(scopes.remove(requestId)!=null) scope.close("tool_finished"); scopeAgents.remove(requestId); scopeScripts.remove(requestId); } });
+            return work.whenComplete((done,failure) -> { synchronized(this) {
+                if(scopes.remove(requestId)!=null) scope.close("tool_finished"); scopeAgents.remove(requestId);
+                var scriptId=scopeScripts.remove(requestId);
+                if(failure==null && scriptOperation.equals("listen")) listeningScripts.put(actor,scriptId);
+            } });
         } catch(Exception failure) { return CompletableFuture.failedFuture(failure); }
     }
     /** BB's providers, by ID and display name, as the plugin lists them. */
@@ -952,10 +960,18 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private synchronized void closeScopes(String agentId,String reason) {
         // Local diagnostics are independent of BB turn activity, like direct world-tool checks.
+        // A finished turn leaves a listening script context to its listeners; anything else ends it.
+        boolean turnEnded=reason.equals("thread_not_active");
         var keys=scopes.keySet().stream().filter(key -> agentId==null || agentId.equals(scopeAgents.get(key)))
-            .filter(key -> !reason.equals("thread_not_active") || !localScreenScopes.contains(key)).toList();
+            .filter(key -> !turnEnded || !localScreenScopes.contains(key))
+            .filter(key -> !turnEnded || scopeScripts.get(key)==null || !scopeScripts.get(key).equals(listeningScripts.get(scopeAgents.get(key)))).toList();
         for(var key:keys) { scopes.remove(key).close(reason); scopeAgents.remove(key); scopeScripts.remove(key); screenScopes.remove(key); localScreenScopes.remove(key); }
-        for(var agent:agents.values()) if(agentId==null || agentId.equals(agent.id)) game.requestActionStop(agent.body,loadedSession);
+        for(var agent:agents.values()) {
+            if(agentId!=null && !agentId.equals(agent.id)) continue;
+            if(turnEnded && listeningScripts.containsKey(agent.id)) continue;
+            listeningScripts.remove(agent.id);
+            game.requestActionStop(agent.body,loadedSession);
+        }
         // A thread that stops, is archived or loses its connection gives up its screens at once.
         var holder=agentId==null?null:agents.get(agentId);
         if (!reason.equals("thread_not_active")) {

@@ -11,6 +11,8 @@ export interface ChatAPI {
   on(event: 'message', listener: (message: ChatMessage, position: 'chat' | 'system' | 'game_info', sender: string | null, verified: boolean) => void): Bot;
   /** Remove a listener. */
   off(event: string, listener: (...args: never[]) => void): Bot;
+  /** Remove your listeners for one event, or all of them. */
+  removeAllListeners(event?: string): Bot;
   /** Replace the pages in a writable book. */
   writeBook(slot: number, pages: string[]): Promise<void>;
   /** author ignored; your body signs */

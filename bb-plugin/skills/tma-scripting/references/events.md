@@ -2,6 +2,18 @@
 
 These add to the core interfaces in SKILL.md. Listen with `bot.on(event, listener)`, `once` and `off`; listeners run after the whole observed state for that moment is up to date.
 
+Listeners keep running after the script that added them returns, so a script can set up reactions that last, then return at once:
+
+```js
+globalThis.home ??= bot.entity.position.clone();
+bot.on('message', async (message, position, sender) => {
+  if (sender && /come home/i.test(message.toString())) await bot.moveTo(home);
+});
+return 'listening';
+```
+
+Each later result shows what is still attached, e.g. `"listeners": { "message": 1 }`. Only one action runs at a time, so a listener's action and your next script's can collide (`MovementAlreadyRunning`, `action_already_running_cancel_or_wait`); stop or remove listeners before work they would interrupt.
+
 - `message(ChatMessage, position, sender, verified)`: `position` is chat, system or game_info. `awaitMessage(...patterns, timeoutMs?)` resolves with the first matching text.
 - `addChatPattern(name, regex)` and `addChatPatternSet(name, regexes)` emit `chat:<name>` with the matches; `removeChatPattern(nameOrId)` removes them.
 - `health`, `death`, `forcedMove` and `physicsTick` (one per game tick received).
@@ -22,6 +34,7 @@ interface Bot {
   awaitMessage(...patterns: (string | RegExp | number)[]): Promise<string>;   // trailing number = timeout ms, default 20000
   on(event: 'message', listener: (message: ChatMessage, position: 'chat' | 'system' | 'game_info', sender: string | null, verified: boolean) => void): Bot;
   off(event: string, listener: (...args: never[]) => void): Bot;   // Remove a listener.
+  removeAllListeners(event?: string): Bot;   // Remove your listeners for one event, or all of them.
   writeBook(slot: number, pages: string[]): Promise<void>;   // Replace the pages in a writable book.
   signBook(slot: number, pages: string[], author: string, title: string): Promise<void>;   // author ignored; your body signs
   tabComplete(text: string, assumeCommand?: boolean, sendBlockInSight?: boolean, timeoutMs?: number): Promise<unknown[]>;   // Request completions for the supplied text.

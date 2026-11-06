@@ -1,5 +1,5 @@
 import type { Bot, Entity as ObservedEntity, Window, ScriptGlobals, Item as ObservedItem, Block as ObservedBlock, Game, Experience } from './api/index.js';
-import type { Frame, InitialFrame, EntityObservation, Point, MetadataFrame, StackObservation } from './frame.js';
+import type { Frame, FrameChanges, InitialFrame, EntityObservation, Point, MetadataFrame, StackObservation } from './frame.js';
 import { withOwnBlocks } from './own-registry.mjs';
 import { emitWindow, createWindowFactory } from './windows.js';
 import { createParticleClass } from './particle.js';
@@ -93,13 +93,36 @@ export function createBot(initial: InitialFrame) {
   // Listeners run with this === bot, Emission stays private.
   const events = new EventEmitter();
   const emit = (event: string, ...args: unknown[]) => events.emit(event, ...args);
-  const bound = new WeakMap<Function, (...args: unknown[]) => unknown>();
-  const listener = (callback: Function) => {
+  const bound = new WeakMap<Function, Map<string, (...args: unknown[]) => unknown>>();
+  const agentListeners = new WeakSet<Function>();
+  // An agent listener's own error is logged and the listener stays; the frame being applied goes on.
+  const listener = (event: string, callback: Function) => {
     if (typeof callback !== 'function') throw new TypeError('Listener must be a function');
-    let wrapped = bound.get(callback);
-    if (!wrapped) { wrapped = (...args: unknown[]) => callback.apply(bot, args); bound.set(callback, wrapped); }
+    let byEvent = bound.get(callback);
+    if (!byEvent) { byEvent = new Map(); bound.set(callback, byEvent); }
+    let wrapped = byEvent.get(event);
+    if (!wrapped) {
+      wrapped = (...args: unknown[]) => {
+        try {
+          const result = callback.apply(bot, args);
+          if (typeof result?.then === 'function') result.then(undefined, (error: unknown) => __mcFault(event, error));
+          return result;
+        } catch (error) { __mcFault(event, error); }
+      };
+      byEvent.set(event, wrapped);
+      agentListeners.add(wrapped);
+    }
     return wrapped;
   };
+  // The agent's own listeners keep its context open; the bot's internal waits don't count.
+  function listeners() {
+    const counts: Record<string, number> = {};
+    for (const name of events.eventNames()) {
+      const count = events.listeners(name).filter(f => agentListeners.has(f)).length;
+      if (count) counts[String(name)] = count;
+    }
+    return counts;
+  }
   const { attributesByName, biomesByName, blockLoot, blocksByName, effects, effectsByName, enchantmentsByName,
     entitiesByName, entityLoot, foodsByName, items, itemsByName, particles } = registry;
   const core = {
@@ -116,9 +139,14 @@ export function createBot(initial: InitialFrame) {
     // Filled once observed; declared so the guard treats them as part of the API.
     spawnPoint: null as Vec3 | null,
     experience: {} as Experience,
-    on(event: string, callback: Function): Bot { events.on(event, listener(callback)); return bot; },
-    once(event: string, callback: Function): Bot { events.once(event, listener(callback)); return bot; },
-    off(event: string, callback: Function): Bot { events.off(event, listener(callback)); return bot; },
+    on(event: string, callback: Function): Bot { events.on(event, listener(event, callback)); return bot; },
+    once(event: string, callback: Function): Bot { events.once(event, listener(event, callback)); return bot; },
+    off(event: string, callback: Function): Bot { events.off(event, listener(event, callback)); return bot; },
+    removeAllListeners(event?: string): Bot {
+      for (const name of event === undefined ? events.eventNames() : [event])
+        for (const f of events.listeners(name)) if (agentListeners.has(f)) events.off(name, f as (...args: unknown[]) => void);
+      return bot;
+    },
     blockAt(position: Vec3, extraInfos = true): ObservedBlock | null {
       return columns.getBlock(position.floored(), extraInfos);
     },
@@ -233,7 +261,47 @@ export function createBot(initial: InitialFrame) {
   const tablistKeys: Partial<Record<'header' | 'footer', string>> = {};
   const tablist = { header: new ChatMessage(''), footer: new ChatMessage('') };
   bot.tablist = tablist;
-  function update(next: Frame, streamed = false) {
+  // An entity whose observation is the same object as last frame's keeps its hydrated state.
+  const hydrated = new WeakMap<ObservedEntity, EntityObservation>();
+  function hydrate(entity: ObservedEntity, source: EntityObservation, metadata: MetadataFrame[]) {
+    const effects = source.effects ?? {};
+    for (const [id, effect] of Object.entries(effects)) Object.assign(entity.effects[Number(id)] ??= {} as ObservedEntity['effects'][number], effect);
+    for (const id of Object.keys(entity.effects)) if (!Object.hasOwn(effects, id)) delete entity.effects[Number(id)];
+    const { position, velocity, yaw, pitch, type, name, equipment } = source;
+    const kind = registry.entitiesByName[type.replace(/^minecraft:/, '')];
+    for (const key of entityFields) if (Object.hasOwn(source, key)) Object.assign(entity, { [key]: source[key] });
+    Object.assign(entity, { yaw: (180 - yaw) * Math.PI / 180, pitch: -pitch * Math.PI / 180,
+      name: kind?.name ?? 'unknown', displayName: kind?.displayName ?? name, type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind?.type ?? 'other',
+      isValid: true });
+    if (Object.hasOwn(source, 'experienceValue')) entity.count = source.experienceValue;
+    if (kind?.name === 'player') entity.username = name;
+    entity.position.update(position as Vec3);
+    entity.velocity.update(velocity as Vec3);
+    mergeEntityMetadata(entity, metadata);
+    if (equipment) {
+      let keys = equipmentKeys.get(entity);
+      if (!keys) { keys = []; equipmentKeys.set(entity, keys); }
+      for (let slot = 0; slot < equipment.length; slot++) {
+        if (keys[slot] !== equipment[slot].itemKey) {
+          keys[slot] = equipment[slot].itemKey;
+          entity.equipment[slot] = item(equipment[slot]);
+        }
+      }
+    }
+    hydrated.set(entity, source);
+  }
+  function merge({ unchanged, entities, ...changed }: FrameChanges): Frame {
+    const previous = new Map(snapshot.entities.map(entity => [entity.id, entity]));
+    for (const key of unchanged) Object.assign(changed, { [key]: snapshot[key] });
+    return { ...changed, entities: entities.map(entity => {
+      if (typeof entity !== 'number') return entity;
+      const same = previous.get(entity);
+      if (!same) throw new Error('Minecraft state repeated an unknown entity');
+      return same;
+    }) } as Frame;
+  }
+  function update(frame: Frame | FrameChanges, streamed = false) {
+    const next = 'unchanged' in frame ? merge(frame) : frame;
     if (!['left', 'right'].includes(next.body.mainHand)) throw new Error('Missing native body mainHand');
     if (snapshot && next.revision <= snapshot.revision) throw new Error('Minecraft state arrived out of order');
     for (const key of ['header', 'footer'] as const) {
@@ -269,33 +337,11 @@ export function createBot(initial: InitialFrame) {
       let entity = core.entities[source.id];
       const fresh = !entity || entity.uuid !== source.uuid;
       if (fresh) entity = bot.entities[source.id] = new Entity(source.id);
-      const effects = source.effects ?? {};
-      for (const [id, effect] of Object.entries(effects)) Object.assign(entity.effects[Number(id)] ??= {} as ObservedEntity['effects'][number], effect);
-      for (const id of Object.keys(entity.effects)) if (!Object.hasOwn(effects, id)) delete entity.effects[Number(id)];
-      const { position, velocity, yaw, pitch, type, name, equipment } = source;
-      const kind = registry.entitiesByName[type.replace(/^minecraft:/, '')];
-      for (const key of entityFields) if (Object.hasOwn(source, key)) Object.assign(entity, { [key]: source[key] });
-      Object.assign(entity, { yaw: (180 - yaw) * Math.PI / 180, pitch: -pitch * Math.PI / 180,
-        name: kind?.name ?? 'unknown', displayName: kind?.displayName ?? name, type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind?.type ?? 'other',
-        isValid: true });
-      if (Object.hasOwn(source, 'experienceValue')) entity.count = source.experienceValue;
-      if (kind?.name === 'player') entity.username = name;
-      entity.position.update(position as Vec3);
-      entity.velocity.update(velocity as Vec3);
-      mergeEntityMetadata(entity, metadataObservations.get(source.uuid));
-      if (equipment) {
-        let keys = equipmentKeys.get(entity);
-        if (!keys) { keys = []; equipmentKeys.set(entity, keys); }
-        for (let slot = 0; slot < equipment.length; slot++) {
-          if (keys[slot] !== equipment[slot].itemKey) {
-            keys[slot] = equipment[slot].itemKey;
-            entity.equipment[slot] = item(equipment[slot]);
-          }
-        }
-      }
+      const metadata = metadataObservations.get(source.uuid)!;
+      if (fresh || hydrated.get(entity) !== source || metadata.length > 1) hydrate(entity, source, metadata);
       if (source.id === next.body.id) {
         bot.entity = entity;
-        bot.username = name;
+        bot.username = source.name;
       } else if (fresh) spawned.push(entity);
     }
     for (const [id, entity] of Object.entries(bot.entities)) {
@@ -493,5 +539,5 @@ export function createBot(initial: InitialFrame) {
     },
   } as ScriptGlobals['fs'];
   const globals: ScriptGlobals = { bot: guardBot(published), Vec3, Item, ChatMessage, MessageBuilder: ChatMessage.MessageBuilder, fs };
-  return { ...globals, update, drainControls };
+  return { ...globals, update, drainControls, listeners };
 }

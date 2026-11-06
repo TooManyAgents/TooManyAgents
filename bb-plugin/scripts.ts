@@ -7,7 +7,7 @@ import type { BbPluginApi, PluginAgentToolResult } from '@get-bb/plugin-sdk';
 import type { MinecraftWorlds } from './minecraft.js';
 import { ApiError, object, describe, type ObjectValue, type Session } from './protocol.js';
 import { MOD_VERSION, type Development } from './discovery.js';
-import { runScript } from './scripting/runner.mjs';
+import { openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';
 import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
@@ -56,10 +56,13 @@ async function readWorkingFile(bb: BbPluginApi, threadId: string, path: unknown)
 const failed = (reason: string) => Object.assign(new Error(`Bug report not sent: ${reason}. Keep working.`), { code: 'BugReportFailed' });
 
 export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, development: Development) {
-  const running = new Map<string, AbortController>();
-  // When each running script's deadline passes; a provider can give up on a tool call before then.
+  // Each body's script context, by world session and agent. It outlives a script while the agent's listeners remain.
+  const contexts = new Map<string, Context>();
+  // Bodies with a script running, and when its deadline passes; a provider can give up on a tool call before then.
   const deadlines = new Map<string, number>();
-  bb.onDispose(() => { for (const controller of running.values()) controller.abort(new Error('Too Many Agents plugin stopped')); });
+  // What listeners logged before their context ended between scripts, for the body's next script.
+  const leftovers = new Map<string, string[]>();
+  bb.onDispose(() => { for (const context of contexts.values()) context.close(new Error('Too Many Agents plugin stopped')); });
   // Each thread's sent reports, by what it attempted and what happened, so repeats aren't sent twice.
   const bugReports = new Map<string, Map<string, string>>();
 
@@ -109,32 +112,16 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
     return reply.id;
   }
 
-  return async function execute(
-    args: unknown, ctx: { threadId: string; signal: AbortSignal }, live: Session, agentId: string,
-  ): Promise<PluginAgentToolResult> {
-    const input = object(args);
-    if ((typeof input.code === 'string') === (typeof input.file === 'string'))
-      throw new Error('Pass either code (JavaScript source) or file (a .js file in your working folder)');
-    if (input.args != null && (typeof input.args !== 'object' || Array.isArray(input.args))) throw new Error('args must be an object');
-    const source = typeof input.code === 'string' ? input.code : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
-    const timeoutMs = input.timeoutMs ?? 120_000;
-    if (typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
-      throw new Error('timeoutMs must be between 1 and 300000');
-    const key = `${live.worldSessionId}:${agentId}`;
-    if (running.has(key)) {
-      if (object(await worlds.callback(live, 'agents', {}), 'agents').gamePaused === true)
-        throw new Error('Your previous script is still running, held while the player has the game paused; it continues when they unpause. Wait, then run again');
-      const seconds = Math.max(1, Math.ceil(((deadlines.get(key) ?? 0) - Date.now()) / 1000));
-      throw new Error(`Your previous script is still running and ends within ${seconds} s of game time at most; wait, then run again`);
-    }
-    if (running.size >= 4) throw new Error('The script runner is full; try again shortly');
+  type Context = Awaited<ReturnType<typeof open>>;
+
+  // Claims the body and starts its context under the first script's deadline.
+  async function open(key: string, live: Session, agentId: string, threadId: string, timeoutMs: number, toolSignal: AbortSignal) {
     const controller = new AbortController();
-    running.set(key, controller);
-    const signal = AbortSignal.any([ctx.signal, controller.signal]);
+    const signal = controller.signal;
     const scriptId = randomUUID();
-    const started = performance.now();
     // The native lease and its deadline count only unpaused game time.
     const pause: { set?: (paused: boolean) => void } = {};
+    const state = { executing: true, deadlineStarted: 0, timeoutMs, bridgeOperations: 0 };
     const actions: Array<Record<string, unknown>> = [];
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
@@ -144,12 +131,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       record.lastObserved = state.status;
       record.detail = state.detail;
     };
-    let bridgeOperations = 0;
     let began = false;
     let heartbeat: Promise<void> | undefined;
-    let result: unknown;
-    let failure: unknown;
-    let release = 'not_started';
+    let runner: ScriptContext | undefined;
     let streaming = false;
     let terminalReadRejection = false;
     const deferToStream = (error: unknown) => {
@@ -165,20 +149,39 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       requestSignal.addEventListener('abort', () => reject(requestSignal.reason), { once: true });
     });
     const call = async (operation: string, values: Record<string, unknown> = {}, callSignal = signal) => {
-      bridgeOperations++;
-      return object(await worlds.toolCallback(live, { threadId: ctx.threadId, signal: callSignal }, 'script', {
+      state.bridgeOperations++;
+      return object(await worlds.toolCallback(live, { threadId, signal: callSignal }, 'script', {
         agentId, arguments: { ...values, operation, scriptId },
       }), 'script response');
     };
+    // Aborting is how anything ends the context; the lease is released once, whatever ended it.
+    const released = new Promise<string>(resolve => signal.addEventListener('abort', () => {
+      runner?.close(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
+      if (!state.executing && runner) {
+        const logs = runner.takeIdleLogs();
+        logs.push(`[listeners stopped: ${describe(signal.reason)}]`);
+        leftovers.set(key, logs);
+        if (leftovers.size > 64) leftovers.delete(leftovers.keys().next().value!);
+      }
+      void (async () => {
+        await heartbeat;
+        let release = 'not_started';
+        if (began) {
+          try { await call('end', {}, AbortSignal.timeout(3000)); release = 'confirmed'; }
+          catch { release = 'unconfirmed; the lease expires without heartbeats'; }
+        }
+        if (contexts.get(key)?.scriptId === scriptId) contexts.delete(key);
+        resolve(release);
+      })();
+    }, { once: true }));
     try {
       const plugin = (await bb.sdk.plugins.list()).plugins.find(item => item.id === bb.pluginId);
       if (!plugin) throw new Error('Too Many Agents plugin directory is unavailable');
       const bootstrap = await readFile(join(plugin.rootDir, 'dist/scripting/bot.js'), 'utf8');
       // If begin loses its reply, release is still attempted once for this ID.
       began = true;
-      const initial = await call('begin', { timeoutMs });
-      const deadlineStarted = performance.now();
-      deadlines.set(key, Date.now() + timeoutMs);
+      const initial = await call('begin', { timeoutMs }, AbortSignal.any([signal, toolSignal]));
+      state.deadlineStarted = performance.now();
       const decodeItem = createItemDecoder(initial.itemRegistries);
       const decodeMetadata = createMetadataDecoder(initial.itemRegistries);
       const encodeItem = createItemEncoder(initial.itemRegistries);
@@ -260,13 +263,36 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         return snapshot;
       };
       prepareSnapshot(initial);
+      // Most of a frame repeats the one before. Only changes cross into the sandbox:
+      // unchanged sections are named, and an unchanged entity is just its id.
+      let sentSections = new Map<string, string>(), sentEntities = new Map<unknown, string>();
+      const changes = (frame: Record<string, unknown>) => {
+        const sections = new Map<string, string>(), entities = new Map<unknown, string>();
+        const unchanged: string[] = [], changed: Record<string, unknown> = { unchanged };
+        for (const [key, value] of Object.entries(frame)) {
+          if (key === 'entities') continue;
+          const json = JSON.stringify(value);
+          sections.set(key, json);
+          if (sentSections.get(key) === json) unchanged.push(key);
+          else changed[key] = value;
+        }
+        changed.entities = (frame.entities as unknown[]).map(value => {
+          const entity = object(value), json = JSON.stringify(entity);
+          entities.set(entity.id, json);
+          return sentEntities.get(entity.id) === json ? entity.id : entity;
+        });
+        sentSections = sections;
+        sentEntities = entities;
+        return changed;
+      };
       heartbeat = (async () => {
         try {
           while (!signal.aborted && !terminalReadRejection) {
             await delay(2000, undefined, { signal });
             if (terminalReadRejection) break;
             const beat = await call('heartbeat', {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
-            deadlines.set(key, Date.now() + deadlineStarted + timeoutMs + (Number(beat.pausedMs) || 0) - performance.now());
+            if (state.executing)
+              deadlines.set(key, Date.now() + state.deadlineStarted + state.timeoutMs + (Number(beat.pausedMs) || 0) - performance.now());
             pause.set?.(beat.paused === true);
           }
         } catch (error) { if (!signal.aborted && !deferToStream(error)) controller.abort(error); }
@@ -321,10 +347,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       const onRequest = async (operation: string, value: unknown, requestSignal: AbortSignal) => {
         if (terminalReadRejection) return waitForStreamAbort(requestSignal);
         const request = object(value);
-        if (operation === 'reportBug') return reportBug(request, ctx.threadId, live, agentId);
+        if (operation === 'reportBug') return reportBug(request, threadId, live, agentId);
         // Text crosses as a JSON string; only bytes need base64, which is slow to decode in the sandbox.
         if (operation === 'readFile') {
-          const bytes = await readWorkingFile(bb, ctx.threadId, request.path);
+          const bytes = await readWorkingFile(bb, threadId, request.path);
           const limit = request.text ? TEXT_FILE_BYTES : BINARY_FILE_BYTES;
           if (bytes.length > limit)
             throw new Error(`${request.path} is ${megabytes(bytes.length)}; scripts read ${request.text ? 'text' : 'bytes'} up to ${megabytes(limit)}`);
@@ -333,24 +359,24 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         if (operation === 'writeFile') {
           const text = typeof request.text === 'string';
           if (!text && typeof request.base64 !== 'string') throw new Error('Expected file contents');
-          await bb.sdk.files.write({ ...await workingFile(bb, ctx.threadId, request.path),
+          await bb.sdk.files.write({ ...await workingFile(bb, threadId, request.path),
             content: text ? request.text as string : request.base64 as string, contentEncoding: text ? 'utf8' : 'base64', createParents: true });
           return null;
         }
         if (operation === 'camera') {
           const { imageDataUrl, capturedAtMs, camera } = await call('camera', request, requestSignal);
           const image = String(imageDataUrl).replace(/^data:image\/jpeg;base64,/, '');
-          return { file: await saveImage(bb, ctx.threadId, requestSignal, image, 'camera', capturedAtMs), camera };
+          return { file: await saveImage(bb, threadId, requestSignal, image, 'camera', capturedAtMs), camera };
         }
         // Schematic files go to the game as bytes; Java parses and keeps them for this script.
         if (operation === 'schematic' && request.path != null) {
-          const bytes = await readWorkingFile(bb, ctx.threadId, request.path);
+          const bytes = await readWorkingFile(bb, threadId, request.path);
           if (bytes.length > BINARY_FILE_BYTES) throw new Error(`${request.path} is ${megabytes(bytes.length)}; schematics can be up to ${megabytes(BINARY_FILE_BYTES)}`);
           return call('schematic', { base64: bytes.toString('base64') }, requestSignal);
         }
         if (operation === 'saveSchematic') {
           const { base64 } = await call('schematicFile', { schematic: request.schematic }, requestSignal);
-          await bb.sdk.files.write({ ...await workingFile(bb, ctx.threadId, request.path), content: base64 as string, contentEncoding: 'base64', createParents: true });
+          await bb.sdk.files.write({ ...await workingFile(bb, threadId, request.path), content: base64 as string, contentEncoding: 'base64', createParents: true });
           return null;
         }
         if (operation === 'configureProjectBlock' || operation === 'findPath' || operation === 'schematic' || operation === 'diff')
@@ -381,50 +407,129 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
         }
         throw new Error(`Unknown script operation: ${operation}`);
       };
-      result = await runScript({
-        source, initial,
-        bootstrap: `${bootstrap}\nconst { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls } = MinecraftBot.createBot(JSON.parse(__mcInitial));
-          const args = JSON.parse(${JSON.stringify(JSON.stringify(input.args ?? null))});
+      runner = await openContext({
+        initial,
+        bootstrap: `${bootstrap}\nconst { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls, listeners } = MinecraftBot.createBot(JSON.parse(__mcInitial));
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
-          async function __mcFinish() { await drainControls?.(); }`,
+          function __mcListeners() { return __mcJson.stringify(listeners()); }
+          const __mcFinish = async () => { await drainControls?.(); };`,
         workerUrl: pathToFileURL(join(plugin.rootDir, 'scripting/worker.mjs')),
-        signal, pause, onRequest,
+        pause, onRequest,
         onUpdates: async (send, streamSignal) => {
-          bridgeOperations++;
+          state.bridgeOperations++;
           streaming = true;
           try {
-            await worlds.toolCallback(live, { threadId: ctx.threadId, signal: streamSignal }, 'script', {
+            await worlds.toolCallback(live, { threadId, signal: streamSignal }, 'script', {
               agentId, arguments: { operation: 'stream', scriptId },
-            }, value => send(prepareSnapshot(object(value))));
+            }, value => send(changes(prepareSnapshot(object(value)))));
             if (!streamSignal.aborted) throw new Error('Minecraft state stream closed while the script was running');
           } finally { streaming = false; }
         },
       });
-    } catch (error) { failure = error; }
-    finally {
-      controller.abort(new Error('Script stopped'));
-      await heartbeat;
-      if (began) {
-        try { await call('end', {}, AbortSignal.timeout(3000)); release = 'confirmed'; }
-        catch { release = 'unconfirmed; the lease expires without heartbeats'; }
-      }
-      running.delete(key);
-      deadlines.delete(key);
+      // The runner ends itself on a worker failure, a lost stream or no listeners left.
+      runner.signal.addEventListener('abort', () => controller.abort(runner!.signal.reason), { once: true });
+      if (signal.aborted) runner.close(signal.reason);
+    } catch (error) {
+      controller.abort(error);
+      throw Object.assign(error as Error, { bodyRelease: await released });
     }
+    return {
+      scriptId, threadId, state, actions, signal, released, call, runner,
+      close: (reason: Error) => controller.abort(reason),
+    };
+  }
+
+  return async function execute(
+    args: unknown, ctx: { threadId: string; signal: AbortSignal }, live: Session, agentId: string,
+  ): Promise<PluginAgentToolResult> {
+    const input = object(args);
+    if ((typeof input.code === 'string') === (typeof input.file === 'string'))
+      throw new Error('Pass either code (JavaScript source) or file (a .js file in your working folder)');
+    if (input.args != null && (typeof input.args !== 'object' || Array.isArray(input.args))) throw new Error('args must be an object');
+    const source = typeof input.code === 'string' ? input.code : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
+    const timeoutMs = input.timeoutMs ?? 120_000;
+    if (typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
+      throw new Error('timeoutMs must be between 1 and 300000');
+    const key = `${live.worldSessionId}:${agentId}`;
+    if (deadlines.has(key)) {
+      if (object(await worlds.callback(live, 'agents', {}), 'agents').gamePaused === true)
+        throw new Error('Your previous script is still running, held while the player has the game paused; it continues when they unpause. Wait, then run again');
+      const seconds = Math.max(1, Math.ceil(((deadlines.get(key) ?? 0) - Date.now()) / 1000));
+      throw new Error(`Your previous script is still running and ends within ${seconds} s of game time at most; wait, then run again`);
+    }
+    deadlines.set(key, Date.now() + timeoutMs);
+    const started = performance.now();
+    let context = contexts.get(key);
+    const listenerLogs = leftovers.get(key) ?? [];
+    leftovers.delete(key);
+    let operationsBefore = 0;
+    let result: Awaited<ReturnType<ScriptContext['run']>> | undefined;
+    let failure: unknown;
+    let release: string | undefined;
+    try {
+      // A context that is ending, or belongs to an earlier conversation, must release the body first.
+      if (context && (context.signal.aborted || context.threadId !== ctx.threadId)) {
+        context.close(new Error('Conversation changed'));
+        await context.released;
+        context = undefined;
+      }
+      if (context) {
+        context.state.executing = true;
+        listenerLogs.push(...context.runner.takeIdleLogs());
+        operationsBefore = context.state.bridgeOperations;
+        await context.call('run', { timeoutMs }, AbortSignal.any([context.signal, ctx.signal]));
+        Object.assign(context.state, { deadlineStarted: performance.now(), timeoutMs });
+      } else {
+        context = await open(key, live, agentId, ctx.threadId, timeoutMs, ctx.signal);
+        contexts.set(key, context);
+      }
+      const running = context;
+      // Cancelling the tool call ends the whole context: a script cannot be stopped apart from its listeners.
+      const cancel = () => running.close(ctx.signal.reason instanceof Error ? ctx.signal.reason : new Error('Script cancelled'));
+      ctx.signal.addEventListener('abort', cancel, { once: true });
+      if (ctx.signal.aborted) cancel();
+      try { result = await running.runner.run({ source, args: input.args ?? null }); }
+      catch (error) { failure = error; }
+      finally { ctx.signal.removeEventListener('abort', cancel); }
+      const listening = !running.signal.aborted && Object.keys(running.runner.listeners).length > 0;
+      if (listening) await running.call('listen');
+      else {
+        if (result?.pending) failure = Object.assign(new Error('Script ended with unawaited host operations'), result);
+        running.close(new Error('Script stopped'));
+        release = await running.released;
+      }
+    } catch (error) {
+      failure ??= error;
+      if (context) {
+        context.close(error instanceof Error ? error : new Error(String(error)));
+        release = await context.released;
+      } else release = (error as { bodyRelease?: string }).bodyRelease;
+    } finally {
+      deadlines.delete(key);
+      if (context) context.state.executing = false;
+    }
+    const listening = !!context && !context.signal.aborted;
+    const outcome = result && (({ listeners: _, pending: __, ...rest }) => rest)(result);
     const report = {
-      scriptId, ...(failure ? { error: describe(failure) } : { result }),
+      scriptId: context?.scriptId, ...(failure ? { error: describe(failure) } : { result: outcome }),
       ...(failure instanceof Error && 'requests' in failure ? {
         execution: {
           requests: failure.requests,
           completedRequests: (failure as Error & { completedRequests?: number }).completedRequests,
-          updates: (failure as Error & { updates?: number }).updates,
           outstandingRequests: (failure as Error & { outstandingRequests?: number }).outstandingRequests,
           logs: (failure as Error & { logs?: string[] }).logs,
         },
       } : {}),
-      elapsedMs: Math.round(performance.now() - started), bridgeOperations,
-      bodyRelease: release, recentActions: actions,
-      ...(failure ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
+      elapsedMs: Math.round(performance.now() - started),
+      bridgeOperations: (context?.state.bridgeOperations ?? 0) - operationsBefore,
+      // What still runs in your context, by event; empty when it ended.
+      listeners: listening ? context!.runner.listeners : {},
+      ...(listenerLogs.length ? { listenerLogs } : {}),
+      ...(release ? { bodyRelease: release } : {}),
+      recentActions: context?.actions ?? [],
+      ...(failure ? { outcome: listening
+        ? 'The script failed; your listeners keep running. Completed mutations remain; no automatic retry was attempted.'
+        : 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
     };
     return { content: [{ type: 'text', text: JSON.stringify(report) }], ...(failure ? { isError: true } : {}) };
   };

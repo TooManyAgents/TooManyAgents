@@ -95,6 +95,8 @@ final class AgentActions {
     private List<Vec3> flightRoute;
     private int flightLeg, flightReplans;
     private String scriptId, lastScriptId;
+    // Between scripts a context's listeners keep the lease, with no deadline.
+    private boolean listening;
     private long scriptDeadline, scriptHeartbeat, scriptStartedWall, scriptStartedGame;
     private CompletableFuture<JsonObject> completion;
     private ScriptStream stateStream;
@@ -141,12 +143,17 @@ final class AgentActions {
     boolean scripted() { return scriptId != null; }
     String currentScriptId() { return scriptId; }
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
+    /** Whether the script moves the body; listeners only do while they act, and ambient motion runs otherwise. */
+    boolean drivesBody() {
+        return scripted() && (!listening || busy() || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight);
+    }
 
     void claimScript(String id, int timeoutMs) {
         expireScript();
         if (scripted() || busy()) throw error("body_already_busy");
         UUID.fromString(id);
         if (timeoutMs < 1 || timeoutMs > 300_000) throw error("invalid_script_deadline");
+        listening = false;
         messages.clear(); messageSize = 0;
         entityEvents.clear(); entityEventSize = 0;
         sounds.clear();
@@ -172,6 +179,24 @@ final class AgentActions {
         scriptHeartbeat = GameAccess.activeNanos() + 10_000_000_000L;
     }
 
+    /** The script has returned and its listeners keep the lease. Called only after requireScript. */
+    void listen() {
+        listening = true;
+        scriptDeadline = Long.MAX_VALUE;
+    }
+
+    /** The next script in a listening context holds the body again, under its own deadline. */
+    void resumeScript(int timeoutMs) {
+        if (timeoutMs < 1 || timeoutMs > 300_000) throw error("invalid_script_deadline");
+        listening = false;
+        holdBehavior();
+        scriptStartedWall = System.nanoTime();
+        scriptStartedGame = GameAccess.activeNanos();
+        scriptDeadline = scriptStartedGame + timeoutMs * 1_000_000L;
+        // A listener's running action or held controls are the script's own; only ambient motion stops.
+        if (!busy() && heldControls.isEmpty()) stopMotion();
+    }
+
     /** How long the game has been paused since the script began; its deadline moves by this much. */
     long scriptPausedMillis() {
         return ((System.nanoTime() - scriptStartedWall) - (GameAccess.activeNanos() - scriptStartedGame)) / 1_000_000L;
@@ -185,6 +210,7 @@ final class AgentActions {
 
     void releaseScript() {
         scriptId = null;
+        listening = false;
         schematics.clear();
         columns = null;
         creativeFlying = false;
@@ -423,7 +449,8 @@ final class AgentActions {
             && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat))) {
             requireVehicleController();
         }
-        holdBehavior();
+        // A listener acting after the turn must not hold ambient motion until the next turn ends.
+        if (!listening) holdBehavior();
         kind = type;
         completion = new CompletableFuture<>();
         action = object("id", UUID.randomUUID().toString(), "type", kind, "status", "running", "phase", "starting", "terminal", false, "session", session);
@@ -480,6 +507,7 @@ final class AgentActions {
         // Revoke mutation authority now; retain columns and queues until the
         // final snapshot has captured native cleanup effects and action status.
         scriptId = null;
+        listening = false;
         creativeFlying = false;
         try {
             stopElytraFlight();
@@ -728,7 +756,7 @@ final class AgentActions {
             if (busy()) finish("failed", failure.getMessage(), null);
             else throw failure;
         } finally {
-            if (scripted() && !travelled) {
+            if (drivesBody() && !travelled) {
                 if (creativeFlying) {
                     try { tickCreativeFlight(); }
                     catch (RuntimeException failure) {

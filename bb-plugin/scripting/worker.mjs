@@ -1,7 +1,9 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 
-const { source, bootstrap, cpuSliceMs, maxOutputBytes } = workerData;
+// One body's script context. It runs each script the host sends in the same
+// global scope, so listeners a script leaves on bot outlive it.
+const { bootstrap, cpuSliceMs } = workerData;
 const quickjs = await getQuickJS();
 const runtime = quickjs.newRuntime();
 runtime.setMemoryLimit(64 * 1024 * 1024);
@@ -32,12 +34,16 @@ vm.setProp(vm.global, '__mcNow', clock);
 clock.dispose();
 const pending = new Map();
 let nextId = 0;
-let main;
-let updateHandler;
+let updateHandler, listenersHandle;
 let nextUpdate = 1;
 let ended = false;
 let scheduled = false;
-let outputBytes = 0;
+// The script now running, if any. Between scripts only listeners and timers run.
+let current = null;
+// Until the first script runs, an empty context is not yet finished.
+let started = false, quiet = false;
+// Logs between scripts are capped too, so a chatty listener cannot flood the host.
+let idleOutputBytes = 0, idleOutputDropped = false;
 const timers = new Map();
 let nextTimer = 0;
 // Guest timers stand still while the game is paused, like the world they wait on.
@@ -71,21 +77,25 @@ function fireTimer(id) {
   try {
     const result = vm.callFunction(callback, vm.undefined, ...args);
     if (result.error) {
-      failure = guestError(result.error);
+      failure = { message: guestError(result.error), fatal: interrupted(result.error) };
       result.error.dispose();
     } else result.value.dispose();
-  } catch (error) { failure = String(error.message ?? error); }
+  } catch (error) { failure = { message: String(error.message ?? error), fatal: true }; }
   finally { callback.dispose(); for (const arg of args) arg.dispose(); }
   if (!timer.repeat || failure) clearGuestTimer(id);
   else if (timers.has(id)) armTimer(id, timer, timer.delay);
-  if (failure) end({ type: 'error', message: failure });
-  else schedulePump();
+  // An interrupted callback may have left the bot half-updated; any other error was the agent's own.
+  if (failure?.fatal) end({ type: 'error', message: failure.message });
+  else {
+    if (failure) log(`[timer] ${failure.message}`);
+    schedulePump();
+  }
 }
 
 for (const [name, repeat] of [['setTimeout', false]]) {
   const fn = vm.newFunction(name, (callback, delay, ...args) => {
     if (vm.typeof(callback) !== 'function') throw new TypeError('Timer callback must be a function');
-    if (timers.size >= 1024 || nextTimer >= 10_000) throw new Error('Guest timer limit exceeded');
+    if (timers.size >= 1024) throw new Error('Guest timer limit exceeded');
     const milliseconds = delay ? vm.getNumber(delay) : 0;
     const id = ++nextTimer;
     const timer = { callback: callback.dup(), args: args.map(arg => arg.dup()), repeat,
@@ -112,15 +122,22 @@ function end(message) {
   // guest handles as well so normal completion checks ownership mistakes.
   for (const deferred of pending.values()) deferred.dispose();
   pending.clear();
-  main?.dispose();
+  current?.main.dispose();
   updateHandler?.dispose();
+  listenersHandle?.dispose();
   vm.dispose();
   runtime.dispose();
 }
 
-// The agent's code starts on this line of minecraft-script.js (see evalCode below).
-const sourceStart = 4;
-const sourceLines = source.split('\n');
+// Each script is its own file, run-N.js, whose code starts on this line.
+const sourceStart = 3;
+// Listeners can fail long after their script ended, so recent scripts stay quotable.
+const sources = new Map();
+
+function interrupted(handle) {
+  const value = vm.dump(handle);
+  return value?.name === 'InternalError' && value.message === 'interrupted';
+}
 
 function guestError(handle) {
   const value = vm.dump(handle);
@@ -128,7 +145,7 @@ function guestError(handle) {
   // QuickJS reports the CPU deadline from the interrupt handler only as "interrupted".
   if (value.name === 'InternalError' && value.message === 'interrupted') {
     // Agent frames on the stack mean the agent's code (or its event listener) was running.
-    if (loadingState && !String(value.stack).includes('minecraft-script.js'))
+    if (loadingState && !/run-\d+\.js/.test(String(value.stack)))
       return `StateLoadTooSlow: loading the observed world state took over ${stateSliceMs} ms of CPU. Run the script again; if it keeps happening, report it with bot.reportBug`;
     const what = loadingState ? `an event listener ran ${stateSliceMs} ms` : `code ran ${cpuSliceMs} ms`;
     return `CpuLimit: ${what} without awaiting. Do less work between awaits, e.g. a smaller findBlocks maxDistance or await bot.waitForTicks(1) inside long loops${scriptLocation(value.stack)}`;
@@ -138,12 +155,33 @@ function guestError(handle) {
 
 // Point at the first frame inside the agent's code, quoting that line.
 function scriptLocation(stack) {
-  for (const [, line, column] of String(stack ?? '').matchAll(/minecraft-script\.js:(\d+):(\d+)/g)) {
+  for (const [, run, line, column] of String(stack ?? '').matchAll(/run-(\d+)\.js:(\d+):(\d+)/g)) {
+    const lines = sources.get(Number(run));
     const index = Number(line) - sourceStart;
-    if (index < 0 || index >= sourceLines.length) continue;
-    return ` (at line ${index + 1}:${column}: ${sourceLines[index].trim().slice(0, 160)})`;
+    if (!lines || index < 0 || index >= lines.length) continue;
+    const script = current && current.id === Number(run) ? '' : 'an earlier script, ';
+    return ` (at ${script}line ${index + 1}:${column}: ${lines[index].trim().slice(0, 160)})`;
   }
   return '';
+}
+
+function log(text) {
+  if (current) {
+    current.outputBytes += Buffer.byteLength(text);
+    if (current.outputBytes > current.maxOutputBytes) throw new Error('Script output limit exceeded');
+  } else {
+    idleOutputBytes += Buffer.byteLength(text);
+    if (idleOutputBytes > 64 * 1024) {
+      if (!idleOutputDropped) parentPort.postMessage({ type: 'log', text: '[later logs dropped: over 64 KB since your last script]' });
+      idleOutputDropped = true;
+      return;
+    }
+  }
+  parentPort.postMessage({ type: 'log', text });
+}
+
+function listeners() {
+  return JSON.parse(vm.getString(vm.unwrapResult(vm.callFunction(listenersHandle, vm.undefined))));
 }
 
 function pump() {
@@ -158,19 +196,34 @@ function pump() {
       end({ type: 'error', message });
       return;
     }
-    const state = vm.getPromiseState(main);
-    if (state.type === 'rejected') {
+    const state = current && vm.getPromiseState(current.main);
+    if (state?.type === 'rejected') {
       const message = guestError(state.error);
       state.error.dispose();
-      end({ type: 'error', message });
-    } else if (state.type === 'fulfilled') {
+      finishRun({ type: 'failed', message });
+    } else if (state?.type === 'fulfilled') {
       const payload = vm.getString(state.value);
       state.value.dispose();
-      if (pending.size) throw new Error('Script ended with unawaited host operations');
-      if (Buffer.byteLength(payload) + outputBytes > maxOutputBytes) throw new Error('Script output limit exceeded');
-      end({ type: 'result', payload });
+      if (Buffer.byteLength(payload) + current.outputBytes > current.maxOutputBytes)
+        finishRun({ type: 'failed', message: 'Script output limit exceeded' });
+      else finishRun({ type: 'result', payload });
     } else if (runtime.hasPendingJob()) schedulePump();
+    else if (started && !current && !quiet && !pending.size && !Object.keys(listeners()).length) {
+      // Nothing left that the agent asked to keep running.
+      quiet = true;
+      parentPort.postMessage({ type: 'quiet' });
+    }
   } catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
+}
+
+function finishRun(message) {
+  const { id } = current;
+  current.main?.dispose();
+  current = null;
+  idleOutputBytes = 0;
+  idleOutputDropped = false;
+  parentPort.postMessage({ ...message, run: id, listeners: listeners(), pending: pending.size });
+  schedulePump();
 }
 
 function schedulePump() {
@@ -179,12 +232,43 @@ function schedulePump() {
   setImmediate(pump);
 }
 
+function run({ id, source, args, maxOutputBytes }) {
+  if (current) throw new Error('A script is already running in this context');
+  sources.set(id, source.split('\n'));
+  for (const old of sources.keys()) if (sources.size > 32 && old !== id) sources.delete(old);
+  started = true;
+  quiet = false;
+  loadingState = false;
+  startSlice(cpuSliceMs);
+  const argsHandle = vm.newString(args);
+  vm.setProp(vm.global, '__mcArgs', argsHandle);
+  argsHandle.dispose();
+  // __mcJson and __mcFinish are constants, so earlier scripts cannot replace them.
+  // The returned promise contains a JSON string, never a host object or handle.
+  const result = vm.evalCode(`((args) => (async () => {
+      const value = await (async () => {
+${source}
+})();
+      await __mcFinish();
+      return __mcJson.stringify(value) ?? 'null';
+    })())(__mcJson.parse(__mcArgs))`, `run-${id}.js`);
+  if (result.error) {
+    const message = guestError(result.error);
+    result.error.dispose();
+    current = { id, main: null, outputBytes: 0, maxOutputBytes };
+    finishRun({ type: 'failed', message });
+    return;
+  }
+  current = { id, main: result.value, outputBytes: 0, maxOutputBytes };
+  schedulePump();
+}
+
 const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) => {
   if (vm.typeof(operationHandle) !== 'string' || vm.typeof(payloadHandle) !== 'string')
     throw new Error('Minecraft requests require string operation and JSON payload');
   const operation = vm.getString(operationHandle);
   const payload = vm.getString(payloadHandle);
-  if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32 || nextId >= 10_000)
+  if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32)
     throw new Error('Invalid or excessive script request');
   const deferred = vm.newPromise();
   const id = ++nextId;
@@ -194,15 +278,19 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
 });
 vm.setProp(vm.global, '__mcRequest', request);
 request.dispose();
-const log = vm.newFunction('__mcLog', textHandle => {
+const logFunction = vm.newFunction('__mcLog', textHandle => {
   if (vm.typeof(textHandle) !== 'string') throw new Error('Invalid script log');
-  const text = vm.getString(textHandle);
-  outputBytes += Buffer.byteLength(text);
-  if (outputBytes > maxOutputBytes) throw new Error('Script output limit exceeded');
-  parentPort.postMessage({ type: 'log', text });
+  log(vm.getString(textHandle));
 });
-vm.setProp(vm.global, '__mcLog', log);
-log.dispose();
+vm.setProp(vm.global, '__mcLog', logFunction);
+logFunction.dispose();
+// A listener's own error is logged and the listener stays; the bot's state is intact.
+const fault = vm.newFunction('__mcFault', (eventHandle, errorHandle) => {
+  // Past the output limit the fault is dropped, never thrown back into the frame being applied.
+  try { log(`[${vm.getString(eventHandle)} listener] ${guestError(errorHandle)}`); } catch {}
+});
+vm.setProp(vm.global, '__mcFault', fault);
+fault.dispose();
 
 parentPort.on('message', message => {
   if (ended) return;
@@ -216,12 +304,17 @@ parentPort.on('message', message => {
     }
     return;
   }
+  if (message.type === 'run') {
+    try { run(message); }
+    catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
+    return;
+  }
   if (message.type === 'update') {
     loadingState = true;
     startSlice(stateSliceMs);
     try {
       if (!updateHandler || message.id !== nextUpdate || typeof message.payload !== 'string' ||
-          Buffer.byteLength(message.payload) > 8 * 1024 * 1024 || nextUpdate > 10_000)
+          Buffer.byteLength(message.payload) > 8 * 1024 * 1024)
         throw new Error('Invalid script update');
       const payload = vm.newString(message.payload);
       const result = vm.callFunction(updateHandler, vm.undefined, payload);
@@ -270,6 +363,8 @@ try {
     const console = Object.freeze({
       log: (...values) => __mcLog(values.map(v => typeof v === 'string' ? v : JSON.stringify(v)).join(' ')),
     });
+    // Captured before agent code can replace the globals.
+    const __mcJson = Object.freeze({ stringify: JSON.stringify, parse: JSON.parse });
     ${bootstrap}
   `, 'minecraft-bootstrap.js');
   if (setup.error) {
@@ -278,30 +373,11 @@ try {
     throw new Error(message);
   }
   setup.value.dispose();
-  if (workerData.updates) {
-    updateHandler = vm.getProp(vm.global, '__mcUpdate');
-    if (vm.typeof(updateHandler) !== 'function') throw new Error('Script bootstrap has no update handler');
+  for (const [name, assign] of [['__mcUpdate', h => { updateHandler = h; }], ['__mcListeners', h => { listenersHandle = h; }]]) {
+    const handle = vm.getProp(vm.global, name);
+    if (vm.typeof(handle) !== 'function') throw new Error(`Script bootstrap has no ${name}`);
+    assign(handle);
   }
-  // Capture serialization before guest code can replace the global function.
-  // The returned promise contains a JSON string, never a host object or handle.
   loadingState = false;
-  startSlice(cpuSliceMs);
-  const result = vm.evalCode(`
-    ((serialize, finish) => (async () => {
-      const value = await (async () => {
-${source}
-})();
-      if (finish) await finish();
-      return serialize(value) ?? 'null';
-    })())(JSON.stringify, typeof __mcFinish === 'function' ? __mcFinish : null)
-  `, 'minecraft-script.js');
-  if (result.error) {
-    const message = guestError(result.error);
-    result.error.dispose();
-    end({ type: 'error', message });
-  } else {
-    main = result.value;
-    parentPort.postMessage({ type: 'ready' });
-    schedulePump();
-  }
+  parentPort.postMessage({ type: 'ready' });
 } catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }

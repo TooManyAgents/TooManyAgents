@@ -1,4 +1,5 @@
 declare function __mcRequest(operation: string, payload: string): Promise<string>;
+declare function __mcFault(event: string, error: unknown): void;
 declare module 'minecraft-version-data' {
   const data: import('./registry-data.mjs').VersionData;
   export default data;

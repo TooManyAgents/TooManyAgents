@@ -215,7 +215,7 @@ final class GameAccess {
         var arguments = args == null ? new JsonObject() : args.deepCopy();
         // A script keeps its lease and can finish while the game is paused; neither moves anything.
         if (operation == Operation.SCRIPT && stream == null && arguments.has("operation")
-            && Set.of("heartbeat", "end").contains(arguments.get("operation").getAsString())) {
+            && Set.of("heartbeat", "end", "listen").contains(arguments.get("operation").getAsString())) {
             if (scope.closed != null) return CompletableFuture.failedFuture(error(scope.closed));
             return schedule(scope.session, expiresAt, true, current -> executeOperation(current, body, operation, arguments));
         }
@@ -1241,6 +1241,8 @@ final class GameAccess {
             case "diff" -> controller.diff(args);
             case "schematicFile" -> controller.schematicFile(args);
             case "heartbeat" -> JsonState.object("pausedMs", controller.scriptPausedMillis(), "paused", isPaused());
+            case "listen" -> { controller.listen(); yield new JsonObject(); }
+            case "run" -> { controller.resumeScript(args.get("timeoutMs").getAsInt()); yield new JsonObject(); }
             case "action" -> controller.startScriptAction(args.getAsJsonObject("action"));
             case "status" -> controller.status(args.has("id") ? string(args, "id", 80) : "");
             case "cancel" -> controller.cancel(args.has("id") ? string(args, "id", 80) : "");
@@ -1377,7 +1379,7 @@ final class GameAccess {
                         if (agentState(mob).finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         var state = agentState(mob);
                         AgentEdits.as(controller.hands, state.active(), () -> controller.tick(state.minecraftAccess()));
-                        if (!wasBusy && !controller.scripted()) idle(current,mob,controller);
+                        if (!wasBusy && !controller.drivesBody()) idle(current,mob,controller);
                         cacheBody(body,mob);
                     }
                 } catch (RuntimeException | LinkageError failure) {

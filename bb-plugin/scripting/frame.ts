@@ -52,6 +52,9 @@ export interface Frame {
   bossBars: Parameters<ReturnType<typeof installBossBars>['update']>[0];
 }
 
+// A streamed frame: the sections equal to the previous frame's are named, and an unchanged entity is its id.
+export type FrameChanges = Omit<Partial<Frame>, 'entities'> & { unchanged: (keyof Frame)[]; entities: (EntityObservation | number)[] };
+
 export interface InitialFrame extends Frame {
   itemRegistries: { references: Record<string, string[]> };
   ownBlocks: unknown;
