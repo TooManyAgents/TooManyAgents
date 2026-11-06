@@ -9,6 +9,10 @@ export interface ChatAPI {
   /** trailing number = timeout ms, default 20000 */
   awaitMessage(...patterns: (string | RegExp | number)[]): Promise<string>;
   on(event: 'message', listener: (message: ChatMessage, position: 'chat' | 'system' | 'game_info', sender: string | null, verified: boolean) => void): Bot;
+  on(event: 'messagestr', listener: (message: string, position: 'chat' | 'system' | 'game_info', jsonMsg: ChatMessage, sender: string | null, verified: boolean) => void): Bot;
+  /** a player's or body's chat, or a whisper to you; your own chat included */
+  on(event: 'chat' | 'whisper', listener: (username: string, message: string, translate: string, jsonMsg: ChatMessage, matches: null) => void): Bot;
+  on(event: 'playerJoined' | 'playerLeft', listener: (player: Bot['players'][string]) => void): Bot;
   /** Remove a listener. */
   off(event: string, listener: (...args: never[]) => void): Bot;
   /** Remove your listeners for one event, or all of them. */
@@ -39,8 +43,8 @@ export interface ChatAPI {
   tablist: { header: ChatMessage; footer: ChatMessage };
   /** Listen for the next matching event. */
   once(event: string, listener: (...args: never[]) => void): Bot;
-  on(event: 'health' | 'death' | 'forcedMove' | 'physicsTick' | 'title_clear', listener: () => void): Bot;
-  on(event: 'entitySpawn' | 'entityGone' | 'entityDead' | 'entityEat' | 'entityEatingGrass' | 'entitySwingArm'
+  on(event: 'health' | 'death' | 'forcedMove' | 'physicsTick' | 'move' | 'title_clear', listener: () => void): Bot;
+  on(event: 'entitySpawn' | 'entityGone' | 'entityMoved' | 'entityDead' | 'entityEat' | 'entityEatingGrass' | 'entitySwingArm'
     | 'entityCriticalEffect' | 'entityMagicCriticalEffect' | 'entityShakingOffWater' | 'entityTaming' | 'entityTamed',
     listener: (entity: Entity) => void): Bot;
   on(event: 'entityHurt', listener: (victim: Entity, attacker?: Entity) => void): Bot;

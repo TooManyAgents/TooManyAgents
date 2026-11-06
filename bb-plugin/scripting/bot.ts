@@ -263,12 +263,14 @@ export function createBot(initial: InitialFrame) {
   bot.tablist = tablist;
   // An entity whose observation is the same object as last frame's keeps its hydrated state.
   const hydrated = new WeakMap<ObservedEntity, EntityObservation>();
+  // Returns whether the entity moved or turned.
   function hydrate(entity: ObservedEntity, source: EntityObservation, metadata: MetadataFrame[]) {
     const effects = source.effects ?? {};
     for (const [id, effect] of Object.entries(effects)) Object.assign(entity.effects[Number(id)] ??= {} as ObservedEntity['effects'][number], effect);
     for (const id of Object.keys(entity.effects)) if (!Object.hasOwn(effects, id)) delete entity.effects[Number(id)];
     const { position, velocity, yaw, pitch, type, name, equipment } = source;
     const kind = registry.entitiesByName[type.replace(/^minecraft:/, '')];
+    const moved = !entity.position.equals(position as Vec3) || entity.yaw !== (180 - yaw) * Math.PI / 180 || entity.pitch !== -pitch * Math.PI / 180;
     for (const key of entityFields) if (Object.hasOwn(source, key)) Object.assign(entity, { [key]: source[key] });
     Object.assign(entity, { yaw: (180 - yaw) * Math.PI / 180, pitch: -pitch * Math.PI / 180,
       name: kind?.name ?? 'unknown', displayName: kind?.displayName ?? name, type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind?.type ?? 'other',
@@ -289,6 +291,7 @@ export function createBot(initial: InitialFrame) {
       }
     }
     hydrated.set(entity, source);
+    return moved;
   }
   function merge({ unchanged, entities, ...changed }: FrameChanges): Frame {
     const previous = new Map(snapshot.entities.map(entity => [entity.id, entity]));
@@ -320,7 +323,7 @@ export function createBot(initial: InitialFrame) {
     for (const position of columnUpdate.blockEntities) blockEntityPositions.set(position.toString(), position);
     snapshot = next;
     const present = new Set();
-    const spawned = [], gone = [];
+    const spawned = [], gone = [], moved: ObservedEntity[] = [];
     // Event-only entities can spawn and be collected between observations.
     // Current observations win over the earlier event-time record for live entities.
     const observed = new Map<number, EntityObservation>(), metadataObservations = new Map<string, MetadataFrame[]>();
@@ -338,7 +341,7 @@ export function createBot(initial: InitialFrame) {
       const fresh = !entity || entity.uuid !== source.uuid;
       if (fresh) entity = bot.entities[source.id] = new Entity(source.id);
       const metadata = metadataObservations.get(source.uuid)!;
-      if (fresh || hydrated.get(entity) !== source || metadata.length > 1) hydrate(entity, source, metadata);
+      if ((fresh || hydrated.get(entity) !== source || metadata.length > 1) && hydrate(entity, source, metadata) && !fresh) moved.push(entity);
       if (source.id === next.body.id) {
         bot.entity = entity;
         bot.username = source.name;
@@ -365,10 +368,14 @@ export function createBot(initial: InitialFrame) {
         bot.fireworkRocketDuration = Math.max(bot.fireworkRocketDuration, source.fireworkTicksRemaining!);
     }
     const presentPlayers = new Set();
+    const joined: Bot['players'][string][] = [], left: Bot['players'][string][] = [];
     for (const source of next.players ?? []) {
       presentPlayers.add(source.username);
       let player = bot.players[source.username];
-      if (!player || player.uuid !== source.uuid) player = bot.players[source.username] = {} as Bot['players'][string];
+      if (!player || player.uuid !== source.uuid) {
+        player = bot.players[source.username] = {} as Bot['players'][string];
+        joined.push(player);
+      }
       const key = JSON.stringify(source);
       if (playerKeys.get(player) !== key) {
         Object.assign(player, source, { displayName: new ChatMessage(source.displayName) });
@@ -376,7 +383,11 @@ export function createBot(initial: InitialFrame) {
       }
       player.entity = Object.values(bot.entities).find(entity => entity.uuid === source.uuid) ?? null;
     }
-    for (const username of Object.keys(bot.players)) if (!presentPlayers.has(username)) delete bot.players[username];
+    for (const [username, player] of Object.entries(bot.players)) {
+      if (presentPlayers.has(username)) continue;
+      delete bot.players[username];
+      left.push(player);
+    }
     const game: Game = { minY: next.minY, height: next.height, dimension: next.dimension.replace(/^minecraft:/, ''),
       gameMode: next.hands.mode === 'survival' || next.hands.mode === 'adventure' ? next.hands.mode : 'creative' };
     for (const key of ['difficulty', 'hardcore'] as const)
@@ -433,6 +444,12 @@ export function createBot(initial: InitialFrame) {
     if (streamed) {
       for (const entity of spawned) emit('entitySpawn', entity);
       for (const entity of gone) emit('entityGone', entity);
+      for (const entity of moved) {
+        if (entity === bot.entity) emit('move');
+        else emit('entityMoved', entity);
+      }
+      for (const player of joined) emit('playerJoined', player);
+      for (const player of left) emit('playerLeft', player);
       // A frame can cover several ticks when the script falls behind; tick counts still follow the game.
       for (let tick = Math.max(lastPhysicsTick, next.tick - 20); tick < next.tick; tick++) emit('physicsTick');
       lastPhysicsTick = next.tick;
@@ -462,6 +479,13 @@ export function createBot(initial: InitialFrame) {
       if (entry.kind === 'title_clear') { emit('title_clear'); continue; }
       const message = new ChatMessage(entry.message);
       emit('message', message, entry.position, entry.sender ?? null, entry.verified);
+      emit('messagestr', message.toString(), entry.position, message, entry.sender ?? null, entry.verified);
+      // Player and body speech, and whispers to this body, as Mineflayer's chat and whisper events.
+      const kind = message.translate === 'chat.type.text' ? 'chat' : message.translate === 'commands.message.display.incoming' ? 'whisper' : null;
+      if (kind && entry.position === 'chat' && message.with?.length === 2) {
+        const username = Object.values(bot.players).find(player => player.uuid === entry.sender)?.username ?? message.with[0].toString();
+        emit(kind, username, message.with[1].toString(), message.translate, message, null);
+      }
       dispatchMessage(message.toString());
     }
     for (const wait of stateWaits) {
