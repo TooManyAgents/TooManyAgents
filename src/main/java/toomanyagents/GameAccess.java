@@ -60,8 +60,8 @@ final class GameAccess {
     enum Operation { SCRIPT,
         SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE }
     // What an agent's body perceives by default.
-    private static final double OBSERVE_RADIUS = 16, LOOK_DISTANCE = 16;
-    private static final int ENTITY_LIMIT = 64;
+    private static final double LOOK_DISTANCE = 16;
+    private static final int ENTITY_LIMIT = 128;
     record Body(String entityUuid, String world, String dimension) {}
     /** Where a body first stood, kept as its respawn point. */
     record SpawnPoint(String dimension, double x, double y, double z, float yaw) {
@@ -1816,8 +1816,15 @@ final class GameAccess {
         return capabilities;
     }
 
+    /** A body sees what a vanilla client would track: each type's tracking range, within the working distance. */
+    private static boolean observes(Mob mob, Entity entity) {
+        if (entity.level() != mob.level()) return false;
+        double range = Math.min(mob.getServer().getScaledTrackingDistance(entity.getType().clientTrackingRange() * 16), workingRadius());
+        return entity.position().subtract(mob.position()).horizontalDistanceSqr() <= range * range;
+    }
+
     private JsonObject observe(MinecraftServer current, Mob mob) {
-        double radius = OBSERVE_RADIUS;
+        int radius = workingRadius();
         var result = new JsonObject();
         result.addProperty("session", worldSession.get());
         result.addProperty("world", world(current));
@@ -1829,7 +1836,7 @@ final class GameAccess {
         result.addProperty("localPlayerDimension", player(current).level().dimension().location().toString());
         result.addProperty("radius", radius);
         result.add("capabilities",capabilities(mob));
-        var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius), entity -> entity.isAlive() && !(entity instanceof PartEntity<?>) && mob.distanceToSqr(entity) <= radius * radius);
+        var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius, mob.level().getHeight(), radius), entity -> entity.isAlive() && !(entity instanceof PartEntity<?>) && observes(mob, entity));
         nearby.sort(Comparator.comparingDouble(mob::distanceToSqr));
         var entities = new JsonArray();
         nearby.stream().limit(ENTITY_LIMIT).forEach(entity -> entities.add(Observations.entity(entity)));
@@ -1980,7 +1987,7 @@ final class GameAccess {
         if (subject instanceof AgentHands hands) subject = hands.visibleBody();
         if (cause instanceof AgentHands hands) cause = hands.visibleBody();
         for (var controller : actions.values()) {
-            if (!controller.scripted() || controller.mob.level() != level || controller.mob.distanceToSqr(subject) > OBSERVE_RADIUS * OBSERVE_RADIUS) continue;
+            if (!controller.scripted() || !observes(controller.mob, subject)) continue;
             try {
                 var event = new JsonObject(); event.addProperty("name", kind);
                 var entities = new JsonArray();
@@ -1989,7 +1996,7 @@ final class GameAccess {
                 ScriptEntities.enrich(subject, primary, items);
                 entities.add(primary);
                 event.addProperty("subject", subject.getId());
-                if (cause != null && controller.mob.distanceToSqr(cause) <= OBSERVE_RADIUS * OBSERVE_RADIUS) {
+                if (cause != null && observes(controller.mob, cause)) {
                     event.addProperty("cause", cause.getId());
                     var secondary = Observations.entity(cause);
                     ScriptEntities.enrich(cause, secondary, items);

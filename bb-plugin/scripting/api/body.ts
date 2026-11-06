@@ -12,7 +12,7 @@ export interface BodyAPI {
   entity: Entity;
   /** In-game player name. */
   username: string;
-  /** entities within 16 blocks, by id @core */
+  /** entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id @core */
   entities: Record<number, Entity>;
   /** Whether the body is currently using its held item. */
   usingHeldItem: boolean;

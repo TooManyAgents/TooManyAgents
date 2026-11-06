@@ -48,7 +48,7 @@ declare const args: Record<string, unknown> | null;   // minecraft_run's args
 interface Bot {
   // Body and world
   entity: Entity;   // your NPC body
-  entities: Record<number, Entity>;   // entities within 16 blocks, by id
+  entities: Record<number, Entity>;   // entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id
   game: Game;
   blockAt(position: Vec3, extraInfos?: boolean): Block | null;   // null means unknown, not air
   findBlocks(options: {   // positions, nearest first
@@ -118,7 +118,7 @@ interface Bot {
   craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // runs the recipe count times (≤ 256); throws MissingIngredients naming what's short
 
   // Entities and items in hand
-  nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // within 16 blocks
+  nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities
   attack(entity: Entity, swing?: boolean): void;   // queued; the body hits only what it's right next to (moveTo it first) and doesn't walk
   activateEntity(entity: Entity): Promise<void>;   // use it like a right-click
   consume(): Promise<void>;   // eat or drink the held item
