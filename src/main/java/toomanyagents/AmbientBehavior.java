@@ -41,7 +41,7 @@ final class AmbientBehavior {
         // A one-block box has nowhere to wander, so the body stands.
         if (type.equals("wander") && (box == null || box.min().getX() != box.max().getX() || box.min().getZ() != box.max().getZ())) wander(box);
         else {
-            GameAccess.stopFollowingMotion(mob);
+            // Motion stopped when the behavior started; what remains are pushes, so others can nudge it aside.
             var target = type.equals("look") && player != null && player.level() == mob.level() ? player.getEyePosition() : null;
             if (target != null) mob.getLookControl().setLookAt(target.x, target.y, target.z, 10, 40);
             mob.getLookControl().tick();
