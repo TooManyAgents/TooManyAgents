@@ -40,7 +40,7 @@ export function minecraftAgents(
 
   async function get(live: Session, agentId: string) {
     const agent = (await worlds.agents(live)).find((row) => row.agentId === agentId);
-    if (!agent) throw new ApiError("agent_missing", "This Minecraft body is unavailable");
+    if (!agent) throw new ApiError("agent_missing", "This agent is unavailable");
     return agent;
   }
 
@@ -100,7 +100,7 @@ export function minecraftAgents(
 
   async function start(live: Session, agent: Agent, message: ObjectValue) {
     if (starting.has(agent.agentId))
-      throw new ApiError("already_starting", "This body's conversation is already starting");
+      throw new ApiError("already_starting", "This agent's conversation is already starting");
     starting.add(agent.agentId);
     try {
       const { mode: _mode, ...request } = message;

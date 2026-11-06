@@ -78,7 +78,7 @@ public final class StationScreen extends SettingsFormScreen {
         executionRows(choices);
         var bodies = new ArrayList<String>();
         for (var body : AgentModels.array(catalog, "bodies")) bodies.add(body.getAsString());
-        bodyDropdown(controlX, controlWidth, row("Body"), text("body"), "Mod default", bodies, value -> { change("body", value); rebuildForm(); }, choices);
+        bodyDropdown(controlX, controlWidth, row("Mob"), text("body"), "Mod default", bodies, value -> { change("body", value); rebuildForm(); }, choices);
         row("Instructions", "Added before its first task.");
         var instructions = new MultiLineEditBox(font, left, 0, contentWidth, 64, Component.literal(""), Component.literal("Instructions"));
         instructions.setCharacterLimit(64000); instructions.setValue(text("instructions")); instructions.setValueListener(v -> change("instructions", v)); instructions.active = enabled;

@@ -116,12 +116,12 @@ final class ModSettings {
         add.accept(toggle("undoAgentEdits", "Undo creative agents' turns",
             "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes.",
             s::undoAgentEdits, s::setUndoAgentEdits));
-        add.accept(toggle("bodiesByProvider", "Choose bodies by provider", "Draw new agents' bodies from a list per provider instead of one list.",
+        add.accept(toggle("bodiesByProvider", "Choose mobs by provider", "Draw new agents' mobs from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
-        add.accept(bodies(mobs, "defaultBodies", "Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.",
+        add.accept(bodies(mobs, "defaultBodies", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
             s::defaultBodies, s::setDefaultBodies));
-        providers.forEach((id, name) -> add.accept(bodies(mobs, "providerBodies." + id, "Bodies for " + (name.isBlank() ? id : name),
-            "Used instead of the default bodies for this provider's new agents when bodies are chosen by provider.",
+        providers.forEach((id, name) -> add.accept(bodies(mobs, "providerBodies." + id, "Mobs for " + (name.isBlank() ? id : name),
+            "Used instead of the default mobs for this provider's new agents when mobs are chosen by provider.",
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
         return all;
     }
@@ -154,11 +154,11 @@ final class ModSettings {
         }, v -> {
             var chosen = new ArrayList<String>();
             for (var body : v.split(",")) if (!body.isBlank()) chosen.add(body.strip());
-            if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one body.");
+            if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
             for (var body : chosen) {
                 var type = ResourceLocation.tryParse(body);
                 if (type == null || !mobs.contains(type.toString()))
-                    throw new IllegalArgumentException("Unknown body type: " + body + ". Use a mob type such as minecraft:fox.");
+                    throw new IllegalArgumentException("Unknown mob type: " + body + ". Use one such as minecraft:fox.");
             }
             set.accept(List.copyOf(chosen));
         });

@@ -1046,7 +1046,7 @@ final class GameAccess {
             }
             var player = player(current);
             if (!player.level().dimension().location().toString().equals(ref.dimension()))
-                throw error("Return to the agent's original dimension to recover its body.");
+                throw error("Return to the agent's original dimension to restore it.");
             var mob = createBody(player.serverLevel(), player, null, string(saved,"name",80), string(saved,"body",200), agentId);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
             if (!player.serverLevel().addFreshEntity(mob)) throw error("body_recovery_spawn_rejected");

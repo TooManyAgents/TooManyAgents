@@ -123,7 +123,7 @@ public record Station(String id, String name, String projectId, String projectRe
         if (!body.isEmpty()) {
             var type = ResourceLocation.tryParse(body);
             if (type == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type))
-                throw new IllegalArgumentException("Unknown body type: " + body + ".");
+                throw new IllegalArgumentException("Unknown mob type: " + body + ".");
         }
         return new Station(id, request.has("name") ? validName(text(request, "name", "", MAX_FIELD)) : name, projectId, projectRef,
             // A machine belongs to its project's setup, so a new project starts on its default.

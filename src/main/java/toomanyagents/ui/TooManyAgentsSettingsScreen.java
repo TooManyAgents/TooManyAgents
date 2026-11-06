@@ -126,7 +126,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             catalog = new com.google.gson.JsonObject();
             access.catalog().thenAccept(result -> minecraft.execute(() -> { catalog = result; rebuildForm(); }));
         }
-        group("Default bodies", "New agents get one of these at random unless you, their station or their parent choose a body.");
+        group("Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.");
         toggle("Choose only from selections", "When spawning a new agent, only the selected mobs will be shown, also applies to agents spawning agents",
             settings.onlySelectedBodies(), v -> { settings.setOnlySelectedBodies(v); rebuildForm(); }, true);
         toggle("Choose by provider", "", settings.bodiesByProvider(), v -> { settings.setBodiesByProvider(v); rebuildForm(); }, true);
@@ -136,7 +136,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (bodies.isEmpty()) bodies.addAll(toomanyagents.StarterAgents.BODIES);
         var all = List.copyOf(bodies);
         if (!settings.bodiesByProvider()) {
-            bodiesDropdown(controlX, controlWidth, row("Bodies"), settings.defaultBodies(), all, settings::setDefaultBodies);
+            bodiesDropdown(controlX, controlWidth, row("Mobs"), settings.defaultBodies(), all, settings::setDefaultBodies);
             return;
         }
         var providers = new java.util.LinkedHashMap<String, String>();

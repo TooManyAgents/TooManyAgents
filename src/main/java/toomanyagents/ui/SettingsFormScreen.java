@@ -282,7 +282,7 @@ public abstract class SettingsFormScreen extends Screen {
                 // Up to three portraits, overlapping, then the names when they fit or else a count.
                 int icons=Math.min(3,current.size()), iconsWidth=icons==0?0:14+(icons-1)*8+4;
                 String names=current.isEmpty()?"Random":String.join(", ",current.stream().map(Composer::bodyLabel).toList());
-                String text=(font.width(names)<=getWidth()-24-iconsWidth?names:current.size()+" bodies")+" ▾";
+                String text=(font.width(names)<=getWidth()-24-iconsWidth?names:current.size()+" mobs")+" ▾";
                 int at=getX()+(getWidth()-iconsWidth-font.width(text))/2;
                 for(int i=icons-1;i>=0;i--)BodyPicker.icon(g,current.get(i),at+i*8,getY()+(getHeight()-14)/2,14);
                 g.drawString(font,text,at+iconsWidth,getY()+(getHeight()-8)/2,color);

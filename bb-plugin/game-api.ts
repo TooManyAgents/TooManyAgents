@@ -61,9 +61,9 @@ export function registerGameApi(
     if (owner?.threadId) {
       const ownership = await worlds.ownership(live(), owner);
       if (ownership === "foreign")
-        throw new ApiError("thread_not_owned", "This body's conversation belongs to another Too Many Agents plugin instance. Close the game using it there, then reconnect.");
+        throw new ApiError("thread_not_owned", "This agent's conversation belongs to another Too Many Agents plugin instance. Close the game using it there, then reconnect.");
       if (ownership === "missing" && op !== "agent.archive")
-        throw new ApiError("thread_missing", "This body's conversation no longer exists in BB.");
+        throw new ApiError("thread_missing", "This agent's conversation no longer exists in BB.");
     }
     // A side chat is BB's hidden fork of the agent's conversation; its operations act on the fork instead.
     const sideChatId = typeof data.sideChatId === "string" ? data.sideChatId : undefined;

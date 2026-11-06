@@ -32,7 +32,7 @@ public final class UnownedBodiesPrompt {
         int count = world.has("unownedBodies") ? world.get("unownedBodies").getAsInt() : 0;
         if (count == 0) return;
         asked = server;
-        String bodies = count == 1 ? "1 agent body in this world has" : count + " agent bodies in this world have";
+        String bodies = count == 1 ? "1 agent in this world has" : count + " agents in this world have";
         client.setScreen(new Prompt(remove -> {
             client.setScreen(null);
             if (!remove) return;

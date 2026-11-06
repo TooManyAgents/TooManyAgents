@@ -926,7 +926,7 @@ public final class AgentChatScreen extends Screen {
                 effort -> { executionEdited = true; models.effort = effort; });
         var fast = new Composer.Control("Fast").label(() -> "Fast").shown(models::hasSpeedChoices).locked(() -> !editable())
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
-        var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Body").locked(() -> !identityEditable() || bodies.isEmpty())
+        var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Mob").locked(() -> !identityEditable() || bodies.isEmpty())
             .mark(Composer.Mark.BODY, this::body).label(() -> Composer.bodyLabel(body()))
             .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body()))).toList(), this::setBody);
         var result = new Composer(composer, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
