@@ -264,7 +264,7 @@ final class Composer {
 
     private boolean detail(Control control) { return control == body || control == name || control == behavior || control == mode; }
 
-    /** Typing or keys is one mode across every chat, so switching agents keeps it. */
+    /** Typing or keys is one mode across every chat, so switching agents keeps it. Opening the chat starts typing. */
     static boolean lastTyping = true;
 
     void startTyping() { typing = lastTyping = true; open = null; behaviorsOpen = false; editingName = false; input.setFocused(true); }

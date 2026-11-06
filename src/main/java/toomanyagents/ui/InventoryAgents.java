@@ -324,6 +324,7 @@ public final class InventoryAgents {
     private boolean keysShown() { return form == null && (chat == null || !chat.consumesEscape()); }
 
     public void openStandalone(String id) {
+        Composer.lastTyping = true;
         Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id));
     }
 
