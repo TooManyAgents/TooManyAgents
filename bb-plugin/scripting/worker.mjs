@@ -360,11 +360,13 @@ loadingState = true;
 startSlice(stateSliceMs);
 try {
   const setup = vm.evalCode(`
+    // Captured before agent code can replace the globals. BigInts, such as
+    // bot.time.bigTime, become numbers, or strings when too large.
+    const __mcJson = (({ parse, stringify }) => Object.freeze({ parse, stringify: value => stringify(value,
+      (key, v) => typeof v !== 'bigint' ? v : Number.isSafeInteger(Number(v)) ? Number(v) : String(v)) }))(JSON);
     const console = Object.freeze({
-      log: (...values) => __mcLog(values.map(v => typeof v === 'string' ? v : JSON.stringify(v)).join(' ')),
+      log: (...values) => __mcLog(values.map(v => typeof v === 'string' ? v : __mcJson.stringify(v)).join(' ')),
     });
-    // Captured before agent code can replace the globals.
-    const __mcJson = Object.freeze({ stringify: JSON.stringify, parse: JSON.parse });
     ${bootstrap}
   `, 'minecraft-bootstrap.js');
   if (setup.error) {
