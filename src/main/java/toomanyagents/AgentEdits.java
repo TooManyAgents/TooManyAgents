@@ -48,6 +48,8 @@ public final class AgentEdits {
     private static final Map<String, Boolean> working = new java.util.HashMap<>();
     /** Per agent: how many changes it keeps, and a turn too big to keep, so the rest of it isn't kept either. */
     private static final Map<String, Integer> sizes = new java.util.HashMap<>(), dropped = new java.util.HashMap<>();
+    /** Changes refused because a ward locks the block, counted so a command can say why it changed less. */
+    private static int warded;
     /** Set when history changes; the chat's counts follow once a tick. */
     private static volatile boolean dirty;
     private static final ArrayDeque<Pending> pending = new ArrayDeque<>();
@@ -77,6 +79,8 @@ public final class AgentEdits {
         }
     }
 
+    static int warded() { return warded; }
+
     static void as(AgentHands hands, boolean active, Runnable work) { as(hands, active, () -> { work.run(); return null; }); }
 
     /** Called as Level.setBlock starts. False refuses the change. */
@@ -84,7 +88,8 @@ public final class AgentEdits {
         if (!(level instanceof ServerLevel server) || agent == null) return true;
         var now = level.getBlockState(pos);
         if (now.getBlock() == next.getBlock()) { pending.push(UNKEPT); return true; }
-        if (next.getBlock() instanceof WardBlock || Wards.locked(server, pos)) return false;
+        if (next.getBlock() instanceof WardBlock) return false;
+        if (Wards.locked(server, pos)) { warded++; return false; }
         if (!creative || !keeping() || dropped.getOrDefault(agent, -1) == turn) { pending.push(UNKEPT); return true; }
         // A container spills what it holds as it goes, so it comes back empty rather than holding a second copy.
         var entity = now.hasBlockEntity() && !(level.getBlockEntity(pos) instanceof Clearable) ? level.getBlockEntity(pos) : null;

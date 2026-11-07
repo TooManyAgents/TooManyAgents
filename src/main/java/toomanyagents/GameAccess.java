@@ -2111,7 +2111,10 @@ final class GameAccess {
                 callback.addProperty("result", value);
                 callbacks.add(callback);
             });
+        int warded = AgentEdits.warded();
         current.getCommands().performPrefixedCommand(source, text);
+        warded = AgentEdits.warded() - warded;
+        if (warded > 0) feedback.add("A ward kept " + warded + (warded == 1 ? " block" : " blocks") + " from changing.");
         var result = new JsonObject();
         result.add("feedback", feedback.deepCopy());
         result.add("results", callbacks.deepCopy());
