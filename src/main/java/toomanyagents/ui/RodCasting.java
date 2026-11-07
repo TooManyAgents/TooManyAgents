@@ -47,8 +47,8 @@ import toomanyagents.stations.SummoningRod;
 
 /**
  * Casting with the summoning rod. Wind it up and release: the project's usual reasoning at first, then holding on
- * charges from the lowest level up, the rod rising and chiming with each. The orb flies like an arrow and opens a new
- * agent's draft where it lands. Hitting an agent twice archives it.
+ * charges from the lowest level up, the rod rising and chiming with each. The orb flies like an arrow and places a new
+ * agent's ghost where it lands. Hitting an agent twice archives it.
  */
 public final class RodCasting {
     private static final Logger LOG = LogUtils.getLogger();
