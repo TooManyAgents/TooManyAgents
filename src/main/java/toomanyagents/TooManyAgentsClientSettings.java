@@ -30,6 +30,11 @@ public final class TooManyAgentsClientSettings {
     private boolean collapseNewChildThreads = true;
     // Which kinds of block and screen always show their names; the rest show them only while you look at them.
     private boolean stationNames, projectNames, screenNames;
+    // Whether the agent hearing your voice glows.
+    private boolean listenerGlow = true;
+    // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
+    private boolean speechBubbles = true, repliesInChat = true;
+    private String readAloud = "spoken";
     private JsonObject behaviors = new JsonObject();
     // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
     private boolean bodiesByProvider;
@@ -69,6 +74,10 @@ public final class TooManyAgentsClientSettings {
             if (json.has("stationNames")) stationNames = json.get("stationNames").getAsBoolean();
             if (json.has("projectNames")) projectNames = json.get("projectNames").getAsBoolean();
             if (json.has("screenNames")) screenNames = json.get("screenNames").getAsBoolean();
+            if (json.has("listenerGlow")) listenerGlow = json.get("listenerGlow").getAsBoolean();
+            if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
+            if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
+            if (json.has("readAloud")) readAloud = json.get("readAloud").getAsString();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("bodiesByProvider")) bodiesByProvider = json.get("bodiesByProvider").getAsBoolean();
@@ -117,6 +126,14 @@ public final class TooManyAgentsClientSettings {
     public void setProjectNames(boolean always) { projectNames = always; save(); }
     public boolean screenNames() { return screenNames; }
     public void setScreenNames(boolean always) { screenNames = always; save(); }
+    public boolean listenerGlow() { return listenerGlow; }
+    public void setListenerGlow(boolean glow) { listenerGlow = glow; save(); }
+    public boolean speechBubbles() { return speechBubbles; }
+    public void setSpeechBubbles(boolean shown) { speechBubbles = shown; save(); }
+    public boolean repliesInChat() { return repliesInChat; }
+    public void setRepliesInChat(boolean shown) { repliesInChat = shown; save(); }
+    public String readAloud() { return readAloud; }
+    public void setReadAloud(String mode) { readAloud = mode; save(); }
     /** When you last did something in a project, or 0; projects sort by it. */
     public synchronized long projectUsed(String projectId) {
         return projectsUsed.get(projectId) instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
@@ -190,6 +207,10 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("stationNames", stationNames);
         result.addProperty("projectNames", projectNames);
         result.addProperty("screenNames", screenNames);
+        result.addProperty("listenerGlow", listenerGlow);
+        result.addProperty("speechBubbles", speechBubbles);
+        result.addProperty("repliesInChat", repliesInChat);
+        result.addProperty("readAloud", readAloud);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("bodiesByProvider", bodiesByProvider);
         result.addProperty("onlySelectedBodies", onlySelectedBodies);
@@ -222,6 +243,10 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("stationNames", stationNames);
             json.addProperty("projectNames", projectNames);
             json.addProperty("screenNames", screenNames);
+            json.addProperty("listenerGlow", listenerGlow);
+            json.addProperty("speechBubbles", speechBubbles);
+            json.addProperty("repliesInChat", repliesInChat);
+            json.addProperty("readAloud", readAloud);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
             json.addProperty("bodiesByProvider", bodiesByProvider);

@@ -1,0 +1,103 @@
+package toomanyagents;
+
+import com.mojang.text2speech.Narrator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import toomanyagents.ui.OverheadAgentCards;
+
+/**
+ * Replies, questions and approvals from agents in this world as they arrive: a line in chat, and read aloud when you'd want to hear it.
+ * An agent you talked to by voice answers aloud; agents within earshot read out their questions and approvals.
+ * Only one agent reads at a time, and talking cuts it off.
+ */
+final class AgentReplies {
+    private static final double EARSHOT = 16;
+    // About how fast system voices read, so a card shows talking for about as long as its agent does.
+    private static final int CHARS_PER_SECOND = 14;
+
+    private final Supplier<AgentService> service;
+    // What each body last addressed to you, and when you joined: anything that wanted you before then isn't news.
+    private final Map<UUID, String> said = new HashMap<>();
+    private long joined = System.currentTimeMillis();
+    // Agents whose next reply answers your voice.
+    private final Set<String> spokenTo = new HashSet<>();
+    // Minecraft's narrator speaks only when its accessibility option is on, so agents get a voice of their own.
+    private Narrator narrator;
+
+    AgentReplies(Supplier<AgentService> service) {
+        this.service = service;
+        NeoForge.EVENT_BUS.addListener(this::tick);
+    }
+
+    /** The agent's next reply answers your voice, so it is read aloud. */
+    void spokeTo(String agentId) { spokenTo.add(agentId); }
+
+    /** Stops whoever is reading aloud. */
+    void hush() {
+        if (narrator != null) narrator.clear();
+        OverheadAgentCards.speaking(null, 0);
+    }
+
+    private void tick(ClientTickEvent.Post event) {
+        var agents = service.get();
+        if (Minecraft.getInstance().level == null || agents == null) {
+            said.clear();
+            spokenTo.clear();
+            joined = System.currentTimeMillis();
+            return;
+        }
+        var tags = agents.nameTags();
+        var bodies = agents.bodies();
+        for (var entry : tags.entrySet()) {
+            var tag = entry.getValue();
+            String kind = tag.speechKind();
+            boolean addressed = kind.equals("reply") || kind.equals("question") || kind.equals("approval");
+            String now = addressed ? kind + "\n" + tag.speechText() : "";
+            String before = said.put(entry.getKey(), now);
+            String id = bodies.get(entry.getKey());
+            if (addressed && !now.equals(before) && id != null && wantedSince(agents.snapshot(id)) >= joined) announce(entry.getKey(), id, tag);
+        }
+        said.keySet().retainAll(tags.keySet());
+    }
+
+    private static long wantedSince(com.google.gson.JsonObject agent) {
+        return agent.get("latestAttentionAt") instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
+    }
+
+    private void announce(UUID body, String agentId, OverheadAgentCards.NameTag tag) {
+        var settings = TooManyAgentsClientSettings.get();
+        String kind = tag.speechKind(), text = tag.speechText();
+        if (kind.equals("approval")) text = text.isBlank() ? "Needs your approval" : "Needs your approval: " + text;
+        else if (kind.equals("question") && text.isBlank()) text = "Has a question";
+        var client = Minecraft.getInstance();
+        if (settings.repliesInChat())
+            client.gui.getChat().addMessage(Component.translatable("chat.type.text", ProjectColor.tint(tag.name(), tag.projectColor()), text));
+        boolean answer = kind.equals("reply") && spokenTo.remove(agentId);
+        String mode = settings.readAloud();
+        if (mode.equals("off")) return;
+        if (answer || nearby(body) && (mode.equals("nearby") || !kind.equals("reply"))) read(body, text);
+    }
+
+    private static boolean nearby(UUID body) {
+        var client = Minecraft.getInstance();
+        for (var entity : client.level.entitiesForRendering())
+            if (entity.getUUID().equals(body)) return entity.distanceToSqr(client.player) <= EARSHOT * EARSHOT;
+        return false;
+    }
+
+    private void read(UUID body, String text) {
+        if (narrator == null) narrator = Narrator.getNarrator();
+        if (!narrator.active()) return;
+        narrator.clear();
+        narrator.say(text, true);
+        OverheadAgentCards.speaking(body, System.currentTimeMillis() + 1000L * text.length() / CHARS_PER_SECOND + 500);
+    }
+}

@@ -271,7 +271,7 @@ final class AgentMentions {
     private static void deliver(AgentService current, Candidate candidate, String body) {
         var client = Minecraft.getInstance();
         client.gui.getChat().addMessage(Component.translatable("chat.type.text",
-            client.player.getDisplayName(), Component.literal(candidate.token + " " + body)));
+            client.player.getDisplayName(), ProjectColor.tint(candidate.token, JsonState.text(candidate.agent, "projectColor")).append(" " + body)));
         current.sendMention(candidate.agent.get("id").getAsString(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
                 if(failure!=null)error("Agent message was not delivered: " + failure.getMessage());

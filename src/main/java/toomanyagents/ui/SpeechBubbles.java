@@ -39,6 +39,7 @@ public final class SpeechBubbles {
 
     /** Snapshot once per tick so rendering never touches agent state. */
     void update(Map<UUID, OverheadAgentCards.NameTag> agents) {
+        if (!toomanyagents.TooManyAgentsClientSettings.get().speechBubbles()) agents = Map.of();
         var next = new HashMap<UUID, Bubble>();
         var nextLayouts = new HashMap<String, Bubble>();
         for (var entry : agents.entrySet()) {

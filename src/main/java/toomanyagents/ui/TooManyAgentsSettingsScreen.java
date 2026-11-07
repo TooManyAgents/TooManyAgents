@@ -54,6 +54,12 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         toggle("Agent messages in chat", "Show a short preview in the game chat when one agent messages another.",
             settings.showAgentCommunication(), v -> { settings.setShowAgentCommunication(v); rebuildForm(); }, true);
         gap();
+        group("Agent replies", "Replies, questions and approvals from agents in this world.");
+        toggle("Speech bubbles", "", settings.speechBubbles(), v -> { settings.setSpeechBubbles(v); rebuildForm(); }, true);
+        toggle("In chat", "", settings.repliesInChat(), v -> { settings.setRepliesInChat(v); rebuildForm(); }, true);
+        dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: agents you talked to by voice answer aloud, and agents nearby read out their questions."),
+            settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);
+        gap();
         // Name the quick card key as the player has bound it.
         String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Quick actions"))
             .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the quick actions key");
@@ -68,6 +74,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         toggle("Always show screen nametags", "", settings.screenNames(), v -> { settings.setScreenNames(v); rebuildForm(); }, true);
         toggle("Always show station nametags", "", settings.stationNames(), v -> { settings.setStationNames(v); rebuildForm(); }, true);
         toggle("Always show project nametags", "", settings.projectNames(), v -> { settings.setProjectNames(v); rebuildForm(); }, true);
+        toggle("Highlight who hears you", "Outline the agent you're talking to by voice.", settings.listenerGlow(), v -> { settings.setListenerGlow(v); rebuildForm(); }, true);
         // Only the sizes that differ at this GUI scale.
         int gui = (int) minecraft.getWindow().getGuiScale(), smallest = gui - Math.min(gui, 2);
         if (smallest > 0) segments("Chat UI shrink", "How many steps below Minecraft's GUI scale the chat and sidebar text draw.",

@@ -20,6 +20,10 @@ public final class ProjectColor {
         int color = dye == null ? 0xFFFFFF : dye.getTextureDiffuseColor();
         return FastColor.ARGB32.lerp(0.3F, color, 0xFFFFFFFF) & 0xFFFFFF;
     }
+    /** Text in a project's color, as agent names show in chat. */
+    public static net.minecraft.network.chat.MutableComponent tint(String text, String name) {
+        return net.minecraft.network.chat.Component.literal(text).withStyle(style -> style.withColor(rgb(name)));
+    }
     /** Raw dye color for block models. */
     public static int worldRgb(String name) {
         var dye = dye(name);

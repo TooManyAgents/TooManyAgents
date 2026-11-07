@@ -54,6 +54,7 @@ final class Voice {
         InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, "Too Many Agents");
     private final Supplier<AgentService> service;
     private final AgentMentions mentions;
+    private final AgentReplies replies;
 
     private Key state = Key.UP;
     private long pressedAt, blockedUntil;
@@ -66,9 +67,10 @@ final class Voice {
     private final float[] levels = new float[BARS];
     private int head;
 
-    Voice(IEventBus modBus, Supplier<AgentService> service, AgentMentions mentions) {
+    Voice(IEventBus modBus, Supplier<AgentService> service, AgentMentions mentions, AgentReplies replies) {
         this.service = service;
         this.mentions = mentions;
+        this.replies = replies;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
             ResourceLocation.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> render(graphics)));
@@ -89,7 +91,8 @@ final class Voice {
             state = down ? Key.RELEASING : Key.UP;
             blockedUntil = 0;
         } else {
-            if (state == Key.UP && pressed) { pressedAt = now; target = null; state = Key.HELD; }
+            // Talking cuts off whoever is reading aloud.
+            if (state == Key.UP && pressed) { pressedAt = now; target = null; state = Key.HELD; replies.hush(); }
             if (state == Key.HELD) {
                 // Whoever you turned to as you started; looking around while you talk doesn't change it.
                 // Until someone is in earshot the microphone stays shut, and opens if they come into range.
@@ -161,7 +164,10 @@ final class Voice {
             Minecraft.getInstance().execute(() -> {
                 if (transcribing == to) transcribing = null;
                 if (failure != null) AgentMentions.error("Voice input failed: " + failure.getMessage());
-                else if (!text.isBlank()) mentions.say(to.agent, text.trim());
+                else if (!text.isBlank()) {
+                    replies.spokeTo(to.agent);
+                    mentions.say(to.agent, text.trim());
+                }
             });
             return null;
         });

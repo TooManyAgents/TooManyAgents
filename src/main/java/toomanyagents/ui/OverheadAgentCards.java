@@ -37,6 +37,16 @@ public final class OverheadAgentCards {
         listening = body;
         voice = levels;
     }
+    /** The body hearing you, or null. */
+    public static UUID listener() { return listening; }
+    // The body reading aloud, until about when it finishes.
+    private static UUID speaking;
+    private static long speakingUntil;
+    /** Shows this body's card talking until then; null for no one. */
+    public static void speaking(UUID body, long until) {
+        speaking = body;
+        speakingUntil = until;
+    }
 
     public OverheadAgentCards(Supplier<Map<UUID, NameTag>> nameTags, SpeechBubbles speech) {
         this.nameTags = nameTags;
@@ -75,8 +85,18 @@ public final class OverheadAgentCards {
         int light = event.getPackedLight();
         boolean seeThrough = !entity.isDiscrete();
         boolean hearing = entity.getUUID().equals(listening);
-        float[] levels = hearing ? voice : null;
-        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(agent, hearing, levels, matrix, buffers, light, seeThrough));
+        boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
+        float[] levels = hearing ? voice : talking ? chatter() : null;
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(agent, hearing || talking, levels, matrix, buffers, light, seeThrough));
+    }
+
+    /** A voice-like flicker for an agent reading aloud, since the narrator reports no levels of its own. */
+    private static float[] chatter() {
+        float[] levels = new float[4];
+        double time = System.currentTimeMillis() / 70.0;
+        for (int i = 0; i < levels.length; i++)
+            levels[i] = (float) Math.clamp(0.4 + 0.3 * Math.sin(time + i * 1.9) + 0.3 * Math.sin(time * 2.3 + i * 0.7), 0, 1);
+        return levels;
     }
 
     private static void draw(NameTag agent, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
@@ -96,7 +116,7 @@ public final class OverheadAgentCards {
         }
     }
 
-    /** One row: the agent's name and provider icon, centered together. While it hears you, your voice takes the icon's place. */
+    /** One row: the agent's name and provider icon, centered together. While it hears you or talks, a voice takes the icon's place. */
     record Header(String name, ResourceLocation provider, int color, boolean hearing, float[] voice) {
         private static final int ICON = 13, BARS = 4;
 
