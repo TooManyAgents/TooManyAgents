@@ -291,16 +291,10 @@ public final class RodCasting {
         if (player != null) player.displayClientMessage(Component.empty(), true);
     }
 
-    /** Opens a new agent's draft, as every other way of starting one does; sending its first message spawns it here. */
+    /** Places the new agent's ghost where the cast landed, waiting for its first message. */
     private void summon(String spawn, BlockPos pos) {
         if (Minecraft.getInstance().screen != null) return;
-        var request = JsonParser.parseString(spawn).getAsJsonObject();
-        var at = new JsonObject();
-        at.addProperty("x", pos.getX());
-        at.addProperty("y", pos.getY());
-        at.addProperty("z", pos.getZ());
-        request.add("spawnAt", at);
-        InventoryAgents.spawn(request);
+        SpawnGhost.place(JsonParser.parseString(spawn).getAsJsonObject(), pos);
     }
 
     /**

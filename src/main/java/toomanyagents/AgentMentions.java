@@ -270,12 +270,18 @@ final class AgentMentions {
 
     private static void deliver(AgentService current, Candidate candidate, String body) {
         var client = Minecraft.getInstance();
-        client.gui.getChat().addMessage(Component.translatable("chat.type.text",
-            client.player.getDisplayName(), ProjectColor.tint(candidate.token, JsonState.text(candidate.agent, "projectColor")).append(" " + body)));
+        echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
         current.sendMention(candidate.agent.get("id").getAsString(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
                 if(failure!=null)error("Agent message was not delivered: " + failure.getMessage());
             }));
+    }
+
+    /** What you said to an agent, in chat as you'd have typed it, its name in its project's color. */
+    static void echo(String token, String projectColor, String body) {
+        var client = Minecraft.getInstance();
+        client.gui.getChat().addMessage(Component.translatable("chat.type.text",
+            client.player.getDisplayName(), ProjectColor.tint(token, projectColor).append(" " + body)));
     }
 
     static void error(String message) {

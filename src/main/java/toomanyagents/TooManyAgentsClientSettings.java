@@ -34,7 +34,7 @@ public final class TooManyAgentsClientSettings {
     private boolean listenerGlow = true;
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
     private boolean speechBubbles = true, repliesInChat = true;
-    private String readAloud = "spoken";
+    private String readAloud = "off";
     private JsonObject behaviors = new JsonObject();
     // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
     private boolean bodiesByProvider;

@@ -13,6 +13,11 @@ public final class SpawnSpot {
     /** For the client's ghost: a new body near the player, outside any station. */
     public static boolean find(Level level, Entity anchor, BlockPos target, Mob mob) { return find(level, anchor, target, mob, null); }
 
+    /** For the client's ghost at a station: the spot the server would choose inside the area of this station row. */
+    public static boolean find(Level level, BlockPos target, Mob mob, com.google.gson.JsonObject station) {
+        return find(level, null, target, mob, BodyBox.of(station));
+    }
+
     /**
      * Moves the mob to the first clear spot, or returns false when there is none. Searches outward from target when
      * given, otherwise from a few blocks in front of the anchor, never touching it.

@@ -31,6 +31,7 @@ public final class InventoryAgents {
     private final KeyMapping workspaceKey;
     private final Map<String, AgentChatScreen> chats = new HashMap<>();
     private final Map<String, AgentChatScreen> drafts = new HashMap<>();
+    private static final String PLACED = "placed:";
     private Object world;
     private Screen parent;
     private InventoryAgentSidebar sidebar;
@@ -381,8 +382,8 @@ public final class InventoryAgents {
     }
 
     /**
-     * Every new agent starts as a draft: in the workspace from its sidebar, and from the world (the quick key +
-     * right-click, a summoning rod, a station) in the composer alone, over the world.
+     * Every new agent starts as a draft: in the workspace from its sidebar, and from the world in the composer alone,
+     * over the world, when you right-click a ghost placed by the quick key, a summoning rod or a station (see SpawnGhost).
      */
     public static void spawn(JsonObject settings) { if (instance != null) instance.newAgent(settings); }
 
@@ -400,6 +401,28 @@ public final class InventoryAgents {
     }
 
     static AgentUiAccess access() { return instance == null ? null : instance.access.get(); }
+
+    /** The waiting ghost's draft as its composer left it, once opened. */
+    static JsonObject placedDraft() {
+        var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
+        return draft == null ? null : draft.creationSettings();
+    }
+
+    static boolean placedSending() {
+        var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
+        return draft != null && draft.sending();
+    }
+
+    /** Drops the drafts of ghosts that are gone, except one still creating its agent, which finishes as usual. */
+    static void forgetPlaced() {
+        if (instance == null) return;
+        instance.drafts.entrySet().removeIf(entry -> {
+            var draft = entry.getValue();
+            if (!entry.getKey().startsWith(PLACED) || entry.getKey().equals(PLACED + SpawnGhost.placement()) || draft.sending()) return false;
+            if (draft != instance.chat) draft.removed();
+            return true;
+        });
+    }
 
     /** The open draft's creation settings, while it shows. */
     public static JsonObject shownDraft() {
@@ -435,13 +458,9 @@ public final class InventoryAgents {
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "draftDefaults"), "providerId");
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId");
             if (!provider.isBlank()) draft.addProperty("providerId", provider);
-            // A station keeps its own draft until its settings change; then that draft is stale.
-            String station = AgentModels.text(draft, "stationId");
-            if (!station.isBlank()) drafts.keySet().removeIf(key -> key.startsWith("station " + station + ":") && !key.equals("station " + station + ":" + draft));
-            // Each summoning rod cast is a fresh draft where it landed, replacing the last cast's.
-            boolean cast = draft.has("spawnAt");
-            if (cast) drafts.remove("cast");
-            openDraft(cast ? "cast" : station.isBlank() ? draftProject + ":" + provider : "station " + station + ":" + draft, draft, requestAccess);
+            // A ghost placed in the world keeps its draft for as long as it waits; see SpawnGhost.
+            boolean placed = draft.has("spawnAt");
+            openDraft(placed ? PLACED + SpawnGhost.placement() : draftProject + ":" + provider, draft, requestAccess);
         }));
     }
 
@@ -463,10 +482,12 @@ public final class InventoryAgents {
         if (chat != null) chat.removed();
         chat = drafts.computeIfAbsent(key, unused -> {
             Object draftWorld = world;
+            long ghost = SpawnGhost.placement();
             return new AgentChatScreen(draftAccess, settings, id -> {
                 if (world != draftWorld) return;
                 var created = drafts.remove(key);
                 if (created == null) return;
+                if (key.startsWith(PLACED)) SpawnGhost.became(ghost, id);
                 chats.put(id, created);
                 if (chat == created) {
                     selected = id;

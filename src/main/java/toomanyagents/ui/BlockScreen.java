@@ -312,7 +312,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var project = projectId;
         minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> ProjectScreen.edit(access, parent, project), reopen()));
     }
-    // The creation chat starts with this station's saved defaults; the agent appears once its first message is sent.
+    // A ghost waits on the station with its saved defaults; the agent appears once you talk to it or send from its composer.
     private void spawn() {
         var row = stationRow();
         var settings = new JsonObject(); settings.addProperty("stationId", block.stationId()); settings.addProperty("projectId", projectId);
@@ -322,7 +322,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         settings.add("behaviors", AgentModels.object(row, "behaviors").deepCopy());
         leaveContainer();
         minecraft.setScreen(null);
-        InventoryAgents.spawn(settings);
+        SpawnGhost.place(settings, block.pos().above());
     }
     private void create() {
         leaveContainer();

@@ -58,6 +58,12 @@ public final class OverheadAgentCards {
 
     private void tick(ClientTickEvent.Post event) {
         agents = Minecraft.getInstance().level == null ? Map.of() : nameTags.get();
+        // A ghost waiting to be spawned shows the card it will have.
+        var ghost = SpawnGhost.card();
+        if (ghost != null) {
+            agents = new java.util.HashMap<>(agents);
+            agents.put(ghost.getKey(), ghost.getValue());
+        }
         speech.update(agents);
     }
 

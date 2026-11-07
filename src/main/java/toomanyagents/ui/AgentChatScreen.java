@@ -805,6 +805,7 @@ public final class AgentChatScreen extends Screen {
         else super.onClose();
     }
 
+    boolean sending() { return sending; }
     @Override public void removed() { chatImages.close(); queue().close(); if (sideChat != null) sideChat.removed(); }
     public static JsonObject imageResources() { return ChatImages.resources(); }
 

@@ -198,7 +198,8 @@ public final class AgentQuickCard {
         other = true;
         choosing = null;
         close();
-        if (SpawnGhost.lookedAt() != null && AgentModels.bbConnected(current)) InventoryAgents.spawn(InventoryAgents.projectSettings(""));
+        var spot = SpawnGhost.lookedAt();
+        if (spot != null && AgentModels.bbConnected(current)) SpawnGhost.place(InventoryAgents.projectSettings("world"), spot);
     }
 
     // --- navigation

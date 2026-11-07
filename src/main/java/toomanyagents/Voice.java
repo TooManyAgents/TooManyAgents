@@ -27,6 +27,7 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.ui.OverheadAgentCards;
+import toomanyagents.ui.SpawnGhost;
 
 /**
  * Talking to agents. Hold the key and let go to send, or tap it to start and tap again to send.
@@ -59,8 +60,9 @@ final class Voice {
     private Key state = Key.UP;
     private long pressedAt, blockedUntil;
     private Recording recording;
-    // Who hears this recording, and whose recording is being transcribed: an agent and its body.
-    private record Listener(String agent, UUID body) {}
+    // Who hears this recording, and whose recording is being transcribed: an agent and its body, or neither for the ghost waiting to be spawned.
+    // agent is null for the waiting ghost, which placement names.
+    private record Listener(String agent, UUID body, long placement) {}
     private Listener target, transcribing;
     private CompletableFuture<?> delivered = CompletableFuture.completedFuture(null);
     // Recent voice levels, oldest at head, for the waveform.
@@ -164,7 +166,9 @@ final class Voice {
             Minecraft.getInstance().execute(() -> {
                 if (transcribing == to) transcribing = null;
                 if (failure != null) AgentMentions.error("Voice input failed: " + failure.getMessage());
-                else if (!text.isBlank()) {
+                else if (text.isBlank()) return;
+                else if (to.agent == null) spawn(agents, to.placement, text.trim());
+                else {
                     replies.spokeTo(to.agent);
                     mentions.say(to.agent, text.trim());
                 }
@@ -173,7 +177,26 @@ final class Voice {
         });
     }
 
-    /** The agent you're looking at, else the nearest, within earshot. */
+    /** Your first words to the waiting ghost spawn it, as sending them from its composer would. */
+    private void spawn(AgentService agents, long ghost, String text) {
+        var draft = SpawnGhost.spawn(ghost);
+        // Punched, walked away from, replaced or sent from its composer while you were being transcribed.
+        if (draft == null) return;
+        var request = draft.deepCopy();
+        request.addProperty("initialTask", text);
+        AgentMentions.echo("@" + JsonState.text(draft, "name"), SpawnGhost.color(draft), text);
+        agents.spawn(request).whenComplete((id, failure) -> Minecraft.getInstance().execute(() -> {
+            if (failure != null) {
+                SpawnGhost.failed(ghost);
+                AgentMentions.error("Could not create agent: " + failure.getMessage());
+            } else {
+                SpawnGhost.became(ghost, id);
+                replies.spokeTo(id);
+            }
+        }));
+    }
+
+    /** The agent you're looking at, else the nearest, within earshot. The ghost of an agent waiting to be spawned counts as one. */
     private static Listener target(Minecraft client, AgentService agents) {
         var player = client.player;
         var eye = player.getEyePosition();
@@ -181,13 +204,14 @@ final class Voice {
         var bodies = agents.bodies();
         Listener looked = null, nearest = null;
         double bestAngle = CONE, bestDistance = EARSHOT * EARSHOT;
+        var ghost = SpawnGhost.standing();
         for (var entity : client.level.getEntities(player, player.getBoundingBox().inflate(EARSHOT))) {
-            String id = bodies.get(entity.getUUID());
-            if (id == null || "unavailable".equals(JsonState.text(agents.snapshot(id), "status"))) continue;
+            String id = entity == ghost ? null : bodies.get(entity.getUUID());
+            if (entity != ghost && (id == null || "unavailable".equals(JsonState.text(agents.snapshot(id), "status")))) continue;
             double distance = entity.distanceToSqr(player);
             if (distance > EARSHOT * EARSHOT) continue;
             double angle = entity.getBoundingBox().getCenter().subtract(eye).normalize().dot(look);
-            var listener = new Listener(id, entity.getUUID());
+            var listener = new Listener(id, entity.getUUID(), SpawnGhost.placement());
             if (angle > bestAngle && player.hasLineOfSight(entity)) { bestAngle = angle; looked = listener; }
             if (distance < bestDistance) { bestDistance = distance; nearest = listener; }
         }
