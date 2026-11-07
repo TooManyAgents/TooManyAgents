@@ -5,10 +5,8 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
@@ -35,10 +33,11 @@ import org.lwjgl.glfw.GLFW;
  * pops out when an agent starts wanting you.
  */
 public final class AgentQuickCard {
-    private static final int WIDTH = 200, PAD_X = 5, PAD_Y = 4, LINE = 10, BODY_LINES = 6, MARGIN = 6, HINT_LINE = 12, HINT_GAP = 8;
-    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFFB0B0B0, HIGHLIGHT = 0x30FFFFFF;
+    private static final int WIDTH = 200, PAD_X = 5, PAD_Y = 4, LINE = 10, FOLD = 5, MARGIN = 6, HINT_LINE = 12, HINT_GAP = 8;
+    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFFB0B0B0;
+    // Minecraft's gold: the border of a bubble whose agent is waiting on you.
+    static final int GOLD = 0xFFFFAA00;
     private static final long TAP_MS = 300, RESULT_MS = 700, PILL_MS = 4000;
-    private static final String TYPE = "Type something.", SUBMIT = "Submit";
     private static AgentQuickCard instance;
 
     private final Supplier<? extends AgentUiAccess> access;
@@ -58,15 +57,9 @@ public final class AgentQuickCard {
     private String open;
     // The agent whose card made way for your voice, kept on the strip while it hears you.
     private String talking;
-    private int highlight;
-    private String failure, result;
+    // What answering the open request came to, shown a moment before the card moves on.
+    private String result;
     private long resultAt;
-    private boolean busy;
-    // Answers to a question interaction, gathered one question at a time.
-    private String answering;
-    private int question;
-    private JsonObject answers = new JsonObject();
-    private final Set<String> picked = new LinkedHashSet<>();
 
     // The pill: who, what, and until when.
     private String pill, pillText;
@@ -74,8 +67,6 @@ public final class AgentQuickCard {
     private final Map<String, String> activities = new HashMap<>();
     private boolean primed;
     private int ticks;
-
-    private record Choice(String label, String detail, Runnable pick) {}
 
     public AgentQuickCard(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentLocator locator, KeyMapping chatKey, KeyMapping talkKey) {
         this.access = access;
@@ -131,19 +122,22 @@ public final class AgentQuickCard {
         if (code == GLFW.GLFW_KEY_LEFT || code == GLFW.GLFW_KEY_RIGHT) { show(step(open, code == GLFW.GLFW_KEY_RIGHT ? 1 : -1)); return true; }
         if (code == GLFW.GLFW_KEY_TAB) { nextWaiting((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1); return true; }
         if (code == GLFW.GLFW_KEY_R && finished(access.get().snapshot(open))) { markRead(); return true; }
-        if (busy || result != null) return code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER || slot >= 0;
-        var choices = choices(access.get().snapshot(open));
-        if (client.options.keyChat.matches(code, scanCode)) { compose(null); return true; }
-        if (slot >= 0 && !choices.isEmpty()) { if (slot < choices.size()) choices.get(slot).pick().run(); return true; }
-        if ((code == GLFW.GLFW_KEY_UP || code == GLFW.GLFW_KEY_DOWN) && !choices.isEmpty()) {
-            highlight = Math.floorMod(highlight + (code == GLFW.GLFW_KEY_DOWN ? 1 : -1), choices.size());
+        var request = request(access.get().snapshot(open));
+        boolean enter = code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER;
+        if (request != null && request.sending() || result != null) return enter || slot >= 0;
+        // The chat key replies, or writes the answer when the question asks for one.
+        if (client.options.keyChat.matches(code, scanCode)) { compose(request != null && request.writing()); return true; }
+        if (request == null) {
+            if (enter) compose(false);
+            return enter;
+        }
+        var choices = request.choices();
+        if (slot >= 0 && !choices.isEmpty()) {
+            if (slot < choices.size()) pick(request, choices.get(slot));
             return true;
         }
-        if (code == GLFW.GLFW_KEY_ENTER || code == GLFW.GLFW_KEY_KP_ENTER) {
-            if (choices.isEmpty()) compose(null);
-            else choices.get(Math.min(highlight, choices.size() - 1)).pick().run();
-            return true;
-        }
+        if (enter) { request.next(); return true; }
+        if (code == GLFW.GLFW_KEY_BACKSPACE && request.canGoBack()) { request.back(); return true; }
         return false;
     }
 
@@ -281,102 +275,43 @@ public final class AgentQuickCard {
 
     /** A glance isn't reading: a finished reply stays unread until you answer it or open the full chat. */
     private void leave() {
-        highlight = 0;
-        failure = null;
         result = null;
-        busy = false;
     }
 
-    // --- choices
+    // --- requests
 
-    private static JsonObject pending(JsonObject agent) {
-        JsonObject first = null;
-        for (var value : AgentModels.interactions(agent)) {
-            var item = value.getAsJsonObject();
-            if (!AgentModels.text(item, "status").equals("pending")) continue;
-            if (AgentModels.text(AgentModels.object(item, "payload"), "kind").equals("approval")) return item;
-            if (first == null) first = item;
-        }
-        return first;
+    /** The approval or question the agent waits on, shared with its chat; null when there's none. */
+    private AgentRequest request(JsonObject agent) {
+        var interaction = AgentInteractions.pending(agent);
+        return interaction == null ? null : AgentRequest.of(interaction, this::respond, () -> {});
     }
 
-    private List<Choice> choices(JsonObject agent) {
-        var interaction = pending(agent);
-        if (interaction == null) return List.of();
-        var payload = AgentModels.object(interaction, "payload");
-        String kind = AgentModels.text(payload, "kind");
-        var choices = new ArrayList<Choice>();
-        if (kind.equals("approval")) {
-            var decisions = AgentModels.array(payload, "availableDecisions");
-            if (decisions.isEmpty()) for (String decision : new String[] {"allow_once", "allow_for_session", "deny"}) decisions.add(decision);
-            for (var value : decisions) {
-                String decision = value.getAsString();
-                choices.add(new Choice(AgentInteractions.decisionLabel(decision), "", () ->
-                    respond(interaction, AgentInteractions.approvalResolution(interaction, decision), decision.equals("deny") ? "Denied" : "Allowed")));
-            }
-        } else {
-            var current = currentQuestion(interaction);
-            if (current == null) return List.of();
-            boolean multi = flag(current, "multiSelect");
-            for (var value : AgentModels.array(current, "options")) {
-                var option = value.getAsJsonObject();
-                String optionValue = AgentModels.text(option, "value");
-                String label = AgentModels.text(option, "label");
-                choices.add(new Choice(multi ? (picked.contains(optionValue) ? "[x] " : "[ ] ") + label : label, AgentModels.text(option, "description"), () -> {
-                    if (!multi) { answer(interaction, current, List.of(optionValue)); return; }
-                    if (!picked.remove(optionValue)) picked.add(optionValue);
-                }));
-            }
-            if (flag(current, "allowFreeText") || AgentModels.array(current, "options").isEmpty()) choices.add(new Choice(TYPE, "", () -> compose(answers.deepCopy())));
-            if (multi) choices.add(new Choice(SUBMIT, "", () -> { if (!picked.isEmpty()) answer(interaction, current, List.copyOf(picked)); }));
-        }
-        return choices;
+    private void pick(AgentRequest request, AgentRequest.Choice choice) {
+        request.pick(choice);
+        // Other is written in the agent's composer, which shows the same question.
+        if (choice.label().equals("Other") && request.writing()) compose(true);
     }
 
-    private JsonObject currentQuestion(JsonObject interaction) {
-        String id = AgentModels.text(interaction, "id");
-        if (!id.equals(answering)) { answering = id; question = 0; answers = new JsonObject(); picked.clear(); }
-        var questions = AgentInteractions.questions(interaction);
-        return question < questions.size() ? questions.get(question).getAsJsonObject() : null;
-    }
-
-    private void answer(JsonObject interaction, JsonObject current, List<String> selected) {
-        var answer = new JsonObject();
-        var values = new JsonArray();
-        selected.forEach(values::add);
-        answer.add("selected", values);
-        answers.add(AgentModels.text(current, "id"), answer);
-        question++;
-        picked.clear();
-        highlight = 0;
-        if (question < AgentInteractions.questions(interaction).size()) return;
-        respond(interaction, AgentInteractions.questionAnswer(interaction, answers), "Answered");
-    }
-
-    private void respond(JsonObject interaction, JsonObject resolution, String done) {
+    /** Sends a resolution; once it lands, the card says how it went and moves on. */
+    private CompletableFuture<Void> respond(JsonObject interaction, JsonObject resolution) {
         String id = open;
-        busy = true;
-        failure = null;
-        CompletableFuture<Void> operation;
-        try { operation = AgentInteractions.respond(access.get(), id, interaction, resolution); }
-        catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
-        operation.whenComplete((unused, error) -> Minecraft.getInstance().execute(() -> {
+        String done = !resolution.has("decision") ? "Answered" : AgentModels.text(resolution, "decision").equals("deny") ? "Denied" : "Allowed";
+        return AgentInteractions.respond(access.get(), id, interaction, resolution).thenRun(() -> Minecraft.getInstance().execute(() -> {
             if (!id.equals(open)) return;
-            busy = false;
-            if (error != null) { failure = AgentModels.error(error); answering = null; }
-            else { result = done; resultAt = System.currentTimeMillis(); }
+            result = done;
+            resultAt = System.currentTimeMillis();
         }));
     }
 
     /**
-     * The agent's composer under the card, over the world; answer opens it writing the answer to its question. Esc
+     * The agent's composer under the card, over the world; answering, it opens writing the answer to the agent's question. Esc
      * comes back to the card, and a sent message closes both.
      */
-    private void compose(JsonObject answers) {
+    private void compose(boolean answering) {
         String id = open;
         // Open after this input poll, so the character of the key that opened it isn't typed into the box.
         var client = Minecraft.getInstance();
-        client.tell(() -> client.setScreen(new AgentComposerScreen(id, answers, () -> { if (id.equals(open)) close(); })));
+        client.tell(() -> client.setScreen(new AgentComposerScreen(id, answering, () -> { if (id.equals(open)) close(); })));
     }
 
     /** While the card's composer is open, it takes the choices; the card keeps what the agent said. */
@@ -390,7 +325,7 @@ public final class AgentQuickCard {
         var client = Minecraft.getInstance();
         while (key.consumeClick()) {}
         var current = access.get();
-        if (client.level == null || current == null) { open = null; choosing = null; pill = null; held = false; activities.clear(); primed = false; avatars.quick(null, false, false); return; }
+        if (client.level == null || current == null) { open = null; choosing = null; pill = null; held = false; activities.clear(); primed = false; avatars.quick(null, false, false, false); return; }
         if (open != null && !AgentAvatars.visibleOver(client.screen)) close();
         if (open != null && AgentModels.text(current.snapshot(open), "status").equals("unavailable")) close();
         if (result != null && System.currentTimeMillis() - resultAt > RESULT_MS) {
@@ -411,7 +346,7 @@ public final class AgentQuickCard {
             }
         }
         if (talking != null && !talking.equals(OverheadAgentCards.listeningAgent())) talking = null;
-        avatars.quick(choosing != null ? choosing : open != null ? open : pill != null ? pill : talking, choosing != null, held);
+        avatars.quick(choosing != null ? choosing : open != null ? open : pill != null ? pill : talking, choosing != null, held, open != null || choosing != null);
         if (ticks++ % 5 == 0) watch(current);
     }
 
@@ -434,8 +369,8 @@ public final class AgentQuickCard {
     }
 
     private static String reason(JsonObject agent) {
-        var interaction = pending(agent);
-        if (interaction != null) return AgentModels.text(AgentModels.object(interaction, "payload"), "kind").equals("approval") ? "needs approval" : "has a question";
+        var interaction = AgentInteractions.pending(agent);
+        if (interaction != null) return AgentInteractions.kind(interaction).equals("approval") ? "needs approval" : "has a question";
         return AgentModels.text(agent, "status").equals("error") ? "stopped with an error" : "finished";
     }
 
@@ -451,7 +386,7 @@ public final class AgentQuickCard {
             String name = AgentModels.text(agent, "name");
             int x0 = AgentAvatars.right(), center = avatars.center(pill);
             int x1 = x0 + PAD_X * 2 + client.font.width(name + " " + pillText) - 1;
-            bubble(graphics, x0, center - 6, x1, center + 6, center - 3);
+            bubble(graphics, x0, center - 6, x1, center + 6, center - 3, 0, AgentInteractions.pending(agent) != null ? GOLD : WHITE);
             graphics.drawString(client.font, name, x0 + PAD_X, center - 4, WHITE, true);
             graphics.drawString(client.font, pillText, x0 + PAD_X + client.font.width(name + " "), center - 4, MUTED, true);
         }
@@ -460,31 +395,33 @@ public final class AgentQuickCard {
     private void card(GuiGraphics graphics, Font font, JsonObject agent) {
         int x0 = AgentAvatars.right(), width = Math.min(WIDTH, graphics.guiWidth() - x0 - MARGIN), inner = width - PAD_X * 2;
         boolean composing = composing();
-        var choices = busy || result != null || composing ? List.<Choice>of() : choices(agent);
-        var interaction = composing ? null : pending(agent);
+        var request = request(agent);
+        // While its composer is open, the composer shows the request; the card keeps what's asked.
+        var choices = request == null || request.sending() || result != null || composing ? List.<AgentRequest.Choice>of() : request.choices();
+        int labelX = KeyBadge.width("9") + 4;
 
         // Measure first, so the bubble fits on screen and its tail still points at the face.
-        var body = new ArrayList<FormattedCharSequence>();
-        for (String text : body(agent, interaction)) body.addAll(font.split(Component.literal(text), inner));
-        if (body.size() > BODY_LINES) { body = new ArrayList<>(body.subList(0, BODY_LINES)); }
+        var said = request != null ? request.line() : spoken(agent);
+        var body = font.split(Component.literal(body(agent, said)), inner);
+        var note = request == null || request.note() == null || composing ? List.<FormattedCharSequence>of() : font.split(Component.literal(request.note()), inner);
         var rows = new ArrayList<List<FormattedCharSequence>>();
-        for (int i = 0; i < choices.size(); i++) {
-            var choice = choices.get(i);
-            var lines = new ArrayList<>(font.split(Component.literal(choice.label()), inner - 10));
-            if (!choice.detail().isBlank()) lines.addAll(font.split(Component.literal(choice.detail()), inner - 10).stream().limit(2).toList());
+        for (var choice : choices) {
+            var lines = new ArrayList<>(font.split(Component.literal(choice.label()), inner - labelX - (choice.checked() ? 10 : 0)));
+            if (!choice.description().isBlank()) lines.addAll(font.split(Component.literal(choice.description()), inner - labelX).stream().limit(2).toList());
             rows.add(lines);
         }
-        String status = busy ? "Sending…" : result != null ? result : failure;
-        var footer = composing ? List.<List<Hint>>of() : lines(font, hints(choices, agent), inner);
-        int height = PAD_Y + LINE + 2 + body.size() * LINE + rows.stream().mapToInt(lines -> lines.size() * LINE + 1).sum()
+        String status = result != null ? result : request == null ? null : request.sending() ? "Sending…" : request.error();
+        var footer = composing ? List.<List<Hint>>of() : lines(font, hints(request, choices, agent), inner);
+        int height = PAD_Y + LINE + 2 + (body.size() + note.size()) * LINE + rows.stream().mapToInt(lines -> lines.size() * LINE + 1).sum()
             + (rows.isEmpty() ? 0 : 3) + (status != null ? LINE + 2 : 0) + (footer.isEmpty() ? 0 : 4 + footer.size() * HINT_LINE) + PAD_Y;
         int center = avatars.center(open);
         if (center < 0) center = 28 + 9;
         int y0 = Math.clamp(center - 12, MARGIN, Math.max(MARGIN, graphics.guiHeight() - height - MARGIN)), y1 = y0 + height;
-        bubble(graphics, x0, y0, x0 + width, y1, Math.clamp(center - 3, y0 + 1, y1 - 7));
+        bubble(graphics, x0, y0, x0 + width, y1, Math.clamp(center - 3, y0 + 1, y1 - 7), said.more() ? FOLD : 0, request != null ? GOLD : WHITE);
 
         int x = x0 + PAD_X, y = y0 + PAD_Y;
-        String name = AgentModels.text(agent, "name"), project = AgentModels.text(agent, "projectName"), state = state(agent);
+        String name = AgentModels.text(agent, "name"), project = AgentModels.text(agent, "projectName");
+        String state = request != null ? request.heading().toLowerCase(java.util.Locale.ROOT) : state(agent);
         graphics.drawString(font, name, x, y, WHITE, true);
         int projectX = x + font.width(name) + 6, stateX = x0 + width - PAD_X - font.width(state);
         if (!project.isBlank() && projectX < stateX - 12)
@@ -492,15 +429,16 @@ public final class AgentQuickCard {
         graphics.drawString(font, state, stateX, y, MUTED, true);
         y += LINE + 2;
         for (var line : body) { graphics.drawString(font, line, x, y, WHITE, true); y += LINE; }
+        for (var line : note) { graphics.drawString(font, line, x, y, MUTED, true); y += LINE; }
         if (!rows.isEmpty()) y += 3;
         for (int i = 0; i < rows.size(); i++) {
             var lines = rows.get(i);
-            if (i == highlight) graphics.fill(x - 2, y - 1, x0 + width - PAD_X + 2, y + lines.size() * LINE, HIGHLIGHT);
-            graphics.drawString(font, String.valueOf(i + 1), x, y, MUTED, true);
-            for (int j = 0; j < lines.size(); j++) graphics.drawString(font, lines.get(j), x + 10, y + j * LINE, j == 0 ? WHITE : MUTED, true);
+            if (i < 9) KeyBadge.draw(graphics, String.valueOf(i + 1), x, y - 1);
+            for (int j = 0; j < lines.size(); j++) graphics.drawString(font, lines.get(j), x + labelX, y + j * LINE, j == 0 ? WHITE : MUTED, true);
+            if (choices.get(i).checked()) graphics.drawString(font, "✔", x0 + width - PAD_X - font.width("✔"), y, WHITE, true);
             y += lines.size() * LINE + 1;
         }
-        if (status != null) { graphics.drawString(font, font.plainSubstrByWidth(status, inner), x, y + 2, failure != null && status.equals(failure) ? 0xFFFFAAAA : MUTED, true); y += LINE + 2; }
+        if (status != null) { graphics.drawString(font, font.plainSubstrByWidth(status, inner), x, y + 2, request != null && status.equals(request.error()) ? 0xFFFFAAAA : MUTED, true); y += LINE + 2; }
         if (footer.isEmpty()) return;
         y += 2;
         graphics.fill(x, y, x0 + width - PAD_X, y + 1, 0x60FFFFFF);
@@ -516,24 +454,17 @@ public final class AgentQuickCard {
         }
     }
 
-    private List<String> body(JsonObject agent, JsonObject interaction) {
-        if (interaction != null) {
-            var payload = AgentModels.object(interaction, "payload");
-            if (AgentModels.text(payload, "kind").equals("approval")) return List.of(AgentInteractions.approvalSummary(interaction).split("\n"));
-            var questions = AgentInteractions.questions(interaction);
-            var current = currentQuestion(interaction);
-            if (current != null) {
-                String prompt = AgentModels.text(current, "prompt");
-                return List.of(questions.size() > 1 ? "(" + (question + 1) + " of " + questions.size() + ") " + prompt : prompt);
-            }
-            return List.of(AgentModels.text(payload, "title"));
-        }
+    /** What the agent said in its turn, as overhead says it. */
+    private static toomanyagents.Speech.Line spoken(JsonObject agent) {
         var speech = AgentModels.object(agent, "speech");
-        String said = AgentModels.text(speech, "text");
-        if (!said.isBlank()) return List.of(said);
+        return toomanyagents.Speech.said(AgentModels.text(speech, "kind"), AgentModels.text(speech, "text"));
+    }
+
+    private static String body(JsonObject agent, toomanyagents.Speech.Line said) {
+        if (!said.text().isBlank()) return said.text();
         String error = AgentModels.text(agent, "error");
-        if (AgentModels.text(agent, "status").equals("error")) return List.of(error.isBlank() ? "Stopped with an error." : error);
-        return List.of(AgentModels.text(agent, "taskTitle"));
+        if (AgentModels.text(agent, "status").equals("error")) return error.isBlank() ? "Stopped with an error." : error;
+        return AgentModels.text(agent, "taskTitle");
     }
 
     private static String state(JsonObject agent) {
@@ -546,9 +477,13 @@ public final class AgentQuickCard {
 
     private record Hint(String key, String label) {}
 
-    private List<Hint> hints(List<Choice> choices, JsonObject agent) {
+    private List<Hint> hints(AgentRequest request, List<AgentRequest.Choice> choices, JsonObject agent) {
         var hints = new ArrayList<Hint>();
-        hints.add(new Hint(Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString(), choices.isEmpty() ? "reply" : "say something else"));
+        // Questions move on with Enter once answered, and back with Backspace.
+        if (request != null && request.ready() && !choices.isEmpty()) hints.add(new Hint("↵", request.last() ? "submit" : "next"));
+        if (request != null && request.canGoBack() && !choices.isEmpty()) hints.add(new Hint("⌫", "back"));
+        String chat = Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString();
+        hints.add(new Hint(chat, request != null && request.writing() ? "answer" : choices.isEmpty() ? "reply" : "say something else"));
         if (!talkKey.isUnbound()) hints.add(new Hint(talkKey.getTranslatedKeyMessage().getString(), "talk"));
         hints.add(new Hint(chatKey.getTranslatedKeyMessage().getString(), "chat"));
         if (finished(agent)) hints.add(new Hint("R", "mark read"));
@@ -574,26 +509,25 @@ public final class AgentQuickCard {
         return lines;
     }
 
-    /** The mod's speech bubble: a text background, a white border without corners, and a stepped tail pointing left. */
-    static void bubble(GuiGraphics graphics, int x0, int y0, int x1, int y1, int tail) {
-        frame(graphics, x0, y0, x1, y1);
-        graphics.fill(x0 - 3, tail, x0 - 1, tail + 6, WHITE);
-        graphics.fill(x0 - 5, tail, x0 - 3, tail + 4, WHITE);
-        graphics.fill(x0 - 7, tail, x0 - 5, tail + 2, WHITE);
+    /** The mod's speech bubble: a text background, a border without corners, and a stepped tail pointing left. */
+    static void bubble(GuiGraphics graphics, int x0, int y0, int x1, int y1, int tail, int fold, int border) {
+        frame(graphics, x0, y0, x1, y1, fold, border);
+        graphics.fill(x0 - 3, tail, x0 - 1, tail + 6, border);
+        graphics.fill(x0 - 5, tail, x0 - 3, tail + 4, border);
+        graphics.fill(x0 - 7, tail, x0 - 5, tail + 2, border);
     }
 
-    /** The bubble without its tail. */
-    static void frame(GuiGraphics graphics, int x0, int y0, int x1, int y1) {
+    /** The bubble without its tail, its bottom right corner folded over when there's more to read in chat. */
+    static void frame(GuiGraphics graphics, int x0, int y0, int x1, int y1, int fold, int border) {
         // Darker than the in-world bubble, like vanilla chat, so it reads over a bright sky.
-        graphics.fill(x0, y0, x1, y1, Minecraft.getInstance().options.getBackgroundColor(0.5F));
-        graphics.fill(x0, y0 - 1, x1, y0, WHITE);
-        graphics.fill(x0, y1, x1, y1 + 1, WHITE);
-        graphics.fill(x0 - 1, y0, x0, y1, WHITE);
-        graphics.fill(x1, y0, x1 + 1, y1, WHITE);
-    }
-
-    private static boolean flag(JsonObject object, String key) {
-        return object.has(key) && object.get(key).isJsonPrimitive() && object.get(key).getAsBoolean();
+        int background = Minecraft.getInstance().options.getBackgroundColor(0.5F);
+        graphics.fill(x0, y0, x1, y1 - fold, background);
+        graphics.fill(x0, y1 - fold, x1 - fold, y1, background);
+        graphics.fill(x0, y0 - 1, x1, y0, border);
+        graphics.fill(x0, y1, x1 - fold, y1 + 1, border);
+        graphics.fill(x0 - 1, y0, x0, y1, border);
+        graphics.fill(x1, y0, x1 + 1, y1 - fold, border);
+        for (int row = 0; row <= fold && fold > 0; row++) graphics.fill(x1 - fold, y1 - fold + row, x1 + 1 - row, y1 - fold + row + 1, border);
     }
 
     // --- diagnostics
@@ -603,19 +537,19 @@ public final class AgentQuickCard {
         result.addProperty("open", open);
         result.addProperty("choosing", choosing);
         result.addProperty("held", held);
-        result.addProperty("highlight", highlight);
         result.addProperty("pill", pill);
-        result.addProperty("busy", busy);
         result.addProperty("result", this.result);
-        result.addProperty("failure", failure);
         var waiting = new JsonArray();
         waiting().forEach(waiting::add);
         result.add("waiting", waiting);
         result.add("locate", locator.diagnostics());
-        if (open != null) {
+        var request = open == null ? null : request(access.get().snapshot(open));
+        if (request != null) {
             var choices = new JsonArray();
-            choices(access.get().snapshot(open)).forEach(choice -> choices.add(choice.label()));
+            request.choices().forEach(choice -> choices.add(choice.label()));
             result.add("choices", choices);
+            result.addProperty("sending", request.sending());
+            result.addProperty("failure", request.error());
         }
         return result;
     }

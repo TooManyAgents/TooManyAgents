@@ -24,7 +24,8 @@ public final class OverheadAgentCards {
     static final float SCALE = 2F / 3F;
     private static final int TITLE_Y = 11, MAX_WIDTH = 110;
     private static final float TITLE_SCALE = 0.65F;
-    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText) {}
+    /** interaction: the id of the approval or question the speech asks, otherwise empty. */
+    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText, boolean speechMore, String interaction) {}
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
     private Map<UUID, NameTag> agents = Map.of();

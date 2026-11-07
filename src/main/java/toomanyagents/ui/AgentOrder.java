@@ -92,6 +92,11 @@ final class AgentOrder {
     static final Comparator<JsonObject> NEEDS_YOU = Comparator.comparingInt((JsonObject agent) -> blocked(agent) ? 0 : 1)
         .thenComparingLong(agent -> agent.has("latestAttentionAt") && !agent.get("latestAttentionAt").isJsonNull() ? agent.get("latestAttentionAt").getAsLong() : 0);
 
+    /** Whether the agent is in a turn, or starting or stopping one. */
+    static boolean working(JsonObject agent) {
+        return Set.of("active", "pending", "starting", "stopping").contains(text(agent, "status"));
+    }
+
     static boolean blocked(JsonObject agent) {
         if (text(agent, "status").equals("error")) return true;
         for (var value : AgentModels.interactions(agent))

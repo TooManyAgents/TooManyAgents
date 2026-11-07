@@ -6,8 +6,36 @@ import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 
 /** Native BB interaction and queued-message text for Minecraft widgets. */
-final class AgentInteractions {
+public final class AgentInteractions {
     private AgentInteractions() {}
+
+    /** The interaction an agent is waiting on you for, approvals first; null when there's none. */
+    public static JsonObject pending(JsonObject agent) { return pending(AgentModels.interactions(agent)); }
+
+    static JsonObject pending(JsonArray interactions) {
+        JsonObject first = null;
+        for (var value : interactions) {
+            var item = value.getAsJsonObject();
+            if (!AgentModels.text(item, "status").equals("pending")) continue;
+            if (kind(item).equals("approval")) return item;
+            if (first == null) first = item;
+        }
+        return first;
+    }
+
+    /** "approval", or "question" for anything else that waits on an answer. */
+    public static String kind(JsonObject interaction) {
+        return AgentModels.text(AgentModels.object(interaction, "payload"), "kind").equals("approval") ? "approval" : "question";
+    }
+
+    /** What the agent asks: an approval's reason and subject, the question you're on, or a form's title. */
+    public static String said(JsonObject interaction) {
+        if (kind(interaction).equals("approval")) return approvalLine(interaction);
+        var questions = questions(interaction);
+        if (questions.isEmpty()) return AgentModels.text(AgentModels.object(interaction, "payload"), "title");
+        int page = Math.min(AgentRequest.page(AgentModels.text(interaction, "id")), questions.size() - 1);
+        return AgentModels.text(questions.get(page).getAsJsonObject(), "prompt");
+    }
 
     /** A pending question's normalized questions; empty for anything else. */
     static JsonArray questions(JsonObject interaction) {
@@ -101,11 +129,18 @@ final class AgentInteractions {
         return parts.isEmpty() ? AgentModels.text(subject, "kind") : String.join("\n\n", parts);
     }
 
-    /** What an approval is for, in a line or two: the reason, then the command, tool, files or permissions. */
-    static String approvalSummary(JsonObject interaction) {
+    /** The reason, then what approving grants, so nothing is granted unseen. */
+    private static String approvalLine(JsonObject interaction) {
         var payload = AgentModels.object(interaction, "payload");
-        var subject = AgentModels.object(payload, "subject");
-        String what = switch (AgentModels.text(subject, "kind")) {
+        String reason = AgentModels.text(payload, "reason"), subject = approvalSubject(interaction).replaceAll("\n+", ", ");
+        if (reason.isBlank()) return subject;
+        if (subject.isBlank()) return reason;
+        return reason + (reason.matches(".*[.!?:]") ? " " : ": ") + subject;
+    }
+
+    private static String approvalSubject(JsonObject interaction) {
+        var subject = AgentModels.object(AgentModels.object(interaction, "payload"), "subject");
+        return switch (AgentModels.text(subject, "kind")) {
             case "command" -> unwrapShell(AgentModels.text(subject, "command"));
             case "file_change" -> "Edit files" + (AgentModels.text(subject, "writeScope").isBlank() ? "" : " in " + AgentModels.text(subject, "writeScope"));
             case "permission_grant" -> permissionsText(AgentModels.object(subject, "permissions"));
@@ -114,8 +149,6 @@ final class AgentInteractions {
                 ? AgentModels.text(subject, "tool") : AgentModels.text(AgentModels.object(subject, "presentation"), "title");
             default -> approvalDetails(interaction);
         };
-        String reason = AgentModels.text(payload, "reason");
-        return reason.isBlank() ? what : reason + "\n" + what;
     }
 
     /** {@code /bin/zsh -lc 'curl example.com'} as {@code curl example.com}. */

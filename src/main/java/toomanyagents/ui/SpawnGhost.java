@@ -159,7 +159,7 @@ public final class SpawnGhost {
         var draft = waiting();
         if (standing == null || draft == null) return null;
         return Map.entry(standing.getUUID(), new OverheadAgentCards.NameTag(AgentModels.text(draft, "name"),
-            AgentModels.text(draft, "providerId"), color(draft), "", "", ""));
+            AgentModels.text(draft, "providerId"), color(draft), "", "", "", false, ""));
     }
 
     /** Whether the crosshair is on the waiting ghost, before any block. */

@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphics;
@@ -27,7 +26,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 public final class InventoryAgentSidebar extends Screen {
     static final int RAIL = 26;
     private static final int CELL = AgentAvatars.CELL, EDGE = AgentAvatars.EDGE, TOP = AgentAvatars.TOP;
-    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, LIT = 0xFFFFDE7A, DONE = 0xFFF0A040;
+    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E;
     private static final long TOGGLE_MS = 220, SORT_MS = 320;
     private static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
     private static final String[] SORT = {"#########", ".........", "#######..", ".........", "#####....", ".........", "###......", ".........", "#........"};
@@ -362,7 +361,7 @@ public final class InventoryAgentSidebar extends Screen {
         if (alpha <= 0) return;
 
         int x = EDGE + CELL + 5 + Math.min(row.depth(), 3) * 6, right = w - 6;
-        boolean working = Set.of("active", "pending", "starting", "stopping").contains(text(agent, "status"));
+        boolean working = AgentOrder.working(agent);
         boolean wanting = AgentOrder.blocked(agent);
         // Hovering trades the mark for the row's own actions.
         int actionsX = right - 19;
@@ -379,10 +378,10 @@ public final class InventoryAgentSidebar extends Screen {
                 hits.add(new Hit(right - 9, y - 1, right + 2, y + 10, () -> { if (confirming) archive(row.id()); else archivePending = row.id(); }));
             }
         } else if (wanting) {
-            label(g, "?", right - width("?"), y + 2, alpha(LIT, alpha), type(), true);
+            label(g, "?", right - width("?"), y + 2, alpha(AgentQuickCard.GOLD, alpha), type(), true);
             actionsX = right - width("?") - 4;
         } else if (!working && AgentCard.unread(agent)) {
-            g.fill(right - 4, y + 3, right, y + 7, alpha(DONE, alpha));
+            AgentAvatars.dot(g, right - 4, y + 3, alpha(WHITE, alpha));
             actionsX = right - 8;
         } else actionsX = right;
         if (row.parent()) {

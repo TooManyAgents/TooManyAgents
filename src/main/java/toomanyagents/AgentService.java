@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.AgentUiAccess;
 import toomanyagents.ui.OverheadAgentCards.NameTag;
 import static toomanyagents.JsonState.*;
@@ -356,10 +357,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             boolean owned = ownsConnection(agent);
             var project = owned ? projectLabel(agent.projectId) : null;
             boolean speaking = connected && owned && text(view, "error").isBlank() && !text(view, "status").equals("disconnected");
-            var speech = speaking ? obj(view, "speech") : null;
+            // A pending approval or question comes first; otherwise what the agent said in its turn.
+            var waiting = speaking ? AgentInteractions.pending(view) : null;
+            var speech = speaking && waiting == null ? obj(view, "speech") : null;
+            String kind = waiting != null ? AgentInteractions.kind(waiting) : speech != null ? text(speech, "kind") : "";
+            var said = kind.isEmpty() ? null : Speech.said(kind, waiting != null ? AgentInteractions.said(waiting) : text(speech, "text"));
             var tag = new NameTag(agent.name, text(agent.threadId.isBlank() ? agent.spawn : view, "providerId"),
                 project == null ? text(view, "projectColor") : project.color(), text(view, "taskTitle"),
-                speech == null ? "" : text(speech, "kind"), speech == null ? "" : text(speech, "text"));
+                kind, said == null ? "" : said.text(), said != null && said.more(), waiting == null ? "" : text(waiting, "id"));
             try { tags.put(UUID.fromString(agent.body.entityUuid()), tag); } catch (IllegalArgumentException ignored) {}
         }
         return tags;

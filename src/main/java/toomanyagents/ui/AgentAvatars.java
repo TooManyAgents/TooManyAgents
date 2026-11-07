@@ -37,9 +37,9 @@ public final class AgentAvatars {
     // Faces shown last frame win ties, so a cut-off strip doesn't reshuffle while nothing changes.
     private Set<String> shown = Set.of();
     private int ticks;
-    // Set by the quick card: the agent it's about, whether to outline it, and whether to number the faces.
+    // Set by the quick card: the agent it's about, whether to outline it, whether to number the faces, and whether the card is open.
     private String focus;
-    private boolean outline, numbered;
+    private boolean outline, numbered, card;
     // Set by the locator: this face has left the strip, its slot kept empty.
     private String located;
     // Last frame's layout, for the quick card to anchor to.
@@ -50,7 +50,8 @@ public final class AgentAvatars {
 
     // headers: how many group headers the sidebar puts directly above this face, counting empty groups.
     // stacked: a collapsed parent, its child threads folded behind it.
-    private record Face(String id, String group, int headers, String body, String activity, int color, boolean stacked) {}
+    // wanting and unread: the sidebar row's mark, "?" or a dot.
+    private record Face(String id, String group, int headers, String body, String activity, int color, boolean stacked, boolean wanting, boolean unread) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -77,17 +78,19 @@ public final class AgentAvatars {
                 var agent = member.agent();
                 next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
                     AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
-                    member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id"))));
+                    member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
+                    AgentOrder.blocked(agent), !AgentOrder.working(agent) && AgentCard.unread(agent)));
                 headers = 0;
             }
         }
         faces = List.copyOf(next);
     }
 
-    void quick(String focus, boolean outline, boolean numbered) {
+    void quick(String focus, boolean outline, boolean numbered, boolean card) {
         this.focus = focus;
         this.outline = outline;
         this.numbered = numbered;
+        this.card = card;
     }
 
     void locating(String id) { located = id; }
@@ -163,6 +166,8 @@ public final class AgentAvatars {
                 graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
             }
             if (face.id.equals(OverheadAgentCards.listeningAgent())) voice(graphics, EDGE + CELL + 5, y + CELL / 2, OverheadAgentCards.voice(), now);
+            // The open card, or the focused face's pill, would cover the mark; they say the same.
+            else if (!card && !face.id.equals(located) && !face.id.equals(focus)) mark(graphics, face, EDGE + CELL + 4, y + CELL / 2);
             int number = numberedIds.indexOf(face.id) + 1;
             if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
             y += ROW;
@@ -179,6 +184,23 @@ public final class AgentAvatars {
             int color = levels != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
             graphics.fill(x + i * 2, middle - height / 2, x + i * 2 + 1, middle - height / 2 + height, color);
         }
+    }
+
+    /** The sidebar row's mark beside a face: "?" when it wants you, a dot when it has something unread. */
+    private static void mark(GuiGraphics graphics, Face face, int x, int middle) {
+        if (face.wanting) graphics.drawString(Minecraft.getInstance().font, "?", x, middle - 4, AgentQuickCard.GOLD, true);
+        else if (face.unread) {
+            // Shadowed as the font shadows white text.
+            dot(graphics, x + 1, middle - 1, 0xFF3F3F3F);
+            dot(graphics, x, middle - 2, 0xFFFFFFFF);
+        }
+    }
+
+    /** The unread mark: a 4x4 dot with its corners cut. */
+    static void dot(GuiGraphics graphics, int x, int y, int color) {
+        graphics.fill(x + 1, y, x + 3, y + 4, color);
+        graphics.fill(x, y + 1, x + 1, y + 3, color);
+        graphics.fill(x + 3, y + 1, x + 4, y + 3, color);
     }
 
     /** A "+N" cell standing in for folded faces. */

@@ -127,6 +127,7 @@ public final class AgentChatScreen extends Screen {
         models.effort = AgentModels.text(execution, "reasoningLevel");
         models.serviceTier = AgentModels.text(execution, "serviceTier");
         expansion.clear();
+        AgentRequest.forget();
         expandedGroup = "";
         if (expanded) for (var row : AgentModels.array(transcript, "rows"))
             if (ChatTimeline.kind(row.getAsJsonObject()).equals("turn")) expandedGroup = AgentModels.text(row.getAsJsonObject(), "id");
@@ -665,14 +666,13 @@ public final class AgentChatScreen extends Screen {
     /** The same chat in the workspace, keeping its draft. */
     private void expand() { minecraft.setScreen(new AgentWorkspaceScreen(draft() ? null : agentId)); }
 
-    /** Starts writing the answer to the agent's question instead of a message. */
-    /** Starts writing the answer to the open question after answers, the ones already given from the quick card. */
-    void answer(JsonObject answers) {
+    /** Starts writing the answer to the agent's open question instead of a message. */
+    void answer() {
         // A cached chat may not have the question yet.
         state = access.snapshot(agentId);
         refit();
         controls.stopTyping();
-        requests().write(answers);
+        requests().write();
     }
 
     /** Screen pixels per unit of the chat's text: docked panels draw below the game's GUI scale. */
@@ -1304,7 +1304,7 @@ public final class AgentChatScreen extends Screen {
     public static volatile String archived;
 
     private boolean working() {
-        return List.of("active", "pending", "starting", "stopping").contains(AgentModels.text(state, "status"));
+        return AgentOrder.working(state);
     }
 
     private String providerName(String id) {
@@ -2467,7 +2467,7 @@ public final class AgentChatScreen extends Screen {
             graphics.pose().pushPose();
             graphics.pose().scale(1 / scale, 1 / scale, 1);
             AgentQuickCard.frame(graphics, Math.round((left - 4) * scale), Math.round((composerTop() - 4) * scale),
-                Math.round((left + contentWidth + 4) * scale), (int) (height * scale) - 1);
+                Math.round((left + contentWidth + 4) * scale), (int) (height * scale) - 1, 0, WHITE);
             graphics.pose().popPose();
             renderQueue(graphics, mouseX, mouseY, partialTick);
             renderBar(graphics, mouseX, mouseY, partialTick);

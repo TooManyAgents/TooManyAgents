@@ -98,7 +98,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
       providerId: thread.providerId,
       // A bubble is decoration; failing to read it must not look like a lost connection.
       speech: thread.deletedAt != null || thread.archivedAt != null
-        ? null : await speech.speech(thread, interactions).catch(() => null),
+        ? null : await speech.speech(thread).catch(() => null),
     };
   }
 

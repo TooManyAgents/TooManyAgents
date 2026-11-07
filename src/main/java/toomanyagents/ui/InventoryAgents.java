@@ -251,8 +251,7 @@ public final class InventoryAgents {
             int width = Math.min(screen.width - 8, Math.round(OVERLAY_WIDTH * scale));
             right = chat == null ? null : layout(right, chat, (screen.width - width) / 2, 0, width, screen.height - 25, scale);
             if (focus == null && right != null) focus = right;
-            var answers = right == null ? null : composer.takeAnswers();
-            if (answers != null) chat.answer(answers);
+            if (right != null && composer.takeAnswering()) chat.answer();
             return true;
         }
         var inventory = (AbstractContainerScreen<?>) screen;
@@ -395,7 +394,7 @@ public final class InventoryAgents {
 
     public void newAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
-        if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, null, () -> {}));
+        if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, false, () -> {}));
         if (!prepare(client.screen)) return;
         navigate(() -> newClosedAgent(settings));
     }

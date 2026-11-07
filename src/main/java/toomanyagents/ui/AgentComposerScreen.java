@@ -1,6 +1,5 @@
 package toomanyagents.ui;
 
-import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -13,16 +12,13 @@ final class AgentComposerScreen extends Screen {
     private final String agentId;
     private final Runnable sent;
     private final boolean typing;
-    private JsonObject answers;
+    private boolean answering;
 
-    /**
-     * A new agent's draft, or agentId's chat. answers, when given, are the card's answers so far to the agent's
-     * question; it opens writing the answer to the next.
-     */
-    AgentComposerScreen(String agentId, JsonObject answers, Runnable sent) {
+    /** A new agent's draft, or agentId's chat; answering, it opens writing the answer to the agent's open question. */
+    AgentComposerScreen(String agentId, boolean answering, Runnable sent) {
         super(Component.literal("Message"));
         this.agentId = agentId == null ? "" : agentId;
-        this.answers = answers;
+        this.answering = answering;
         this.sent = sent;
         // It opens ready to type, and leaves the chats' own mode as it found it.
         typing = Composer.lastTyping;
@@ -31,10 +27,10 @@ final class AgentComposerScreen extends Screen {
 
     String agentId() { return agentId; }
 
-    /** The answers it opens writing after, once; null when it isn't answering. */
-    JsonObject takeAnswers() {
-        var result = answers;
-        answers = null;
+    /** Whether it opens writing an answer, once. */
+    boolean takeAnswering() {
+        boolean result = answering;
+        answering = false;
         return result;
     }
 

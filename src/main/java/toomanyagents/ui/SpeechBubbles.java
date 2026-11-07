@@ -1,7 +1,6 @@
 package toomanyagents.ui;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +19,7 @@ import org.joml.Matrix4f;
 
 /** A speech bubble above each embodied agent's name badge, showing the speech the plugin publishes. */
 public final class SpeechBubbles {
-    private static final int WRAP = 160, MAX_LINES = 6, PAD_X = 5, PAD_Y = 4, LINE = 10;
+    private static final int WRAP = 160, PAD_X = 5, PAD_Y = 4, LINE = 10, FOLD = 5;
     // The bubble sits just above the agent's head, below its overhead card.
     // Same scale as the overhead card, so the text matches the card's name.
     private static final float UNIT = 0.025F * OverheadAgentCards.SCALE;
@@ -28,7 +27,7 @@ public final class SpeechBubbles {
     // Ink and border on the same translucent black as the overhead cards.
     private static final int INK = 0xFFFFFFFF, BORDER = 0xFFFFFFFF;
 
-    private record Bubble(List<String> lines, boolean dots) {}
+    private record Bubble(List<String> lines, boolean dots, boolean more, int border) {}
 
     private Map<UUID, Bubble> bubbles = Map.of();
     private Map<String, Bubble> layouts = Map.of();
@@ -46,8 +45,8 @@ public final class SpeechBubbles {
             var tag = entry.getValue();
             String kind = tag.speechKind(), text = tag.speechText();
             if (kind.isBlank()) continue;
-            String key = kind + "\n" + text;
-            var bubble = layouts.containsKey(key) ? layouts.get(key) : layout(kind, text);
+            String key = kind + "\n" + tag.speechMore() + "\n" + text;
+            var bubble = layouts.containsKey(key) ? layouts.get(key) : layout(kind, text, tag.speechMore());
             nextLayouts.put(key, bubble);
             next.put(entry.getKey(), bubble);
         }
@@ -55,22 +54,14 @@ public final class SpeechBubbles {
         layouts = nextLayouts;
     }
 
-    private static Bubble layout(String kind, String text) {
+    private static Bubble layout(String kind, String text, boolean more) {
         boolean dots = kind.equals("working");
-        if (text.isBlank() && kind.equals("approval")) text = "Approval needed";
-        if (text.isBlank() && kind.equals("question")) text = "Question";
-        return new Bubble(text.isBlank() ? List.of() : wrap(text, dots ? WRAP - dotsWidth() : WRAP), dots);
+        int border = kind.equals("approval") || kind.equals("question") ? AgentQuickCard.GOLD : BORDER;
+        return new Bubble(text.isBlank() ? List.of() : wrap(text, dots ? WRAP - dotsWidth() : WRAP), dots, more, border);
     }
 
     private static List<String> wrap(String text, int width) {
-        var font = Minecraft.getInstance().font;
-        var split = font.getSplitter().splitLines(text, width, Style.EMPTY).stream().map(FormattedText::getString).map(String::strip).toList();
-        var lines = new ArrayList<>(split.subList(0, Math.min(MAX_LINES, split.size())));
-        if (split.size() > MAX_LINES) {
-            int last = lines.size() - 1;
-            lines.set(last, font.plainSubstrByWidth(lines.get(last), width - font.width("…")).stripTrailing() + "…");
-        }
-        return lines;
+        return Minecraft.getInstance().font.getSplitter().splitLines(text, width, Style.EMPTY).stream().map(FormattedText::getString).map(String::strip).toList();
     }
 
     private static int height(Bubble bubble) {
@@ -120,16 +111,20 @@ public final class SpeechBubbles {
         int y1 = BOTTOM, y0 = y1 - height(bubble);
 
         var fill = buffers.getBuffer(RenderType.textBackground());
-        quad(matrix, fill, x0, y0, x1, y1, AgentCard.background(), light);
+        int fold = bubble.more() ? FOLD : 0, border = bubble.border();
+        quad(matrix, fill, x0, y0, x1, y1 - fold, AgentCard.background(), light);
+        if (fold > 0) quad(matrix, fill, x0, y1 - fold, x1 - fold, y1, AgentCard.background(), light);
         // Border strips skip the corner pixels, which rounds the bubble.
-        quad(matrix, fill, x0, y0 - 1, x1, y0, BORDER, light);
-        quad(matrix, fill, x0, y1, x1, y1 + 1, BORDER, light);
-        quad(matrix, fill, x0 - 1, y0, x0, y1, BORDER, light);
-        quad(matrix, fill, x1, y0, x1 + 1, y1, BORDER, light);
+        quad(matrix, fill, x0, y0 - 1, x1, y0, border, light);
+        quad(matrix, fill, x0, y1, x1 - fold, y1 + 1, border, light);
+        quad(matrix, fill, x0 - 1, y0, x0, y1, border, light);
+        quad(matrix, fill, x1, y0, x1 + 1, y1 - fold, border, light);
+        // A folded corner: the rest of the message is in chat.
+        for (int row = 0; row <= fold && fold > 0; row++) quad(matrix, fill, x1 - fold, y1 - fold + row, x1 + 1 - row, y1 - fold + row + 1, border, light);
         // A stepped pixel tail pointing down at the name badge.
-        quad(matrix, fill, -4, y1 + 1, 2, y1 + 3, BORDER, light);
-        quad(matrix, fill, -4, y1 + 3, 0, y1 + 5, BORDER, light);
-        quad(matrix, fill, -4, y1 + 5, -2, y1 + 7, BORDER, light);
+        quad(matrix, fill, -4, y1 + 1, 2, y1 + 3, border, light);
+        quad(matrix, fill, -4, y1 + 3, 0, y1 + 5, border, light);
+        quad(matrix, fill, -4, y1 + 5, -2, y1 + 7, border, light);
 
         int y = y0 + PAD_Y;
         int x = x0 + PAD_X;

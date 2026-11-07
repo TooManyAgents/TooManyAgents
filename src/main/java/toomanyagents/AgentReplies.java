@@ -7,10 +7,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.OverheadAgentCards;
 
 /**
@@ -60,7 +64,8 @@ final class AgentReplies {
             var tag = entry.getValue();
             String kind = tag.speechKind();
             boolean addressed = kind.equals("reply") || kind.equals("question") || kind.equals("approval");
-            String now = addressed ? kind + "\n" + tag.speechText() : "";
+            // A request is announced once, whichever of its questions you're on.
+            String now = addressed ? kind + "\n" + (tag.interaction().isEmpty() ? tag.speechText() : tag.interaction()) : "";
             String before = said.put(entry.getKey(), now);
             String id = bodies.get(entry.getKey());
             if (addressed && !now.equals(before) && id != null && wantedSince(agents.snapshot(id)) >= joined) announce(entry.getKey(), id, tag);
@@ -68,21 +73,34 @@ final class AgentReplies {
         said.keySet().retainAll(tags.keySet());
     }
 
+    /** When the agent last wanted you: its attention, or a request it's waiting on, which BB doesn't count as attention. */
     private static long wantedSince(com.google.gson.JsonObject agent) {
-        return agent.get("latestAttentionAt") instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
+        var waiting = AgentInteractions.pending(agent);
+        return Math.max(time(agent, "latestAttentionAt"), waiting == null ? 0 : time(waiting, "createdAt"));
+    }
+
+    private static long time(com.google.gson.JsonObject object, String key) {
+        return object.get(key) instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
     }
 
     private void announce(UUID body, String agentId, OverheadAgentCards.NameTag tag) {
         var settings = TooManyAgentsClientSettings.get();
         String kind = tag.speechKind(), text = tag.speechText();
-        if (kind.equals("approval")) text = text.isBlank() ? "Needs your approval" : "Needs your approval: " + text;
-        else if (kind.equals("question") && text.isBlank()) text = "Has a question";
         var client = Minecraft.getInstance();
-        if (settings.repliesInChat())
-            client.gui.getChat().addMessage(Component.translatable("chat.type.text", ProjectColor.tint(tag.name(), tag.projectColor()), text));
+        if (settings.repliesInChat()) {
+            // Gold, like the bubbles, when the agent is waiting on you.
+            var line = Component.literal(text).withStyle(kind.equals("reply") ? ChatFormatting.RESET : ChatFormatting.GOLD);
+            // The rest of the message is a click away in the agent's chat.
+            if (tag.speechMore()) line.append(Component.literal(" [more]").withStyle(style -> style.withColor(ChatFormatting.GRAY)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/agents open " + agentId))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Open " + tag.name() + "'s chat")))));
+            client.gui.getChat().addMessage(Component.translatable("chat.type.text", ProjectColor.tint(tag.name(), tag.projectColor()), line));
+        }
         boolean answer = kind.equals("reply") && spokenTo.remove(agentId);
         String mode = settings.readAloud();
         if (mode.equals("off")) return;
+        // Gold says it in chat; aloud, the agent says it.
+        if (kind.equals("approval")) text = "I need your approval. " + text;
         if (answer || nearby(body) && (mode.equals("nearby") || !kind.equals("reply"))) read(body, text);
     }
 

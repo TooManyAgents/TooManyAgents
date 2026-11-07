@@ -1,7 +1,6 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -133,7 +132,7 @@ final class AgentCard {
     }
 
     private static void signals(Ink ink, JsonObject agent, int x, int y) {
-        boolean working = List.of("active", "pending", "starting", "stopping").contains(AgentModels.text(agent, "status"));
+        boolean working = AgentOrder.working(agent);
         boolean attention = flag(agent, "hasPendingInteraction") || flag(agent, "waitingForGame");
         if (attention || !working && unread(agent)) {
             ink.fill(x + 2, y + 1, x + 6, y + 7, 0xFFE6AC62);
