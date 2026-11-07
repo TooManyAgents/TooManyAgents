@@ -216,12 +216,9 @@ public final class SpawnGhost {
     /** A body for this client's level alone, standing where the server would put it. */
     private static Entity create(String body) {
         var client = Minecraft.getInstance();
-        var id = ResourceLocation.tryParse(body);
-        var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        var entity = type == null ? null : type.create(client.level);
+        var entity = newBody(body);
         if (entity == null) return null;
-        var at = waiting.getAsJsonObject("spawnAt");
-        var target = new BlockPos(at.get("x").getAsInt(), at.get("y").getAsInt(), at.get("z").getAsInt());
+        var target = waitingAt();
         var spot = entity instanceof Mob mob ? stand(waiting, mob, target) : null;
         if (spot == null) spot = target;
         // The agent spawns where its ghost stands, however you move meanwhile.
@@ -250,9 +247,13 @@ public final class SpawnGhost {
     }
 
     private static double distance() {
+        return Math.sqrt(Minecraft.getInstance().player.distanceToSqr(Vec3.atBottomCenterOf(waitingAt())));
+    }
+
+    /** Where the waiting ghost will spawn. */
+    private static BlockPos waitingAt() {
         var at = waiting.getAsJsonObject("spawnAt");
-        return Math.sqrt(Minecraft.getInstance().player.distanceToSqr(Vec3.atBottomCenterOf(
-            new BlockPos(at.get("x").getAsInt(), at.get("y").getAsInt(), at.get("z").getAsInt()))));
+        return new BlockPos(at.get("x").getAsInt(), at.get("y").getAsInt(), at.get("z").getAsInt());
     }
 
     /** Right-click the waiting ghost to type to it; punch it to let it go. */
@@ -363,11 +364,15 @@ public final class SpawnGhost {
         var level = Minecraft.getInstance().level;
         var cached = GHOSTS.get(body);
         if (cached != null && cached.level() == level) return cached;
+        var entity = newBody(body);
+        if (entity != null) GHOSTS.put(body, entity);
+        return entity;
+    }
+
+    /** A new entity of this body's type in this client's level; null for an unknown type. */
+    private static Entity newBody(String body) {
         var id = ResourceLocation.tryParse(body);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        var entity = type == null ? null : type.create(level);
-        if (entity == null) return null;
-        GHOSTS.put(body, entity);
-        return entity;
+        return type == null ? null : type.create(Minecraft.getInstance().level);
     }
 }
