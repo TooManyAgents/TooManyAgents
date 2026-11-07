@@ -65,6 +65,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.AABB;
@@ -301,6 +302,8 @@ public final class AgentHands extends FakePlayer {
         var hit = checkedHit(pos, face);
         var state = serverLevel().getBlockState(pos);
         if (state.isAir()) throw error("mine_target_is_air");
+        // A player can't target a fluid; mining one would only run until the action times out.
+        if (state.getBlock() instanceof LiquidBlock) throw error("mine_target_is_fluid");
         if (!isCreative() && state.getDestroySpeed(level(), pos) < 0) throw error("block_is_unbreakable");
         if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted");
         requireUnwarded(pos);
