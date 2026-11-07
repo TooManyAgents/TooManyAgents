@@ -131,7 +131,8 @@ public final class SpawnGhost {
     /** This ghost's draft for spawning it by voice; from now it only waits for its real body. Null once it's gone or spawning. */
     public static JsonObject spawn(long placement) {
         if (placement != placements || waiting == null || becoming != null || InventoryAgents.placedSending()) return null;
-        var draft = waiting();
+        var draft = InventoryAgents.placedSpawn();
+        if (draft == null) draft = waiting;
         becoming = "";
         arrivalBy = System.currentTimeMillis() + ARRIVAL_MS;
         return draft;

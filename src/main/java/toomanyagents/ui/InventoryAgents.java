@@ -408,6 +408,12 @@ public final class InventoryAgents {
         return draft == null ? null : draft.creationSettings();
     }
 
+    /** The waiting ghost's draft with the model its composer chose, once opened. */
+    static JsonObject placedSpawn() {
+        var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
+        return draft == null ? null : draft.spawnSettings();
+    }
+
     static boolean placedSending() {
         var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
         return draft != null && draft.sending();

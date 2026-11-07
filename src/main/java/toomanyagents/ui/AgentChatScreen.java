@@ -614,6 +614,8 @@ public final class AgentChatScreen extends Screen {
     }
     public boolean draft() { return agentId.isBlank(); }
     public JsonObject creationSettings() { return draft() ? creationSettings : null; }
+    /** A draft's creation settings with its chosen model, as sending it would create the agent. */
+    public JsonObject spawnSettings() { return draft() ? settings() : null; }
 
     private boolean worldDraft() {
         return draft() && AgentModels.worldProject(access.projects(), AgentModels.text(creationSettings, "projectId"));
