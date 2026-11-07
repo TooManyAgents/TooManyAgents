@@ -1632,15 +1632,11 @@ final class AgentActions {
         return type == net.minecraft.world.level.pathfinder.PathType.WALKABLE || type == net.minecraft.world.level.pathfinder.PathType.WATER_BORDER;
     }
 
-    // Why walking can't get there, the closest the body can get, and what a player would do instead.
+    // Why walking can't get there, and the closest the body can get.
     private String unreachable(String why, BlockPos goal, net.minecraft.world.level.pathfinder.Path path) {
         var from = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
-        int rise = goal.getY() - from.getY();
-        String hint = rise >= 2 ? "Pillar up with bot.pillarUp, or build steps"
-            : rise <= -2 ? "Dig down toward it"
-            : "Dig or build a way through";
-        return String.format("unreachable: %s; the closest walkable cell is %s, %.1f blocks away. %s",
-            why, at(from), Math.sqrt(from.distSqr(goal)), hint);
+        return String.format("unreachable: %s; the closest walkable cell is %s, %.1f blocks away",
+            why, at(from), Math.sqrt(from.distSqr(goal)));
     }
 
     private static String at(BlockPos pos) { return pos.getX() + "," + pos.getY() + "," + pos.getZ(); }
