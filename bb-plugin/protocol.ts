@@ -48,7 +48,8 @@ export function notFound(error: unknown): boolean {
 }
 
 export const PROTOCOL = 3;
-export const MAX_BODY_BYTES = 1024 * 1024;
+// Room for a few minutes of recorded speech.
+export const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function object(value: unknown, label = "arguments"): ObjectValue {
   if (!value || typeof value !== "object" || Array.isArray(value))

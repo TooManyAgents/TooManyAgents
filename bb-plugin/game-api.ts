@@ -311,6 +311,11 @@ export function registerGameApi(
             : chat.image(threadId(), string(data.source, "source"));
       case "chat.open":
         return chat.open(threadId(), string(data.target, "target"));
+      // The player's speech, transcribed by whichever voice service they chose in BB.
+      case "voice.transcribe": {
+        const file = new Blob([Buffer.from(string(data.audio, "audio"), "base64")], { type: "audio/wav" });
+        return bb.sdk.system.transcribeVoice({ file, prompt: typeof data.prompt === "string" ? data.prompt : undefined });
+      }
       case "timeline.summary":
         return bb.sdk.threads.timelineTurnSummaryDetails({
           ...object(data.query, "query"),
@@ -341,10 +346,10 @@ export function registerGameApi(
   bb.http.route("POST", "/v1/rpc", async (context) => {
     try {
       if (Number(context.req.header("content-length") ?? 0) > MAX_BODY_BYTES)
-        throw new ApiError("request_too_large", "Request exceeds 1 MiB");
+        throw new ApiError("request_too_large", "Request exceeds 16 MiB");
       const raw = await context.req.text();
       if (Buffer.byteLength(raw) > MAX_BODY_BYTES)
-        throw new ApiError("request_too_large", "Request exceeds 1 MiB");
+        throw new ApiError("request_too_large", "Request exceeds 16 MiB");
       return context.json({
         ok: true,
         result: await dispatch(object(JSON.parse(raw))),

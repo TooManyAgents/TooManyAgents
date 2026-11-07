@@ -98,6 +98,7 @@ public final class ClientControls {
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
         var locator = new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, speech, survey::on);
         new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey);
+        new Voice(modBus, service, mentions);
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
         toomanyagents.ui.WardRenderer.register(modBus);
@@ -372,7 +373,7 @@ public final class ClientControls {
                         boolean on = request.has("on") ? request.get("on").getAsBoolean() : !survey.on();
                         survey.setOn(on);
                     }
-                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui" -> {
+                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_voice_clip" -> {
                         var server = client.getSingleplayerServer();
                         String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
@@ -468,6 +469,8 @@ public final class ClientControls {
                             result.complete(toomanyagents.screens.ScreenDiagnostics.develop(action, request));
                             return;
                         }
+                        // Push to talk hears this WAV instead of the microphone; no path restores the microphone.
+                        else if (action.equals("dev_voice_clip")) Voice.testClip = request.has("path") ? java.nio.file.Path.of(request.get("path").getAsString()) : null;
                         else if (action.equals("dev_look")) client.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, Vec3.atBottomCenterOf(blockPos(request).above()));
                         else if (action.equals("dev_press")) {
                             // Drives the attack/use key mappings the way a mouse button does, for survey click checks.

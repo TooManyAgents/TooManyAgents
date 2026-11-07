@@ -337,6 +337,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     @Override public synchronized JsonArray list() { var rows=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.deleted()) rows.add(snapshot(agent.id)); return rows; }
     @Override public synchronized JsonArray worldAgents() { var rows=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.removed() && !agent.archived() && game.belongsToCurrentWorld(agent.body)) rows.add(snapshot(agent.id)); return rows; }
+    /** Each embodied agent by its body's entity id, so nearby entities resolve without a search each. */
+    synchronized Map<UUID,String> bodies() {
+        if (!currentSession(loadedSession)) return Map.of();
+        var bodies = new HashMap<UUID,String>();
+        for (var agent : agents.values())
+            if (!agent.removed() && !agent.archived() && game.belongsToCurrentWorld(agent.body) && agent.body.entityUuid() != null)
+                try { bodies.put(UUID.fromString(agent.body.entityUuid()), agent.id); } catch (IllegalArgumentException ignored) {}
+        return bodies;
+    }
     /** Only the fields drawn above bodies. Read once per client tick for both cards and speech. */
     synchronized Map<UUID, NameTag> nameTags() {
         if (!currentSession(loadedSession)) return Map.of();
@@ -601,6 +610,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(done -> { synchronized(this) { requireCurrent(a,session); a.bodyState=BodyState.PRESENT; } return save(); });
     }); }
     CompletableFuture<Void> sendMention(String id,String message) { return send(id,object("text",message,"delivery","steer-if-active")); }
+    /** Speech to text by the voice service chosen in BB; prompt is vocabulary the speaker is likely to use. */
+    CompletableFuture<String> transcribe(byte[] wav,String prompt) {
+        return rpc("voice.transcribe",object("audio",Base64.getEncoder().encodeToString(wav),"prompt",prompt)).thenApply(reply -> text(reply.getAsJsonObject(),"text"));
+    }
     /** Something you did with an agent moves its project up the sidebar. */
     private synchronized void used(String id) { var agent=agents.get(id); if(agent!=null) TooManyAgentsClientSettings.get().useProject(agent.projectId); }
     @Override public CompletableFuture<Void> send(String id,JsonObject message) { return guarded(() -> {

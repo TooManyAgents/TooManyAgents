@@ -19,7 +19,7 @@ import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
-/** Explicit player addresses in vanilla chat. Ambient and incoming chat never enter this path. */
+/** Explicit player addresses: mentions typed in vanilla chat, and speech. Ambient and incoming chat never enter this path. */
 final class AgentMentions {
     private final Supplier<AgentService> service;
     private ChatScreen chat;
@@ -69,9 +69,11 @@ final class AgentMentions {
         return null;
     }
 
-    private List<Candidate> candidates() {
+    private List<Candidate> candidates() { return candidates(openedService); }
+
+    private static List<Candidate> candidates(AgentService service) {
         List<JsonObject> agents = new ArrayList<>();
-        for (var value : openedService.worldAgents()) agents.add(value.getAsJsonObject());
+        for (var value : service.worldAgents()) agents.add(value.getAsJsonObject());
         agents.sort(Comparator.comparing(a -> name(a).toLowerCase(Locale.ROOT)));
         List<Candidate> result = new ArrayList<>();
         for (var agent : agents) {
@@ -255,16 +257,28 @@ final class AgentMentions {
         }
         String body = event.getMessage().substring(address.end).trim();
         if (body.isBlank()) { error("Add a message after the agent mention."); return; }
-        var agent = found.getFirst().agent;
+        deliver(openedService, found.getFirst(), body);
+    }
+
+    /** Spoken words for an agent, delivered as if typed as its mention. */
+    void say(String agentId, String body) {
+        var current = service.get();
+        if (current == null) return;
+        candidates(current).stream().filter(c -> c.agent.get("id").getAsString().equals(agentId)).findFirst()
+            .ifPresentOrElse(c -> deliver(current, c, body), () -> error("That agent is no longer in this world."));
+    }
+
+    private static void deliver(AgentService current, Candidate candidate, String body) {
+        var client = Minecraft.getInstance();
         client.gui.getChat().addMessage(Component.translatable("chat.type.text",
-            client.player.getDisplayName(), Component.literal(event.getMessage())));
-        openedService.sendMention(agent.get("id").getAsString(), body)
+            client.player.getDisplayName(), Component.literal(candidate.token + " " + body)));
+        current.sendMention(candidate.agent.get("id").getAsString(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
                 if(failure!=null)error("Agent message was not delivered: " + failure.getMessage());
             }));
     }
 
-    private static void error(String message) {
+    static void error(String message) {
         var player = Minecraft.getInstance().player;
         if (player != null) player.displayClientMessage(Component.literal(message), false);
     }

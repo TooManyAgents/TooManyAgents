@@ -1,0 +1,274 @@
+package toomanyagents;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Path;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+import toomanyagents.ui.OverheadAgentCards;
+
+/**
+ * Talking to agents. Hold the key and let go to send, or tap it to start and tap again to send.
+ * You speak to the agent you're looking at as you start, else the nearest one in earshot; with nobody in earshot the microphone stays shut.
+ * BB's chosen voice service turns the speech into text, which goes where a typed mention would. Any screen cancels.
+ * A small waveform under the crosshair shows the microphone is open, and the same waveform shows on the card of whoever hears it.
+ */
+final class Voice {
+    private static final AudioFormat FORMAT = new AudioFormat(16000, 16, 1, true, false);
+    private static final double EARSHOT = 16, CONE = Math.cos(Math.toRadians(10));
+    private static final long TAP_MS = 300, BLOCKED_MS = 800;
+    // Shorter than this is a stray double tap, not speech.
+    private static final int MIN_BYTES = 16000 * 2 * 3 / 10;
+    private static final int BARS = 11;
+    // Five minutes, the longest recording BB's own voice service accepts.
+    private static final int MAX_BYTES = 16000 * 2 * 300;
+    // Opening and closing the microphone can stall, so it happens here, one recording at a time, never on the game thread.
+    private static final ExecutorService AUDIO = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("Too Many Agents voice").factory());
+    /** Development: the next recording is this WAV instead of the microphone. */
+    static volatile Path testClip;
+
+    private enum Key { UP, HELD, LATCHED, RELEASING }
+
+    private final KeyMapping key = new KeyMapping("Talk to agent", KeyConflictContext.IN_GAME,
+        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, "Too Many Agents");
+    private final Supplier<AgentService> service;
+    private final AgentMentions mentions;
+
+    private Key state = Key.UP;
+    private long pressedAt, blockedUntil;
+    private Recording recording;
+    // Who hears this recording, and whose recording is being transcribed: an agent and its body.
+    private record Listener(String agent, UUID body) {}
+    private Listener target, transcribing;
+    private CompletableFuture<?> delivered = CompletableFuture.completedFuture(null);
+    // Recent voice levels, oldest at head, for the waveform.
+    private final float[] levels = new float[BARS];
+    private int head;
+
+    Voice(IEventBus modBus, Supplier<AgentService> service, AgentMentions mentions) {
+        this.service = service;
+        this.mentions = mentions;
+        modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
+        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> render(graphics)));
+        NeoForge.EVENT_BUS.addListener(this::tick);
+    }
+
+    private void tick(ClientTickEvent.Post event) {
+        var client = Minecraft.getInstance();
+        var agents = service.get();
+        boolean down = key.isDown();
+        // A press let go between two ticks still counts, as a tap.
+        boolean pressed = down;
+        while (key.consumeClick()) pressed = true;
+        boolean playing = client.level != null && client.player != null && client.screen == null && client.isWindowActive() && agents != null;
+        long now = System.currentTimeMillis();
+        if (!playing) {
+            if (recording != null) { recording.stop(); recording = null; }
+            state = down ? Key.RELEASING : Key.UP;
+            blockedUntil = 0;
+        } else {
+            if (state == Key.UP && pressed) { pressedAt = now; target = null; state = Key.HELD; }
+            if (state == Key.HELD) {
+                // Whoever you turned to as you started; looking around while you talk doesn't change it.
+                // Until someone is in earshot the microphone stays shut, and opens if they come into range.
+                if (recording == null && (target = target(client, agents)) != null) listen();
+                if (!down) {
+                    if (recording == null) { blockedUntil = now + BLOCKED_MS; state = Key.UP; }
+                    // A quick tap keeps listening until the next press; a longer hold sends when let go.
+                    else if (now - pressedAt < TAP_MS) state = Key.LATCHED;
+                    else { send(agents); state = Key.UP; }
+                }
+            }
+            else if (state == Key.LATCHED && pressed) { send(agents); state = down ? Key.RELEASING : Key.UP; }
+            else if (state == Key.RELEASING && !down) state = Key.UP;
+        }
+        if (recording != null && recording.size() >= MAX_BYTES) { send(agents); state = down ? Key.RELEASING : Key.UP; }
+        levels[head] = recording != null ? recording.level : 0;
+        head = (head + 1) % BARS;
+        var hearing = recording != null ? target : transcribing;
+        OverheadAgentCards.listening(hearing == null ? null : hearing.body, recording == null ? null : recent());
+    }
+
+    /** The levels oldest first. */
+    private float[] recent() {
+        float[] recent = new float[BARS];
+        for (int i = 0; i < BARS; i++) recent[i] = levels[(head + i) % BARS];
+        return recent;
+    }
+
+    private void listen() {
+        recording = Recording.start();
+        blockedUntil = 0;
+        click(1.6F);
+    }
+
+    private static void click(float pitch) {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), pitch, 0.25F));
+    }
+
+    private void render(GuiGraphics graphics) {
+        var client = Minecraft.getInstance();
+        long now = System.currentTimeMillis();
+        boolean blocked = state == Key.HELD && recording == null || now < blockedUntil;
+        boolean waiting = recording == null && transcribing != null;
+        if (client.options.hideGui || client.screen != null || recording == null && !blocked && !waiting) return;
+        int x = (graphics.guiWidth() - BARS * 2 + 1) / 2, middle = graphics.guiHeight() / 2 + 13;
+        // Transcribing: a light running along the flat line, like a working agent's border.
+        int running = (int) (now / 80 % BARS);
+        for (int i = 0; i < BARS; i++) {
+            int height = recording != null ? 1 + Math.round(levels[(head + i) % BARS] * 6) : 1;
+            int color = blocked ? 0x99E05555 : waiting ? (i == running ? 0xFFFFFFFF : 0x66FFFFFF) : 0xFFFFFFFF;
+            graphics.fill(x + i * 2, middle - height / 2, x + i * 2 + 1, middle - height / 2 + height, color);
+        }
+    }
+
+    private void send(AgentService agents) {
+        var clip = recording.stop();
+        recording = null;
+        click(1.2F);
+        var to = target;
+        transcribing = to;
+        // Encoded off the game thread, since minutes of speech are megabytes.
+        var heard = clip.thenCompose(pcm -> {
+            if (pcm.length < MIN_BYTES) return CompletableFuture.completedFuture("");
+            var names = String.join(", ", agents.worldAgents().asList().stream().map(a -> a.getAsJsonObject().get("name").getAsString()).toList());
+            return agents.transcribe(wav(pcm), names);
+        });
+        // Delivered in the order spoken, however long each takes to transcribe.
+        delivered = delivered.thenCompose(unused -> heard).handle((text, failure) -> {
+            Minecraft.getInstance().execute(() -> {
+                if (transcribing == to) transcribing = null;
+                if (failure != null) AgentMentions.error("Voice input failed: " + failure.getMessage());
+                else if (!text.isBlank()) mentions.say(to.agent, text.trim());
+            });
+            return null;
+        });
+    }
+
+    /** The agent you're looking at, else the nearest, within earshot. */
+    private static Listener target(Minecraft client, AgentService agents) {
+        var player = client.player;
+        var eye = player.getEyePosition();
+        var look = player.getViewVector(1);
+        var bodies = agents.bodies();
+        Listener looked = null, nearest = null;
+        double bestAngle = CONE, bestDistance = EARSHOT * EARSHOT;
+        for (var entity : client.level.getEntities(player, player.getBoundingBox().inflate(EARSHOT))) {
+            String id = bodies.get(entity.getUUID());
+            if (id == null || "unavailable".equals(JsonState.text(agents.snapshot(id), "status"))) continue;
+            double distance = entity.distanceToSqr(player);
+            if (distance > EARSHOT * EARSHOT) continue;
+            double angle = entity.getBoundingBox().getCenter().subtract(eye).normalize().dot(look);
+            var listener = new Listener(id, entity.getUUID());
+            if (angle > bestAngle && player.hasLineOfSight(entity)) { bestAngle = angle; looked = listener; }
+            if (distance < bestDistance) { bestDistance = distance; nearest = listener; }
+        }
+        return looked != null ? looked : nearest;
+    }
+
+    private static byte[] wav(byte[] pcm) {
+        var header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+        header.put("RIFF".getBytes()).putInt(36 + pcm.length).put("WAVEfmt ".getBytes()).putInt(16)
+            .putShort((short) 1).putShort((short) 1).putInt(16000).putInt(16000 * 2).putShort((short) 2).putShort((short) 16)
+            .put("data".getBytes()).putInt(pcm.length);
+        var out = new ByteArrayOutputStream(44 + pcm.length);
+        out.writeBytes(header.array());
+        out.writeBytes(pcm);
+        return out.toByteArray();
+    }
+
+    /** The microphone, 16 kHz mono, captured on the audio thread until stopped. */
+    private static final class Recording {
+        // 50 ms of audio.
+        private static final int CHUNK = 1600;
+        private final ByteArrayOutputStream pcm = new ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> done = new CompletableFuture<>();
+        private volatile boolean stopped;
+        volatile float level;
+
+        static Recording start() {
+            var recording = new Recording();
+            AUDIO.execute(recording::capture);
+            return recording;
+        }
+
+        /** Everything captured, once the microphone has closed. */
+        CompletableFuture<byte[]> stop() {
+            stopped = true;
+            return done;
+        }
+
+        int size() { synchronized (pcm) { return pcm.size(); } }
+
+        private void capture() {
+            try {
+                // A press already let go while earlier recordings closed never opens the microphone.
+                if (!stopped && testClip != null) clip();
+                else if (!stopped) listen();
+            } catch (Exception failure) {
+                Minecraft.getInstance().execute(() -> AgentMentions.error("No microphone is available: " + failure.getMessage()));
+            } finally {
+                synchronized (pcm) { done.complete(pcm.toByteArray()); }
+            }
+        }
+
+        private void listen() throws Exception {
+            var line = AudioSystem.getTargetDataLine(FORMAT);
+            line.open(FORMAT);
+            try {
+                line.start();
+                byte[] buffer = new byte[CHUNK];
+                while (!stopped) heard(buffer, line.read(buffer, 0, buffer.length));
+            } finally {
+                line.stop();
+                line.close();
+            }
+        }
+
+        /** Plays a test clip in as if it were being spoken now, then waits like a quiet microphone. */
+        private void clip() throws Exception {
+            try (var source = AudioSystem.getAudioInputStream(testClip.toFile()); var clip = AudioSystem.getAudioInputStream(FORMAT, source)) {
+                testClip = null;
+                byte[] buffer = new byte[CHUNK];
+                int count;
+                while (!stopped && (count = clip.readNBytes(buffer, 0, buffer.length)) > 0) {
+                    heard(buffer, count);
+                    Thread.sleep(CHUNK * 1000L / (16000 * 2));
+                }
+            }
+            level = 0;
+            while (!stopped) Thread.sleep(20);
+        }
+
+        private void heard(byte[] buffer, int count) {
+            synchronized (pcm) { pcm.write(buffer, 0, count); }
+            double sum = 0;
+            for (int i = 0; i + 1 < count; i += 2) { double sample = (short) (buffer[i] & 0xFF | buffer[i + 1] << 8) / 32768.0; sum += sample * sample; }
+            // Loudness in decibels, as audio meters show it: -60 dB (a quiet room) is empty, -15 dB (talking up close) is full.
+            double decibels = 10 * Math.log10(Math.max(sum / Math.max(1, count / 2), 1e-10));
+            level = (float) Math.clamp((decibels + 60) / 45, 0, 1);
+        }
+    }
+}

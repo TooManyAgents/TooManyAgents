@@ -28,6 +28,15 @@ public final class OverheadAgentCards {
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
     private Map<UUID, NameTag> agents = Map.of();
+    // Set by voice input: the body hearing you, and your voice's latest levels, oldest first; null levels while it transcribes.
+    private static UUID listening;
+    private static float[] voice;
+
+    /** Shows your voice on this body's card, in place of its provider icon; null for no one. */
+    public static void listening(UUID body, float[] levels) {
+        listening = body;
+        voice = levels;
+    }
 
     public OverheadAgentCards(Supplier<Map<UUID, NameTag>> nameTags, SpeechBubbles speech) {
         this.nameTags = nameTags;
@@ -65,12 +74,14 @@ public final class OverheadAgentCards {
         pose.popPose();
         int light = event.getPackedLight();
         boolean seeThrough = !entity.isDiscrete();
-        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(agent, matrix, buffers, light, seeThrough));
+        boolean hearing = entity.getUUID().equals(listening);
+        float[] levels = hearing ? voice : null;
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(agent, hearing, levels, matrix, buffers, light, seeThrough));
     }
 
-    private static void draw(NameTag agent, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
+    private static void draw(NameTag agent, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
         var client = Minecraft.getInstance();
-        var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()));
+        var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()), hearing, levels);
         String title = agent.title().replace('\n', ' ');
         int width = Math.min(MAX_WIDTH, Math.max(header.width(), (int)Math.ceil(client.font.width(title) * TITLE_SCALE)));
         // The card's bottom edge stays where the vanilla badge sits.
@@ -85,19 +96,32 @@ public final class OverheadAgentCards {
         }
     }
 
-    /** One row: the agent's name and provider icon, centered together. */
-    record Header(String name, ResourceLocation provider, int color) {
-        private static final int ICON = 13;
+    /** One row: the agent's name and provider icon, centered together. While it hears you, your voice takes the icon's place. */
+    record Header(String name, ResourceLocation provider, int color, boolean hearing, float[] voice) {
+        private static final int ICON = 13, BARS = 4;
 
-        int width() { return Minecraft.getInstance().font.width(name) + (provider == null ? 0 : ICON); }
+        int width() { return Minecraft.getInstance().font.width(name) + (provider == null && !hearing ? 0 : ICON); }
 
         void draw(Matrix4f matrix, MultiBufferSource buffers, int x, int y, int width, int light, boolean seeThrough) {
             var font = Minecraft.getInstance().font;
-            int icon = provider == null ? 0 : ICON;
+            int icon = provider == null && !hearing ? 0 : ICON;
             String shown = AgentCard.ellipsis(name, width - icon);
             float nameX = x + (width - font.width(shown) - icon) / 2F;
             text(shown, nameX, y, 0xFFFFFFFF, 1, matrix, buffers, light, seeThrough);
-            if (provider != null) icon(matrix, buffers, provider, (int)(nameX + font.width(shown) + 4), y - 1, light);
+            int iconX = (int)(nameX + font.width(shown) + 4);
+            if (hearing) waveform(matrix, buffers, iconX + 1, y + 3, light, seeThrough);
+            else if (provider != null) icon(matrix, buffers, provider, iconX, y - 1, light);
+        }
+
+        /** The crosshair's waveform in miniature; while transcribing, a light running along the flat line. */
+        private void waveform(Matrix4f matrix, MultiBufferSource buffers, int x, int middle, int light, boolean seeThrough) {
+            var out = buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
+            int running = (int)(System.currentTimeMillis() / 80 % BARS);
+            for (int i = 0; i < BARS; i++) {
+                int height = voice == null ? 1 : 1 + Math.round(voice[voice.length - BARS + i] * 6);
+                int color = voice != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
+                quad(matrix, out, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, 0, color, light);
+            }
         }
     }
 
