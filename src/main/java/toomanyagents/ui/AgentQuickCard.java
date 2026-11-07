@@ -35,29 +35,29 @@ import org.lwjgl.glfw.GLFW;
  * pops out when an agent starts wanting you.
  */
 public final class AgentQuickCard {
-    private static final int WIDTH = 200, PAD_X = 5, PAD_Y = 4, LINE = 10, BODY_LINES = 6, MARGIN = 6;
+    private static final int WIDTH = 200, PAD_X = 5, PAD_Y = 4, LINE = 10, BODY_LINES = 6, MARGIN = 6, HINT_LINE = 12, HINT_GAP = 8;
     private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFFB0B0B0, HIGHLIGHT = 0x30FFFFFF;
-    private static final long TAP_MS = 300, RESULT_MS = 700, PILL_MS = 4000, ARCHIVE_MS = 3000;
+    private static final long TAP_MS = 300, RESULT_MS = 700, PILL_MS = 4000;
     private static final String TYPE = "Type something.", SUBMIT = "Submit";
     private static AgentQuickCard instance;
 
     private final Supplier<? extends AgentUiAccess> access;
     private final AgentAvatars avatars;
     private final AgentLocator locator;
-    private final KeyMapping chatKey;
+    private final KeyMapping chatKey, talkKey;
     private final KeyMapping key = new KeyMapping("Quick actions", KeyConflictContext.IN_GAME,
         InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_GRAVE_ACCENT, "Too Many Agents");
 
     // The quick key: a tap, or held while choosing with numbers or the scroll wheel.
     private boolean held, other;
     // Archiving takes X twice: the first press arms it for this agent, until another key or a few seconds pass.
-    private String archiving;
-    private long archivingAt;
     private long pressedAt;
     private String choosing;
 
     // The open card.
     private String open;
+    // The agent whose card made way for your voice, kept on the strip while it hears you.
+    private String talking;
     private int highlight;
     private String failure, result;
     private long resultAt;
@@ -77,11 +77,12 @@ public final class AgentQuickCard {
 
     private record Choice(String label, String detail, Runnable pick) {}
 
-    public AgentQuickCard(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentLocator locator, KeyMapping chatKey) {
+    public AgentQuickCard(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentLocator locator, KeyMapping chatKey, KeyMapping talkKey) {
         this.access = access;
         this.avatars = avatars;
         this.locator = locator;
         this.chatKey = chatKey;
+        this.talkKey = talkKey;
         instance = this;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CHAT,
@@ -90,6 +91,15 @@ public final class AgentQuickCard {
         NeoForge.EVENT_BUS.addListener(this::scroll);
         NeoForge.EVENT_BUS.addListener(this::use);
         NeoForge.EVENT_BUS.addListener(this::mouse);
+    }
+
+    /** You started talking with a card open: its agent hears you, and the card closes for your voice to show beside its face. Null when none is open. */
+    public static String talk() {
+        if (instance == null || instance.open == null) return null;
+        String id = instance.open;
+        instance.close();
+        instance.talking = id;
+        return id;
     }
 
     /** Called before Minecraft handles a key; true keeps the key from the game. */
@@ -102,7 +112,6 @@ public final class AgentQuickCard {
     private boolean key(long window, int code, int scanCode, int action, int modifiers) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().getWindow() || !playing()) return false;
-        long now = System.currentTimeMillis();
         if (key.matches(code, scanCode)) {
             quickKey(action);
             return false;
@@ -118,12 +127,6 @@ public final class AgentQuickCard {
             return true;
         }
         if (open == null) return false;
-        if (armed()) {
-            archiving = null;
-            if (code == GLFW.GLFW_KEY_X) archive();
-            return true;
-        }
-        if (code == GLFW.GLFW_KEY_X && archivable(access.get().snapshot(open))) { archiving = open; archivingAt = now; return true; }
         if (code == GLFW.GLFW_KEY_ESCAPE) { close(); return true; }
         if (code == GLFW.GLFW_KEY_LEFT || code == GLFW.GLFW_KEY_RIGHT) { show(step(open, code == GLFW.GLFW_KEY_RIGHT ? 1 : -1)); return true; }
         if (code == GLFW.GLFW_KEY_TAB) { nextWaiting((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1); return true; }
@@ -271,27 +274,6 @@ public final class AgentQuickCard {
         if (rest.isEmpty()) close(); else show(rest.getFirst());
     }
 
-    private boolean armed() { return open != null && open.equals(archiving) && System.currentTimeMillis() - archivingAt < ARCHIVE_MS; }
-
-    /** Like the chat's Archive button: an agent with a thread that isn't mid-turn. */
-    private static boolean archivable(JsonObject agent) {
-        return !AgentModels.text(agent, "threadId").isBlank() && !AgentModels.text(agent, "activity").equals("working");
-    }
-
-    /** Archives the agent and its BB thread, then moves on as marking read does. Restore lives in Mod settings. */
-    private void archive() {
-        String id = open;
-        busy = true;
-        failure = null;
-        access.get().archiveConversation(id, true).whenComplete((unused, error) -> Minecraft.getInstance().execute(() -> {
-            if (!id.equals(open)) return;
-            busy = false;
-            if (error != null) { failure = "Could not archive: " + AgentModels.error(error); return; }
-            var rest = waiting().stream().filter(other -> !other.equals(id)).toList();
-            if (rest.isEmpty()) close(); else show(rest.getFirst());
-        }));
-    }
-
     /** Finished with a reply you haven't read, rather than blocked on you. */
     private static boolean finished(JsonObject agent) {
         return AgentModels.text(agent, "activity").equals("wants_you") && !AgentOrder.blocked(agent);
@@ -428,7 +410,8 @@ public final class AgentQuickCard {
                 close();
             }
         }
-        avatars.quick(choosing != null ? choosing : open != null ? open : pill, choosing != null, held);
+        if (talking != null && !talking.equals(OverheadAgentCards.listeningAgent())) talking = null;
+        avatars.quick(choosing != null ? choosing : open != null ? open : pill != null ? pill : talking, choosing != null, held);
         if (ticks++ % 5 == 0) watch(current);
     }
 
@@ -492,9 +475,9 @@ public final class AgentQuickCard {
             rows.add(lines);
         }
         String status = busy ? "Sending…" : result != null ? result : failure;
-        var footer = composing ? List.<FormattedCharSequence>of() : font.split(Component.literal(footer(choices, agent)), inner);
+        var footer = composing ? List.<List<Hint>>of() : lines(font, hints(choices, agent), inner);
         int height = PAD_Y + LINE + 2 + body.size() * LINE + rows.stream().mapToInt(lines -> lines.size() * LINE + 1).sum()
-            + (rows.isEmpty() ? 0 : 3) + (status != null ? LINE + 2 : 0) + (footer.isEmpty() ? 0 : 4 + footer.size() * LINE) + PAD_Y;
+            + (rows.isEmpty() ? 0 : 3) + (status != null ? LINE + 2 : 0) + (footer.isEmpty() ? 0 : 4 + footer.size() * HINT_LINE) + PAD_Y;
         int center = avatars.center(open);
         if (center < 0) center = 28 + 9;
         int y0 = Math.clamp(center - 12, MARGIN, Math.max(MARGIN, graphics.guiHeight() - height - MARGIN)), y1 = y0 + height;
@@ -522,7 +505,15 @@ public final class AgentQuickCard {
         y += 2;
         graphics.fill(x, y, x0 + width - PAD_X, y + 1, 0x60FFFFFF);
         y += 2;
-        for (var line : footer) { graphics.drawString(font, line, x, y, MUTED, true); y += LINE; }
+        for (var line : footer) {
+            int at = x;
+            for (var hint : line) {
+                at += KeyBadge.draw(graphics, hint.key(), at, y + 1) + 3;
+                graphics.drawString(font, hint.label(), at, y + 2, MUTED, true);
+                at += font.width(hint.label()) + HINT_GAP;
+            }
+            y += HINT_LINE;
+        }
     }
 
     private List<String> body(JsonObject agent, JsonObject interaction) {
@@ -553,15 +544,34 @@ public final class AgentQuickCard {
         };
     }
 
-    private String footer(List<Choice> choices, JsonObject agent) {
-        var client = Minecraft.getInstance();
-        if (armed()) return "X again to archive " + AgentModels.text(agent, "name") + " - any other key cancels";
-        String talk = client.options.keyChat.getTranslatedKeyMessage().getString();
-        String chat = chatKey.getTranslatedKeyMessage().getString();
-        String locate = locator.key.isUnbound() || !AgentLocator.locatable(agent) ? ""
-            : " - " + locator.key.getTranslatedKeyMessage().getString() + (open.equals(locator.target()) ? " stop locating" : " locate");
-        return talk + (choices.isEmpty() ? " reply" : " say something else") + " - " + chat + " chat"
-            + (finished(agent) ? " - R mark read" : "") + (archivable(agent) ? " - X archive" : "") + locate + " - Tab next - Esc close";
+    private record Hint(String key, String label) {}
+
+    private List<Hint> hints(List<Choice> choices, JsonObject agent) {
+        var hints = new ArrayList<Hint>();
+        hints.add(new Hint(Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString(), choices.isEmpty() ? "reply" : "say something else"));
+        if (!talkKey.isUnbound()) hints.add(new Hint(talkKey.getTranslatedKeyMessage().getString(), "talk"));
+        hints.add(new Hint(chatKey.getTranslatedKeyMessage().getString(), "chat"));
+        if (finished(agent)) hints.add(new Hint("R", "mark read"));
+        if (!locator.key.isUnbound() && AgentLocator.locatable(agent))
+            hints.add(new Hint(locator.key.getTranslatedKeyMessage().getString(), open.equals(locator.target()) ? "stop locating" : "locate"));
+        hints.add(new Hint("Tab", "next"));
+        hints.add(new Hint("Esc", "close"));
+        return hints;
+    }
+
+    /** Hints in lines that fit the width, each a key badge and what it does. */
+    private static List<List<Hint>> lines(Font font, List<Hint> hints, int width) {
+        var lines = new ArrayList<List<Hint>>();
+        var line = new ArrayList<Hint>();
+        int used = 0;
+        for (var hint : hints) {
+            int hintWidth = KeyBadge.width(hint.key()) + 3 + font.width(hint.label());
+            if (!line.isEmpty() && used + HINT_GAP + hintWidth > width) { lines.add(line); line = new ArrayList<>(); used = 0; }
+            used += (line.isEmpty() ? 0 : HINT_GAP) + hintWidth;
+            line.add(hint);
+        }
+        if (!line.isEmpty()) lines.add(line);
+        return lines;
     }
 
     /** The mod's speech bubble: a text background, a white border without corners, and a stepped tail pointing left. */

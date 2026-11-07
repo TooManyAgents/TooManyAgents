@@ -1056,7 +1056,7 @@ public final class AgentChatScreen extends Screen {
         return draftImages;
     }
 
-    private boolean hasDraft() { return !draft.isBlank() || !images().isEmpty(); }
+    boolean hasDraft() { return !draft.isBlank() || !images().isEmpty(); }
 
     @Override public void onFilesDrop(List<java.nio.file.Path> paths) {
         if(importingImages || sending || !availableHere())return;

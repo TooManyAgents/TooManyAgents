@@ -162,12 +162,23 @@ public final class AgentAvatars {
                 graphics.fill(EDGE - 2, y - 1, EDGE - 1, y + CELL + 1, 0xFFFFFFFF);
                 graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
             }
+            if (face.id.equals(OverheadAgentCards.listeningAgent())) voice(graphics, EDGE + CELL + 5, y + CELL / 2, OverheadAgentCards.voice(), now);
             int number = numberedIds.indexOf(face.id) + 1;
             if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
             y += ROW;
         }
         if (below > 0) more(graphics, y, below);
         graphics.pose().popPose();
+    }
+
+    /** Your voice beside the face of the agent hearing it, as under the crosshair; while transcribing, a light running along a flat line. */
+    private static void voice(GuiGraphics graphics, int x, int middle, float[] levels, long now) {
+        int bars = 11, running = (int) (now / 80 % bars);
+        for (int i = 0; i < bars; i++) {
+            int height = levels == null ? 1 : 1 + Math.round(levels[levels.length - bars + i] * 6);
+            int color = levels != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
+            graphics.fill(x + i * 2, middle - height / 2, x + i * 2 + 1, middle - height / 2 + height, color);
+        }
     }
 
     /** A "+N" cell standing in for folded faces. */

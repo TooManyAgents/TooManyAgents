@@ -97,8 +97,8 @@ public final class ClientControls {
         toomanyagents.ui.RodModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
         var locator = new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, speech, survey::on);
-        new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey);
-        new Voice(modBus, service, mentions, new AgentReplies(service));
+        var voice = new Voice(modBus, service, mentions, new AgentReplies(service));
+        new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey, voice.key());
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
         toomanyagents.ui.WardRenderer.register(modBus);

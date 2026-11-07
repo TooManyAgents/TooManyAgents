@@ -72,11 +72,7 @@ public final class SpawnGhost {
         var access = InventoryAgents.access();
         if (access == null) return;
         var draft = settings.deepCopy();
-        var spot = new JsonObject();
-        spot.addProperty("x", at.getX());
-        spot.addProperty("y", at.getY());
-        spot.addProperty("z", at.getZ());
-        draft.add("spawnAt", spot);
+        draft.add("spawnAt", spawnAt(at));
         var client = Minecraft.getInstance();
         var level = client.level;
         long placement = placements;
@@ -144,6 +140,7 @@ public final class SpawnGhost {
     /** This ghost became this agent; it goes once the agent's body is here. */
     public static void became(long placement, String agentId) {
         if (placement != placements || waiting == null) return;
+        InventoryAgents.placedBecame(agentId);
         becoming = agentId;
         arrivalBy = System.currentTimeMillis() + ARRIVAL_MS;
     }
@@ -225,13 +222,24 @@ public final class SpawnGhost {
         var at = waiting.getAsJsonObject("spawnAt");
         var target = new BlockPos(at.get("x").getAsInt(), at.get("y").getAsInt(), at.get("z").getAsInt());
         var spot = entity instanceof Mob mob ? stand(waiting, mob, target) : null;
-        var position = Vec3.atBottomCenterOf(spot == null ? target : spot);
+        if (spot == null) spot = target;
+        // The agent spawns where its ghost stands, however you move meanwhile.
+        for (var draft : new JsonObject[]{waiting, InventoryAgents.placedDraft()}) if (draft != null) draft.add("spawnAt", spawnAt(spot));
+        var position = Vec3.atBottomCenterOf(spot);
         entity.moveTo(position.x, position.y, position.z, 0, 0);
         // Ids the server never hands out.
         entity.setId(Integer.MIN_VALUE + ids++);
         face(entity);
         client.level.addEntity(entity);
         return entity;
+    }
+
+    private static JsonObject spawnAt(BlockPos at) {
+        var spot = new JsonObject();
+        spot.addProperty("x", at.getX());
+        spot.addProperty("y", at.getY());
+        spot.addProperty("z", at.getZ());
+        return spot;
     }
 
     private static void remove() {

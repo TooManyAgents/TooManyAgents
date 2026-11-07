@@ -28,15 +28,21 @@ public final class OverheadAgentCards {
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
     private Map<UUID, NameTag> agents = Map.of();
-    // Set by voice input: the body hearing you, and your voice's latest levels, oldest first; null levels while it transcribes.
+    // Set by voice input: the agent hearing you and its body, and your voice's latest levels, oldest first; null levels while it transcribes.
     private static UUID listening;
+    private static String listeningAgent;
     private static float[] voice;
 
-    /** Shows your voice on this body's card, in place of its provider icon; null for no one. */
-    public static void listening(UUID body, float[] levels) {
+    /** Shows your voice on this body's card, in place of its provider icon, and on the agent's face; null for no one. */
+    public static void listening(UUID body, String agent, float[] levels) {
         listening = body;
+        listeningAgent = agent;
         voice = levels;
     }
+    /** The agent hearing you, or null. */
+    static String listeningAgent() { return listeningAgent; }
+    /** Your voice's latest levels, oldest first; null while it transcribes. */
+    static float[] voice() { return voice; }
     /** The body hearing you, or null. */
     public static UUID listener() { return listening; }
     // The body reading aloud, until about when it finishes.

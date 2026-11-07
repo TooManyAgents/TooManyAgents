@@ -26,6 +26,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
+import toomanyagents.ui.AgentQuickCard;
 import toomanyagents.ui.OverheadAgentCards;
 import toomanyagents.ui.SpawnGhost;
 
@@ -79,6 +80,8 @@ final class Voice {
         NeoForge.EVENT_BUS.addListener(this::tick);
     }
 
+    KeyMapping key() { return key; }
+
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         var agents = service.get();
@@ -113,7 +116,7 @@ final class Voice {
         levels[head] = recording != null ? recording.level : 0;
         head = (head + 1) % BARS;
         var hearing = recording != null ? target : transcribing;
-        OverheadAgentCards.listening(hearing == null ? null : hearing.body, recording == null ? null : recent());
+        OverheadAgentCards.listening(hearing == null ? null : hearing.body, hearing == null ? null : hearing.agent, recording == null ? null : recent());
     }
 
     /** The levels oldest first. */
@@ -196,8 +199,17 @@ final class Voice {
         }));
     }
 
-    /** The agent you're looking at, else the nearest, within earshot. The ghost of an agent waiting to be spawned counts as one. */
+    /**
+     * The agent whose card is open, wherever it is. Otherwise the agent you're looking at, else the nearest, within earshot;
+     * the ghost of an agent waiting to be spawned counts as one.
+     */
     private static Listener target(Minecraft client, AgentService agents) {
+        String card = AgentQuickCard.talk();
+        if (card != null) {
+            UUID body = null;
+            for (var entry : agents.bodies().entrySet()) if (entry.getValue().equals(card)) body = entry.getKey();
+            return new Listener(card, body, -1);
+        }
         var player = client.player;
         var eye = player.getEyePosition();
         var look = player.getViewVector(1);

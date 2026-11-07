@@ -867,7 +867,9 @@ final class GameAccess {
                                   BiConsumer<Body, SpawnPoint> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current);
-            var mob = createBody(player.serverLevel(), player, target != null ? target : lookedAt(player), name, entityType, agentId);
+            // A chosen spot, such as where its ghost stood, is used as is; otherwise it appears where the player looks, clear of them.
+            var mob = target != null ? createBody(player.serverLevel(), null, target, name, entityType, agentId)
+                : createBody(player.serverLevel(), player, lookedAt(player), name, entityType, agentId);
             // Face the player who spawned it.
             float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - mob.getZ(), player.getX() - mob.getX())) - 90);
             mob.moveTo(mob.getX(), mob.getY(), mob.getZ(), yaw, 0);

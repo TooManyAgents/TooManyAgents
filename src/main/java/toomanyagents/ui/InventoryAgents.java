@@ -413,15 +413,32 @@ public final class InventoryAgents {
         return draft != null && draft.sending();
     }
 
-    /** Drops the drafts of ghosts that are gone, except one still creating its agent, which finishes as usual. */
+    /** The waiting ghost became this agent by voice, so its open composer becomes the agent's chat. */
+    static void placedBecame(String agentId) {
+        var self = instance;
+        if (self == null || self.chat == null || self.chat != self.drafts.get(PLACED + SpawnGhost.placement())
+            || Minecraft.getInstance().screen != self.parent) return;
+        self.open(agentId);
+    }
+
+    /**
+     * Drops the drafts of ghosts that are gone, except one still creating its agent, which finishes as usual.
+     * A composer still showing for a gone ghost closes with it.
+     */
     static void forgetPlaced() {
-        if (instance == null) return;
-        instance.drafts.entrySet().removeIf(entry -> {
-            var draft = entry.getValue();
-            if (!entry.getKey().startsWith(PLACED) || entry.getKey().equals(PLACED + SpawnGhost.placement()) || draft.sending()) return false;
-            if (draft != instance.chat) draft.removed();
-            return true;
-        });
+        var self = instance;
+        if (self == null) return;
+        var gone = self.drafts.entrySet().stream().filter(entry -> entry.getKey().startsWith(PLACED)
+            && !entry.getKey().equals(PLACED + SpawnGhost.placement()) && !entry.getValue().sending()).map(Map.Entry::getKey).toList();
+        boolean shown = false;
+        for (var key : gone) {
+            var draft = self.drafts.remove(key);
+            if (draft == self.chat) shown = true;
+            else draft.removed();
+        }
+        if (!shown) return;
+        if (Minecraft.getInstance().screen == self.parent) self.closeChat();
+        else { self.chat.removed(); self.chat = null; self.right = null; }
     }
 
     /** The open draft's creation settings, while it shows. */
@@ -592,6 +609,7 @@ public final class InventoryAgents {
     private void closeClosedChat() {
         newAgentRequest++;
         if(chat!=null)chat.removed();
+        dropEmptyDrafts();
         if (parent instanceof AgentWorkspaceScreen || overlay()) {
             parent.onClose();
             return;
@@ -600,6 +618,16 @@ public final class InventoryAgents {
         chat = null; right = null; focus = null; pressed = null;
         selected = null;
         sidebar.selected(null);
+    }
+
+    /** A new agent you typed nothing to goes once you leave it; a placed ghost keeps its draft for as long as it waits. */
+    private void dropEmptyDrafts() {
+        drafts.entrySet().removeIf(entry -> {
+            var draft = entry.getValue();
+            if (entry.getKey().startsWith(PLACED) || draft.sending() || draft.hasDraft()) return false;
+            if (draft == chat) { chat = null; right = null; }
+            return true;
+        });
     }
 
     private void tick(ClientTickEvent.Post event) {
@@ -617,6 +645,7 @@ public final class InventoryAgents {
         if (!open && hostOpen) {
             newAgentRequest++;
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
+            dropEmptyDrafts();
             // Mod settings save as they change and stay open across their linked screens.
             if (form instanceof ProjectScreen) closeForm();
         }
