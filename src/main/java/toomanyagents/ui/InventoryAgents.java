@@ -402,28 +402,30 @@ public final class InventoryAgents {
 
     static AgentUiAccess access() { return instance == null ? null : instance.access.get(); }
 
+    /** The waiting ghost's composer, once opened. */
+    private static AgentChatScreen placed() { return instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement()); }
+
     /** The waiting ghost's draft as its composer left it, once opened. */
     static JsonObject placedDraft() {
-        var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
+        var draft = placed();
         return draft == null ? null : draft.creationSettings();
     }
 
     /** The waiting ghost's draft with the model its composer chose, once opened. */
     static JsonObject placedSpawn() {
-        var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
+        var draft = placed();
         return draft == null ? null : draft.spawnSettings();
     }
 
     static boolean placedSending() {
-        var draft = instance == null ? null : instance.drafts.get(PLACED + SpawnGhost.placement());
+        var draft = placed();
         return draft != null && draft.sending();
     }
 
     /** The waiting ghost became this agent by voice, so its open composer becomes the agent's chat. */
     static void placedBecame(String agentId) {
         var self = instance;
-        if (self == null || self.chat == null || self.chat != self.drafts.get(PLACED + SpawnGhost.placement())
-            || Minecraft.getInstance().screen != self.parent) return;
+        if (self == null || self.chat == null || self.chat != placed() || Minecraft.getInstance().screen != self.parent) return;
         self.open(agentId);
     }
 
