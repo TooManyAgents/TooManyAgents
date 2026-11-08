@@ -28,7 +28,7 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 
 - **Movement** uses your body's own navigation, so the body decides where it can go: a flying body plans through the air (ghasts, vexes, blazes, bats, phantoms and the ender dragon fly at their own speed), a large body needs more room. `findPath` asks it without moving. Movement reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`.
 - **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk; `approach` first. Without a direction they use whichever face the body can see.
-- **Building from a plan**: `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` keeps the world as its progress, so call it again after `time`, and after fixing what `stopped` names (fetch `need`, dig `blocked` cells, bring spare blocks (dirt) to tower up with, or pillar, for `unreachable`, add support for `unsupported`). Air in a plan clears the cell; pass `ignoreAir` to keep what's there. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` keeps any plan as `.nbt`.
+- **Building from a plan**: past a few blocks, `build` a plan rather than placing or commanding blocks one by one; your own `[x, y, z, 'block']` list is a plan. `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` keeps the world as its progress, so call it again after `time`, and after fixing what `stopped` names (fetch `need`, dig `blocked` cells, bring spare blocks (dirt) to tower up with, or pillar, for `unreachable`, add support for `unsupported`). Air in a plan clears the cell; pass `ignoreAir` to keep what's there. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` keeps any plan as `.nbt`.
 - **Designing**: before building, look at your plan with `camera({ plan })`, which draws it alone, from a few sides and with `cut` for floor plans. Look at it critically, as a player would at a finished build: gaps, parts facing the wrong way, odd proportions. Revise and look again. Stairs face their tall back, so roof stairs face up the slope toward the ridge; a roof that shows as stripes has them backwards.
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
@@ -124,7 +124,7 @@ interface Bot {
   consume(): Promise<void>;   // eat or drink the held item
 
   // Chat and events
-  chat(text: string | number): void;   // queued; splits at newlines and 256 characters; a leading / runs a command
+  chat(text: string | number): void;   // queued; says it in public chat, split at newlines and 256 characters; only a leading / makes it a command
 }
 
 interface Game {

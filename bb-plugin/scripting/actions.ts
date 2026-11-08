@@ -7,7 +7,7 @@ export type NativeReply = {
   sequence: number;
   detail?: string;
   position?: Vec3;
-  result?: { status?: string; reason?: string; spawnedEntities?: string[]; matches: string[] };
+  result?: { status?: string; reason?: string; spawnedEntities?: string[]; matches: string[]; feedback: string[]; results: { success: boolean; result: number }[] };
 };
 type Active = {
   id: string | null;
@@ -414,6 +414,12 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
       'InvalidCommandBlock', 'The observed block is not a command block');
     control({ type: 'set_command_block', ...observed(block), command, mode, ...flags });
   };
+  const command: Bot['command'] = async text => {
+    need(typeof text === 'string', 'InvalidCommand', 'Command must be a string');
+    const result = await perform({ type: 'chat', message: text.startsWith('/') ? text : `/${text}` });
+    const { feedback, results } = result.result!;
+    return { feedback, results };
+  };
   const tabComplete: Bot['tabComplete'] = async (text, assumeCommand = false, sendBlockInSight = true, timeout = 5000) => {
     need(typeof text === 'string' && text.length <= 4096, 'InvalidCompletionText', 'Completion text must be a string of at most 4096 characters');
     need(Number.isInteger(timeout) && timeout > 0 && timeout <= 300000, 'InvalidTimeout', 'Completion timeout must be 1..300000ms');
@@ -515,7 +521,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     targetDigBlock: bot.targetDigBlock, digTime: botDigTime, tool, canDigBlock, stopDigging, dig, look, lookAt,
     _genericPlace, _placeBlockWithOptions, placeBlock, _placeEntityWithOptions, placeEntity, activateBlock,
     activateEntity, activateEntityAt, attack, swingArm, updateSign, mount, moveVehicle, dismount, activateItem,
-    deactivateItem, consume, elytraFly, moveTo: botMoveTo, approach, findPath, stopMoving, setCommandBlock, tabComplete,
+    deactivateItem, consume, elytraFly, moveTo: botMoveTo, approach, findPath, stopMoving, setCommandBlock, command, tabComplete,
     chat, whisper, sleep, wake, fish, setSettings, setControlState, getControlState, clearControlStates,
   } satisfies Partial<Bot>;
   const creativeMethods = { startFlying, stopFlying, flyTo } satisfies Pick<Bot['creative'], 'startFlying' | 'stopFlying' | 'flyTo'>;

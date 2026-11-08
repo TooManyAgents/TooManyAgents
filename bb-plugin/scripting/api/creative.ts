@@ -13,6 +13,8 @@ export interface CreativeAPI {
     /** Remove all stacks from the player inventory. */
     clearInventory(): Promise<void>;
   };
+  /** run a command, with or without the leading /; returns what it printed and its result values */
+  command(text: string): Promise<{ feedback: string[]; results: { success: boolean; result: number }[] }>;
   /** Update the command and settings on a command block. */
   setCommandBlock(position: Vec3, command: string, options?: { mode?: 0 | 1 | 2; trackOutput?: boolean; conditional?: boolean; alwaysActive?: boolean }): void;
 }
