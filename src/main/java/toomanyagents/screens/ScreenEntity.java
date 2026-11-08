@@ -40,6 +40,8 @@ public final class ScreenEntity extends HangingEntity {
     private static final EntityDataAccessor<String> NAME = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> URL = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> OPENED_BY = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Long> REVISION = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<String> EDITOR = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Integer> WIDTH = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> HEIGHT = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);
     /** The name of whoever holds the screen's lease, for its bar. Never saved: leases live in memory. */
@@ -63,14 +65,16 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(URL, "").define(OPENED_BY, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "").define(COLOR, "");
+        builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(URL, "").define(OPENED_BY, "").define(REVISION, 0L).define(EDITOR, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "").define(COLOR, "");
     }
 
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         if (WIDTH.equals(key) || HEIGHT.equals(key) || UP.equals(key)) recalculateBoundingBox();
     }
 
-    public Screen record() { return new Screen(entityData.get(ID), entityData.get(NAME), entityData.get(URL), entityData.get(OPENED_BY)); }
+    public Screen record() {
+        return new Screen(entityData.get(ID), entityData.get(NAME), entityData.get(URL), entityData.get(OPENED_BY), entityData.get(REVISION), entityData.get(EDITOR));
+    }
     public int width() { return entityData.get(WIDTH); }
     public int height() { return entityData.get(HEIGHT); }
     String holder() { return entityData.get(HOLDER); }
@@ -106,13 +110,15 @@ public final class ScreenEntity extends HangingEntity {
         if (level() instanceof ServerLevel server && isAddedToLevel()) {
             String id = getUUID().toString();
             String name = ScreenIndex.get(server.getServer()).requireName(record.name(), id);
-            record = new Screen(id, name, record.url(), record.openedBy());
+            record = new Screen(id, name, record.url(), record.openedBy(), record.revision(), record.editor());
         }
         boolean closed = !entityData.get(URL).isEmpty() && record.url().isEmpty();
         entityData.set(ID, record.id());
         entityData.set(NAME, record.name());
         entityData.set(URL, record.url());
         entityData.set(OPENED_BY, record.openedBy());
+        entityData.set(REVISION, record.revision());
+        entityData.set(EDITOR, record.editor());
         if (level() instanceof ServerLevel server && isAddedToLevel()) {
             var index = ScreenIndex.get(server.getServer());
             index.update(this);

@@ -40,7 +40,9 @@ final class ChatQueue {
     private final Supplier<String> agentId;
     private final Store store;
     private final BooleanSupplier usable;
-    private final Consumer<String> steer, feedback;
+    private final Consumer<String> steer;
+    // Reports what went wrong with the queue to the chat; blank clears it.
+    private final Consumer<String> fail;
     private final Runnable relayout;
     private final List<Hit> hits = new ArrayList<>();
     private JsonArray queued = new JsonArray();
@@ -56,17 +58,18 @@ final class ChatQueue {
     private ChatInput editor;
     private ComposerMentions editorMentions;
     private String context = "", error = "";
-    private boolean held, saving, focused;
-    private long renewAt;
+    private boolean saving, focused;
+    // When the hold on the edited message lapses unless renewed, and when to renew it.
+    private long heldUntil, renewAt;
 
     ChatQueue(AgentUiAccess access, Supplier<String> agentId, Store store, BooleanSupplier usable, Consumer<String> steer,
-              Consumer<String> feedback, Runnable relayout) {
+              Consumer<String> fail, Runnable relayout) {
         this.access = access;
         this.agentId = agentId;
         this.store = store;
         this.usable = usable;
         this.steer = steer;
-        this.feedback = feedback;
+        this.fail = fail;
         this.relayout = relayout;
     }
 
@@ -98,7 +101,7 @@ final class ChatQueue {
         this.budget = budget;
         if (editing != null && index(id(editing)) < 0) {
             // BB sent it, or it was removed elsewhere, before the edit was saved.
-            feedback.accept(saving ? "" : "The message was sent before your edit was saved");
+            fail.accept(saving ? "" : "The message was sent before your edit was saved");
             closeEditor(false);
         }
         this.width = width;
@@ -239,12 +242,15 @@ final class ChatQueue {
         editorMentions.place(own, placed);
         focused = true;
         editor.setFocused(true);
-        held = saving = false;
+        heldUntil = 0;
+        saving = false;
         error = "";
         String id = id(editing);
         hold(id);
         relayout.run();
     }
+
+    private boolean held() { return Util.getMillis() < heldUntil; }
 
     private void hold(String id) {
         renewAt = Long.MAX_VALUE;
@@ -254,15 +260,21 @@ final class ChatQueue {
                 if (failure == null) store.release(id).exceptionally(ignored -> null);
                 return;
             }
+            if (failure != null && held()) {
+                // A renewal can fail for a moment while the hold still lasts; try again soon. If the message has gone
+                // on, it leaves the queue and layout closes the editor.
+                renewAt = Util.getMillis() + 5_000;
+                return;
+            }
             if (failure != null) {
                 // Already on its way to the agent; nothing left to edit.
-                feedback.accept(AgentModels.error(failure));
+                fail.accept(AgentModels.error(failure));
                 closeEditor(false);
                 relayout.run();
                 return;
             }
-            held = true;
             long lease = reply != null && reply.has("leaseMs") ? reply.get("leaseMs").getAsLong() : 120_000;
+            heldUntil = Util.getMillis() + lease;
             renewAt = Util.getMillis() + lease / 2;
         }));
     }
@@ -320,13 +332,14 @@ final class ChatQueue {
 
     /** Ends editing; release lets a held message go on as it would have. */
     private void closeEditor(boolean release) {
-        if (release && held) {
+        if (release && held()) {
             String id = id(editing);
             store.release(id).exceptionally(failure -> null);
         }
         editing = null;
         editor = null;
-        held = saving = focused = false;
+        heldUntil = 0;
+        saving = focused = false;
         error = context = "";
     }
 
@@ -334,7 +347,7 @@ final class ChatQueue {
     void close() { if (editing != null) closeEditor(true); }
 
     private void renderEditing(GuiGraphics graphics, int x0, int x1, int y, int mouseX, int mouseY) {
-        if (held && Util.getMillis() >= renewAt) hold(id(editing));
+        if (Util.getMillis() >= renewAt) hold(id(editing));
         int index = index(id(editing));
         y = drawSlivers(graphics, x0, x1, y, index, true);
         int bottom = y + editorHeight();
@@ -348,7 +361,7 @@ final class ChatQueue {
         int right = x1 - 6;
         right = key(graphics, "↵", "Save", right, footY, canSave(), mouseX, mouseY, this::save) - 8;
         right = key(graphics, "Esc", "Cancel", right, footY, true, mouseX, mouseY, this::cancel) - 8;
-        String note = !error.isEmpty() ? error : saving ? "Saving…" : !held ? "Holding…"
+        String note = !error.isEmpty() ? error : saving ? "Saving…" : !held() ? "Holding…"
             : queued.size() - index > 1 ? "Held, with the messages behind it" : "Held while you edit";
         graphics.drawString(font, font.plainSubstrByWidth(note, Math.max(0, right - x0 - 8)), x0 + 6, footY, error.isEmpty() ? Composer.DIM : Composer.ERROR, false);
         drawSlivers(graphics, x0, x1, bottom, queued.size() - index - 1, false);
@@ -372,7 +385,7 @@ final class ChatQueue {
         deleting = id;
         store.cancel(id).whenComplete((unused, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             deleting = "";
-            if (failure != null) feedback.accept(AgentModels.error(failure));
+            if (failure != null) fail.accept(AgentModels.error(failure));
         }));
     }
 
@@ -437,7 +450,7 @@ final class ChatQueue {
         result.addProperty("offset", offset);
         result.addProperty("rows", rows);
         result.addProperty("editing", editing == null ? "" : id(editing));
-        result.addProperty("held", held);
+        result.addProperty("held", held());
         result.addProperty("focused", focused);
         if (editor != null) result.addProperty("editorText", editor.getValue());
         result.addProperty("error", error);

@@ -101,6 +101,13 @@ final class Chromium {
     }
 
     static Phase phase() { return phase; }
+
+    /** Startup runs on its own thread and the game can close meanwhile, so each change checks the phase it leaves. */
+    private static synchronized boolean advance(Phase from, Phase to) {
+        if (phase != from) return false;
+        phase = to;
+        return true;
+    }
     static int browsers() { return views.size(); }
     static String progress() { return progress; }
     static long deniedNavigations() { return deniedNavigations.get(); }
@@ -138,8 +145,7 @@ final class Chromium {
     }
 
     static void start() {
-        if (phase != Phase.OFF) return;
-        phase = Phase.STARTING;
+        if (!advance(Phase.OFF, Phase.STARTING)) return;
         var thread = new Thread(Chromium::startNow, "too-many-agents-chromium");
         thread.setDaemon(true);
         thread.start();
@@ -216,16 +222,19 @@ final class Chromium {
             var app = builder.build();
             var client = app.createClient();
             handle(client);
-            Chromium.app = app;
-            Chromium.client = client;
+            synchronized (Chromium.class) {
+                // Once the game has closed, shutdown has already looked for these; the exiting process ends them.
+                if (phase != Phase.STARTING) return;
+                Chromium.app = app;
+                Chromium.client = client;
+            }
             // createClient returning is not the browser-process context-ready callback.
             contextReady.get(30, java.util.concurrent.TimeUnit.SECONDS);
-            if (phase != Phase.STARTING) return;
-            phase = Phase.READY;
+            if (!advance(Phase.STARTING, Phase.READY)) return;
             LOG.info("Chromium {} ready in {} ms", app.getVersion(), (System.nanoTime() - started) / 1_000_000);
         } catch (Throwable e) {
             progress = "Browser failed to start";
-            phase = Phase.FAILED;
+            advance(Phase.STARTING, Phase.FAILED);
             LOG.error("Could not start Chromium for screens", e);
         }
     }
@@ -465,7 +474,7 @@ final class Chromium {
         long deadline = System.nanoTime() + 10_000_000_000L;
         // Startup may still be waiting on this thread.
         while (phase == Phase.STARTING && System.nanoTime() < deadline) pump();
-        phase = Phase.STOPPED;
+        synchronized (Chromium.class) { phase = Phase.STOPPED; }
         // CefApp.dispose ignores a failed initialization, so the wait for TERMINATED below would run out.
         if (app == null || CefApp.getState() == CefApp.CefAppState.INITIALIZATION_FAILED) return;
         views.keySet().forEach(browser -> browser.close(true));

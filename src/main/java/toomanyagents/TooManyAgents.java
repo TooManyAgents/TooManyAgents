@@ -502,8 +502,8 @@ public final class TooManyAgents {
                 LocalBridge.error(504, "outcome_unknown_do_not_retry");
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            state.compareAndSet("queued", "cancelled");
-            return LocalBridge.error(503, "interrupted");
+            return state.compareAndSet("queued", "cancelled") ? LocalBridge.error(503, "interrupted") :
+                LocalBridge.error(503, "interrupted_outcome_unknown");
         } catch (java.util.concurrent.ExecutionException exception) {
             return LocalBridge.error(500, "command_failed");
         }

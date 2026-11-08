@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.LinkedList;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
@@ -119,8 +120,11 @@ final class ScreenView implements ScreenBrowser.View {
     private String superseded = "";
     /** Changes whenever an agent opens a page or the browser closes, so a call's answer can't come from another page. */
     volatile long generation;
-    /** The page last read from the entity; our own saves reach it a tick later. */
-    private String saved = "";
+    /** The latest change to the screen's URL this view has followed. */
+    private long revision = -1;
+    /** Marks this view's own URL edits, so it knows them when they come back in the record. */
+    private final String token = UUID.randomUUID().toString();
+    private long urlEdits;
     boolean loading, canGoBack, canGoForward, crashed;
     /** The focused element takes text. */
     boolean editable;
@@ -337,13 +341,18 @@ final class ScreenView implements ScreenBrowser.View {
     int pixelX(double x) { return Math.clamp((int) Math.floor(x / pageWidth * pixelWidth), 0, pixelWidth - 1); }
     int pixelY(double y) { return Math.clamp((int) Math.floor(y / pageHeight * pixelHeight), 0, pixelHeight - 1); }
 
-    /** Keeps the browser in step with the screen's saved page. An idle screen has no browser. */
-    void sync(String value, boolean trusted) {
+    /** Names the next change this view makes to the screen's URL. */
+    String urlEdit() { return token + ":" + ++urlEdits; }
+
+    /** Keeps the browser in step with the screen's record. An idle screen has no browser. */
+    void sync(Screen record, boolean trusted) {
         // A saved address no browser may load, such as an old file: page, leaves the screen idle.
-        if (Chromium.place(value) == Chromium.Place.NOWHERE) value = "";
-        if (!value.equals(saved)) {
-            saved = value;
-            if (!value.equals(url)) {
+        String value = Chromium.place(record.url()) == Chromium.Place.NOWHERE ? "" : record.url();
+        if (record.revision() > revision) {
+            revision = record.revision();
+            // Our own edits come back after any later ones we've made; only the latest says where the page should be.
+            boolean stale = Screen.editorView(record.editor()).equals(token) && Screen.editorCount(record.editor()) < urlEdits;
+            if (!stale && !value.equals(url)) {
                 cancelGrant();
                 fileGrant = null;
                 grantAttempt = "";
@@ -719,8 +728,8 @@ final class ScreenView implements ScreenBrowser.View {
                 while (stack.size() > HISTORY) stack.removeLast();
                 Chromium.close(old);
                 departing = null;
+                // Its replacement starts from sync, once nothing it needs is still pending.
                 if (picking()) showPicker();
-                else if (!url.isBlank() && !FilePages.picker(url)) start(url);
             }));
     }
 
@@ -737,7 +746,7 @@ final class ScreenView implements ScreenBrowser.View {
         playerNavigating = false;
         String owner = fileGrant == null ? "" : fileGrant.owner();
         String restoredUrl = url;
-        Screens.edit(this, record -> new Screen(record.id(), record.name(), restoredUrl, owner));
+        Screens.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), restoredUrl, owner));
         if (current == null) {
             leave(back ? ahead : behind, back);
             return;
@@ -791,7 +800,7 @@ final class ScreenView implements ScreenBrowser.View {
         }
         authorize();
         if (browser != null) browser.reload();
-        if (browser == null || !browser.builtin) Screens.edit(this, record -> new Screen(record.id(), record.name(), record.url(), ""));
+        if (browser == null || !browser.builtin) Screens.edit(this, "", record -> new Screen(record.id(), record.name(), record.url(), ""));
     }
 
     void back() {
@@ -811,7 +820,7 @@ final class ScreenView implements ScreenBrowser.View {
     /** Closes the browser and leaves the screen idle, keeping its id and name. */
     void powerOff() {
         shutDown();
-        Screens.edit(this, record -> new Screen(record.id(), record.name(), "", ""));
+        Screens.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), "", ""));
     }
 
     /** powerOff without the record change, for callers that make it themselves. */
@@ -823,7 +832,7 @@ final class ScreenView implements ScreenBrowser.View {
     }
 
     void rename(String name) {
-        Screens.edit(this, record -> new Screen(record.id(), name, record.url(), record.openedBy()));
+        Screens.edit(this, "", record -> new Screen(record.id(), name, record.url(), record.openedBy()));
     }
 
     /** The player clicked or typed on the page. */

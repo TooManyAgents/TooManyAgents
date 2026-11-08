@@ -1616,6 +1616,9 @@ final class GameAccess {
         return prepareBody(ref, session, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(session, current -> {
             var mob = body(current, ref);
             var controller = actions(ref, mob);
+            // Minecraft doesn't save a rider, and saves a vehicle with its riders, so the body goes alone.
+            mob.stopRiding();
+            mob.ejectPassengers();
             // Freeze the body while its snapshot is written, including across a failed disk save.
             mob.getPersistentData().putBoolean("too_many_agents_removing", true);
             stopFollowingMotion(mob);
@@ -1623,7 +1626,11 @@ final class GameAccess {
             controller.close("thread_archived");
             dropInventory(mob, controller.hands);
             var tag = new net.minecraft.nbt.CompoundTag();
-            if (!mob.save(tag)) throw error("body_save_failed");
+            if (!mob.save(tag)) {
+                // Nothing was stored, so the body stays in the world, unfrozen.
+                mob.getPersistentData().remove("too_many_agents_removing");
+                throw error("body_save_failed");
+            }
             // Minecraft never upgrades this snapshot, so this lets a later port upgrade it itself.
             tag.putInt("DataVersion", net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion());
             return tag.toString();
@@ -1678,19 +1685,10 @@ final class GameAccess {
     }
 
     /** Remove a loaded agent body, retaining every remaining inventory stack as a world item. */
-    CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId) {
-        return removeAgent(ref, expectedSession, agentId, false);
-    }
-
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved) {
-        return removeAgent(ref,expectedSession,agentId,knownRemoved,null,Long.MAX_VALUE);
-    }
-
-    CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved, ToolScope scope, long expiresAt) {
         AgentEdits.forget(agentId);
-        var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, scope, expiresAt, 0);
-        return ready.thenCompose(ignored -> schedule(expectedSession, expiresAt, current -> {
-            synchronized(queueLock) { if(scope!=null && scope.closed!=null) throw error(scope.closed); }
+        var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0);
+        return ready.thenCompose(ignored -> schedule(expectedSession, current -> {
             if (ref == null || !worldMatches(ref.world(), world(current))) throw error("body_world_mismatch");
             var bodies = new ArrayList<Mob>();
             for (var level : current.getAllLevels()) for (var entity : level.getAllEntities()) {

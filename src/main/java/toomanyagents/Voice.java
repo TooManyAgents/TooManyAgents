@@ -182,7 +182,7 @@ final class Voice {
 
     /** Your first words to the waiting ghost spawn it, as sending them from its composer would. */
     private void spawn(AgentService agents, long ghost, String text) {
-        var draft = SpawnGhost.spawn(ghost);
+        var draft = SpawnGhost.claimForVoice(ghost);
         // Punched, walked away from, replaced or sent from its composer while you were being transcribed.
         if (draft == null) return;
         var request = draft.deepCopy();

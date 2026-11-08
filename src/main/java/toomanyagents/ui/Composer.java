@@ -271,7 +271,6 @@ final class Composer {
     void stopTyping() { typing = lastTyping = false; input.setFocused(false); }
     boolean busy() { return typing || open != null || editingName || behaviorsOpen; }
     void close() { open = null; behaviorsOpen = false; if (editingName) commitName(false); }
-    boolean menuOpen() { return open != null || behaviorsOpen; }
 
     private List<Control> controls() {
         var all = new ArrayList<Control>();

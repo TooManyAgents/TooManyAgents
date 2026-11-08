@@ -68,6 +68,8 @@ final class ScreenIndex extends SavedData {
         long until;
     }
     private final Map<String, Map<String, Use>> uses = new HashMap<>();
+    // The latest URL edit applied from each view, by its count.
+    private final Map<String, Long> viewEdits = new HashMap<>();
     private Set<String> activeThreads = Set.of();
     private record Published(MinecraftServer server, JsonObject snapshot, Map<UUID, Entry> entries, Set<UUID> awake) {}
     private static volatile Published published;
@@ -112,11 +114,23 @@ final class ScreenIndex extends SavedData {
     }
 
     /** The index owns navigation even while the entity is unloaded. */
-    void edit(MinecraftServer server, String id, java.util.function.UnaryOperator<Screen> change) {
+    void edit(MinecraftServer server, String id, java.util.function.UnaryOperator<Screen> change) { edit(server, id, "", change); }
+
+    /** editor is the view whose edit this is, or blank for the server's own; it's kept only if the URL changes. */
+    void edit(MinecraftServer server, String id, String editor, java.util.function.UnaryOperator<Screen> change) {
         if (contentFile == null) throw new ScreenTools.ScreenError("unavailable", "Choose whether this world was moved or copied before changing its screens.");
         var entry = entries.get(id);
         if (entry == null) throw new ScreenTools.ScreenError("not_found", "The screen was removed.");
+        if (!editor.isEmpty()) {
+            // A view's edits can arrive out of order; an older one never undoes a newer one.
+            String view = Screen.editorView(editor);
+            long count = Screen.editorCount(editor);
+            if (count <= viewEdits.getOrDefault(view, 0L)) return;
+            viewEdits.put(view, count);
+        }
         var record = change.apply(entry.screen);
+        record = record.url().equals(entry.screen.url()) ? record.revised(entry.screen.revision(), entry.screen.editor())
+            : record.revised(entry.screen.revision() + 1, editor);
         requireName(record.name(), id);
         entries.put(id, new Entry(entry.entity, record, entry.dimension, entry.pos, entry.facing, entry.up, entry.width, entry.height));
         var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
@@ -131,7 +145,7 @@ final class ScreenIndex extends SavedData {
         // The index also reserves names for unloaded entities.
         String name = existing != null ? existing.screen.name() : availableName(record.name(), screen.getUUID());
         var content = existing == null ? Screen.BLANK : existing.screen;
-        screen.setRecord(new Screen(id, name, content.url(), content.openedBy()));
+        screen.setRecord(new Screen(id, name, content.url(), content.openedBy(), content.revision(), content.editor()));
         // Holders aren't saved, so a screen loaded again shows its lease from here.
         var lease = lease(screen.record().id());
         var entry = entries.get(screen.record().id());
@@ -277,7 +291,7 @@ final class ScreenIndex extends SavedData {
         try {
             entries.replaceAll((id, entry) -> {
                 var content = content(id);
-                var screen = new Screen(id, entry.screen.name(), content.url(), content.openedBy());
+                var screen = new Screen(id, entry.screen.name(), content.url(), content.openedBy(), entry.screen.revision() + 1, "");
                 return new Entry(entry.entity, screen, entry.dimension, entry.pos, entry.facing, entry.up, entry.width, entry.height);
             });
             for (var entry : java.util.List.copyOf(entries.values())) {

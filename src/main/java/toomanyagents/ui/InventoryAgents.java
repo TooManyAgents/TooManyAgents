@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -416,11 +417,6 @@ public final class InventoryAgents {
         return draft == null ? null : draft.spawnSettings();
     }
 
-    static boolean placedSending() {
-        var draft = placed();
-        return draft != null && draft.sending();
-    }
-
     /** The waiting ghost became this agent by voice, so its open composer becomes the agent's chat. */
     static void placedBecame(String agentId) {
         var self = instance;
@@ -507,7 +503,10 @@ public final class InventoryAgents {
         chat = drafts.computeIfAbsent(key, unused -> {
             Object draftWorld = world;
             long ghost = SpawnGhost.placement();
-            return new AgentChatScreen(draftAccess, settings, id -> {
+            // A placed ghost's composer spawns through the ghost, so its voice can't spawn it too.
+            Function<JsonObject, java.util.concurrent.CompletableFuture<String>> spawn = key.startsWith(PLACED)
+                ? creation -> SpawnGhost.spawnFromComposer(ghost, () -> draftAccess.spawn(creation)) : draftAccess::spawn;
+            return new AgentChatScreen(draftAccess, settings, spawn, id -> {
                 if (world != draftWorld) return;
                 var created = drafts.remove(key);
                 if (created == null) return;

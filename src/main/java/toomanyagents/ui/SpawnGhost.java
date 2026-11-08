@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderType;
@@ -128,14 +129,27 @@ public final class SpawnGhost {
     /** Which ghost waits now; it stays the same for as long as that ghost does. */
     public static long placement() { return placements; }
 
-    /** This ghost's draft for spawning it by voice; from now it only waits for its real body. Null once it's gone or spawning. */
-    public static JsonObject spawn(long placement) {
-        if (placement != placements || waiting == null || becoming != null || InventoryAgents.placedSending()) return null;
-        var draft = InventoryAgents.placedSpawn();
-        if (draft == null) draft = waiting;
+    /** Takes the waiting ghost to spawn its agent, by voice or from its composer, once; false once it's gone or taken. */
+    private static boolean claim(long placement) {
+        if (placement != placements || waiting == null || becoming != null) return false;
         becoming = "";
         arrivalBy = System.currentTimeMillis() + ARRIVAL_MS;
-        return draft;
+        return true;
+    }
+
+    /** This ghost's draft for spawning it by voice; from now it only waits for its real body. Null once it's gone or spawning. */
+    public static JsonObject claimForVoice(long placement) {
+        if (!claim(placement)) return null;
+        var draft = InventoryAgents.placedSpawn();
+        return draft != null ? draft : waiting;
+    }
+
+    /** Spawns this ghost's agent from its composer. If that fails the ghost waits again, so the composer can try once more. */
+    static CompletableFuture<String> spawnFromComposer(long placement, Supplier<CompletableFuture<String>> spawn) {
+        if (!claim(placement)) return CompletableFuture.failedFuture(new IllegalStateException("This ghost is gone or already becoming its agent."));
+        return spawn.get().whenComplete((id, failure) -> {
+            if (failure != null) Minecraft.getInstance().execute(() -> { if (placement == placements) becoming = null; });
+        });
     }
 
     /** This ghost became this agent; it goes once the agent's body is here. */
@@ -152,7 +166,7 @@ public final class SpawnGhost {
     }
 
     /** The waiting ghost's body, while you can talk to it; null once it's spawning, by voice or from its composer. */
-    public static Entity standing() { return becoming == null && !InventoryAgents.placedSending() ? standing : null; }
+    public static Entity standing() { return becoming == null ? standing : null; }
 
     /** The ghost's card, as an agent's would show, while its body stands. */
     public static Map.Entry<UUID, OverheadAgentCards.NameTag> card() {

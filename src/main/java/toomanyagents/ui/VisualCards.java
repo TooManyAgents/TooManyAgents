@@ -26,7 +26,7 @@ final class VisualCards {
     private final Supplier<Font> font;
     private final Supplier<String> agentId, threadId;
     private final PagePath pages;
-    private final Consumer<String> feedback;
+    private final Consumer<String> note, fail;
     private List<ScreenChoices.Choice> choices = List.of();
     private long fetchedAt;
     private boolean fetching, fetched;
@@ -40,8 +40,8 @@ final class VisualCards {
     private Hit menu;
     private int[] menuBounds;
 
-    VisualCards(Supplier<Font> font, Supplier<String> agentId, Supplier<String> threadId, PagePath pages, Consumer<String> feedback) {
-        this.font = font; this.agentId = agentId; this.threadId = threadId; this.pages = pages; this.feedback = feedback;
+    VisualCards(Supplier<Font> font, Supplier<String> agentId, Supplier<String> threadId, PagePath pages, Consumer<String> note, Consumer<String> fail) {
+        this.font = font; this.agentId = agentId; this.threadId = threadId; this.pages = pages; this.note = note; this.fail = fail;
     }
 
     /** Called before the cards are drawn each frame. */
@@ -155,11 +155,11 @@ final class VisualCards {
             if (!java.nio.file.Files.isRegularFile(path)) throw new IllegalStateException(path.getFileName() + " wasn't found.");
             return path;
         });
-        feedback.accept("Showing on " + choice.name() + "…");
+        note.accept("Showing on " + choice.name() + "…");
         file.thenCompose(path -> ScreenChoices.show(choice.id(), path)).whenComplete((ignored, failure) -> Minecraft.getInstance().execute(() -> {
-            if (failure != null) { feedback.accept("Could not show the visualization: " + AgentModels.error(failure)); return; }
+            if (failure != null) { fail.accept("Could not show the visualization: " + AgentModels.error(failure)); return; }
             shown.put(panel.source, choice);
-            feedback.accept("Showing on " + choice.name());
+            note.accept("Showing on " + choice.name());
             refresh();
         }));
     }

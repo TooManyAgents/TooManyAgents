@@ -84,7 +84,7 @@ public final class Screens {
         view.screen = screen;
         view.entry = ScreenIndex.visibleRecords(server).getOrDefault(screen.getUUID(), entry(screen));
         boolean trusted = Trust.allowedHere();
-        view.sync(view.entry.screen().url(), trusted);
+        view.sync(view.entry.screen(), trusted);
         // An idle screen, or one showing the native file picker, needs no browser, so it never starts Chromium.
         if (trusted && !view.url.isBlank() && !FilePages.picker(view.url)) Chromium.start();
         view.lastSeen = System.nanoTime();
@@ -114,7 +114,7 @@ public final class Screens {
         if (view == null) { view = new ScreenView(entry); views.put(entry.entity(), view); }
         view.entry = entry;
         if (!entry.screen().url().isBlank() && !FilePages.picker(entry.screen().url())) Chromium.start();
-        view.sync(entry.screen().url(), Trust.allowedHere());
+        view.sync(entry.screen(), Trust.allowedHere());
         return view;
     }
 
@@ -134,21 +134,23 @@ public final class Screens {
 
     /** Persists a screen's page. A player navigating takes the page over from whichever thread opened it. */
     static void saveUrl(ScreenView view, String url, boolean byPlayer) {
-        edit(view, record -> new Screen(record.id(), record.name(), url, byPlayer ? "" : record.openedBy()));
+        edit(view, view.urlEdit(), record -> new Screen(record.id(), record.name(), url, byPlayer ? "" : record.openedBy()));
     }
 
-    /** Changes a screen's record. Singleplayer: the integrated server owns the entity, and the change syncs back. */
-    static void edit(ScreenView view, UnaryOperator<Screen> change) {
+    /**
+     * Changes a screen's record. Singleplayer: the integrated server owns the entity, and the change syncs back.
+     * editor is the view's urlEdit() for a change to the URL, else blank. A late edit is still applied in its order.
+     */
+    static void edit(ScreenView view, String editor, UnaryOperator<Screen> change) {
         var mc = Minecraft.getInstance();
         MinecraftServer server = mc.getSingleplayerServer();
         if (server == null || mc.level == null) return;
         UUID id = view.entry.entity();
         UUID playerId = mc.player == null ? null : mc.player.getUUID();
-        long deadline = System.nanoTime() + EXPIRY_NANOS;
         server.execute(() -> {
-            if (System.nanoTime() > deadline || !server.isRunning()) return;
+            if (!server.isRunning()) return;
             try {
-                ScreenIndex.get(server).edit(server, id.toString(), change);
+                ScreenIndex.get(server).edit(server, id.toString(), editor, change);
             } catch (ScreenTools.ScreenError error) {
                 var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
                 if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(error.getMessage()), false);
@@ -202,7 +204,7 @@ public final class Screens {
             if (!tracked && view.screen != null) { ScreenInput.forget(view); view.screen = null; }
             view.entry = record;
             // Pages change on the server too; follow them even while the screen isn't drawn.
-            view.sync(record.screen().url(), Trust.allowedHere());
+            view.sync(record.screen(), Trust.allowedHere());
             view.setLive(tracked && distance <= LIVE_DISTANCE && now - view.lastSeen < 500_000_000L);
             if (pollPages) HtmlPages.poll(view);
         }

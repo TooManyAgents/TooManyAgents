@@ -122,14 +122,13 @@ public final class ScreenTools {
             case "screen_cdp" -> cdp(entry, args, live, waiters);
             case "screen_close" -> () -> onClient(live, () -> {
                 var view = Screens.existing(entry.entity());
-                if (view != null) {
-                    ScreenInput.closing(view);
-                    view.shutDown();
-                }
-                return null;
-            }).thenCompose(ignored -> onServer(server, live, () -> {
+                if (view == null) return "";
+                ScreenInput.closing(view);
+                view.shutDown();
+                return view.urlEdit();
+            }).thenCompose(editor -> onServer(server, live, () -> {
                 // Idle in the world record too, and free for anyone, before the call reports success.
-                edit(server, entry, record -> new Screen(record.id(), record.name(), "", ""));
+                edit(server, entry, editor, record -> new Screen(record.id(), record.name(), "", ""));
                 index.release(server, id);
                 index.releaseUse(server, id);
                 return result(object("screen", id));
@@ -276,14 +275,14 @@ public final class ScreenTools {
                 String destination = files == null ? web : files.url();
                 var loaded = wait(waiters, view.open(destination, thread, files), OPEN_SECONDS,
                     "The page didn't finish loading in " + OPEN_SECONDS + "s. It may still load; check the screen before acting again.");
-                return new Opened(view, view.generation, destination, loaded);
+                return new Opened(view, view.generation, destination, view.urlEdit(), loaded);
             })).thenCompose(opened -> onServer(server, live, () -> {
-                edit(server, entry, record -> new Screen(record.id(), record.name(), opened.url, thread));
+                edit(server, entry, opened.editor, record -> new Screen(record.id(), record.name(), opened.url, thread));
                 return opened;
             })).thenCompose(opened -> opened.loaded.thenCompose(ignored -> onClient(live, () -> result(page(opened.view, opened.generation, id)))));
     }
 
-    private record Opened(ScreenView view, long generation, String url, CompletableFuture<Void> loaded) {}
+    private record Opened(ScreenView view, long generation, String url, String editor, CompletableFuture<Void> loaded) {}
 
     private static CompletableFuture<FilePages.Opened> terminalAccess(String target, String owner, Set<CompletableFuture<?>> waiters) {
         var granted = TerminalPages.authorize(target, owner);
@@ -681,7 +680,12 @@ public final class ScreenTools {
 
     /** Server thread: changes a placed screen's record, which then reaches every client. */
     private static void edit(MinecraftServer server, ScreenIndex.Entry entry, java.util.function.UnaryOperator<Screen> change) {
-        ScreenIndex.get(server).edit(server, entry.screen().id(), change);
+        edit(server, entry, "", change);
+    }
+
+    /** editor is the view's urlEdit() when the change is one its view has made already. */
+    private static void edit(MinecraftServer server, ScreenIndex.Entry entry, String editor, java.util.function.UnaryOperator<Screen> change) {
+        ScreenIndex.get(server).edit(server, entry.screen().id(), editor, change);
     }
 
     /** The screen's view on the user's client, which must be able to show pages. */
