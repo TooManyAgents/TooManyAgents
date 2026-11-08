@@ -232,7 +232,7 @@ export function createBot(initial: InitialFrame) {
     reportBug: report => request<{ id: string }>('reportBug', report),
 
     async camera(options = {}) {
-      const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height', 'plan'];
+      const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height', 'plan', 'entities'];
       const unknown = Object.keys(options).filter(key => !known.includes(key));
       if (unknown.length) throw new TypeError(`Unknown camera option ${unknown.join(', ')}; options are ${known.join(', ')}`);
       const point = (p: Vec3 | undefined) => p == null ? undefined : { x: p.x, y: p.y, z: p.z };

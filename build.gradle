@@ -59,6 +59,10 @@ dependencies {
     jarJar(implementation('org.nibor.autolink:autolink')) {
         version { strictly '[0.12.0,0.13.0)'; prefer '0.12.0' }
     }
+    // The camera's vendored BlueMap code does its vector math with flow-math.
+    jarJar(implementation('com.flowpowered:flow-math')) {
+        version { strictly '[1.0.3,1.1)'; prefer '1.0.3' }
+    }
     // Embedded Chromium for screens. Minecraft already ships the commons/gson libraries jcefmaven wants.
     jcef 'me.friwi:jcefmaven:152.0.6'
     jcef jcefApi

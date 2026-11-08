@@ -176,7 +176,6 @@ public final class TooManyAgents {
             try {
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
                 game = new GameAccess(this::currentServer, this::currentSession, () -> localPlayer, () -> paused);
-                game.setCameras(new CameraCapture(this::currentSession));
                 agents = new AgentService(game, this::currentSession);
                 ScreenTools.environments(agents::environment);
                 ScreenTools.screenFolders(agents::screenFolder);
@@ -348,6 +347,7 @@ public final class TooManyAgents {
         if (event.getServer().isDedicatedServer()) return;
         serverSnapshot = null;
         session.set(new WorldSession(event.getServer(), UUID.randomUUID().toString()));
+        CameraCapture.prepare(event.getServer().overworld());
     }
 
     private void serverStopping(ServerStoppingEvent event) {
@@ -409,7 +409,6 @@ public final class TooManyAgents {
         result.addProperty("fps", mc.getFps());
         result.addProperty("heapUsedBytes", Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
         if (DevelopmentClient.enabled()) result.add("development", DevelopmentClient.snapshot());
-        result.add("povResources", RemoteTerrain.snapshot());
         if (current != null && mc.level != null) {
             result.addProperty("session", current.id());
             var authoritative = serverSnapshot;

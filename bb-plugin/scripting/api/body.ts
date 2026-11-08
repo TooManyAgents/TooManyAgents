@@ -51,7 +51,7 @@ export interface BodyAPI {
   waitForTicks(ticks: number): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;
-  /** render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows what is loaded around you and the player @core */
+  /** render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows the loaded world fully lit, creatures, items and other entities as labeled boxes their size, and signs labeled with their text @core */
   camera(options?: {
     from?: Vec3;          // camera position, default your eyes
     at?: Vec3;            // point it looks at, default where you look; looking straight down puts north at the top
@@ -60,6 +60,7 @@ export interface BodyAPI {
     fov?: number;         // vertical degrees, default 70
     width?: number;       // pixels, default 960
     height?: number;      // pixels, default 540
+    entities?: boolean;   // false leaves out the entity boxes and their labels, for a clean look at a build; default true
     plan?: BuildTarget | Schematic | SchematicSource;   // draw a plan alone instead of the world, its lowest corner at 0,0,0 (a target's rotation and mirror apply; its origin doesn't). Without from it is shown whole, isometric from the southeast
   }): Promise<{ file: string; camera: { position: Vec3; direction: Vec3; up: Vec3; fov?: number; ortho?: number; width: number; height: number } }>;
   /** rejects with BugReportsOff, BugReportLimit or BugReportFailed @core */

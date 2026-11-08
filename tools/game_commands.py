@@ -31,7 +31,7 @@ def main():
     settings.add_argument('id')
     settings.add_argument('settings', help='JSON object of changed settings')
     dev = commands.add_parser('dev', help='Opt-in isolated development world checks')
-    dev.add_argument('operation', choices=['status', 'native-checks', 'pov', 'save', 'presentation', 'sounds'])
+    dev.add_argument('operation', choices=['status', 'native-checks', 'pov', 'camera', 'save', 'presentation', 'sounds'])
     dev.add_argument('--json', default='{}', help='Guarded development fixture arguments')
     spawn = commands.add_parser('spawn')
     spawn.add_argument('--provider', help='Native BB provider ID; omit to use BB defaults')
@@ -197,11 +197,11 @@ def main():
         if args.action == 'list' and args.archived and isinstance(result, list):
             result = [agent for agent in result if agent.get('conversation') == 'archived']
         if isinstance(result, dict) and 'imageDataUrl' in result:
-            if args.action == 'dev' and args.operation == 'pov':
+            if args.action == 'dev' and args.operation in ('pov', 'camera'):
                 image = result['imageDataUrl']
                 if not image.startswith('data:image/jpeg;base64,'):
                     raise ValueError('Unexpected POV image format')
-                filename = 'development-pov.jpg'
+                filename = 'development-pov.jpg' if args.operation == 'pov' else 'development-camera-%s.jpg' % data.get('name', 'view')
                 target = Path(args.game_dir) / 'too-many-agents' / filename
                 target.write_bytes(base64.b64decode(image.split(',', 1)[1], validate=True))
                 result['path'] = str(target.resolve())

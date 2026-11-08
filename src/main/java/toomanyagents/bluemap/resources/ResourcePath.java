@@ -1,0 +1,114 @@
+/*
+ * This file is part of BlueMap, licensed under the MIT License (MIT).
+ *
+ * Copyright (c) Blue (Lukas Rieger) <https://bluecolored.de>
+ * Copyright (c) contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+package toomanyagents.bluemap.resources;
+
+import com.google.gson.Gson;
+import com.google.gson.TypeAdapter;
+import com.google.gson.TypeAdapterFactory;
+import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
+import toomanyagents.bluemap.util.Key;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.function.Function;
+
+@JsonAdapter(ResourcePath.Adapter.class)
+public class ResourcePath<T> extends Key {
+
+    private T resource = null;
+
+    public ResourcePath(String formatted) {
+        super(formatted.toLowerCase(Locale.ROOT));
+    }
+
+    public ResourcePath(String namespace, String value) {
+        super(namespace, value);
+    }
+
+    public ResourcePath(Key key) {
+        super(key.getNamespace(), key.getValue());
+    }
+
+    public ResourcePath(Path filePath, int namespacePos, int valuePos) {
+        super(parsePath(filePath, namespacePos, valuePos));
+    }
+
+    @Nullable
+    public T getResource() {
+        return resource;
+    }
+
+    @Nullable
+    public T getResource(Function<Key, T> supplier) {
+        if (resource == null) resource = supplier.apply(this);
+        return resource;
+    }
+
+    public void setResource(T resource) {
+        this.resource = resource;
+    }
+
+    private static String parsePath(Path filePath, int namespacePos, int valuePos) {
+        if (filePath.getNameCount() <= valuePos)
+            throw new IllegalArgumentException("The provided filePath has not enough segments!");
+
+        String namespace = filePath.getName(namespacePos).toString();
+        String path = filePath.subpath(valuePos, filePath.getNameCount()).toString().replace(filePath.getFileSystem().getSeparator(), "/");
+
+        // remove file-ending
+        int dotIndex = path.lastIndexOf('.');
+        if (dotIndex != -1) path = path.substring(0, dotIndex);
+
+        return namespace + ":" + path;
+    }
+
+    static class Adapter implements TypeAdapterFactory {
+
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            if (!type.getRawType().isAssignableFrom(ResourcePath.class))
+                return null;
+
+            return new TypeAdapter<>() {
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    out.value(((ResourcePath<?>) value).getFormatted());
+                }
+
+                @SuppressWarnings("unchecked")
+                @Override
+                public T read(JsonReader in) throws IOException {
+                    return (T) new ResourcePath<>(in.nextString());
+                }
+            };
+        }
+
+    }
+}

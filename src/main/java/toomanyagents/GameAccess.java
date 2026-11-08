@@ -101,7 +101,6 @@ final class GameAccess {
     private ScriptScoreboard scriptScoreboard;
     private Set<UUID> failedBodyCleanup;
     private String cleanupSession;
-    private CameraCapture cameras;
     private final Object queueLock = new Object();
     private final Set<ToolScope> toolScopes = new HashSet<>();
     private final ArrayDeque<PendingCall> toolQueue = new ArrayDeque<>();
@@ -312,10 +311,11 @@ final class GameAccess {
                 call.terrain.join();
                 synchronized (queueLock) { if (call.scope.closed != null) throw error(call.scope.closed); }
                 if (call.operation == Operation.SCRIPT && "camera".equals(JsonState.text(call.args, "operation"))) {
-                    var controller = actions(call.body, body(current, call.body));
+                    var mob = body(current, call.body);
+                    var controller = actions(call.body, mob);
                     controller.requireScript(string(call.args, "scriptId", 80));
                     var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
-                    cameras.capture(UUID.fromString(call.body.entityUuid()), call.scope.session, view).whenComplete((result, failure) -> {
+                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
                     });
@@ -395,7 +395,6 @@ final class GameAccess {
         }
     }
 
-    void setCameras(CameraCapture capture) { cameras = capture; }
     JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
 
     /** A body's dimension and position, its top when loaded; an unloaded body has only its last chunk's x and z. */
@@ -794,18 +793,13 @@ final class GameAccess {
     CompletableFuture<JsonObject> development(JsonObject request) {
         if (!DevelopmentWorld.ENABLED) return CompletableFuture.failedFuture(error("development_interface_disabled"));
         String session=worldSession.get(),action=request.get("action").getAsString();
+        if (action.equals("camera")) return developmentCamera(session, request);
+        if (action.equals("pov")) return developmentPov(session);
         return schedule(session, current -> {
             var human = player(current);
             if (!current.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME)) throw error("not_development_world");
             return switch (action) {
                 case "native_checks" -> DevelopmentChecks.start(human.serverLevel(),human);
-                case "pov" -> {
-                    var snapshot=DevelopmentChecks.snapshot();
-                    if(!snapshot.has("bodyUuid"))throw error("run_native_checks_first");
-                    var fixture=human.serverLevel().getEntity(UUID.fromString(snapshot.get("bodyUuid").getAsString()));
-                    if(fixture==null || !fixture.getPersistentData().getBoolean("too_many_agents_development_fixture"))throw error("development_fixture_missing");
-                    yield snapshot;
-                }
                 case "presentation", "sounds" -> {
                     var uuid = UUID.fromString(string(request, "bodyUuid", 36));
                     var entity = human.serverLevel().getEntity(uuid);
@@ -830,8 +824,38 @@ final class GameAccess {
                 }
                 default -> throw error("unknown_development_action");
             };
-        }).thenCompose(result->action.equals("pov") ? cameras.capture(UUID.fromString(result.get("bodyUuid").getAsString()),session,CameraCapture.View.EYES)
-            : CompletableFuture.completedFuture(result));
+        });
+    }
+
+    /** The native fixture body's own view. */
+    private CompletableFuture<JsonObject> developmentPov(String session) {
+        return schedule(session, current -> {
+            if (!current.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME)) throw error("not_development_world");
+            var level = player(current).serverLevel();
+            var snapshot = DevelopmentChecks.snapshot();
+            if (!snapshot.has("bodyUuid")) throw error("run_native_checks_first");
+            var fixture = level.getEntity(UUID.fromString(snapshot.get("bodyUuid").getAsString()));
+            if (fixture == null || !fixture.getPersistentData().getBoolean("too_many_agents_development_fixture")) throw error("development_fixture_missing");
+            return CameraCapture.capture(level, fixture.getUUID(), CameraCapture.View.EYES);
+        }).thenCompose(image -> image);
+    }
+
+    /** One body's camera image from any viewpoint, or of a plan captured from the world. */
+    private CompletableFuture<JsonObject> developmentCamera(String session, JsonObject request) {
+        return schedule(session, current -> {
+            var level = player(current).serverLevel();
+            if (!(level.getEntity(UUID.fromString(string(request, "bodyUuid", 36))) instanceof Mob mob)) throw error("development_body_missing");
+            CameraCapture.Plan plan = null;
+            if (request.has("planFrom")) {
+                var a = request.getAsJsonObject("planFrom");
+                var b = request.getAsJsonObject("planTo");
+                var schematic = Schematic.capture(level, BlockPos.containing(a.get("x").getAsDouble(), a.get("y").getAsDouble(), a.get("z").getAsDouble()),
+                    BlockPos.containing(b.get("x").getAsDouble(), b.get("y").getAsDouble(), b.get("z").getAsDouble()));
+                plan = new CameraCapture.Plan(schematic, new Schematic.Placement(BlockPos.ZERO,
+                    net.minecraft.world.level.block.Rotation.NONE, net.minecraft.world.level.block.Mirror.NONE));
+            }
+            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan));
+        }).thenCompose(image -> image);
     }
 
     CompletableFuture<JsonArray> bodies() {
