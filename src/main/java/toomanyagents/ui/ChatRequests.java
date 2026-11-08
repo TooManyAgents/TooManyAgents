@@ -33,12 +33,14 @@ final class ChatRequests {
     private int width;
     private ChatInput editor;
     private String editorFor = "";
-    private boolean focused, skipChar;
+    private boolean focused;
+    /** The key named by the hovered choice or button, drawn after the card. */
+    private String tip;
 
     /**
      * @param respond sends a resolution; the future settles when the agent's state has it
      * @param usable whether the agent can be answered at all
-     * @param keys whether number keys reach the choices rather than the composer
+     * @param keys whether the agent key's numbers reach the choices rather than the composer
      */
     ChatRequests(BiFunction<JsonObject, JsonObject, CompletableFuture<Void>> respond, BooleanSupplier usable, BooleanSupplier keys, Runnable relayout) {
         this.respond = respond;
@@ -169,7 +171,9 @@ final class ChatRequests {
         int bottom = y + openHeight(request);
         // Gold, like the bubbles: the agent is waiting on you.
         Composer.panel(graphics, x0, y, x1, bottom, AgentQuickCard.GOLD);
+        tip = null;
         renderOpen(graphics, request, x0, x1, y, mouseX, mouseY);
+        if (tip != null) KeyBadge.tooltip(graphics, "", tip, mouseX, mouseY, x1, Integer.MAX_VALUE);
         for (int level = 1; level <= Math.min(pending.size() - 1, DEPTH); level++) {
             int top = bottom + (level - 1) * SLIVER + 1;
             graphics.fill(x0 + level * 5, top, x1 - level * 5, top + SLIVER - 1, SLIVER_TINT - level * 0x08000000);
@@ -177,7 +181,7 @@ final class ChatRequests {
     }
 
     private void renderOpen(GuiGraphics graphics, AgentRequest request, int x0, int x1, int y, int mouseX, int mouseY) {
-        boolean editable = editable(request), live = editable && keys.getAsBoolean() && !focused();
+        boolean editable = editable(request), works = editable && keys.getAsBoolean() && !focused(), live = works && Composer.keys();
         y += 4;
         graphics.drawString(font, request.heading(), x0 + PAD, y + 2, Composer.MUTED, false);
         if (pending.size() > 1) {
@@ -192,8 +196,11 @@ final class ChatRequests {
         for (int i = 0; i < choices.size(); i++) {
             var choice = choices.get(i);
             int height = choiceHeight(choice);
-            if (editable && Composer.within(mouseX, mouseY, x0 + 2, y, x1 - 2, y + height)) graphics.fill(x0 + 2, y, x1 - 2, y + height, Composer.HOVER);
             String number = String.valueOf(i + 1);
+            if (editable && Composer.within(mouseX, mouseY, x0 + 2, y, x1 - 2, y + height)) {
+                graphics.fill(x0 + 2, y, x1 - 2, y + height, Composer.HOVER);
+                if (works && i < 9) tip = number;
+            }
             if (i < 9 && live) KeyBadge.draw(graphics, number, x0 + PAD, y + 1);
             else if (i < 9) graphics.drawString(font, number, x0 + PAD + (KeyBadge.width("9") - font.width(number)) / 2, y + 2, Composer.DIM, false);
             int label = x0 + labelX();
@@ -221,19 +228,26 @@ final class ChatRequests {
         int right = x1 - PAD;
         if (request.question() != null) {
             boolean ready = editable && request.ready();
-            right = key(graphics, "↵", request.last() ? "Submit" : "Next", right, y + 2, ready, mouseX, mouseY, () -> next(request)) - 8;
-            if (request.canGoBack()) right = key(graphics, "←", "Back", right, y + 2, editable, mouseX, mouseY, () -> back(request)) - 8;
+            // The answer field takes Enter itself; otherwise these keys need the agent key, like the numbers.
+            right = key(graphics, "↵", request.last() ? "Submit" : "Next", right, y + 2, ready, works, live || focused(), mouseX, mouseY, () -> next(request)) - 8;
+            if (request.canGoBack()) right = key(graphics, "←", "Back", right, y + 2, editable, works, live, mouseX, mouseY, () -> back(request)) - 8;
         }
         String note = request.error() != null ? request.error() : request.sending() ? "Sending…" : "";
         graphics.drawString(font, font.plainSubstrByWidth(note, Math.max(0, right - x0 - PAD - 4)), x0 + PAD, y + 2,
             request.error() != null ? Composer.ERROR : Composer.DIM, false);
     }
 
-    /** A key hint and its label, clickable, ending at right. Returns where it starts. */
-    private int key(GuiGraphics graphics, String key, String label, int right, int y, boolean ready, int mouseX, int mouseY, Runnable action) {
+    /**
+     * A label, clickable, ending at right, with its key's hint before it while the key works, and in a tooltip on hover
+     * when it works with the agent key. Returns where it starts.
+     */
+    private int key(GuiGraphics graphics, String key, String label, int right, int y, boolean ready, boolean works, boolean keyed, int mouseX, int mouseY, Runnable action) {
         int x = right - KeyBadge.width(key) - 3 - font.width(label);
-        if (ready && Composer.within(mouseX, mouseY, x - 3, y - 2, right + 3, y + font.lineHeight + 1)) graphics.fill(x - 3, y - 2, right + 3, y + font.lineHeight + 1, 0x70000000);
-        KeyBadge.draw(graphics, key, x, y - 1);
+        if (ready && Composer.within(mouseX, mouseY, x - 3, y - 2, right + 3, y + font.lineHeight + 1)) {
+            graphics.fill(x - 3, y - 2, right + 3, y + font.lineHeight + 1, 0x70000000);
+            if (works) tip = key;
+        }
+        if (keyed) KeyBadge.draw(graphics, key, x, y - 1);
         graphics.drawString(font, label, x + KeyBadge.width(key) + 3, y, ready ? Composer.MUTED : Composer.DIM, false);
         if (ready) hits.add(new Hit(x - 3, y - 2, right + 3, y + font.lineHeight + 1, action));
         return x;
@@ -253,8 +267,8 @@ final class ChatRequests {
     }
 
     /**
-     * Keys for the open card: its answer field while focused, and otherwise, when the composer lets them through,
-     * numbers for choices, Enter for Next or Submit and Left for Back.
+     * Keys for the open card: its answer field while focused, and otherwise, with the agent key held, numbers for
+     * choices, Enter for Next or Submit and Left for Back.
      */
     boolean keyPressed(int key, int scanCode, int modifiers) {
         var request = open();
@@ -266,12 +280,11 @@ final class ChatRequests {
             else editor.keyPressed(key, scanCode, modifiers);
             return true;
         }
-        if (!keys.getAsBoolean() || !editable(request)) return false;
+        if (!Composer.keys() || !keys.getAsBoolean() || !editable(request)) return false;
         var choices = request.choices();
         if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) {
+            // Its character isn't typed: the agent key is still held when it comes.
             if (key - GLFW.GLFW_KEY_1 < choices.size()) pick(request, choices.get(key - GLFW.GLFW_KEY_1));
-            // Other focuses the answer field; the number that chose it isn't part of the answer.
-            skipChar = true;
             return true;
         }
         if (request.question() == null) return false;
@@ -280,14 +293,13 @@ final class ChatRequests {
         return false;
     }
 
-    /** Whether the number keys belong to the open card, all of them, so a stray one can't switch agents. */
+    /** Whether the agent key's numbers belong to the open card, all of them, so a stray one can't switch agents. */
     boolean claimsNumbers() {
         var request = open();
         return request != null && !focused() && keys.getAsBoolean() && editable(request);
     }
 
     boolean charTyped(char character, int modifiers) {
-        if (skipChar) { skipChar = false; return true; }
         if (!focused()) return false;
         editor.charTyped(character, modifiers);
         return true;

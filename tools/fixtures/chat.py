@@ -226,7 +226,7 @@ def fixture():
         'id': 'preview', 'name': 'Ada', 'status': 'active', 'bodyState': 'present', 'conversation': 'active', 'providerId': 'codex',
         'provider': {'id': 'codex', 'displayName': 'Codex'}, 'projectName': 'Garden', 'projectColor': 0x6FAF7A,
         'currentWorld': True, 'minecraftAccess': True, 'canSteer': True, 'taskTitle': 'Plant a birch row',
-        'executionOptions': {'model': 'gpt-6.1-sol', 'reasoningLevel': 'high', 'serviceTier': '', 'permissionMode': 'default'},
+        'executionOptions': {'model': 'gpt-6.1-sol', 'reasoningLevel': 'high', 'serviceTier': '', 'permissionMode': 'auto'},
         'interactions': interactions(),
         'queuedMessages': [
             {'id': 'q1', 'updatedAt': START, 'content': [{'type': 'text', 'text': 'Then light the path with lanterns.'}]},

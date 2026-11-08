@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.concurrent.CompletableFuture;
@@ -209,9 +210,11 @@ public final class AgentChatScreen extends Screen {
     private record Side(SideChatAccess access, String anchor, AgentChatScreen host, Runnable close) {}
     private int spanX0, spanX1;
     private boolean anchorOpen;
-    /** The side chat open over this chat's details column, and whether it, rather than this chat, takes typed keys. */
+    /** The side chat open over this chat's details column. */
     private AgentChatScreen sideChat;
     private boolean sidePressed, openingSide;
+    // Whether typed keys go to the open side chat rather than this chat's own composer.
+    private boolean sideFocused;
     /** Where each message's lines are, with the point in the conversation a side chat replying to it forks from. */
     private record MessageSpan(int first, int end, long sourceSeqEnd) {}
     private final List<MessageSpan> messageSpans = new ArrayList<>();
@@ -352,7 +355,6 @@ public final class AgentChatScreen extends Screen {
     private void reply() {
         String quote=selectedText().strip().lines().map(line->"> "+line).collect(java.util.stream.Collectors.joining("\n"));
         clearSelection();
-        controls.startTyping();
         String text=composer.getValue();
         composer.replace(text.length(),text.length(),(text.isEmpty() || text.endsWith("\n")?"":"\n")+quote+"\n");
     }
@@ -388,26 +390,29 @@ public final class AgentChatScreen extends Screen {
             sideChat.init(minecraft,width,height);
             details.cover(this::renderSide);
             details.reveal();
-            typeInSide();
+            sideFocused=true;
         }));
     }
 
     private void closeSideChat() {
         if(sideChat!=null)sideChat.removed();
         sideChat=null;
-        sidePressed=false;
+        sidePressed=sideFocused=false;
         details.cover(null);
     }
 
     private boolean sideOpen() { return sideChat!=null && details.showsCover(); }
 
-    /** Whether typed keys go to the side chat: it shows, and is typing as a chat's composer does. */
-    private boolean skipSideChar;
-    private boolean sideTyping() { return sideOpen() && sideChat.typing(); }
+    /** Whether typed keys go to the side chat: it shows, and has the keyboard. */
+    private boolean sideTyping() { return sideOpen() && sideFocused; }
 
-    private void typeInSide() {
-        controls.stopTyping();
-        sideChat.controls.startTyping();
+    /**
+     * Whether typed keys reach this chat's composer: the host gives this chat the keyboard, and neither its side chat nor
+     * a request's or queued message's own field has it.
+     */
+    private boolean composerFocused() {
+        boolean here = side == null ? keyboard.getAsBoolean() && !sideTyping() : side.host().keyboard.getAsBoolean() && side.host().sideTyping();
+        return here && !queue().focused() && !requests().focused();
     }
 
     private void renderSide(GuiGraphics graphics,int x0,int x1,int top,int bottom,int mouseX,int mouseY) {
@@ -421,9 +426,7 @@ public final class AgentChatScreen extends Screen {
         if(x0==spanX0 && x1==spanX1 && top==headerTop)return;
         spanX0=x0;spanX1=x1;headerTop=top;
         // The message box wraps at the width it is made with, so it is made again at the new one.
-        boolean typing=controls.typing;
         init(minecraft,width,height);
-        if(typing)controls.startTyping();
     }
 
     /** A side chat's ×, at the right of its header. */
@@ -670,8 +673,11 @@ public final class AgentChatScreen extends Screen {
     /** Whether choices and queued messages respond: BB is there, or a preview settles them itself. */
     private boolean interactive() { return backendAvailable() || preview != null; }
 
-    /** The host owns this chat's bounds and input while retaining its draft. */
-    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable toggleInventory) {
+    private BooleanSupplier keyboard = () -> true;
+
+    /** The host owns this chat's bounds and input while retaining its draft; keyboard says when keys come here. */
+    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable toggleInventory, BooleanSupplier keyboard) {
+        this.keyboard = java.util.Objects.requireNonNull(keyboard);
         this.dockParent = java.util.Objects.requireNonNull(parent);
         this.closePanel = java.util.Objects.requireNonNull(closePanel);
         this.toggleInventory = java.util.Objects.requireNonNull(toggleInventory);
@@ -694,7 +700,6 @@ public final class AgentChatScreen extends Screen {
         // A cached chat may not have the question yet.
         state = access.snapshot(agentId);
         refit();
-        controls.stopTyping();
         requests().write();
     }
 
@@ -706,9 +711,8 @@ public final class AgentChatScreen extends Screen {
     }
     public Screen returnScreen() { return docked() ? dockParent : this; }
 
-    /** True while Esc belongs to the composer: typing, a list, or the name being edited. */
-    public boolean consumesEscape() { return sideTyping() || controls != null && controls.busy() || queue().focused() || requests().focused(); }
-    /** True while typed keys are text, so the host leaves digits and letters alone. */
+    /** True while Esc belongs to the chat: a list, the name being edited, another field, or the side chat, which gives the keyboard back. */
+    public boolean consumesEscape() { return sideTyping() || controls != null && (controls.busy() || mentions().open()) || queue().focused() || requests().focused(); }
     public JsonObject composerDiagnostics() {
         if (controls == null) return new JsonObject();
         var result = controls.diagnostics();
@@ -741,7 +745,7 @@ public final class AgentChatScreen extends Screen {
             sideState.addProperty("status", AgentModels.text(sideChat.state, "status"));
             sideState.addProperty("anchor", sideChat.side.anchor());
             sideState.addProperty("shown", details.showsCover());
-            sideState.addProperty("typing", sideChat.typing());
+            sideState.addProperty("focused", sideTyping());
             sideState.addProperty("x0", sideChat.spanX0);
             sideState.addProperty("x1", sideChat.spanX1);
             sideState.addProperty("rows", AgentModels.array(sideChat.transcript, "rows").size());
@@ -751,8 +755,6 @@ public final class AgentChatScreen extends Screen {
         }
         return result;
     }
-
-    public boolean typing() { return sideTyping() || controls != null && (controls.typing || controls.editingName) || queue().focused() || requests().focused(); }
 
     /** Commands, skills and @ mentions in this draft. */
     private ComposerMentions mentions() {
@@ -776,10 +778,10 @@ public final class AgentChatScreen extends Screen {
         return queue;
     }
 
-    /** Approvals and questions docked above the composer. Number keys reach them while the composer isn't typing. */
+    /** Approvals and questions docked above the composer. Number keys reach them while the agent key is held. */
     private ChatRequests requests() {
         if (requests == null) requests = new ChatRequests(this::respond, () -> activeAgent() && interactive(),
-            () -> !controls.busy() && !queue().focused(), this::refit);
+            () -> composerFocused() && !controls.busy(), this::refit);
         return requests;
     }
 
@@ -859,7 +861,6 @@ public final class AgentChatScreen extends Screen {
         composer.keepEditingState(previousComposer);
         composer.setValueListener(this::draftChanged);
         controls = controls();
-        if (side == null && Composer.lastTyping) controls.startTyping();
         disclosures.clear();
         transcriptKey = "";
         rebuildTranscript();
@@ -907,13 +908,16 @@ public final class AgentChatScreen extends Screen {
     private Composer controls() {
         var stop = new Composer.Control("X", GLFW.GLFW_KEY_X, "Stop").label(() -> stopping ? "stopping..." : "Stop")
             .shown(() -> showStop() || stopping).locked(() -> !canStop()).action(this::interrupt);
-        // A side chat's composer is only its message, with no settings; its host's S starts typing in it.
+        // A side chat's composer is only its message, with no settings; its host's S moves typing to it and back.
         if (side != null) {
             var none = new Composer.Control("", GLFW.GLFW_KEY_UNKNOWN, "").shown(() -> false);
             var result = new Composer(composer, List.of(), List.of(), none, this::agentName, name -> {}, this::behaviors, () -> {});
+            result.focus(this::composerFocused);
+            // Nothing shows who the agent is here, so its keys stay out of reach.
+            result.detailsShown(() -> false);
             result.onSend(this::send);
             result.stop(stop);
-            result.typeKey("S");
+            result.typeKey(() -> "S");
             return result;
         }
         var project = new Composer.Control("P", GLFW.GLFW_KEY_P, "Project").shown(this::draft)
@@ -962,6 +966,8 @@ public final class AgentChatScreen extends Screen {
             .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body()))).toList(), this::setBody);
         var result = new Composer(composer, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
+        result.focus(this::composerFocused);
+        result.typeKey(() -> sideTyping() ? "S" : null);
         // Over the world there is no column to open, and nothing to edit there but a draft's inline identity.
         result.revealDetails(() -> { if (!composerOnly()) details.reveal(); });
         result.detailsShown(() -> !composerOnly());
@@ -2593,7 +2599,7 @@ public final class AgentChatScreen extends Screen {
     /** The composer's open list and the mentions menu, over everything else. */
     private void renderPopups(GuiGraphics graphics, int mouseX, int mouseY) {
         controls.renderPopups(graphics, width, mouseX, mouseY);
-        if (controls.typing) mentions().update(draft, composer.cursor());
+        if (composerFocused()) mentions().update(draft, composer.cursor());
         mentions().render(graphics, left, left + contentWidth, composer.getY() - 6, mouseX, mouseY);
     }
 
@@ -2652,27 +2658,18 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
         if (sideChat != null) {
-            sidePressed = details.covering(mouseX, mouseY);
-            if (sidePressed) { clearSelection(); controls.stopTyping(); return sideChat.mouseClicked(mouseX, mouseY, button); }
-            sideChat.controls.stopTyping();
+            sidePressed = sideFocused = details.covering(mouseX, mouseY);
+            if (sidePressed) { clearSelection(); return sideChat.mouseClicked(mouseX, mouseY, button); }
         }
         if (side != null && button == 0) {
             var close = closeButton();
             if (Composer.within((int) mouseX, (int) mouseY, close[0], close[1], close[2], close[3])) { side.close().run(); return true; }
         }
         if (button == 0 && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
-        if (controls.typing && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
-        if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) {
-            clearSelection();
-            if (requests().focused()) controls.stopTyping();
-            return true;
-        }
-        if (!controls.covers(mouseX, mouseY) && queue().mouseClicked(mouseX, mouseY, button)) {
-            clearSelection();
-            if (queue().focused()) controls.stopTyping();
-            return true;
-        }
-        if (controls.typing && composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); return composer.mouseClicked(mouseX, mouseY, button); }
+        if (composerFocused() && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
+        if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
+        if (!controls.covers(mouseX, mouseY) && queue().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
+        if (composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); controls.close(); return composer.mouseClicked(mouseX, mouseY, button); }
         if (controls.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         // Over the world, the rest of the chat isn't there.
         if (composerOnly()) return true;
@@ -2718,7 +2715,6 @@ public final class AgentChatScreen extends Screen {
             pressedLink=selectionMode==1?linkAt(mouseX,mouseY):null;
             selectingText=true;
             setFocused(null);
-            controls.stopTyping();
             return true;
         }
         clearSelection();
@@ -2745,7 +2741,7 @@ public final class AgentChatScreen extends Screen {
             textClickCount=0;
             return true;
         }
-        if (controls.typing && composer.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
+        if (composerFocused() && composer.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
         return super.mouseDragged(mouseX,mouseY,button,deltaX,deltaY);
     }
 
@@ -2773,7 +2769,7 @@ public final class AgentChatScreen extends Screen {
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (sideChat != null && details.covering(mouseX, mouseY)) return sideChat.mouseScrolled(mouseX, mouseY, horizontal, vertical);
-        if (controls.typing && mentions().mouseScrolled(mouseX, mouseY, vertical)) return true;
+        if (composerFocused() && mentions().mouseScrolled(mouseX, mouseY, vertical)) return true;
         if (side == null && !composerOnly() && !controls.covers(mouseX, mouseY) && details.mouseScrolled(mouseX, mouseY, vertical)) return true;
         if (controls.covers(mouseX, mouseY) || mouseY >= composerTop()) {
             if (controls.mouseScrolled(mouseX, mouseY, vertical)) return true;
@@ -2799,30 +2795,30 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (sideTyping()) return sideChat.keyPressed(key, scanCode, modifiers);
-        // The open side chat's own badge says S types into it.
-        if (sideOpen() && !controls.typing && !controls.editingName && key == GLFW.GLFW_KEY_S && modifiers == 0) {
-            typeInSide();
-            skipSideChar = true;
-            return true;
+        // The agent key and S move typing to the open side chat, whose badge says so, and back.
+        if (sideOpen() && Composer.keys() && key == GLFW.GLFW_KEY_S && !controls.editingName) { sideFocused = !sideFocused; return true; }
+        if (sideTyping()) {
+            // Esc gives the keyboard back once the side chat has nothing of its own to close.
+            if (key == GLFW.GLFW_KEY_ESCAPE && !sideChat.consumesEscape()) { sideFocused = false; return true; }
+            return sideChat.keyPressed(key, scanCode, modifiers);
         }
         if (queue().keyPressed(key, scanCode, modifiers)) return true;
         if (requests().keyPressed(key, scanCode, modifiers)) return true;
         if(!controls.editingName && key == GLFW.GLFW_KEY_V && ChatInput.shortcut(modifiers)) {
             clearSelection();
-            controls.startTyping();
+            controls.close();
             paste();
             return true;
         }
-        if(!controls.typing && isCopy(key) && hasSelection()) {
+        if(isCopy(key) && hasSelection()) {
             minecraft.keyboardHandler.setClipboard(selectedText());
             return true;
         }
-        if (!controls.typing && (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN)) {
+        if (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN) {
             scroll = Math.clamp(scroll + (key == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1) * Math.max(22, transcriptBottom - transcriptTop - 22), 0, maxScroll);
             return true;
         }
-        if (controls.typing && mentions().keyPressed(key, composer)) return true;
+        if (!controls.busy() && mentions().keyPressed(key, composer)) return true;
         if (controls.keyPressed(key, scanCode, modifiers, this::send)) return true;
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (side == null) onClose();
@@ -2832,11 +2828,9 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public boolean charTyped(char character, int modifiers) {
-        if (sideTyping()) {
-            boolean skip = skipSideChar || controls.skipsChar();
-            skipSideChar = false;
-            return skip || sideChat.charTyped(character, modifiers);
-        }
+        // Nothing types while the agent key is held.
+        if (Composer.keys()) return true;
+        if (sideTyping()) return sideChat.charTyped(character, modifiers);
         if (queue().charTyped(character, modifiers)) return true;
         if (requests().charTyped(character, modifiers)) return true;
         return controls.charTyped(character, modifiers);

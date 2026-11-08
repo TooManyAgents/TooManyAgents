@@ -47,7 +47,6 @@ public final class InventoryAgents {
     private boolean pendingModSettings;
     private java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> pendingForm;
     private boolean hostOpen;
-    private boolean shortcutCharacter;
     private long newAgentRequest;
     // A panel edge under the pointer asks for the resize cursor while drawing; the next frame shows it.
     private static boolean resizeWanted, resizeShown;
@@ -144,7 +143,7 @@ public final class InventoryAgents {
             chat = drafts.get(draftKey);
             selected = null;
             sidebar.selected(null);
-            chat.dock(parent, this::closeChat, this::toggleInventory);
+            chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
             right = null;
         }
         if (saved.has("settings") && saved.get("settings").getAsBoolean()) openModSettings();
@@ -223,7 +222,7 @@ public final class InventoryAgents {
                 }
             }
             sidebar.selected(selected);
-            if (chat != null) chat.dock(parent, this::closeChat, this::toggleInventory);
+            if (chat != null) chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
             left = right = formPane = focus = pressed = null;
         }
         if (pendingModSettings) {
@@ -318,14 +317,22 @@ public final class InventoryAgents {
         if (focus == null && right != null) focus = right;
     }
 
-    /** The sidebar's keys work whenever the chat isn't taking typed keys. */
     /** While the chat's open request takes the number keys, the strip's numbers wait. */
     private boolean chatClaimsNumbers() { return focus == right && chat != null && chat.claimsNumbers(); }
 
-    private boolean keysShown() { return form == null && (chat == null || !chat.consumesEscape()); }
+    /** Typed keys go to the chat. */
+    private boolean chatHasKeyboard() { return focus != null && focus.screen == chat; }
+
+    /**
+     * The sidebar's number keys work while the agent key is held and the chat has no list or field open; in the inventory
+     * only once a pane has focus.
+     */
+    private boolean keysShown() {
+        boolean here = !overlay() && (focus == left || focus == right || focus == null && standalone());
+        return here && form == null && Composer.keys() && (chat == null || !chat.consumesEscape());
+    }
 
     public void openStandalone(String id) {
-        Composer.lastTyping = true;
         Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id));
     }
 
@@ -383,7 +390,7 @@ public final class InventoryAgents {
 
     /**
      * Every new agent starts as a draft: in the workspace from its sidebar, and from the world in the composer alone,
-     * over the world, when you right-click a ghost placed by the quick key, a summoning rod or a station (see SpawnGhost).
+     * over the world, when you right-click a ghost placed by the agent key, a summoning rod or a station (see SpawnGhost).
      */
     public static void spawn(JsonObject settings) { if (instance != null) instance.newAgent(settings); }
 
@@ -527,7 +534,7 @@ public final class InventoryAgents {
         selected = null;
         select.accept(null);
         sidebar.selected(null);
-        chat.dock(parent, this::closeChat, this::toggleInventory);
+        chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
         right = null;
         prepare(parent);
         focus = right;
@@ -558,7 +565,7 @@ public final class InventoryAgents {
         var next = chats.computeIfAbsent(id, key -> new AgentChatScreen(access.get(), key));
         if (chat != null && chat != next) chat.removed();
         chat = next;
-        chat.dock(parent, this::closeChat, this::toggleInventory);
+        chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
         right = null;
         prepare(parent);
         focus = right;
@@ -757,20 +764,20 @@ public final class InventoryAgents {
 
     private void key(ScreenEvent.KeyPressed.Pre event) {
         if (!prepare(event.getScreen())) return;
-        shortcutCharacter = false;
         int key = event.getKeyCode();
-        // The sidebar's letter and number keys, while nothing else takes typed keys; in the inventory only once a pane has focus.
-        boolean keys = keysShown() && !overlay() && (focus == left || focus == right || focus == null && standalone());
-        if (keys && !chatClaimsNumbers() && sidebar.shortcut(key)) { shortcutCharacter = true; event.setCanceled(true); return; }
+        // The digit isn't typed: the agent key is still held when its character comes.
+        if (keysShown() && !chatClaimsNumbers() && sidebar.shortcut(key)) { event.setCanceled(true); return; }
         if (focus == null) return;
         event.setCanceled(true);
         var focused = focus.screen.getFocused();
-        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null && chat.consumesEscape()
+        // The chat always types.
+        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null
             || focus.screen instanceof SettingsFormScreen form && form.capturesKeys();
-        // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is being typed.
+        // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is
+        // being typed; with the agent key held it leaves from the chat too.
         boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
-        if (!text && leave) navigate(parent::onClose);
-        // Escape dismisses a popup, then steps out of the composer, then leaves the whole screen.
+        if ((!text || Composer.keys()) && leave) navigate(parent::onClose);
+        // Escape dismisses a popup, then anything the chat has open, then leaves the whole screen.
         else if (key == GLFW.GLFW_KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
         else if (key == GLFW.GLFW_KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(key, event.getScanCode(), event.getModifiers());
         else if (key == GLFW.GLFW_KEY_ESCAPE && focus != formPane) navigate(parent::onClose);
@@ -786,8 +793,6 @@ public final class InventoryAgents {
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         if (!prepare(event.getScreen()) || focus == null) return;
         event.setCanceled(true);
-        // Selecting a row may open a chat ready to type; the selection digit belongs to the sidebar.
-        if (shortcutCharacter) { shortcutCharacter = false; return; }
         focus.screen.charTyped(event.getCodePoint(), event.getModifiers());
     }
 

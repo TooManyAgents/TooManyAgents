@@ -62,7 +62,7 @@ final class ModSettings {
         bodies.forEach(body -> mobs.add(body.getAsJsonObject().get("id").getAsString()));
         add.accept(toggle("showAgentCommunication", "Agent messages in chat", "Show a short preview in the game chat when one agent messages another.",
             s::showAgentCommunication, s::setShowAgentCommunication));
-        add.accept(toggle("agentFaces", "Always show agent status bar", "Show agents on the left while playing. The quick actions key shows them either way.",
+        add.accept(toggle("agentFaces", "Always show agent status bar", "Show agents on the left while playing. The agent key shows them either way.",
             s::agentFaces, s::setAgentFaces));
         add.accept(toggle("inventoryAgents", "Show chat UI in inventory", "Show the agents sidebar and the open chat beside the inventory.",
             s::inventoryAgents, s::setInventoryAgents));

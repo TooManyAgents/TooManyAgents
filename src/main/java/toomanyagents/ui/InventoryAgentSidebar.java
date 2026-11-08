@@ -74,7 +74,7 @@ public final class InventoryAgentSidebar extends Screen {
     private String actionTooltip = "";
 
     /**
-     * editProject receives a project id, or "" to create one. keysShown says when the number and letter keys work, and
+     * editProject receives a project id, or "" to create one. keysShown says when the number keys work, and
      * numbersShown whether the numbers are the strip's rather than an open request's.
      */
     public InventoryAgentSidebar(AgentUiAccess access, Screen parent, Consumer<String> select, Consumer<String> newAgent, Consumer<String> editProject,

@@ -27,8 +27,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Answer agents without leaving the game. Tap the quick key for the agent that most needs you, or hold it
- * and press a number or scroll; hold it and right-click a block to spawn an agent there, or hit an agent twice to archive it. The card sits beside
+ * Answer agents without leaving the game. Tap the agent key for the agent that most needs you, or hold it
+ * and press a number or scroll; hold it and right-click a block to spawn an agent there, or hit an agent twice to archive it. In the
+ * chats, holding it turns letters and numbers into commands. The card sits beside
  * the agent's face as a speech bubble and takes only the keys it uses, so you can keep walking. A one-line pill
  * pops out when an agent starts wanting you.
  */
@@ -44,11 +45,13 @@ public final class AgentQuickCard {
     private final AgentAvatars avatars;
     private final AgentLocator locator;
     private final KeyMapping chatKey, talkKey;
-    private final KeyMapping key = new KeyMapping("Quick actions", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_GRAVE_ACCENT, "Too Many Agents");
+    private final KeyMapping key = new KeyMapping("Agent key", KeyConflictContext.IN_GAME,
+        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "Too Many Agents");
 
-    // The quick key: a tap, or held while choosing with numbers or the scroll wheel.
+    // The agent key in game: a tap, or held while choosing with numbers or the scroll wheel.
     private boolean held, other;
+    // The agent key as it was pressed, until it's released; screens included. A key rebound while held no longer counts.
+    private InputConstants.Key down;
     // Archiving takes X twice: the first press arms it for this agent, until another key or a few seconds pass.
     private long pressedAt;
     private String choosing;
@@ -98,6 +101,23 @@ public final class AgentQuickCard {
         return instance != null && instance.key(window, key, scanCode, action, modifiers);
     }
 
+    /** Sees every key, before anything can take it, so a release is never missed. */
+    public static void track(long window, int key, int scanCode, int action) {
+        if (instance != null && window == Minecraft.getInstance().getWindow().getWindow() && instance.key.matches(key, scanCode))
+            instance.down = action == GLFW.GLFW_RELEASE ? null : instance.key.getKey();
+    }
+
+    /** Whether the agent key is held, in game or in a screen. Any key can be bound; while it's held it types nothing in the chats. */
+    public static boolean down() { return instance != null && instance.key.getKey().equals(instance.down); }
+
+    /** The agent key's name for a key cap: Option's symbol on a Mac, else as bound; blank when unbound. */
+    public static String keyName() {
+        if (instance == null || instance.key.isUnbound()) return "";
+        var bound = instance.key.getKey();
+        boolean alt = bound.getType() == InputConstants.Type.KEYSYM && (bound.getValue() == GLFW.GLFW_KEY_LEFT_ALT || bound.getValue() == GLFW.GLFW_KEY_RIGHT_ALT);
+        return alt ? Minecraft.ON_OSX ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
+    }
+
     // --- input
 
     private boolean key(long window, int code, int scanCode, int action, int modifiers) {
@@ -109,7 +129,7 @@ public final class AgentQuickCard {
         }
         if (action == GLFW.GLFW_RELEASE) return false;
         int slot = hotbarSlot(client, code, scanCode);
-        // Other keys, like walking, pass through while the quick key is down; only a number makes it more than a tap.
+        // Other keys, like walking, pass through while the agent key is down; only a number makes it more than a tap.
         if (held) {
             if (slot < 0) return false;
             other = true;
@@ -141,12 +161,14 @@ public final class AgentQuickCard {
         return false;
     }
 
-    /** The quick key may be a mouse button, which Minecraft would only count as clicks. */
+    /** The agent key may be a mouse button, which Minecraft would only count as clicks. */
     private void mouse(InputEvent.MouseButton.Pre event) {
-        if (key.matchesMouse(event.getButton()) && playing()) quickKey(event.getAction());
+        if (!key.matchesMouse(event.getButton())) return;
+        down = event.getAction() == GLFW.GLFW_RELEASE ? null : key.getKey();
+        if (playing()) quickKey(event.getAction());
     }
 
-    /** In game with agents; otherwise the quick key lets go. */
+    /** In game with agents; otherwise the agent key lets go. */
     private boolean playing() {
         var client = Minecraft.getInstance();
         if (client.level != null && client.screen == null && access.get() != null) return true;
@@ -161,7 +183,8 @@ public final class AgentQuickCard {
         else if (action == GLFW.GLFW_RELEASE && held) {
             held = false;
             if (choosing != null) { show(choosing); choosing = null; }
-            else if (!other && now - pressedAt < TAP_MS) tap();
+            // Losing the window, as Alt-Tab does, lets go of the key without it being a tap.
+            else if (!other && now - pressedAt < TAP_MS && Minecraft.getInstance().isWindowActive()) tap();
         }
     }
 
@@ -176,7 +199,7 @@ public final class AgentQuickCard {
 
     private void scroll(InputEvent.MouseScrollingEvent event) {
         var client = Minecraft.getInstance();
-        // Without the quick key the wheel stays the hotbar's, even with a card open.
+        // Without the agent key the wheel stays the hotbar's, even with a card open.
         if (client.screen != null || client.level == null || !held) return;
         event.setCanceled(true);
         int direction = event.getScrollDeltaY() > 0 ? -1 : 1;
@@ -185,7 +208,7 @@ public final class AgentQuickCard {
         choosing = from == null ? null : choosing == null && open == null ? from : step(from, direction);
     }
 
-    /** The quick key + right-click a block spawns an agent there instead of using the held item. A hit counts as using the key too: it may archive an agent. */
+    /** The agent key + right-click a block spawns an agent there instead of using the held item. A hit counts as using the key too: it may archive an agent. */
     private void use(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         var current = access.get();
@@ -203,14 +226,14 @@ public final class AgentQuickCard {
 
     // --- navigation
 
-    /** Opens the agent that most needs you; the rest open with the quick key and a number, or the quick key and scroll. */
+    /** Opens the agent that most needs you; the rest open with the agent key and a number, or the agent key and scroll. */
     private void tap() {
         if (open != null) { close(); return; }
         var waiting = waiting();
         if (!waiting.isEmpty()) show(waiting.getFirst());
     }
 
-    /** Where the quick key and scroll starts: the agent that most needs you, else the top of the strip. */
+    /** Where the agent key and scroll starts: the agent that most needs you, else the top of the strip. */
     private String first() {
         var waiting = waiting();
         if (!waiting.isEmpty()) return waiting.getFirst();
@@ -539,6 +562,7 @@ public final class AgentQuickCard {
         result.addProperty("open", open);
         result.addProperty("choosing", choosing);
         result.addProperty("held", held);
+        result.addProperty("down", down());
         result.addProperty("pill", pill);
         result.addProperty("result", this.result);
         var waiting = new JsonArray();
@@ -556,10 +580,10 @@ public final class AgentQuickCard {
         return result;
     }
 
-    /** Whether the quick key is held in game. */
+    /** Whether the agent key is held in game. */
     static boolean held() { return instance != null && instance.held; }
 
-    /** While the quick key is held in game, the access a right-click would spawn with. */
+    /** While the agent key is held in game, the access a right-click would spawn with. */
     static AgentUiAccess spawnAccess() { return instance != null && instance.held ? instance.access.get() : null; }
 
     public static JsonObject currentDiagnostics() { return instance == null ? new JsonObject() : instance.diagnostics(); }

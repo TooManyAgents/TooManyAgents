@@ -48,7 +48,7 @@ import toomanyagents.stations.SummoningRod;
 /**
  * Casting with the summoning rod. Wind it up and release: the project's usual reasoning at first, then holding on
  * charges from the lowest level up, the rod rising and chiming with each. The orb flies like an arrow and places a new
- * agent's ghost where it lands. Hitting an agent twice, with the rod or while holding the quick key, archives it.
+ * agent's ghost where it lands. Hitting an agent twice, with the rod or while holding the agent key, archives it.
  */
 public final class RodCasting {
     private static final Logger LOG = LogUtils.getLogger();
@@ -245,7 +245,7 @@ public final class RodCasting {
         });
     }
 
-    /** Hitting an agent with the rod, or while holding the quick key, arms it, and a second hit soon after archives it. Neither hurts it. */
+    /** Hitting an agent with the rod, or while holding the agent key, arms it, and a second hit soon after archives it. Neither hurts it. */
     private void hit(AttackEntityEvent event) {
         if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningRod) && !AgentQuickCard.held()) return;
         String id = agentOf.apply(event.getTarget());

@@ -32,7 +32,7 @@ import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * Where a new agent will stand. Holding the quick key outlines the block a right-click would spawn on. A new agent placed in
+ * Where a new agent will stand. Holding the agent key outlines the block a right-click would spawn on. A new agent placed in
  * the world, by that right-click, a summoning rod's cast or a station, waits there as a ghost for its first message: talk to it, or
  * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
  * The ghost is a body only this client sees, so it has an agent's card and glow, and it stays until the real body replaces it.

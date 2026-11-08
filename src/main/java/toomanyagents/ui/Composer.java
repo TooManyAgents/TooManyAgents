@@ -20,9 +20,9 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * The keyboard composer shared by spawning and chatting. How the agent works sits in a row of settings below the
- * message; who it is (face, name, behaviors, game mode) the host shows as rows beside the chat through details. Each
- * has a letter that opens its list, and 1-9 picks from the list. The chat key starts typing; Esc steps back out of a
- * list, out of typing, then to the host.
+ * message; who it is (face, name, behaviors, game mode) the host shows as rows beside the chat through details. Keys
+ * type into the message; holding the agent key shows each setting's letter, which opens its list, and 1-9 picks from
+ * the list. Esc closes a list, then goes to the host.
  */
 final class Composer {
     static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
@@ -180,7 +180,7 @@ final class Composer {
     private final Runnable behaviorsChanged;
     private final List<Hit> hits = new ArrayList<>();
     private final List<Control> extras = new ArrayList<>();
-    boolean typing, editingName, behaviorsOpen;
+    boolean editingName, behaviorsOpen;
     /** A name just opened for editing is replaced by the first key, like selected text. */
     private boolean skipChar, mouseMoved, freshName;
     private String nameDraft = "", filter = "";
@@ -240,9 +240,9 @@ final class Composer {
     /** What clicking Enter's hint does. */
     void onSend(Runnable action) { send = action; }
 
-    /** The key that starts typing, shown in the empty bar; the chat key unless set. */
-    private String typeKey;
-    void typeKey(String key) { typeKey = key; }
+    /** The key that brings typing here from elsewhere, shown in the empty bar while the agent key is held. */
+    private Supplier<String> typeKey = () -> null;
+    void typeKey(Supplier<String> key) { typeKey = key; }
 
     private List<Control> leftRow() {
         var all = new ArrayList<Control>(left);
@@ -264,12 +264,20 @@ final class Composer {
 
     private boolean detail(Control control) { return control == body || control == name || control == behavior || control == mode; }
 
-    /** Typing or keys is one mode across every chat, so switching agents keeps it. Opening the chat starts typing. */
-    static boolean lastTyping = true;
+    private BooleanSupplier focused = () -> true;
 
-    void startTyping() { typing = lastTyping = true; open = null; behaviorsOpen = false; editingName = false; input.setFocused(true); }
-    void stopTyping() { typing = lastTyping = false; input.setFocused(false); }
-    boolean busy() { return typing || open != null || editingName || behaviorsOpen; }
+    /** Whether typed keys reach this composer, rather than another field of its host. */
+    void focus(BooleanSupplier value) { focused = value; }
+    boolean focused() { return focused.getAsBoolean(); }
+
+    /** While the agent key is held, letters and numbers are commands and their keys show. */
+    static boolean keys() { return AgentQuickCard.down(); }
+
+    /** Keys show only where they act: on the composer that has the keyboard. */
+    private boolean keysShown() { return keys() && focused(); }
+
+    /** A list, the behaviors or the name is open, and takes Esc. */
+    boolean busy() { return open != null || editingName || behaviorsOpen; }
     void close() { open = null; behaviorsOpen = false; if (editingName) commitName(false); }
 
     private List<Control> controls() {
@@ -405,21 +413,21 @@ final class Composer {
 
     // --- input
 
-    /** Returns false only for an Esc or Enter the host should handle: leaving, or sending. */
+    /** Returns false only for an Esc the host should handle: leaving. */
     boolean keyPressed(int key, int scanCode, int modifiers, Runnable submit) {
-        var before = open;
-        boolean wasTyping = typing, wasEditing = editingName;
-        skipChar = false;
-        boolean handled = command(key, scanCode, modifiers, submit);
-        // Like vanilla chat, the command key starts typing and keeps its "/".
-        boolean slash = !wasTyping && typing && Minecraft.getInstance().options.keyCommand.matches(key, scanCode);
-        // A key that acted as a command never types its letter, except into a filter or a name being edited.
-        if (!wasTyping && !slash && !(open != null && open == before && searchable(open)) && !(wasEditing && editingName)) skipChar = true;
-        return handled;
+        // A key that acts never types its character; one that reaches the message, a filter or the name does.
+        skipChar = true;
+        return command(key, scanCode, modifiers, submit);
     }
 
     private boolean command(int key, int scanCode, int modifiers, Runnable submit) {
         boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+        if (keys()) {
+            var control = control(key);
+            if (control.isPresent()) { press(control.get()); return true; }
+        }
+        // An open list or panel stays open for modifiers on their own.
+        if ((open != null || behaviorsOpen) && modifier(key)) return true;
         if (editingName) {
             if (enter) commitName(true);
             else if (key == GLFW.GLFW_KEY_ESCAPE) commitName(false);
@@ -427,6 +435,7 @@ final class Composer {
                 nameDraft = freshName ? "" : nameDraft.substring(0, nameDraft.length() - 1);
                 freshName = false;
             }
+            else skipChar = false;
             return true;
         }
         if (open != null) {
@@ -444,8 +453,9 @@ final class Composer {
             }
             else if (enter) pick(highlight);
             else if (key == GLFW.GLFW_KEY_ESCAPE) open = null;
-            else if (!search && Minecraft.getInstance().options.keyChat.matches(key, scanCode)) startTyping();
-            else if (!search) control(key).ifPresent(this::press);
+            else if (search) skipChar = false;
+            // Typing anything else puts the list away and goes to the message; a held key that isn't a setting does nothing.
+            else if (!keys()) { open = null; return type(key, scanCode, modifiers, submit); }
             return true;
         }
         if (behaviorsOpen) {
@@ -459,23 +469,24 @@ final class Composer {
             else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) setBehavior(column, key - GLFW.GLFW_KEY_1);
             else if (key == GLFW.GLFW_KEY_D) behaviors.get().makeDefault();
             else if (key == GLFW.GLFW_KEY_ESCAPE) behaviorsOpen = false;
-            else if (Minecraft.getInstance().options.keyChat.matches(key, scanCode)) startTyping();
-            else control(key).ifPresent(this::press);
+            else if (!keys()) { behaviorsOpen = false; return type(key, scanCode, modifiers, submit); }
             return true;
         }
-        if (typing) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) stopTyping();
-            else if (enter && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) input.insertText("\n");
-            else if (enter) submit.run();
-            else input.keyPressed(key, scanCode, modifiers);
-            return true;
-        }
+        return type(key, scanCode, modifiers, submit);
+    }
+
+    private static boolean modifier(int key) {
+        return key >= GLFW.GLFW_KEY_LEFT_SHIFT && key <= GLFW.GLFW_KEY_RIGHT_SUPER || key == GLFW.GLFW_KEY_CAPS_LOCK;
+    }
+
+    /** A key for the message: Enter sends, Shift+Enter adds a line, and Esc is the host's. */
+    private boolean type(int key, int scanCode, int modifiers, Runnable submit) {
+        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
         if (key == GLFW.GLFW_KEY_ESCAPE) return false;
-        if (enter) { submit.run(); return true; }
-        if (Minecraft.getInstance().options.keyChat.matches(key, scanCode) || Minecraft.getInstance().options.keyCommand.matches(key, scanCode)) { startTyping(); return true; }
-        var control = control(key);
-        control.ifPresent(this::press);
-        return control.isPresent();
+        if (enter && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) input.insertText("\n");
+        else if (enter) submit.run();
+        else { skipChar = false; input.keyPressed(key, scanCode, modifiers); }
+        return true;
     }
 
     private java.util.Optional<Control> control(int key) {
@@ -486,26 +497,20 @@ final class Composer {
         return java.util.Optional.empty();
     }
 
-    /** Takes the character of the key that just pressed a control, so it isn't typed anywhere. */
-    boolean skipsChar() {
+    /** The character of a key that acted is dropped, so it isn't typed anywhere. */
+    boolean charTyped(char character, int modifiers) {
         boolean skip = skipChar;
         skipChar = false;
-        return skip;
-    }
-
-    boolean charTyped(char character, int modifiers) {
-        if (skipsChar()) return true;
+        if (skip) return true;
         if (editingName) {
             if (freshName) nameDraft = "";
             freshName = false;
             if (character >= ' ' && nameDraft.length() < 32) nameDraft += character;
             return true;
         }
-        if (open != null && searchable(open) && (Character.isLetter(character) || character == ' ' || character == '-')) {
-            refilter(filter + character);
-            return true;
-        }
-        return typing && input.charTyped(character, modifiers);
+        if (open != null && searchable(open) && (Character.isLetter(character) || character == ' ' || character == '-')) refilter(filter + character);
+        if (open != null || behaviorsOpen) return true;
+        return input.charTyped(character, modifiers);
     }
 
     private void refilter(String text) {
@@ -555,21 +560,23 @@ final class Composer {
         popupX0 = x0;
         popupX1 = x1;
 
-        panel(graphics, x0, barY0, x1, barY1, typing ? 0x90FFFFFF : EDGE);
+        input.setFocused(focused() && !busy());
+        panel(graphics, x0, barY0, x1, barY1, focused() ? 0x90FFFFFF : EDGE);
         boolean stopping = send.isEmpty() && stop != null && stop.shown.getAsBoolean();
-        int sendWidth = !send.isEmpty() ? KeyBadge.width(ENTER) + 3 + font.width(send) : stopping ? (typing || !usable(stop) ? 0 : KeyBadge.width(stop.letter) + 3) + font.width(stop.label.get()) : 0;
+        int sendWidth = !send.isEmpty() ? KeyBadge.width(ENTER) + 3 + font.width(send) : stopping ? (usable(stop) ? KeyBadge.width(stop.letter) + 3 : 0) + font.width(stop.label.get()) : 0;
         int sendX = x1 - 6 - sendWidth, textX = x0 + 6;
         input.setX(textX - 4);
         input.setY(barY0 + 2);
         input.setWidth(sendX - 8 - textX + 4);
         if (input.getValue().isEmpty()) {
             int x = textX;
-            if (!typing) x += KeyBadge.draw(graphics, typeKey == null ? chatKey() : typeKey, x, barY0 + 5) + 4;
+            String typeKey = this.typeKey.get();
+            if (typeKey != null && !focused()) x += badgeAnyway(graphics, typeKey, x, barY0 + 5) + 4;
             var chat = input.font();
             graphics.drawString(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }
-        if (typing || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
-        hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::startTyping, null));
+        if (focused() || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
+        hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::close, null));
         if (!send.isEmpty()) {
             if (sendReady) {
                 if (within(mouseX, mouseY, sendX - 3, barY1 - 17, x1 - 3, barY1 - 5)) graphics.fill(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, 0x70000000);
@@ -583,7 +590,7 @@ final class Composer {
                 hits.add(new Hit(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, () -> press(stop), stop));
             }
             int x = sendX;
-            if (!typing && usable(stop)) x += KeyBadge.draw(graphics, stop.letter, x, barY1 - 15) + 3;
+            if (usable(stop)) x += badge(graphics, stop.letter, x, barY1 - 15) + 3;
             graphics.drawString(font, stop.label.get(), x, barY1 - 14, usable(stop) ? MUTED : DIM, false);
         }
 
@@ -598,10 +605,10 @@ final class Composer {
         // Settings, under the composer: where it works on the left, how it thinks on the right.
         var left = shown(leftRow());
         int x = x0 + 2;
-        for (int i = 0; i < left.size(); i++) x = chip(graphics, left.get(i), x + (i == 0 ? 0 : gapBefore(left.get(i))), chipsY - extra, mouseX, mouseY);
+        for (int i = 0; i < left.size(); i++) x = chip(graphics, left.get(i), x + lead(left, i), chipsY - extra, mouseX, mouseY);
         var shown = shown(right);
         x = Math.max(extra > 0 ? x0 + 2 : x + between(shown), x1 - 2 - font.lineHeight - 6 - rowWidth(shown));
-        for (int i = 0; i < shown.size(); i++) x = chip(graphics, shown.get(i), x + (i == 0 ? 0 : gapBefore(shown.get(i))), chipsY, mouseX, mouseY);
+        for (int i = 0; i < shown.size(); i++) x = chip(graphics, shown.get(i), x + lead(shown, i), chipsY, mouseX, mouseY);
 
         if (!status.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(status, x1 - x0 - 4), x0 + 2, identityY - 12, error ? ERROR : MUTED, true);
     }
@@ -612,10 +619,18 @@ final class Composer {
     void renderPopups(GuiGraphics graphics, int widest, int mouseX, int mouseY) {
         if (open != null) list(graphics, open, widest, mouseX, mouseY);
         if (behaviorsOpen) behaviorPanel(graphics, widest, mouseX, mouseY);
+        if (open == null && !behaviorsOpen) {
+            // Hovering a control names its keys, which work while this composer has the keyboard.
+            if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
+                .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
+            return;
+        }
         // Anything the host draws later can't fall through the open panel.
-        if (open == null && !behaviorsOpen) return;
         graphics.flush();
     }
+
+    /** A control's name in its tooltip, left out where the chip already says it. */
+    private String tipName(Control control) { return control.title.equals(control.label.get()) ? "" : control.title; }
 
     /** True when an open list or panel covers this point, so the host leaves it to the composer. */
     boolean covers(double x, double y) {
@@ -634,8 +649,8 @@ final class Composer {
      */
     int details(GuiGraphics graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
         detailsX1 = x1;
-        // Keys sit in a gutter; while typing there are none, so the rows start at the edge.
-        int at = typing ? x : x + KeyBadge.width("W") + 5;
+        // Keys sit in a gutter, shown while the agent key is held.
+        int at = x + KeyBadge.width("W") + 5;
         // N: the name.
         int next = detailRow(graphics, name, 10, x, y, x1, editingName, clipTop, clipBottom, mouseX, mouseY);
         if (editingName) {
@@ -683,7 +698,7 @@ final class Composer {
         int next = detailRow(graphics, control, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
         int color = usable(control) ? control.color.getAsInt() : DIM;
         // Icons are drawn seven pixels wide.
-        if (!typing) AgentCard.pattern(graphics, icon, x + 1, y + 1, 7F / icon[0].length(), color);
+        AgentCard.pattern(graphics, icon, x + 1, y + 1, 7F / icon[0].length(), color);
         for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), at, y + 1 + i * 12, color, false);
         return next;
     }
@@ -699,30 +714,30 @@ final class Composer {
             if (active || within(mouseX, mouseY, x - 4, y0, x1 + 4, y1)) graphics.fill(x - 4, y0, x1 + 4, y1, active ? 0x18FFFFFF : 0x0CFFFFFF);
             hits.add(new Hit(x - 4, y0, x1 + 4, y1, () -> press(control), control));
         }
-        if (!typing && editable && control.keyed()) KeyBadge.draw(graphics, control.letter, x, y + (Math.min(height, 12) - KeyBadge.ROW) / 2);
+        if (keysShown() && editable && control.keyed()) KeyBadge.draw(graphics, control.letter, x, y + (Math.min(height, 12) - KeyBadge.ROW) / 2);
         return y1 + 4;
     }
 
     /** For hosts without details: [B] face  [N] name  [V] behaviors  [C] game mode on one line above the message. */
     private void identityLine(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
-        int key = typing ? 0 : 3;
+        int key = 3;
         // B: the face.
-        int w = (typing ? 0 : KeyBadge.width("B") + key) + 10;
+        int w = KeyBadge.width("B") + key + 10;
         if (usable(body)) {
             if (open == body || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
             hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(body), body));
         }
         int at = x;
-        if (!typing && usable(body)) at += KeyBadge.draw(graphics, "B", at, y - 1) + key;
+        if (usable(body)) at += badge(graphics, "B", at, y - 1) + key;
         PORTRAITS.render(graphics, body.markValue.get(), at, y - 1, 10);
         x += w + 8;
         // N: the name, edited in place.
         String shownName = editingName ? nameDraft : nameValue.get();
-        w = (typing ? 0 : KeyBadge.width("N") + key) + Math.max(font.width(shownName), editingName ? 30 : 0);
+        w = KeyBadge.width("N") + key + Math.max(font.width(shownName), editingName ? 30 : 0);
         if (within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10) && !editingName) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
         hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(name), name));
         at = x;
-        if (!typing) at += KeyBadge.draw(graphics, "N", at, y - 1) + key;
+        at += badge(graphics, "N", at, y - 1) + key;
         if (editingName) {
             int boxW = Math.max(font.width(nameDraft), 30) + 6;
             graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
@@ -734,20 +749,21 @@ final class Composer {
         x += w + 8;
         // V: behaviors, as a sentence.
         var b = behaviors.get();
-        int extrasWidth = mode.shown.getAsBoolean() ? chipWidth(mode) + 10 : 0;
+        // The game mode's hidden badge goes before it, as in the settings row.
+        int modeLead = gapBefore(mode) - 6, extrasWidth = mode.shown.getAsBoolean() ? modeLead + chipWidth(mode) + 10 : 0;
         String summary = font.plainSubstrByWidth(b.summary(), Math.max(0, x1 - extrasWidth - x - 16));
         boolean editable = !b.station;
-        w = (typing || !editable ? 0 : KeyBadge.width("V") + key) + font.width(summary);
+        w = (!editable ? 0 : KeyBadge.width("V") + key) + font.width(summary);
         if (editable) {
             if (behaviorsOpen || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
             hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(behavior), behavior));
         }
         at = x;
-        if (!typing && editable) at += KeyBadge.draw(graphics, "V", at, y - 1) + key;
+        if (editable) at += badge(graphics, "V", at, y - 1) + key;
         behaviorX = at;
         graphics.drawString(font, summary, at, y + 1, MUTED, true);
         // C: a world agent's game mode.
-        if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10, y, mouseX, mouseY);
+        if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10 + modeLead, y, mouseX, mouseY);
     }
 
     int chipWidth(Control control) {
@@ -756,26 +772,46 @@ final class Composer {
         return (badged(control) ? KeyBadge.width(control.letter) + 4 : 0) + mark + label + (control == corner ? 3 + UP.length : 0);
     }
 
-    /** A key badge shows only where its key does this, not where another control takes the key first. */
-    private boolean badged(Control control) {
-        return !typing && !control.locked.getAsBoolean() && control.keyed() && control(control.key).orElse(null) == control;
+    /** A key's badge, drawn only while the agent key is held; its space is kept either way, so nothing moves. */
+    private int badge(GuiGraphics graphics, String key, int x, int y) {
+        if (keysShown()) KeyBadge.draw(graphics, key, x, y);
+        return KeyBadge.width(key);
     }
 
-    /** While typing a chip's key badge is hidden and its space goes before the chip, so settings keep their places. */
-    private int gapBefore(Control control) {
-        return 6 + (typing && !control.locked.getAsBoolean() && control.keyed() ? KeyBadge.width(control.letter) + 4 : 0);
+    /** The same for a key that brings the keyboard here, which acts while this composer doesn't have it. */
+    private int badgeAnyway(GuiGraphics graphics, String key, int x, int y) {
+        if (keys()) KeyBadge.draw(graphics, key, x, y);
+        return KeyBadge.width(key);
     }
+
+    /** Whether a chip has a key: only where its key does this, not where another control takes the key first. */
+    private boolean keyable(Control control) {
+        return !control.locked.getAsBoolean() && control.keyed() && control(control.key).orElse(null) == control;
+    }
+
+    private boolean badged(Control control) { return keysShown() && keyable(control); }
+
+    /** Without the agent key a chip's badge is hidden and its space goes before the chip, so settings keep their places. */
+    private int gapBefore(Control control) {
+        return 6 + (!keysShown() && keyable(control) ? KeyBadge.width(control.letter) + 4 : 0);
+    }
+
+
+    /** Room for the agent key's cap, in rows that have settings to key. */
+
+    /** The space before the i-th chip of a row; the first has no gap, only its hidden badge's space. */
+    private int lead(List<Control> row, int i) { return gapBefore(row.get(i)) - (i == 0 ? 6 : 0); }
 
     private static List<Control> shown(List<Control> controls) { return controls.stream().filter(control -> control.shown.getAsBoolean()).toList(); }
 
     private int rowWidth(List<Control> shown) {
         int width = 0;
-        for (int i = 0; i < shown.size(); i++) width += chipWidth(shown.get(i)) + (i == 0 ? 0 : gapBefore(shown.get(i)));
+        for (int i = 0; i < shown.size(); i++) width += chipWidth(shown.get(i)) + lead(shown, i);
         return width;
     }
 
     /** The least space between the two groups. */
-    private int between(List<Control> right) { return 12 + (right.isEmpty() ? 0 : gapBefore(right.get(0))); }
+    private int between(List<Control> right) { return right.isEmpty() ? 12 : 18; }
 
     /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
     int settingsExtraHeight(int width) {
@@ -958,14 +994,14 @@ final class Composer {
     }
 
     static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
-    static String chatKey() { return Minecraft.getInstance().options.keyChat.getTranslatedKeyMessage().getString(); }
     static String capitalize(String text) { return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1); }
     static String bodyLabel(String id) { return capitalize(id.substring(id.indexOf(':') + 1).replace('_', ' ')); }
 
     /** What the composer shows and where, for development checks: each control's label and bounds. */
     JsonObject diagnostics() {
         var result = new JsonObject();
-        result.addProperty("typing", typing);
+        result.addProperty("focused", focused());
+        result.addProperty("keys", keys());
         result.addProperty("list", open == null ? "" : open.title.toLowerCase(Locale.ROOT));
         result.addProperty("highlight", highlight);
         result.addProperty("editingName", editingName);

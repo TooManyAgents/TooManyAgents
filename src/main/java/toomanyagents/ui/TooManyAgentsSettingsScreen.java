@@ -60,9 +60,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: agents you talked to by voice answer aloud, and agents nearby read out their questions."),
             settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);
         gap();
-        // Name the quick card key as the player has bound it.
-        String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Quick actions"))
-            .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the quick actions key");
+        // Name the agent key as the player has bound it.
+        String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Agent key"))
+            .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the agent key");
         toggle("Always show agent status bar", "Show agents on the left while playing the game. You can always press " + quickKey + " for quick actions.",
             settings.agentFaces(), v -> { settings.setAgentFaces(v); rebuildForm(); }, true);
         toggle("Show chat UI in inventory", "Show the agents sidebar and the open chat beside your inventory.",
@@ -162,7 +162,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 ? Component.literal("> ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.UNDERLINE)).append(" <").withStyle(ChatFormatting.YELLOW)
                 : key.getTranslatedKeyMessage();
             place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(controlX, 0, controlWidth, 20).build(), row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
-                case "Quick actions" -> "Tap to answer the agent that most needs you. Hold and press a number or scroll to pick another, or hold and right-click a block to spawn an agent there.";
+                case "Agent key" -> "Tap to answer the agent that most needs you. Hold and press a number or scroll to pick another, or hold and right-click a block to spawn an agent there. In the chats, hold it to use the lettered settings.";
                 case "Locate agent" -> "In an agent's quick card, show where it is: its face leaves the strip and points the way. Press again to stop.";
                 default -> "";
             }));

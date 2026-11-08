@@ -2,6 +2,7 @@ package toomanyagents.ui;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 
 /**
  * A small key cap: white text on grey. It draws one step below the GUI scale, like the inventory panels, but not below
@@ -10,6 +11,9 @@ import net.minecraft.client.gui.GuiGraphics;
 final class KeyBadge {
     /** The row a badge sits centred in. */
     static final int ROW = 10;
+    /** Option's symbol, which the game's font draws too small to read; its cap draws it in pixels. */
+    static final String OPTION = "\u2325";
+    private static final String[] OPTION_ICON = {"###...###", "...#.....", "....#....", ".....#...", "......###"};
 
     private KeyBadge() {}
 
@@ -18,7 +22,9 @@ final class KeyBadge {
     private static float scale(int gui) { return Math.max(Math.min(gui, 2), gui - 1) / (float) gui; }
 
     /** Width in GUI units, rounded up. */
-    static int width(String label) { return (int) Math.ceil((Minecraft.getInstance().font.width(label) + 4) * scale()); }
+    static int width(String label) { return (int) Math.ceil((labelWidth(label) + 4) * scale()); }
+
+    private static int labelWidth(String label) { return label.equals(OPTION) ? OPTION_ICON[0].length() : Minecraft.getInstance().font.width(label); }
 
     /** Draws a badge centred in the 10-unit row starting at y. Returns its width. */
     static int draw(GuiGraphics graphics, String label, int x, int y) {
@@ -26,21 +32,42 @@ final class KeyBadge {
         return width(label);
     }
 
+    /**
+     * A control's name and the keys that reach it, in the game's tooltip by the pointer: Inventory [⌥] [I]. A blank name
+     * shows the keys alone. Nothing shows while the agent key is held, when the badges are already out, or while it is unbound.
+     */
+    static void tooltip(GuiGraphics graphics, String name, String key, int mouseX, int mouseY, int right, int bottom) {
+        String agent = AgentQuickCard.keyName();
+        if (agent.isEmpty() || AgentQuickCard.down()) return;
+        var font = Minecraft.getInstance().font;
+        int nameWidth = name.isEmpty() ? 0 : font.width(name) + 5;
+        int width = nameWidth + width(agent) + 2 + width(key);
+        int x = mouseX + 12 + width + 4 <= right ? mouseX + 12 : Math.max(4, mouseX - 16 - width);
+        int y = Math.clamp(mouseY - 12, 4, Math.max(4, bottom - ROW - 4));
+        TooltipRenderUtil.renderTooltipBackground(graphics, x, y, width, ROW, 400);
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, 400);
+        if (!name.isEmpty()) graphics.drawString(font, name, x, y + 1, 0xFFFFFFFF, true);
+        draw(graphics, key, x + nameWidth + draw(graphics, agent, x + nameWidth, y) + 2, y);
+        graphics.pose().popPose();
+    }
+
     /** Draws a badge in a face's corner, one step below the faces' scale, its bottom-right corner exactly at right, bottom. */
     static void drawCorner(GuiGraphics graphics, String label, int right, int bottom) {
         float scale = scale(Math.round((float) Minecraft.getInstance().getWindow().getGuiScale() * InventoryAgents.faceScale()));
-        paint(graphics, label, right - (Minecraft.getInstance().font.width(label) + 4) * scale, bottom - ROW * scale, scale);
+        paint(graphics, label, right - (labelWidth(label) + 4) * scale, bottom - ROW * scale, scale);
     }
 
     private static void paint(GuiGraphics graphics, String label, float x, float y, float scale) {
         var font = Minecraft.getInstance().font;
-        int width = font.width(label) + 4;
+        int width = labelWidth(label) + 4;
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
         graphics.fill(0, 0, width, ROW, 0xFF3A3A3A);
         graphics.fill(0, ROW - 1, width, ROW, 0xFF1A1A1A);
-        graphics.drawString(font, label, 2, 1, 0xFFFFFFFF, false);
+        if (label.equals(OPTION)) AgentCard.pattern(graphics, OPTION_ICON, 2, 2.5F, 1, 0xFFFFFFFF);
+        else graphics.drawString(font, label, 2, 1, 0xFFFFFFFF, false);
         graphics.pose().popPose();
     }
 }
