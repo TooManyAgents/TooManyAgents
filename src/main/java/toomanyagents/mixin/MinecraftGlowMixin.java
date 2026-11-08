@@ -10,7 +10,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 import toomanyagents.ui.OverheadAgentCards;
 import toomanyagents.ui.RodCasting;
 
-/** Outlines an agent the summoning rod has armed, until a second hit archives it or the wait runs out, and the agent hearing your voice. */
+/** Outlines an agent armed for archiving, by the summoning rod or the quick key, until a second hit archives it or the wait runs out, and the agent hearing your voice. */
 @Mixin(Minecraft.class)
 abstract class MinecraftGlowMixin {
     @Inject(method = "shouldEntityAppearGlowing", at = @At("HEAD"), cancellable = true)

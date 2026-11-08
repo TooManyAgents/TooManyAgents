@@ -28,7 +28,7 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Answer agents without leaving the game. Tap the quick key for the agent that most needs you, or hold it
- * and press a number or scroll; hold it and right-click a block to spawn an agent there. The card sits beside
+ * and press a number or scroll; hold it and right-click a block to spawn an agent there, or hit an agent twice to archive it. The card sits beside
  * the agent's face as a speech bubble and takes only the keys it uses, so you can keep walking. A one-line pill
  * pops out when an agent starts wanting you.
  */
@@ -185,11 +185,13 @@ public final class AgentQuickCard {
         choosing = from == null ? null : choosing == null && open == null ? from : step(from, direction);
     }
 
-    /** The quick key + right-click a block spawns an agent there instead of using the held item. */
+    /** The quick key + right-click a block spawns an agent there instead of using the held item. A hit counts as using the key too: it may archive an agent. */
     private void use(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         var current = access.get();
-        if (!held || !event.isUseItem() || client.screen != null || current == null) return;
+        if (!held || client.screen != null || current == null) return;
+        if (event.isAttack()) other = true;
+        if (!event.isUseItem()) return;
         event.setCanceled(true);
         event.setSwingHand(false);
         other = true;
@@ -553,6 +555,9 @@ public final class AgentQuickCard {
         }
         return result;
     }
+
+    /** Whether the quick key is held in game. */
+    static boolean held() { return instance != null && instance.held; }
 
     /** While the quick key is held in game, the access a right-click would spawn with. */
     static AgentUiAccess spawnAccess() { return instance != null && instance.held ? instance.access.get() : null; }
