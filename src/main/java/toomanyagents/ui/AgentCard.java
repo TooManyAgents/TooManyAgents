@@ -29,7 +29,7 @@ final class AgentCard {
         String name = ellipsis(AgentModels.text(agent, "name"), (int)(ageX - 6 - nameX - (provider == null ? 0 : 13)));
         ink.text(name, nameX, y, 0xFFFFFFFF, 1);
         if (provider != null) ink.icon(provider, nameX + font.width(name) + 4, y - 1);
-        ink.text(ellipsis(AgentModels.text(agent, "taskTitle"), (int)((width - 14) / DETAIL)), x, y + TASK_Y, MUTED, DETAIL);
+        ink.text(ellipsis(AgentModels.task(agent), (int)((width - 14) / DETAIL)), x, y + TASK_Y, MUTED, DETAIL);
 
         var environment = AgentModels.object(agent, "environment");
         var context = context(agent, width);
@@ -86,7 +86,7 @@ final class AgentCard {
         var font = Minecraft.getInstance().font;
         int provider = ProviderIcon.textureFor(AgentModels.text(agent, "providerId")) == null ? 0 : 13;
         float heading = textWidth(AgentModels.text(agent, "name")) + provider + 6 + font.width(age(agent)) * AGE;
-        float task = textWidth(AgentModels.text(agent, "taskTitle")) * DETAIL + 14;
+        float task = textWidth(AgentModels.task(agent)) * DETAIL + 14;
         int project = textWidth(AgentModels.text(agent, "projectName"));
         int git = gitWidth(AgentModels.object(agent, "environment"));
         float context = (project + (project > 0 && git > 0 ? 8 : 0) + git) * DETAIL + 14;
@@ -132,7 +132,7 @@ final class AgentCard {
     }
 
     private static void signals(Ink ink, JsonObject agent, int x, int y) {
-        boolean working = AgentOrder.working(agent);
+        boolean working = AgentOrder.busy(agent);
         boolean attention = flag(agent, "hasPendingInteraction") || flag(agent, "waitingForGame");
         if (attention || !working && unread(agent)) {
             ink.fill(x + 2, y + 1, x + 6, y + 7, 0xFFE6AC62);

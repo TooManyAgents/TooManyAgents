@@ -7,6 +7,16 @@ import java.util.concurrent.CompletableFuture;
 
 /** Client UI access to serialized agent state; implementations own all game-thread scheduling. */
 public interface AgentUiAccess {
+    /**
+     * An agent's task line. While BB holds a turn it can't start, such as at a concurrency limit, it names
+     * what the turn waits for: the cause alone ("concurrency-limit" of "concurrency-limit: 10 of 10 running ...").
+     */
+    static String task(JsonObject view) {
+        String held = view.has("heldBy") && view.get("heldBy").isJsonPrimitive() ? view.get("heldBy").getAsString() : "";
+        if (!held.isBlank()) return "Waiting - " + held.split(": ", 2)[0];
+        return view.has("taskTitle") && view.get("taskTitle").isJsonPrimitive() ? view.get("taskTitle").getAsString() : "";
+    }
+
     CompletableFuture<JsonObject> catalog();
     CompletableFuture<JsonObject> catalog(String providerId);
     /** A thread's catalog by its environment, else a draft's by the machine it will run on: only providers set up there are available. */

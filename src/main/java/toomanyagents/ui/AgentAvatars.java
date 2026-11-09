@@ -79,7 +79,7 @@ public final class AgentAvatars {
                 next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
                     AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
-                    AgentOrder.blocked(agent), !AgentOrder.working(agent) && AgentCard.unread(agent)));
+                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentCard.unread(agent)));
                 headers = 0;
             }
         }

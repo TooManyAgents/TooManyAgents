@@ -13,6 +13,14 @@ import { saveImage } from './images.js';
 import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { createMetadataDecoder, createItemDecoder, createItemEncoder, encodeItemTransport, decodeItemTransport } from './scripting/item-wire.mjs';
 
+// The game ends a script whose runner it stops hearing from; say what that means to the agent reading the result.
+const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and ended it, freeing your body. The game or its connection to BB was overloaded, '
+  + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
+
+// Here the plugin gave up waiting on Minecraft rather than the game ending the script.
+const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat for 10 s, so the script was stopped. The game or its connection to BB was overloaded, '
+  + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
+
 const BUG_REPORTS = 'https://reports.toomanyagents.net/bugs';
 const MAX_BUG_REPORTS = 3;
 // What an agent writes, with the endpoint's length limits. Only workaround may be null and only repro omitted.
@@ -295,7 +303,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
               deadlines.set(key, Date.now() + state.deadlineStarted + state.timeoutMs + (Number(beat.pausedMs) || 0) - performance.now());
             pause.set?.(beat.paused === true);
           }
-        } catch (error) { if (!signal.aborted && !deferToStream(error)) controller.abort(error); }
+        } catch (error) {
+          if (signal.aborted || deferToStream(error)) return;
+          controller.abort((error as Error)?.name === 'TimeoutError' ? new Error(HEARTBEAT_UNANSWERED) : error);
+        }
       })();
       const startAction = async (request: Record<string, unknown>, requestSignal: AbortSignal) => {
         if (request.type === 'creative_slot') {
@@ -423,6 +434,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, devel
               agentId, arguments: { operation: 'stream', scriptId },
             }, value => send(changes(prepareSnapshot(object(value)))));
             if (!streamSignal.aborted) throw new Error('Minecraft state stream closed while the script was running');
+          } catch (error) {
+            throw (error as Error)?.message === 'script_heartbeat_lapsed' ? new Error(HEARTBEAT_LAPSED) : error;
           } finally { streaming = false; }
         },
       });

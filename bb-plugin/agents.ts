@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
-import type { MinecraftThreads } from "./threads.js";
+import { heldBy, type MinecraftThreads } from "./threads.js";
 import type { MinecraftProjects } from "./projects.js";
 import {
   ApiError,
@@ -200,11 +200,14 @@ export function minecraftAgents(
     const task = typeof request.initialTask === "string" ? request.initialTask : prompt;
     const first = input ?? (task ? [inputText(task)] : []);
     const thread = first.length ? await start(live, agent, { input: first }) : undefined;
+    // A spawn BB can't start yet, most often at a concurrency limit, must not pass for one that's working.
+    const held = thread ? heldBy(thread, await bb.sdk.threads.queuedMessages.list({ threadId: thread.id }).catch(() => [])) : "";
     return {
       agentId: agent.agentId,
       name: agent.name,
       body: agent.body,
       threadId: thread?.id ?? "",
+      heldBy: held,
       thread,
     };
   }

@@ -510,14 +510,14 @@ public final class AgentQuickCard {
         if (!said.text().isBlank()) return said.text();
         String error = AgentModels.text(agent, "error");
         if (AgentModels.text(agent, "status").equals("error")) return error.isBlank() ? "Stopped with an error." : error;
-        return AgentModels.text(agent, "taskTitle");
+        return AgentModels.fullTask(agent);
     }
 
     private static String state(JsonObject agent) {
         return switch (AgentModels.text(agent, "activity")) {
             case "wants_you" -> reason(agent);
             case "working" -> "working";
-            default -> "idle";
+            default -> AgentModels.held(agent) ? "waiting" : "idle";
         };
     }
 

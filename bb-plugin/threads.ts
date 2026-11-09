@@ -6,11 +6,25 @@ import type { MinecraftWorlds } from "./minecraft.js";
 import { agentSpeech } from "./speech.js";
 import { describe, type ObjectValue, type Session, type SpawnOptions, type Thread } from "./protocol.js";
 
-function activity(thread: Thread, hasPendingInteraction: boolean): "wants_you" | "working" | "idle" {
+function activity(thread: Thread, hasPendingInteraction: boolean, held: string): "wants_you" | "working" | "idle" {
   if (hasPendingInteraction || thread.status === "error" ||
       thread.latestAttentionAt > (thread.lastReadAt ?? 0)) return "wants_you";
-  if (["active", "pending", "starting", "stopping"].includes(thread.status)) return "working";
+  // A held turn isn't work: nothing runs until BB lets it start.
+  if (!held && ["active", "pending", "starting", "stopping"].includes(thread.status)) return "working";
   return "idle";
+}
+
+type QueuedMessage = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["queuedMessages"]["list"]>>[number];
+
+/** Why BB holds a thread's next turn when the cause lies outside the thread, such as a concurrency limit; "" otherwise. */
+export function heldBy(thread: Pick<Thread, "status">, queued: QueuedMessage[]): string {
+  if (thread.status === "active") return "";
+  for (const { waitingOn } of queued) {
+    // As BB's own CLI shows it: "concurrency-limit: 10 of 10 running on host ...".
+    if (waitingOn?.kind === "plugin") return `${waitingOn.pluginId}: ${waitingOn.reason}`;
+    if (waitingOn?.kind === "host-offline") return `${waitingOn.hostName} is offline`;
+  }
+  return "";
 }
 
 /** Translate native BB state once, into the view and physical state Minecraft needs. */
@@ -79,6 +93,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const queuedWork = queuedMessages.some((message) => message.failureReason != null)
       ? "failed" : queuedMessages.length ? "waiting" : "none";
     const active = ["active", "pending", "starting", "stopping"].includes(thread.status);
+    const held = heldBy(thread, queuedMessages);
     return {
       thread,
       environment,
@@ -91,7 +106,9 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
       latestAttentionAt: thread.latestAttentionAt,
       lastReadAt: thread.lastReadAt,
       queuedWork,
-      activity: activity(thread, hasPendingInteraction),
+      // Says what a held turn waits for instead of looking busy.
+      heldBy: held,
+      activity: activity(thread, hasPendingInteraction, held),
       canSteer: active,
       conversationArchived: thread.archivedAt != null,
       taskTitle: thread.title ?? thread.titleFallback ?? "",

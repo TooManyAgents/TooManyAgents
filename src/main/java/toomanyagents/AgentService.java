@@ -390,7 +390,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             String kind = waiting != null ? AgentInteractions.kind(waiting) : speech != null ? text(speech, "kind") : "";
             var said = kind.isEmpty() ? null : Speech.said(kind, waiting != null ? AgentInteractions.said(waiting) : text(speech, "text"));
             var tag = new NameTag(agent.name, text(agent.threadId.isBlank() ? agent.spawn : view, "providerId"),
-                project == null ? text(view, "projectColor") : project.color(), text(view, "taskTitle"),
+                project == null ? text(view, "projectColor") : project.color(), toomanyagents.ui.AgentUiAccess.task(view),
                 kind, said == null ? "" : said.text(), said != null && said.more(), waiting == null ? "" : text(waiting, "id"));
             try { tags.put(UUID.fromString(agent.body.entityUuid()), tag); } catch (IllegalArgumentException ignored) {}
         }

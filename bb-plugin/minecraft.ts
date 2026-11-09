@@ -140,7 +140,9 @@ export function minecraftWorlds(bb: BbPluginApi) {
     const requestId = randomUUID();
     const controller = new AbortController();
     const abort = () => {
-      controller.abort(new Error("Tool call cancelled"));
+      // A script's requests end with the script; keep its reason so every caller reports the same cause.
+      const reason = ctx.signal.reason;
+      controller.abort(reason instanceof Error && reason.name !== "AbortError" ? reason : new Error("Tool call cancelled"));
       void callback(
         live,
         "cancel",

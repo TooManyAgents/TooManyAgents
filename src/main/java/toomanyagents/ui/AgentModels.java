@@ -170,6 +170,17 @@ final class AgentModels {
         return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
     }
 
+    static String task(JsonObject agent) { return AgentUiAccess.task(agent); }
+
+    /** The task line in full: a held turn's whole reason, as "Waiting - concurrency-limit: 10 of 10 running ...". */
+    static String fullTask(JsonObject agent) {
+        String held = text(agent, "heldBy");
+        return held.isBlank() ? text(agent, "taskTitle") : "Waiting - " + held;
+    }
+
+    /** Held turns are pending but not working: nothing runs until BB lets them start. */
+    static boolean held(JsonObject agent) { return !text(agent, "heldBy").isBlank(); }
+
     static JsonArray interactions(JsonObject snapshot) { return array(snapshot,"interactions"); }
     static JsonArray queuedMessages(JsonObject snapshot) { return array(snapshot,"queuedMessages"); }
 

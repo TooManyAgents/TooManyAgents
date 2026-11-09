@@ -32,7 +32,9 @@ final class LocalBridge implements AutoCloseable {
     private static final Gson JSON = new com.google.gson.GsonBuilder().serializeNulls().create();
     private final HttpServer http;
     // A plugin callback must be able to complete while its initiating UI request waits for BB.
-    private final ExecutorService workers = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("minecraft-http-",0).factory());
+    // Platform threads, not virtual: the JDK server writes under a monitor, and on Java 21 each
+    // stream waiting on a slow reader would pin a carrier until no request, heartbeats included, could run.
+    private final ExecutorService workers = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().name("minecraft-http-",0).factory());
     private final Path discovery;
     private final String token;
 

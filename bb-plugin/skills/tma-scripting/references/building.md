@@ -73,6 +73,7 @@ type BuildDiff = {
   wrongState: number;   // the right block, facing or set up differently
   conflicts: number;   // another block is in the way (or any block where air is wanted)
   floating: number;   // bottom-layer blocks with nothing under them
+  unanchored: number;   // missing blocks no chain of faces joins to the world: placing this plan alone can never reach them
   unloaded: number;   // cells in chunks that aren't loaded
   conflicting: Record<string, number>;   // what the conflicts are, most common first
   materials: Record<string, { need: number; have: number }>;   // for the blocks not yet done
@@ -80,10 +81,10 @@ type BuildDiff = {
 };
 
 type BuildResult = {
-  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported';   // done; time (it ran out of action time: build again to carry on); or what is waiting on you
+  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';   // done; time (it ran out of action time: build again to carry on); or what is waiting on you
   placed: number; remaining: number;
-  waiting: Record<string, number>;   // cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet)
-  examples: Record<string, { at: Vec3; has?: string; wants: string }[]>;
+  waiting: Record<string, number>;   // cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change)
+  examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;   // a few cells per reason; why: what stopped the body reaching an unreachable cell; by: who is in an occupied cell
   need?: Record<string, { need: number; have: number }>;
 };
 ```

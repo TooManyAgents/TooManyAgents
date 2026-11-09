@@ -13,19 +13,25 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-/** Bounded immutable state delivery. Producing a frame never waits on HTTP. */
+/**
+ * Bounded state delivery. Producing a frame never waits on HTTP, and the reader's thread
+ * encodes it: with many scripts, encoding every frame on the game tick stalls the server.
+ */
 final class ScriptStream {
     private static final Gson JSON = new Gson();
-    private static final int FRAME_BYTES = 8 * 1024 * 1024, RETAINED_BYTES = 16 * 1024 * 1024;
+    private static final int FRAME_BYTES = 8 * 1024 * 1024;
     private static final byte[] END = encode(JsonState.object("type", "end"), 4096);
     private static final byte[] OVERFLOW = encode(JsonState.object("type", "error", "message", "script_state_consumer_too_slow"), 4096);
     // About half a second of ticks; beyond that, new ticks are merged into the last queued frame.
     private static final int BEHIND_FRAMES = 10;
+    // A reader this far behind, in ticks or in events and block changes waiting for it, isn't coming back.
+    private static final int BEHIND_TICKS = 200, BEHIND_ITEMS = 50_000;
     private static final String[] EVENTS = {"messages", "entityEvents", "sounds", "particles", "blockEvents"};
     private final Object lock = new Object();
-    private final ArrayDeque<byte[]> frames = new ArrayDeque<>();
-    private JsonObject queued;
-    private int retainedBytes;
+    // Each snapshot belongs to the tick thread while queued and to the reader once taken.
+    private final ArrayDeque<JsonObject> frames = new ArrayDeque<>();
+    // Ticks merged into the last queued frame.
+    private int tailTicks;
     private byte[] terminal;
     private boolean writerStarted;
     final CompletableFuture<JsonObject> completion = new CompletableFuture<>();
@@ -33,40 +39,39 @@ final class ScriptStream {
     boolean open() { synchronized (lock) { return terminal == null; } }
 
     void offer(JsonObject snapshot) {
-        if (!open()) return;
         // A reader that falls behind gets ticks merged into its last queued frame, rather than losing the script.
         JsonObject older = null;
+        int ticks = 1;
         synchronized (lock) {
             if (terminal != null) return;
-            if (frames.size() >= BEHIND_FRAMES && queued != null) {
-                retainedBytes -= frames.pollLast().length;
-                older = queued;
+            if (frames.size() >= BEHIND_FRAMES) {
+                older = frames.pollLast();
+                ticks = tailTicks + 1;
             }
         }
-        if (older != null) snapshot = merge(older, snapshot);
-        byte[] frame;
-        try {
-            var envelope = new JsonObject();
-            envelope.addProperty("type", "state");
-            envelope.add("snapshot", snapshot);
-            frame = encode(envelope, FRAME_BYTES);
-        } catch (RuntimeException | StackOverflowError failure) {
-            fail(failure);
-            return;
-        }
-        synchronized (lock) {
-            if (terminal != null) return;
-            if (frame.length <= RETAINED_BYTES - retainedBytes) {
-                retainedBytes += frame.length;
-                frames.addLast(frame);
-                queued = snapshot;
-                lock.notifyAll();
+        if (older != null) {
+            try { snapshot = merge(older, snapshot); }
+            catch (RuntimeException failure) { fail(failure); return; }
+            if (ticks > BEHIND_TICKS || backlog(snapshot) > BEHIND_ITEMS) {
+                close(OVERFLOW, new IllegalStateException("script_state_consumer_too_slow"));
                 return;
             }
-            terminal = OVERFLOW;
+        }
+        synchronized (lock) {
+            if (terminal != null) return;
+            frames.addLast(snapshot);
+            tailTicks = ticks;
             lock.notifyAll();
         }
-        completion.completeExceptionally(new IllegalStateException("script_state_consumer_too_slow"));
+    }
+
+    // What merging accumulates: events and block changes. Columns replace each other, so they don't grow.
+    private static int backlog(JsonObject snapshot) {
+        int items = 0;
+        for (var key : EVENTS) if (snapshot.get(key) instanceof JsonArray events) items += events.size();
+        if (snapshot.get("columnView") instanceof JsonObject view)
+            for (var key : new String[]{"blocks", "blockEntities", "light"}) if (view.get(key) instanceof JsonArray rows) items += rows.size();
+        return items;
     }
 
     /** One frame for two ticks: the later state wins, and events and block changes accumulate in order. */
@@ -118,10 +123,14 @@ final class ScriptStream {
     void fail(Throwable failure) {
         Objects.requireNonNull(failure);
         if (!open()) return;
+        close(ending(failure), failure);
+    }
+
+    private static byte[] ending(Throwable failure) {
         var cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
         String message = cause.getMessage();
         if (message != null && message.length() > 512) message = message.substring(0, 512) + "…";
-        close(encode(JsonState.object("type", "error", "message", message), 4096), failure);
+        return encode(JsonState.object("type", "error", "message", message), 4096);
     }
 
     private void close(byte[] ending, Throwable failure) {
@@ -142,21 +151,28 @@ final class ScriptStream {
         }
         try {
             while (true) {
-                byte[] frame, ending;
+                JsonObject snapshot;
+                byte[] ending;
                 synchronized (lock) {
                     if (frames.isEmpty() && terminal == null) lock.wait(1000);
-                    frame = frames.pollFirst();
+                    snapshot = frames.pollFirst();
                     ending = terminal;
                 }
-                if (frame != null) {
-                    int bytes = frame.length;
+                if (snapshot != null) {
+                    byte[] frame;
                     try {
-                        output.write(frame);
-                        output.flush();
-                    } finally {
-                        frame = null;
-                        synchronized (lock) { retainedBytes -= bytes; }
+                        var envelope = new JsonObject();
+                        envelope.addProperty("type", "state");
+                        envelope.add("snapshot", snapshot);
+                        frame = encode(envelope, FRAME_BYTES);
+                    } catch (RuntimeException | StackOverflowError failure) {
+                        // Later frames assume this one arrived, so the stream ends here with its error, even after a clean end.
+                        synchronized (lock) { frames.clear(); terminal = ending(failure); }
+                        completion.completeExceptionally(failure);
+                        continue;
                     }
+                    output.write(frame);
+                    output.flush();
                 } else if (ending != null) {
                     output.write(ending);
                     output.flush();
@@ -172,11 +188,7 @@ final class ScriptStream {
             throw new IOException("Script stream interrupted", failure);
         } finally {
             fail(new IllegalStateException("script_state_connection_closed"));
-            synchronized (lock) {
-                // The in-flight reservation has already been released, even after a failed write.
-                frames.clear();
-                retainedBytes = 0;
-            }
+            synchronized (lock) { frames.clear(); }
         }
     }
 

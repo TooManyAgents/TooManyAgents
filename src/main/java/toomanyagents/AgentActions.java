@@ -390,7 +390,7 @@ final class AgentActions {
         long now = GameAccess.activeNanos();
         if (scripted() && (now >= scriptDeadline || now >= scriptHeartbeat)) {
             if (busy()) finish("interrupted", "script_expired", null);
-            if (now >= scriptDeadline && stateStream != null) stateStream.fail(error("script_deadline_exceeded"));
+            if (stateStream != null) stateStream.fail(error(now >= scriptDeadline ? "script_deadline_exceeded" : "script_heartbeat_lapsed"));
             releaseScript();
         }
     }
@@ -1367,10 +1367,14 @@ final class AgentActions {
         }
         try {
             // Arriving without it in reach means the spot was misjudged; give the cell up.
-            if (reachToBuild(buildTarget, pace, range)) { buildJob.unreachable(buildTarget); buildTarget = null; }
+            if (reachToBuild(buildTarget, pace, range)) {
+                buildJob.unreachable(buildTarget, buildJob.inTheWay(mob.getBoundingBox()) ? "the body couldn't step clear of the cells it fills" : "arrived without it in reach");
+                buildTarget = null;
+            }
         } catch (RuntimeException unreachable) {
             // Too high to reach from the ground: tower up beside it instead.
-            if (!survival || !startTower(buildTarget, range)) buildJob.unreachable(buildTarget);
+            if (!survival || !startTower(buildTarget, range))
+                buildJob.unreachable(buildTarget, Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", ""));
             buildTarget = null;
             resetMovement();
         }
@@ -1432,7 +1436,7 @@ final class AgentActions {
             if (pillarStep(cell, towerBlock)) tower.add(cell);
         } catch (RuntimeException stuck) {
             // Something overhead: give the cell up and take down what's there.
-            buildJob.unreachable(towerFor);
+            buildJob.unreachable(towerFor, "something overhead stopped the tower");
             towerBase = null; towerFor = null;
         }
     }
@@ -1514,7 +1518,7 @@ final class AgentActions {
         tower.remove(top);
         towerDig = null;
         // A cell still missing once the tower is down can't be reached this way either.
-        if (tower.isEmpty() && towerFor != null) { buildJob.unreachable(towerFor); towerFor = null; towerSettle = 20; }
+        if (tower.isEmpty() && towerFor != null) { buildJob.unreachable(towerFor, "out of reach even from a tower"); towerFor = null; towerSettle = 20; }
     }
 
     // One tick toward a spot with the cell in reach and the body clear of cells still to fill; true on arriving.
@@ -1526,7 +1530,17 @@ final class AgentActions {
             return flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(cell), (int) Math.ceil(range) + 1, works, pace));
         }
         if (approachCell == null) approachCell = standingSpot(cell, works, "with " + at(cell) + " in reach");
-        if (standsAt(approachCell) && mob.onGround()) return true;
+        if (standsAt(approachCell) && mob.onGround()) {
+            // Paths end short of the spot's middle; step the rest when the body still overlaps cells it must fill.
+            double span = (int) (mob.getBbWidth() + 1);
+            var left = new Vec3(approachCell.getX() + span / 2 - mob.getX(), 0, approachCell.getZ() + span / 2 - mob.getZ());
+            if (left.length() < 0.01 || !buildJob.inTheWay(mob.getBoundingBox())) return true;
+            mob.getNavigation().stop();
+            var before = mob.position();
+            mob.move(net.minecraft.world.entity.MoverType.SELF, left.length() > 0.1 ? left.normalize().scale(0.1) : left);
+            hands.syncBody();
+            return mob.position().distanceToSqr(before) < 1e-6;
+        }
         navigate(Vec3.atBottomCenterOf(approachCell));
         return false;
     }

@@ -97,6 +97,9 @@ final class AgentOrder {
         return Set.of("active", "pending", "starting", "stopping").contains(text(agent, "status"));
     }
 
+    /** Working and actually running: a turn BB holds is pending, but nothing runs until it starts. */
+    static boolean busy(JsonObject agent) { return working(agent) && !AgentModels.held(agent); }
+
     static boolean blocked(JsonObject agent) {
         if (text(agent, "status").equals("error")) return true;
         for (var value : AgentModels.interactions(agent))

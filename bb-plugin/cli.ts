@@ -443,7 +443,8 @@ export function registerTmaCli(
               exitCode: 0,
               stdout: o.json
                 ? JSON.stringify(result)
-                : `Created ${result.name}: @thread:${result.threadId}\nBody: ${result.agentId}`,
+                : `Created ${result.name}: @thread:${result.threadId}\nBody: ${result.agentId}`
+                  + (result.heldBy ? `\nNot started: BB is holding its first turn (${result.heldBy}). It starts on its own when that clears.` : ""),
             };
           },
         }),

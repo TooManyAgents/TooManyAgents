@@ -274,7 +274,7 @@ public final class InventoryAgentSidebar extends Screen {
         if (text > 0) footer(g, w, text, mouseX, mouseY);
         if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()), e);
         usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
-        if (!actionTooltip.isBlank()) g.renderTooltip(font, List.of(Component.literal(actionTooltip).getVisualOrderText()),
+        if (!actionTooltip.isBlank()) g.renderTooltip(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
                 // Near the bottom it goes above the pointer rather than sliding up over what it names.
@@ -304,6 +304,15 @@ public final class InventoryAgentSidebar extends Screen {
     // The host sizes the sidebar before its first init, so this can't wait for the screen's font.
     private int width(String text, float scale) { return (int) Math.ceil(net.minecraft.client.Minecraft.getInstance().font.width(text) * scale); }
     private String fit(String text, int room, float scale) { return AgentCard.ellipsis(text, (int) (room / scale)); }
+
+    /** A label cut to fit. With the pointer on its text, and only there, a tooltip shows whole what it leaves out. */
+    private String fitted(GuiGraphics g, String text, String whole, int room, float x, float y, int color, float scale, boolean shadow, int mouseX, int mouseY) {
+        String shown = fit(text, room, scale);
+        label(g, shown, x, y, color, scale, shadow);
+        if (!shown.equals(whole) && within(mouseX, mouseY, (int) x, (int) y, (int) x + width(shown, scale), (int) Math.ceil(y + 8 * scale)))
+            actionTooltip = whole;
+        return shown;
+    }
     /** Where scaled text goes so it centers on the line full-size text at y would fill. */
     private static float middle(int y, float scale) { return y + 4 * (1 - scale); }
 
@@ -329,7 +338,7 @@ public final class InventoryAgentSidebar extends Screen {
         }
         boolean over = within(mouseX, mouseY, 0, top - 1, w, top + 11);
         int actions = group.project() && project != null ? (world ? 14 : 26) : 0;
-        label(g, fit(group.title(), w - x - 6 - actions, type()), x, middle(top + 1, type()), alpha(DIM, alpha), type(), false);
+        fitted(g, group.title(), group.title(), w - x - 6 - actions, x, middle(top + 1, type()), alpha(DIM, alpha), type(), false, mouseX, mouseY);
         if (actions == 0) return;
         String id = group.key();
         int plusX = w - 11;
@@ -361,7 +370,7 @@ public final class InventoryAgentSidebar extends Screen {
         if (alpha <= 0) return;
 
         int x = EDGE + CELL + 5 + Math.min(row.depth(), 3) * 6, right = w - 6;
-        boolean working = AgentOrder.working(agent);
+        boolean working = AgentOrder.busy(agent);
         boolean wanting = AgentOrder.blocked(agent);
         // Hovering trades the mark for the row's own actions.
         int actionsX = right - 19;
@@ -400,8 +409,7 @@ public final class InventoryAgentSidebar extends Screen {
         int iconW = ProviderIcon.textureFor(provider) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type);
         // The name and task title center as one block on the face.
         float top = y + (CELL - 15 * type - 2) / 2;
-        String name = fit(text(agent, "name"), actionsX - 4 - iconW - x, type);
-        label(g, name, x, top, alpha(WHITE, alpha), type, true);
+        String name = fitted(g, text(agent, "name"), text(agent, "name"), actionsX - 4 - iconW - x, x, top, alpha(WHITE, alpha), type, true, mouseX, mouseY);
         if (iconW > 0 && alpha > 0.5F) {
             // At the name's scale, as the chat draws it beside its text.
             g.pose().pushPose();
@@ -413,7 +421,7 @@ public final class InventoryAgentSidebar extends Screen {
 
         // In the project's color, as the agent's name card above its head shows it.
         int project = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
-        label(g, fit(text(agent, "taskTitle"), right - x, type), x, top + 8 * type + 2, alpha(project, alpha), type, false);
+        fitted(g, AgentModels.task(agent), AgentModels.fullTask(agent), right - x, x, top + 8 * type + 2, alpha(project, alpha), type, false, mouseX, mouseY);
     }
 
     /** Hovering a face says where it works: the color is the project, the tag names it. Collapsed, it names the agent too. */

@@ -4,8 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -20,6 +22,7 @@ import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.Fluids;
 import java.util.*;
 import java.util.stream.Stream;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** Compares a placed plan with the world. Server thread only. */
@@ -40,6 +43,7 @@ final class Building {
             throw new IllegalStateException("build_outside_world: it spans y " + placement.origin().getY() + " to " + top
                 + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
         int cells = 0, done = 0, missing = 0, wrong = 0, conflicts = 0, floating = 0, unloaded = 0;
+        var toFill = new HashSet<BlockPos>();
         var examples = new JsonObject();
         for (var kind : List.of("missing", "wrongState", "conflicts")) examples.add(kind, new JsonArray());
         var conflicting = new HashMap<String, Integer>();
@@ -56,7 +60,7 @@ final class Building {
             if (!want.isAir()) need.merge(item(want), count(want), Integer::sum);
             String kind;
             if (have.getBlock() == want.getBlock()) { wrong++; kind = "wrongState"; }
-            else if (!want.isAir() && (have.isAir() || have.canBeReplaced())) { missing++; kind = "missing"; }
+            else if (!want.isAir() && (have.isAir() || have.canBeReplaced())) { missing++; kind = "missing"; toFill.add(pos); }
             else { conflicts++; kind = "conflicts"; conflicting.merge(name(have.getBlock()), 1, Integer::sum); }
             if (y == 0 && !want.isAir() && level.getBlockState(pos.below()).canBeReplaced()) floating++;
             var list = examples.getAsJsonArray(kind);
@@ -78,6 +82,7 @@ final class Building {
         result.addProperty("wrongState", wrong);
         result.addProperty("conflicts", conflicts);
         result.addProperty("floating", floating);
+        result.addProperty("unanchored", unanchored(level, toFill).size());
         result.addProperty("unloaded", unloaded);
         var byBlock = new JsonObject();
         conflicting.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(10)
@@ -94,6 +99,35 @@ final class Building {
         result.add("examples", examples);
         return result;
     }
+
+    /**
+     * Cells to fill that no chain of faces, through other such cells, joins to a solid block in the world.
+     * Blocks go in against a face, so nothing in this plan alone can ever hold these up.
+     */
+    static Set<BlockPos> unanchored(ServerLevel level, Set<BlockPos> cells) {
+        var reached = new HashSet<BlockPos>();
+        var queue = new ArrayDeque<BlockPos>();
+        for (var pos : cells)
+            for (var side : Direction.values()) {
+                var next = pos.relative(side);
+                // An unloaded neighbour may well be solid; only claim what is known.
+                if (!cells.contains(next) && (!level.hasChunkAt(next) || solid(level.getBlockState(next)))) {
+                    reached.add(pos); queue.add(pos); break;
+                }
+            }
+        while (!queue.isEmpty()) {
+            var pos = queue.poll();
+            for (var side : Direction.values()) {
+                var next = pos.relative(side);
+                if (cells.contains(next) && reached.add(next)) queue.add(next);
+            }
+        }
+        var left = new HashSet<>(cells);
+        left.removeAll(reached);
+        return left;
+    }
+
+    private static boolean solid(BlockState state) { return !state.isAir() && !state.canBeReplaced(); }
 
     /** Size, block count and materials for the whole plan, before it is placed anywhere. */
     static JsonObject summary(Schematic plan) {
@@ -136,7 +170,8 @@ final class Building {
         // World position to wanted state, for cells that don't match yet.
         private final Map<BlockPos, BlockState> pending = new HashMap<>();
         private final Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new HashMap<>();
-        private final Set<BlockPos> unreachable = new HashSet<>();
+        // Cells given up this run, with why.
+        private final Map<BlockPos, String> unreachable = new HashMap<>();
         // The lowest layer with a cell ready to place, from next(); placing stays within it and the one above,
         // so a floor is finished before walls close it in.
         private int layer = Integer.MIN_VALUE;
@@ -201,11 +236,11 @@ final class Building {
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
                 if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
-                double distance = new net.minecraft.world.phys.AABB(cell).distanceToSqr(eye);
+                double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 // Lowest first, so blocks go down before what stands on them.
                 double order = cell.getY() * 1000 + distance;
-                if (order < bestDistance && ready(cell.immutable(), want) == null) { best = cell.immutable(); bestDistance = order; }
+                if (order < bestDistance && ready(cell.immutable(), want, null) == null) { best = cell.immutable(); bestDistance = order; }
             }
             if (best != null && place) place(best);
             return best;
@@ -217,9 +252,9 @@ final class Building {
             double bestOrder = Double.MAX_VALUE;
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
-                if (unreachable.contains(pos)) continue;
+                if (unreachable.containsKey(pos)) continue;
                 double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order < bestOrder && ready(pos, entry.getValue()) == null) { best = pos; bestOrder = order; }
+                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody()) == null) { best = pos; bestOrder = order; }
             }
             if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
             return best;
@@ -229,20 +264,30 @@ final class Building {
         private static boolean furnishing(BlockState state) {
             if (state.isAir()) return false;
             var shape = state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-            return state.hasBlockEntity() || shape.isEmpty() || shape.max(net.minecraft.core.Direction.Axis.Y) < 0.5;
+            return state.hasBlockEntity() || shape.isEmpty() || shape.max(Direction.Axis.Y) < 0.5;
         }
 
-        void unreachable(BlockPos pos) { unreachable.add(pos); }
+        void unreachable(BlockPos pos, String why) { unreachable.put(pos, why); }
 
         /** Whether the body's box at these feet would sit in a cell still to be filled. */
-        boolean inTheWay(net.minecraft.world.phys.AABB box) {
+        boolean inTheWay(AABB box) {
             for (var cell : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX - 1e-6, box.maxY - 1e-6, box.maxZ - 1e-6)))
                 if (pending.containsKey(cell) && !pending.get(cell).isAir()) return true;
             return false;
         }
 
-        // Why a cell can't be placed yet, or null when it can.
-        private String ready(BlockPos pos, BlockState want) {
+        // Why a cell can't be placed yet, or null when it can. Picking cells passes the builder as
+        // except: it can move out of a cell, so its own body only stops the placing itself.
+        // What stands where want would go, other than except; null when nothing does.
+        private Entity occupant(BlockPos pos, BlockState want, Entity except) {
+            for (var box : want.getCollisionShape(level, pos).toAabbs()) {
+                var found = level.getEntities(except, box.move(pos), entity -> !entity.isRemoved() && entity.blocksBuilding);
+                if (!found.isEmpty()) return found.getFirst();
+            }
+            return null;
+        }
+
+        private String ready(BlockPos pos, BlockState want, Entity except) {
             var have = level.getBlockState(pos);
             if (matches(want, have)) return null;
             if (protectedBlock(have)) return "protected";
@@ -255,13 +300,11 @@ final class Building {
             if (other != null && toomanyagents.wards.Wards.locked(level, other)) return "protected";
             if (!creative && hands.getInventory().countItem(item(want) == null ? Items.AIR : item(want)) < count(want)) return "materials";
             boolean against = false;
-            for (var side : net.minecraft.core.Direction.values()) {
-                var neighbour = level.getBlockState(pos.relative(side));
-                if (!neighbour.isAir() && !neighbour.canBeReplaced()) { against = true; break; }
-            }
+            for (var side : Direction.values())
+                if (solid(level.getBlockState(pos.relative(side)))) { against = true; break; }
             if (!against || !want.canSurvive(level, pos)) return "unsupported";
             if (want.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below()))) return "unsupported";
-            if (!level.isUnobstructed(want, pos, net.minecraft.world.phys.shapes.CollisionContext.empty())) return "occupied";
+            if (occupant(pos, want, except) != null) return "occupied";
             return null;
         }
 
@@ -334,14 +377,25 @@ final class Building {
             var reasons = new TreeMap<String, List<BlockPos>>();
             var need = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
-                var reason = ready(entry.getKey(), entry.getValue());
-                if (reason == null) reason = unreachable.contains(entry.getKey()) ? "unreachable" : "ready";
+                var reason = ready(entry.getKey(), entry.getValue(), hands.visibleBody());
+                if (reason == null) reason = unreachable.containsKey(entry.getKey()) ? "unreachable" : "ready";
                 if (reason.equals("pair")) continue;
                 reasons.computeIfAbsent(reason, key -> new ArrayList<>()).add(entry.getKey());
                 if (reason.equals("materials") && item(entry.getValue()) != null) need.merge(item(entry.getValue()), count(entry.getValue()), Integer::sum);
             }
+            // Unsupported cells that the rest of this plan can never hold up wait on someone else's build, or a changed plan.
+            var unsupported = reasons.get("unsupported");
+            if (unsupported != null) {
+                var open = new HashSet<BlockPos>();
+                pending.forEach((pos, want) -> { if (!want.isAir()) open.add(pos); });
+                var loose = unanchored(level, open);
+                var stranded = new ArrayList<BlockPos>();
+                unsupported.removeIf(pos -> loose.contains(pos) && stranded.add(pos));
+                if (unsupported.isEmpty()) reasons.remove("unsupported");
+                if (!stranded.isEmpty()) reasons.put("unanchored", stranded);
+            }
             if (stopped == null) stopped = pending.isEmpty() ? "done"
-                : Stream.of("materials", "blocked", "protected", "unreachable", "occupied", "unsupported").filter(reasons::containsKey).findFirst()
+                : Stream.of("materials", "blocked", "protected", "unreachable", "occupied", "unsupported", "unanchored").filter(reasons::containsKey).findFirst()
                     .map(reason -> reason.equals("materials") ? "needMaterials" : reason).orElse("unsupported");
             var result = new JsonObject();
             result.addProperty("stopped", stopped);
@@ -358,6 +412,10 @@ final class Building {
                     var have = level.getBlockState(pos);
                     if (!have.isAir()) row.addProperty("has", text(have));
                     row.addProperty("wants", text(pending.get(pos)));
+                    if (reason.equals("unreachable")) row.addProperty("why", unreachable.get(pos));
+                    // Bodies in a crowd are often each other's obstacle; say whose.
+                    var occupant = reason.equals("occupied") ? occupant(pos, pending.get(pos), hands.visibleBody()) : null;
+                    if (occupant != null) row.addProperty("by", occupant.getName().getString());
                     rows.add(row);
                 });
                 examples.add(reason, rows);

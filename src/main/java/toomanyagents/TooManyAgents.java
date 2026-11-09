@@ -247,7 +247,7 @@ public final class TooManyAgents {
                     });
                     return new LocalBridge.Reply(200, "", stream);
                 }
-                // Script completion waits hold a virtual HTTP thread, never the
+                // Script completion waits hold an HTTP thread, never the
                 // game thread. Their script deadline and scope cancellation still apply.
                 boolean scriptWait = "script".equals(field(request, "op"))
                     && request.has("arguments") && request.get("arguments").isJsonObject()

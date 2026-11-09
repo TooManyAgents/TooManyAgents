@@ -39,6 +39,8 @@ export type BuildDiff = {
   conflicts: number;
   /** bottom-layer blocks with nothing under them */
   floating: number;
+  /** missing blocks no chain of faces joins to the world: placing this plan alone can never reach them */
+  unanchored: number;
   /** cells in chunks that aren't loaded */
   unloaded: number;
   /** what the conflicts are, most common first */
@@ -50,11 +52,12 @@ export type BuildDiff = {
 
 export type BuildResult = {
   /** done; time (it ran out of action time: build again to carry on); or what is waiting on you */
-  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported';
+  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
   placed: number; remaining: number;
-  /** cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet) */
+  /** cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
   waiting: Record<string, number>;
-  examples: Record<string, { at: Vec3; has?: string; wants: string }[]>;
+  /** a few cells per reason; why: what stopped the body reaching an unreachable cell; by: who is in an occupied cell */
+  examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;
   need?: Record<string, { need: number; have: number }>;
 };
 
