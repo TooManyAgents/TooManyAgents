@@ -395,6 +395,9 @@ def run_once(game, task, args, out, lanes):
         (workspace / name).write_bytes(data)
     ticks_before = game.command('time query gametime')['result']
     x, y, z = task.spawn
+    # A dead body comes back at the player's spot, not beside the camera, nor at the start, where a task's mobs gather.
+    rx, ry, rz = (int(v // 1) for v in task.player[:3])
+    for line in ['gamerule agentRespawnLikePlayers true', 'gamerule spawnRadius 0', f'setworldspawn {rx} {ry} {rz}']: game.command(line)
     # The body is fixed too: species navigate differently.
     spawn = ['spawn', '--provider', args.provider, '--model', args.model, '--effort', args.effort,
              '--permission-mode', 'full', '--mode', task.mode, '--behavior', 'stand', '--name', 'Eval',
