@@ -22,7 +22,6 @@
     "HuntAgentsPhantomMixin",
     "HuntAgentsTypeMixin",
     "HuntAgentsSlimeMixin",
-    "TemptByAgentsMixin",
     "AgentPetsMixin",
     "SunBurnMixin"
   ],
