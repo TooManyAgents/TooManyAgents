@@ -25,6 +25,9 @@ import threading
 import time
 from uuid import UUID
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from game_client import GameClient  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / 'tools/eval-tasks'
 RESULTS = ROOT / 'run/eval'
@@ -49,14 +52,24 @@ class Game:
         if done.returncode: raise RuntimeError(f'tools/game {args[0]} failed: {done.stderr.strip()}')
         return json.loads(done.stdout)
 
+    def run(self, text):
+        """A command's reply, straight over the client's local connection: grading sends thousands."""
+        try:
+            http = GameClient(self.dir)
+            session = http.request('/v1/state').get('session')
+            if not session: raise RuntimeError('No singleplayer world is open')
+            return http.request('/v1/command', {'session': session, 'command': text})
+        except (OSError, ValueError) as error:
+            raise RuntimeError(f'/{text}: {error}') from None
+
     def command(self, text):
-        result = self.call('command', text)
+        result = self.run(text)
         if not result.get('success'): raise RuntimeError(f'/{text}: {" ".join(result.get("output", []))}')
         return result
 
     def check(self, text):
         """A command's success and result, without failing on a negative answer."""
-        result = self.call('command', text)
+        result = self.run(text)
         return result.get('success', False), result.get('result', 0)
 
     def state(self):
@@ -178,9 +191,13 @@ def metrics(events):
     script_ms = 0
     tokens = {}
     turn_start = turn_end = None
+    deaths = 0
     for event in events:
         data = event.get('data') or {}
         if event['type'] == 'turn/started' and turn_start is None: turn_start = event['createdAt']
+        # The game tells a mortal agent of its death in its own message.
+        if event['type'].startswith('client/') and data.get('input'):
+            deaths += 'You died: ' in json.dumps(data['input'])
         if event['type'] == 'turn/completed': turn_end = event['createdAt']
         if event['type'] == 'thread/tokenUsage/updated': tokens = data['tokenUsage']['total']
         item = data.get('item') or {}
@@ -199,7 +216,7 @@ def metrics(events):
         # Providers disagree on whether inputTokens includes the cache; the total minus output doesn't depend on it.
         usage = tokens['totalTokens'] - tokens['outputTokens'], tokens['outputTokens']
     input_tokens, output = usage or (None, None)
-    return {'scripts': scripts, 'script_errors': len(errors), 'errors': sorted(errors), 'output_tokens': output,
+    return {'deaths': deaths, 'scripts': scripts, 'script_errors': len(errors), 'errors': sorted(errors), 'output_tokens': output,
             'input_tokens': input_tokens,
             'wall_s': round(wall_ms / 1000, 1), 'idle_s': round((wall_ms - script_ms) / 1000, 1)}
 
@@ -256,7 +273,8 @@ def judge(path, thread, judged, note):
 def error_kind(result):
     """The error's type for bucketing, with an action's reason: RangeError, Error: target_out_of_reach."""
     try:
-        text = json.loads(result).get('error') or ''
+        # Providers may add their own text after the tool's JSON.
+        text = json.JSONDecoder().raw_decode(result.lstrip())[0].get('error') or ''
     except (TypeError, ValueError, AttributeError):
         text = str(result or '')
     parts = [part.strip() for part in text.split(' (at line')[0].split(':')]
@@ -320,15 +338,42 @@ class Timelapse:
         shutil.rmtree(self.frames)
 
 
+class Director:
+    """Calls the task's during(game, before, now) about every second from the prompt until scoring, for waves and other events.
+
+    Times are seconds since the prompt; an event at t happens in the one call where before < t <= now.
+    """
+
+    def __init__(self, game, during):
+        self.stopped = threading.Event()
+        started = time.monotonic()
+
+        def run():
+            before = -1
+            while not self.stopped.wait(1):
+                now = time.monotonic() - started
+                try:
+                    during(game, before, now)
+                except RuntimeError as error:
+                    print(f'during: {error}', file=sys.stderr)
+                before = now
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stopped.set()
+        self.thread.join()
+
+
 def run_once(game, task, args, out, lanes):
     """One fresh run of a task; appends its row to results.jsonl and keeps its transcript beside it."""
     workspace = fresh_world(game, task.seed, args.tick_rate)
     game.load(*task.spawn)
     game.load(*task.player)
     for line in getattr(task, 'setup', []):
-        result = game.call('command', line)
-        # A fill that finds nothing to replace already holds.
-        if not result.get('success') and result.get('output') != ['No blocks were filled']:
+        result = game.run(line)
+        # A fill that finds nothing to replace, or a kill that finds no one, already holds.
+        if not result.get('success') and result.get('output') not in (['No blocks were filled'], ['No entity was found']):
             raise RuntimeError(f'/{line}: {" ".join(result.get("output", []))}')
     # Files the task hands the agent, in its working folder.
     for name, data in getattr(task, 'files', {}).items():
@@ -350,7 +395,11 @@ def run_once(game, task, args, out, lanes):
             time.sleep(1)
     else:
         raise RuntimeError('BB never connected to the eval world')
+    # Commands for the agent's body, such as hunger or damage.
+    for line in getattr(task, 'after_spawn', []): game.command(line)
     game.call('send', agent_id, task.prompt)
+    started = time.monotonic()
+    director = Director(game, task.during) if hasattr(task, 'during') else None
     game.wait(lambda: game.call('get', agent_id)['threadId'], 60, 'the agent thread')
     thread = game.call('get', agent_id)['threadId']
     timelapse = Timelapse(game, task.camera, out / thread) if hasattr(task, 'camera') else None
@@ -363,6 +412,9 @@ def run_once(game, task, args, out, lanes):
         finished = False
         game.call('stop', agent_id)
         bb('thread', 'wait', thread, '--status', 'idle', '--timeout', '120s')
+    # A scenario runs its full length whether or not the agent is still working.
+    while time.monotonic() - started < getattr(task, 'scenario_s', 0): time.sleep(1)
+    if director: director.stop()
     if timelapse: timelapse.finish()
     # Tasks without a score are judged by eye from their stills and timelapse.
     score = min(1.0, task.score(game, agent_id)) if hasattr(task, 'score') else None
@@ -388,7 +440,7 @@ def run_all(games, tasks, args, out):
     def work(game):
         while True:
             with writing:
-                if not queue or failures: return
+                if not queue: return
                 task = queue.pop(0)
             try:
                 run_once(game, task, args, out, len(games))
@@ -407,7 +459,7 @@ def commit():
     return head + ('+dirty' if dirty else '')
 
 
-MEASURES = ['score', 'judged', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
+MEASURES = ['score', 'judged', 'deaths', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
 
 
 def summary(path):

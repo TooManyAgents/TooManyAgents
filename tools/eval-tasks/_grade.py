@@ -1,4 +1,6 @@
 """Grading helpers that read the world through vanilla commands."""
+import json
+import subprocess
 
 # Blocks are counted by cloning the matches this far up, into empty sky, and clearing them again.
 # Copies that can't stand there (crops, torches) break, so drops are off meanwhile.
@@ -68,3 +70,69 @@ def lit(game, cell, level):
     """At least this bright; at midnight sky light is at most 4, so above that it's block light."""
     return game.check(f'execute positioned {xyz(cell)} if predicate '
                       f'{{condition:"minecraft:location_check",predicate:{{light:{{light:{{min:{level}}}}}}}}}')[0]
+
+
+AGENT = '@e[type=too_many_agents:clawd,limit=1]'
+
+
+def positions(game, selector):
+    """Where each entity the selector finds stands."""
+    output = game.run(f'execute as {selector} run data get entity @s Pos').get('output', [])
+    return [tuple(float(v.rstrip('d')) for v in line.split('[')[-1].rstrip(']').split(', ')) for line in output if 'entity data' in line]
+
+
+def alive(game, selector):
+    return game.check(f'execute if entity {selector}')[1]
+
+
+def health(game, selector=AGENT):
+    return game.check(f'data get entity {selector} Health')[1]
+
+
+def vitals(game, agent):
+    """The agent body's health, maxHealth and food, as the game reports them."""
+    found = []
+    def walk(value):
+        if isinstance(value, dict):
+            if isinstance(value.get('vitals'), dict): found.append(value['vitals'])
+            for inner in value.values(): walk(inner)
+        elif isinstance(value, list):
+            for inner in value: walk(inner)
+    walk(game.call('get', agent))
+    if not found: raise RuntimeError(f'No vitals for agent {agent}')
+    return found[0]
+
+
+def deaths(game, agent):
+    """Times the agent died during its run, from what the game told it."""
+    thread = game.call('get', agent)['threadId']
+    log = subprocess.run(['bb', 'thread', 'log', thread, '--json', '--all'], capture_output=True, text=True).stdout
+    return sum('You died: ' in json.dumps(event['data'].get('input')) for event in json.loads(log)
+               if event['type'].startswith('client/') and (event.get('data') or {}).get('input'))
+
+
+def solid(game, cell):
+    return not holds(game, cell, '#minecraft:replaceable')
+
+
+def pen(game, at, reach=10):
+    """The cells a walking mob standing at `at` can reach on its level, or None once it gets further than reach.
+
+    A mob jumps one block but not a fence or wall, and needs two clear cells to fit.
+    """
+    start = tuple(int(v // 1) for v in at)
+    seen, todo, inside = {start}, [start], [start]
+    while todo:
+        x, y, z = todo.pop()
+        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            near = (x + dx, y, z + dz)
+            if near in seen: continue
+            seen.add(near)
+            above = (near[0], y + 1, near[2])
+            tall = holds(game, near, '#minecraft:fences') or holds(game, near, '#minecraft:walls') \
+                or holds(game, near, '#minecraft:fence_gates[open=false]')
+            if tall or solid(game, above) or solid(game, near) and solid(game, (near[0], y + 2, near[2])): continue
+            if max(abs(near[0] - start[0]), abs(near[2] - start[2])) > reach: return None
+            todo.append(near)
+            inside.append(near)
+    return inside
