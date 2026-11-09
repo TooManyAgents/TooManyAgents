@@ -70,7 +70,7 @@ export interface BuildingAPI {
     save(path: string, plan: Schematic | SchematicSource): Promise<void>;
   };
   /** compare a plan with the world where target puts it; changes nothing @core */
-  diff(target: BuildTarget): Promise<BuildDiff>;
-  /** place what's missing, lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks @core */
-  build(target: BuildTarget, options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;
+  diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;
+  /** place what's missing (a bare list of [x, y, z, 'block'] cells builds them where they are), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks @core */
+  build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;
 }

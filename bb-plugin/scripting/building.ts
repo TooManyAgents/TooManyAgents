@@ -11,6 +11,7 @@ export function installBuilding(request: Request, action: Action) {
   // Files by path and block lists by content, so building again doesn't load the plan again.
   const bySource = new Map<string, Schematic>();
   const vec = ([x, y, z]: Point) => new Vec3(x, y, z);
+  type Cells = [number, number, number, string][];
 
   const isPoint = (point: Vec3) => !!point && [point.x, point.y, point.z].every(Number.isFinite);
 
@@ -42,7 +43,12 @@ export function installBuilding(request: Request, action: Action) {
   const schematic = Object.assign(load, { save });
 
   // The target as the game takes it, loading the plan if needed.
-  async function placement(target: BuildTarget) {
+  async function placement(target: BuildTarget | Cells) {
+    // Cells of your own build where they are.
+    if (Array.isArray(target)) {
+      const cells = target;
+      target = { schematic: cells, origin: vec([0, 1, 2].map(axis => Math.min(...cells.map(cell => cell[axis] as number))) as Point) };
+    }
     if (!target || typeof target !== 'object') throw new TypeError('Expected a target: { schematic, origin, rotation?, mirror?, ignoreAir? }');
     const known = ['schematic', 'origin', 'rotation', 'mirror', 'ignoreAir'];
     const unknown = Object.keys(target).filter(key => !known.includes(key));
@@ -63,12 +69,12 @@ export function installBuilding(request: Request, action: Action) {
   type Rows = Record<string, { at: Point; has?: string; wants: string }[]>;
   const atVec = (examples: Rows) => Object.fromEntries(Object.entries(examples).map(([kind, rows]) => [kind, rows.map(row => ({ ...row, at: vec(row.at) }))]));
 
-  async function diff(target: BuildTarget) {
+  async function diff(target: BuildTarget | Cells) {
     const reply = await request<Record<string, unknown> & { size: Point; origin: Point; examples: Rows }>('diff', await placement(target));
     return { ...reply, size: vec(reply.size), origin: vec(reply.origin), examples: atVec(reply.examples) } as unknown as Awaited<ReturnType<Bot['diff']>>;
   }
 
-  async function build(target: BuildTarget, options: { clear?: 'none' | 'replaceable' | 'all' } = {}) {
+  async function build(target: BuildTarget | Cells, options: { clear?: 'none' | 'replaceable' | 'all' } = {}) {
     const unknown = Object.keys(options).filter(key => key !== 'clear');
     if (unknown.length) throw new TypeError(`Unknown build option ${unknown.join(', ')}; the option is clear`);
     const reply = (await action({ type: 'build', ...await placement(target), ...(options.clear ? { clear: options.clear } : {}) })).result as

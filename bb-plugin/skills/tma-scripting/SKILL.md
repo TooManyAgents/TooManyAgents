@@ -104,8 +104,8 @@ interface Bot {
     (source: SchematicSource): Promise<Schematic>;   // load a .schem, .litematic or .nbt file (up to 2 MB, 1M cells), check your own blocks (with suggestions for bad names), or capture the world in a box, corner to corner
     save(path: string, plan: Schematic | SchematicSource): Promise<void>;   // write a plan as a vanilla structure .nbt (what structure blocks and /place template read)
   };
-  diff(target: BuildTarget): Promise<BuildDiff>;   // compare a plan with the world where target puts it; changes nothing
-  build(target: BuildTarget, options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing, lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks
+  diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;   // compare a plan with the world where target puts it; changes nothing
+  build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing (a bare list of [x, y, z, 'block'] cells builds them where they are), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks
 
   // Inventory and containers
   heldItem: Item | null;
