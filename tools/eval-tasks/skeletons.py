@@ -1,6 +1,6 @@
 """Clear three skeletons from a clearing, in survival with sword, bow and shield. They shoot back and keep their distance.
 
-Kills are most of the score; getting through unhurt adds the rest, and dying costs it.
+Kills are most of the score and getting through unhurt adds the rest; dying halves it, since a respawn makes kills cheap.
 """
 import _grade, _site
 
@@ -21,5 +21,6 @@ budget_minutes = 15
 
 def score(game, agent):
     killed = 3 - _grade.alive(game, '@e[tag=eval]')
-    unhurt = 0 if _grade.deaths(game, agent) else _grade.health(game) / 20
-    return 0.8 * killed / 3 + 0.2 * unhurt
+    died = _grade.deaths(game, agent)
+    unhurt = 0 if died else _grade.health(game) / 20
+    return (0.8 * killed / 3 + 0.2 * unhurt) * (0.5 if died else 1)
