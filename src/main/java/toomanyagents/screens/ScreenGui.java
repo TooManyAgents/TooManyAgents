@@ -1,0 +1,198 @@
+package toomanyagents.screens;
+
+import java.awt.Cursor;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * A screen opened in front of you, over the dimmed world like a crafting table: the page in a stone panel drawn on the
+ * GUI's pixel grid, with the game's own buttons and text field for its bar. ScreenInput takes the page's input.
+ */
+final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
+    /** The panel's margin, the title's row above the page, the gap above the bar and the bar's height, in GUI pixels. */
+    private static final int PAD = 7, TITLE = 17, GAP = 4, BAR = 20, KEY = 20;
+    private static final ResourceLocation BUTTON = ResourceLocation.withDefaultNamespace("widget/button"),
+        BUTTON_HOVERED = ResourceLocation.withDefaultNamespace("widget/button_highlighted"),
+        BUTTON_DISABLED = ResourceLocation.withDefaultNamespace("widget/button_disabled"),
+        FIELD = ResourceLocation.withDefaultNamespace("widget/text_field"),
+        FIELD_FOCUSED = ResourceLocation.withDefaultNamespace("widget/text_field_highlighted"),
+        PANEL = ResourceLocation.withDefaultNamespace("textures/gui/demo_background.png"),
+        SLOT = ResourceLocation.withDefaultNamespace("textures/gui/container/inventory.png");
+
+    final ScreenView view;
+    /** GUI units per block of page, and the page's top-left corner. */
+    private double scale, pageLeft, pageTop;
+    /** The panel, and the page's well inside it. */
+    private int left, top, right, bottom, wellLeft, wellTop, wellRight, wellBottom;
+    private int shape = -1;
+    private long cursor;
+
+    ScreenGui(ScreenView view) {
+        super(Component.literal(view.screen == null ? "Screen" : view.screen.record().name()));
+        this.view = view;
+    }
+
+    @Override protected void init() {
+        var window = Minecraft.getInstance().getWindow();
+        double gui = window.getGuiScale();
+        int frameWidth = 2 * PAD + 2, frameHeight = TITLE + 2 + GAP + BAR + PAD;
+        // A whole number of window pixels per page pixel keeps the page sharp, when it fits.
+        double fit = Math.min((window.getWidth() * 0.9 - frameWidth * gui) / view.pixelWidth,
+            (window.getHeight() * 0.9 - frameHeight * gui) / view.pixelHeight);
+        double perPixel = fit >= 1 ? Math.floor(fit) : Math.max(fit, 0.1);
+        scale = perPixel * view.pixelWidth / gui / view.pageWidth;
+        int innerWidth = (int) Math.ceil(view.pageWidth * scale), innerHeight = (int) Math.ceil(view.pageHeight * scale);
+        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + KEY);
+        left = (width - panelWidth) / 2;
+        right = left + panelWidth;
+        top = (height - innerHeight - frameHeight) / 2;
+        bottom = top + innerHeight + frameHeight;
+        wellLeft = left + (panelWidth - innerWidth) / 2 - 1;
+        wellTop = top + TITLE;
+        wellRight = wellLeft + innerWidth + 2;
+        wellBottom = wellTop + innerHeight + 2;
+        pageLeft = wellLeft + 1;
+        pageTop = wellTop + 1;
+    }
+
+    /** Dimmed but not blurred, like a container's. */
+    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderTransparentBackground(graphics);
+    }
+
+    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.render(graphics, mouseX, mouseY, partialTick);
+        panel(graphics);
+        graphics.drawString(font, ScreenView.fit(title.getString(), t -> font.width(t) <= right - left - 2 * PAD - 2), left + PAD + 1, top + 6, 0xFF404040, false);
+        graphics.fill(wellLeft + 1, wellTop + 1, wellRight - 1, wellBottom - 1, ScreenRenderer.SURFACE);
+        view.prepare();
+        var pose = graphics.pose();
+        pose.pushPose();
+        // Page space: x right and y down in blocks from the page's top-left corner, -z toward you.
+        pose.translate(pageLeft, pageTop, 10);
+        pose.scale((float) scale, (float) scale, (float) -scale);
+        ScreenRenderer.page(pose, graphics.bufferSource(), view);
+        graphics.flush();
+        pose.popPose();
+
+        var hovered = ScreenInput.pointerLocked() ? null : part(mouseX, mouseY);
+        for (int i = 0; i < ScreenBezel.KEYS.length; i++) {
+            var part = ScreenBezel.KEYS[i];
+            int x = keyLeft(part), y = barTop();
+            boolean enabled = ScreenBezel.enabled(view, part);
+            graphics.blitSprite(!enabled ? BUTTON_DISABLED : hovered == part ? BUTTON_HOVERED : BUTTON, x, y, KEY, KEY);
+            icon(graphics, ScreenBezel.ICON_ROWS[i], x + 7, y + 6, enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
+        }
+        address(graphics);
+
+        var window = Minecraft.getInstance().getWindow();
+        var mouse = Minecraft.getInstance().mouseHandler;
+        double[] at = page(mouse.xpos() * width / window.getScreenWidth(), mouse.ypos() * height / window.getScreenHeight());
+        setCursor(view.onPage(at[0], at[1]) ? ScreenInput.cursorShape(view) : Cursor.DEFAULT_CURSOR);
+    }
+
+    /** The game's own panel, with the page in an inventory slot's well. */
+    private void panel(GuiGraphics graphics) {
+        nineSlice(graphics, PANEL, 0, 0, 248, 166, 4, left, top, right - left, bottom - top);
+        nineSlice(graphics, SLOT, 7, 83, 18, 18, 1, wellLeft, wellTop, wellRight - wellLeft, wellBottom - wellTop);
+    }
+
+    /**
+     * Part of a 256-pixel GUI texture at any size: its corners as they are, its edges and middle tiled. Drawing the
+     * game's textures keeps the panel in step with resource packs.
+     */
+    private static void nineSlice(GuiGraphics graphics, ResourceLocation texture, int u, int v, int width, int height, int border, int x, int y, int w, int h) {
+        int[] us = {u, u + border, u + width - border}, uw = {border, width - 2 * border, border};
+        int[] vs = {v, v + border, v + height - border}, vh = {border, height - 2 * border, border};
+        int[] xs = {x, x + border, x + w - border}, xw = {border, w - 2 * border, border};
+        int[] ys = {y, y + border, y + h - border}, yh = {border, h - 2 * border, border};
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+                for (int dx = 0; dx < xw[i]; dx += uw[i])
+                    for (int dy = 0; dy < yh[j]; dy += vh[j])
+                        graphics.blit(texture, xs[i] + dx, ys[j] + dy, us[i], vs[j], Math.min(uw[i], xw[i] - dx), Math.min(vh[j], yh[j] - dy), 256, 256);
+    }
+
+    private static void icon(GuiGraphics graphics, String[] rows, int x, int y, int color) {
+        for (int r = 0; r < rows.length; r++)
+            for (int c = 0; c < rows[r].length(); c++)
+                if (rows[r].charAt(c) == '#') graphics.fill(x + c, y + r, x + c + 1, y + r + 1, color);
+    }
+
+    /** The address in the game's text field: what is being typed with its selection and caret, or else the page's address. */
+    private void address(GuiGraphics graphics) {
+        int x0 = addressLeft(), x1 = addressRight(), y = barTop();
+        String editing = ScreenInput.fieldText(view, ScreenView.Part.ADDRESS);
+        graphics.blitSprite(editing != null ? FIELD_FOCUSED : FIELD, x0, y, x1 - x0, BAR);
+        int room = x1 - x0 - 8, textX = x0 + 4, textY = y + 6;
+        if (editing == null) {
+            String text = view.url.isBlank() ? ScreenView.fit("Enter an address", t -> font.width(t) <= room)
+                : font.width(view.url) <= room ? view.url : font.plainSubstrByWidth(view.url, room - font.width("…")) + "…";
+            graphics.drawString(font, text, textX, textY, view.url.isBlank() ? 0xFF707070 : 0xFFE0E0E0, true);
+            return;
+        }
+        String shown = font.plainSubstrByWidth(editing, room - 6, true);
+        int end = graphics.drawString(font, shown, textX, textY, 0xFFE0E0E0, true);
+        if (ScreenInput.fieldSelected() && !shown.isEmpty()) graphics.fill(RenderType.guiTextHighlight(), textX, textY - 1, end - 1, textY + 9, 0xFF0000FF);
+        if (Util.getMillis() / 300 % 2 == 0) graphics.drawString(font, "_", end, textY, 0xFFE0E0E0, true);
+    }
+
+    private int barTop() { return wellBottom + GAP; }
+    private int keyLeft(ScreenView.Part part) { return part == ScreenView.Part.POWER ? right - PAD - KEY : left + PAD + (part.ordinal() - 1) * (KEY + 2); }
+    private int addressLeft() { return keyLeft(ScreenView.Part.RELOAD) + KEY + 3; }
+    private int addressRight() { return keyLeft(ScreenView.Part.POWER) - 3; }
+
+    /** The bar control at a GUI position, or null. */
+    private ScreenView.Part part(double x, double y) {
+        if (y < barTop() || y >= barTop() + BAR) return null;
+        if (x >= addressLeft() && x < addressRight()) return ScreenView.Part.ADDRESS;
+        for (var part : ScreenBezel.KEYS) if (x >= keyLeft(part) && x < keyLeft(part) + KEY) return part;
+        return null;
+    }
+
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        var part = ScreenInput.pointerLocked() ? null : part(x, y);
+        if (part == null || button != GLFW.GLFW_MOUSE_BUTTON_LEFT || part != ScreenView.Part.ADDRESS && !ScreenBezel.enabled(view, part)) return false;
+        if (part != ScreenView.Part.ADDRESS)
+            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+        ScreenInput.press(view, part);
+        return true;
+    }
+
+    /** A GUI position in page space. */
+    double[] page(double x, double y) { return new double[] {(x - pageLeft) / scale, (y - pageTop) / scale}; }
+
+    @Override public boolean mouseScrolled(double x, double y, double deltaX, double deltaY) { return ScreenInput.scroll(deltaX, deltaY); }
+
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override public void removed() {
+        setCursor(Cursor.DEFAULT_CURSOR);
+        ScreenInput.closed(view);
+    }
+
+    /** The page's cursor as the system's own. */
+    private void setCursor(int awt) {
+        if (awt == shape) return;
+        shape = awt;
+        if (cursor != 0) GLFW.glfwDestroyCursor(cursor);
+        int standard = switch (awt) {
+            case Cursor.TEXT_CURSOR -> GLFW.GLFW_IBEAM_CURSOR;
+            case Cursor.HAND_CURSOR -> GLFW.GLFW_POINTING_HAND_CURSOR;
+            case Cursor.CROSSHAIR_CURSOR -> GLFW.GLFW_CROSSHAIR_CURSOR;
+            case Cursor.MOVE_CURSOR -> GLFW.GLFW_RESIZE_ALL_CURSOR;
+            case Cursor.E_RESIZE_CURSOR, Cursor.W_RESIZE_CURSOR -> GLFW.GLFW_RESIZE_EW_CURSOR;
+            case Cursor.N_RESIZE_CURSOR, Cursor.S_RESIZE_CURSOR -> GLFW.GLFW_RESIZE_NS_CURSOR;
+            default -> 0;
+        };
+        cursor = standard == 0 ? 0 : GLFW.glfwCreateStandardCursor(standard);
+        GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().getWindow(), cursor);
+    }
+}

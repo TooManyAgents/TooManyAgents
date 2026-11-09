@@ -88,20 +88,6 @@ final class CursorArt {
         };
     }
 
-    @FunctionalInterface
-    interface Pixel { void draw(int x, int y, int color); }
-
-    static void pixels(int shape, Pixel pixel) {
-        var art = art(shape);
-        for (int row = 0; row < art.rows.length; row++) {
-            String line = art.rows[row];
-            for (int column = 0; column < line.length(); column++) {
-                char c = line.charAt(column);
-                if (c == '#' || c == '.') pixel.draw(column - art.hotX, row - art.hotY, c == '#' ? 0xFF101114 : 0xFFFFFFFF);
-            }
-        }
-    }
-
     static void draw(GuiGraphics graphics, int shape, int x, int y) {
         // About two screen pixels per art pixel at common GUI scales.
         float pixel = Minecraft.getInstance().getWindow().getGuiScale() >= 3 ? 0.5f : 1f;
@@ -109,7 +95,15 @@ final class CursorArt {
         pose.pushPose();
         pose.translate(x, y, 0);
         pose.scale(pixel, pixel, 1);
-        pixels(shape, (px, py, color) -> graphics.fill(px, py, px + 1, py + 1, color));
+        var art = art(shape);
+        for (int row = 0; row < art.rows.length; row++) {
+            String line = art.rows[row];
+            for (int column = 0; column < line.length(); column++) {
+                char c = line.charAt(column);
+                int px = column - art.hotX, py = row - art.hotY;
+                if (c == '#' || c == '.') graphics.fill(px, py, px + 1, py + 1, c == '#' ? 0xFF101114 : 0xFFFFFFFF);
+            }
+        }
         pose.popPose();
     }
 }

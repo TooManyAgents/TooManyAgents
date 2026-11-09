@@ -36,13 +36,14 @@ final class ScreenBezel {
 
     private ScreenBezel() {}
 
-    /** Keys' icons as 7x7 masks, carved into the key faces: back, forward, reload and power. */
-    private static final Stroke[][] ICONS = {
-        carve("...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."),
-        carve("...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."),
-        carve("..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."),
-        carve("...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###..")};
-    private static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.POWER};
+    /** Keys' icons as 7x7 masks: back, forward, reload and power. */
+    static final String[][] ICON_ROWS = {
+        {"...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."},
+        {"...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."},
+        {"..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."},
+        {"...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###.."}};
+    private static final Stroke[][] ICONS = java.util.Arrays.stream(ICON_ROWS).map(ScreenBezel::carve).toArray(Stroke[][]::new);
+    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.POWER};
 
     static void draw(PoseStack pose, MultiBufferSource buffers, ScreenView view, int light, int tint) {
         load();
@@ -65,9 +66,9 @@ final class ScreenBezel {
             ScreenInput.fieldText(view, address) != null ? 1.6F : 1, light);
         for (int i = 0; i < KEYS.length; i++) key(stone, p, view, KEYS[i], ICONS[i], bandTop, bandBottom, light);
 
-        // The veins glow while the screen takes your input: a little while typing, further while captured.
-        boolean locked = ScreenInput.captured(view);
-        if (locked || ScreenInput.typing(view)) veins(buffers, p, view, locked, tint);
+        // The veins glow while the screen takes your input: a little while pointed at, further while typed into.
+        boolean typing = ScreenInput.typing(view);
+        if (typing || ScreenInput.pointing(view) && !ScreenInput.sneaking()) veins(buffers, p, view, typing, tint);
         int stage = view.screen == null ? -1 : ScreenMining.stage(view.screen);
         if (stage >= 0) {
             var crack = buffers.getBuffer(RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage)));
@@ -79,6 +80,15 @@ final class ScreenBezel {
             wall(crack, p, 0, 0, 0, h, FRONT, BACK, -1, light);
             wall(crack, p, w, 0, w, h, FRONT, BACK, -1, light);
         }
+    }
+
+    static boolean enabled(ScreenView view, ScreenView.Part part) {
+        return switch (part) {
+            case BACK -> view.canGoBack;
+            case FORWARD -> view.canGoForward;
+            case RELOAD -> view.awake();
+            default -> !view.url.isBlank() || view.picker != null;
+        };
     }
 
     /** A control's edge as a bezel column: the page, and so page-space x, starts a pixel in. */
@@ -118,12 +128,7 @@ final class ScreenBezel {
         double left = column(view.start(part)), right = column(view.end(part));
         boolean pressed = ScreenInput.keyDown(view, part);
         boolean hovered = !pressed && ScreenInput.hoveredPart(view) == part;
-        boolean enabled = switch (part) {
-            case BACK -> view.canGoBack;
-            case FORWARD -> view.canGoForward;
-            case RELOAD -> view.awake();
-            default -> !view.url.isBlank() || view.picker != null;
-        };
+        boolean enabled = enabled(view, part);
         double proud = FRONT - view.relief, z = pressed ? FRONT - 0.0005 : proud;
         // A hovered key lightens as a whole, sides and all.
         float lift = hovered ? 1.12F : 1, base = CHIN * KEY_FACE * FACING * lift * (pressed ? 0.92F : 1);

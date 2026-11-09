@@ -21,7 +21,6 @@
     "KeyboardHandlerMixin",
     "ScreenMixin",
     "ScreenTypingMixin",
-    "ScreenMouseMixin",
     "MinecraftCloseMixin",
     "MinecraftGlowMixin"
   ],

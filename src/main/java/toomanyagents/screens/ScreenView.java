@@ -693,7 +693,7 @@ final class ScreenView implements ScreenBrowser.View {
         var old = browser;
         String oldTitle = title;
         var oldGrant = access == null ? null : new Grant(access.root(), access.provenance(), access.notice(), access.owner(), access.terminal(), access.remote());
-        ScreenInput.pageLoading(this);
+        ScreenInput.closing(this);
         failCommands("The page moved to another browser before DevTools answered. The outcome is unknown; check the page before acting again.");
         setAccess(null);
         generation++;
@@ -1075,7 +1075,7 @@ final class ScreenView implements ScreenBrowser.View {
     void loadStarted(ScreenBrowser source, String address) {
         onRender(() -> {
             if (source != browser) return;
-            ScreenInput.pageLoading(this);
+            ScreenInput.closing(this);
             if (opening == null || opening.isDone()) return;
             String loaded = trimSlash(address);
             if (loaded.equals(trimSlash(url)) || !loaded.equals(trimSlash(superseded))) {

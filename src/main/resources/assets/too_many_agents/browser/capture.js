@@ -1,4 +1,4 @@
-// CEF's windowless renderer denies native pointer lock. This bridge is enabled only by the player's Option/Alt-click.
+// CEF's windowless renderer denies native pointer lock. This bridge is enabled only while the player has the screen open.
 (() => {
   if (window.__screenCapture) { window.__screenCapture.report(); return; }
   let enabled = false, locked = null;
@@ -18,7 +18,7 @@
     if (!enabled) return request.call(this, options);
     if (!this.isConnected || (!locked && !navigator.userActivation.isActive)) {
       document.dispatchEvent(new Event('pointerlockerror'));
-      return Promise.reject(new DOMException('Click the captured page to lock the pointer.', 'NotAllowedError'));
+      return Promise.reject(new DOMException('Click the page to lock the pointer.', 'NotAllowedError'));
     }
     locked = this;
     // Match the native API's asynchronous change notification.

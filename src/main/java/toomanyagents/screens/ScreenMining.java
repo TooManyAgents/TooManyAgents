@@ -9,8 +9,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.EntityHitResult;
 
 /**
- * Screens are mined like a block: hold attack on the bezel and it cracks and breaks at deepslate's pace, faster with
- * a pickaxe. Bare hands on the page or bar use those instead, so only the bezel is mined. Client only.
+ * Screens are mined like a block, sneaking: hold attack anywhere on one and it cracks and breaks at deepslate's pace,
+ * faster with a pickaxe. Without sneaking, attack clicks the page or bar and leaves the screen alone. Client only.
  */
 final class ScreenMining {
     /** Screens break like this block. */
@@ -45,7 +45,8 @@ final class ScreenMining {
     }
 
     private static ScreenEntity aimed(Minecraft mc) {
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator() || !mc.options.keyAttack.isDown()) return null;
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator() || !mc.options.keyAttack.isDown()
+            || !ScreenInput.sneaking()) return null;
         return mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof ScreenEntity screen && !screen.isRemoved() ? screen : null;
     }
 

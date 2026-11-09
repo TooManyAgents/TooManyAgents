@@ -57,10 +57,18 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             (float) -u.x, (float) -u.y, (float) -u.z, 0,
             (float) -n.x, (float) -n.y, (float) -n.z, 0,
             0, 0, 0, 1));
+        ScreenBezel.draw(pose, buffers, view, light, ProjectColor.worldRgb(screen.color()));
+        page(pose, buffers, view);
+        address(pose, buffers, view);
+        label(pose, buffers, view);
+        pose.popPose();
+    }
+
+    /** The page in page space, with any popup, status or blank page's buttons: all a screen's GUI shows of it. */
+    static void page(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
         var matrix = pose.last().pose();
         double w = view.pageWidth, h = view.pageHeight;
         boolean trusted = Trust.allowedHere();
-        ScreenBezel.draw(pose, buffers, view, light, ProjectColor.worldRgb(screen.color()));
 
         if (trusted && view.picker != null && view.picker.painted()) texture(buffers, matrix, view.picker.texture(), 0, 0, w, h, 0, true);
         else if (trusted && view.picker == null && view.painted() && view.browser != null && !view.crashed) texture(buffers, matrix, view.pageTexture(), 0, 0, w, h, 0, false);
@@ -87,15 +95,6 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             text(pose, buffers, status, w / 2, y, size, STATUS, true, -0.002);
         }
         if (view.url.isBlank()) blankButtons(pose, buffers, view);
-        address(pose, buffers, view);
-        label(pose, buffers, view);
-        if (ScreenInput.capturedCursor(view)) {
-            double sx = w / view.pixelWidth, sy = h / view.pixelHeight;
-            double cx = ScreenInput.cursorX(), cy = ScreenInput.cursorY();
-            CursorArt.pixels(ScreenInput.cursorShape(view), (x, y, color) -> rect(buffers, matrix,
-                (cx + x * 2) * sx, (cy + y * 2) * sy, (cx + x * 2 + 2) * sx, (cy + y * 2 + 2) * sy, -0.010, color));
-        }
-        pose.popPose();
     }
 
     private static final java.util.Map<String, ResourceLocation> OFF_GLOWS = new java.util.HashMap<>();
