@@ -22,7 +22,8 @@
     "HuntAgentsPhantomMixin",
     "HuntAgentsTypeMixin",
     "HuntAgentsSlimeMixin",
-    "AgentPetsMixin",
+    "AgentTamesMixin",
+    "AgentTamesHorseMixin",
     "SunBurnMixin"
   ],
   "client": [

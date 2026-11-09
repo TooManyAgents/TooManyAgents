@@ -34,6 +34,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Player.BedSleepingProblem;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -143,13 +144,17 @@ public final class AgentHands extends FakePlayer {
             && containerMenu != inventoryMenu && bounds.intersects(getBoundingBox());
     }
 
-    /** The hands' player id, which also owns what the agent tames; a respawned body keeps its UUID, so its pets stay its own. */
-    public static UUID id(net.minecraft.world.entity.Entity body) {
-        return UUID.nameUUIDFromBytes(("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8));
+    /** Who owns what this player tames: for an agent's hands, the player it works for, so vanilla handles the pet from then on. */
+    public static Player tamer(Player tamer) {
+        if (!(tamer instanceof AgentHands hands)) return tamer;
+        var host = hands.server.getSingleplayerProfile();
+        var player = host == null ? null : hands.server.getPlayerList().getPlayer(host.getId());
+        return player != null ? player : tamer;
     }
 
     AgentHands(Mob body, java.util.function.Supplier<BodySettings.Mode> mode) {
-        super((ServerLevel) body.level(), new GameProfile(id(body), "[TooManyAgents]"));
+        super((ServerLevel) body.level(), new GameProfile(UUID.nameUUIDFromBytes(
+            ("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8)), "[TooManyAgents]"));
         this.body = body;
         this.mode = mode;
         requireThread();

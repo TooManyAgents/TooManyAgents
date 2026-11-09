@@ -5,6 +5,7 @@ These add to the core interfaces in SKILL.md.
 - `attack`, `activateItem`, `deactivateItem` and `swingArm` are queued: `await bot.waitForTicks(1)` before checking. Misuse emits an `error` event rather than throwing.
 - `activateItem()` starts using the held item (shield, bow); `deactivateItem()` releases it. `consume()` eats or drinks until done.
 - `activateEntityAt(entity, point)` interacts at a world-space point on the entity.
+- What you tame belongs to the player you work for: it follows, sits for and defends them, not you.
 - `sleep(bed)` and `wake()`; sleeping needs night or a storm. `fish()` casts the held rod and resolves when the catch is reeled in.
 - `entityAtCursor()` is the nearest entity in your line of sight, blocked by solid blocks.
 - Entity fields are observations: `velocity` in blocks per tick, `yaw` and `pitch` in radians, `equipment` as [mainHand, offHand, feet, legs, chest, head], `effects` by effect id.
