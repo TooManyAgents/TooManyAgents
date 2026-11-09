@@ -143,9 +143,13 @@ public final class AgentHands extends FakePlayer {
             && containerMenu != inventoryMenu && bounds.intersects(getBoundingBox());
     }
 
+    /** The hands' player id, which also owns what the agent tames; a respawned body keeps its UUID, so its pets stay its own. */
+    public static UUID id(net.minecraft.world.entity.Entity body) {
+        return UUID.nameUUIDFromBytes(("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8));
+    }
+
     AgentHands(Mob body, java.util.function.Supplier<BodySettings.Mode> mode) {
-        super((ServerLevel) body.level(), new GameProfile(UUID.nameUUIDFromBytes(
-            ("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8)), "[TooManyAgents]"));
+        super((ServerLevel) body.level(), new GameProfile(id(body), "[TooManyAgents]"));
         this.body = body;
         this.mode = mode;
         requireThread();
