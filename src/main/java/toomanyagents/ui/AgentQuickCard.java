@@ -229,7 +229,7 @@ public final class AgentQuickCard {
         choosing = from == null ? null : choosing == null && open == null ? from : step(from, direction);
     }
 
-    /** The agent key + right-click a block spawns an agent there instead of using the held item. A hit counts as using the key too: it may archive an agent. */
+    /** The agent key + right-click a block within reach spawns an agent there instead of using the held item. A hit counts as using the key too: it may archive an agent. */
     private void use(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         var current = access.get();
@@ -241,7 +241,7 @@ public final class AgentQuickCard {
         other = true;
         choosing = null;
         close();
-        var spot = SpawnGhost.lookedAt();
+        var spot = SpawnGhost.inReach();
         if (spot != null && AgentModels.bbConnected(current)) SpawnGhost.place(InventoryAgents.projectSettings("world"), spot);
     }
 

@@ -192,11 +192,19 @@ public final class SpawnGhost {
     public static String color(JsonObject draft) { return ProjectColor.of(project(draft)); }
 
     /** The space on top of the block under the crosshair, as the server picks it for a new body. */
-    static BlockPos lookedAt() {
+    static BlockPos lookedAt() { return lookedAt(64); }
+
+    /** The space on top of the block under the crosshair, if it's within the player's reach: where the agent key spawns. */
+    static BlockPos inReach() {
+        var player = Minecraft.getInstance().player;
+        return player == null ? null : lookedAt(player.blockInteractionRange());
+    }
+
+    private static BlockPos lookedAt(double range) {
         var client = Minecraft.getInstance();
         if (client.player == null) return null;
         float partial = client.getTimer().getGameTimeDeltaPartialTick(true);
-        return client.player.pick(64, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().above() : null;
+        return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().above() : null;
     }
 
     private static void tick(ClientTickEvent.Post event) {
@@ -291,7 +299,7 @@ public final class SpawnGhost {
         var buffers = client.renderBuffers().bufferSource();
         var access = AgentQuickCard.spawnAccess();
         if (client.screen == null && access != null && AgentModels.bbConnected(access)) {
-            var spot = lookedAt();
+            var spot = inReach();
             if (spot == null) return;
             LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), new AABB(spot).move(-camera.x, -camera.y, -camera.z).deflate(0.02), 1, 1, 1, 0.6F);
             buffers.endBatch(RenderType.lines());
