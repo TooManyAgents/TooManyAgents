@@ -195,9 +195,10 @@ export function createBlockClass (registry: BlockRegistry) {
   }
 
   function propValue (state: NonNullable<RegistryBlock['states']>[number], value: number) {
-    if (state.type === 'enum' || state.values) return state.values![value] as string | number | boolean
     if (state.type === 'bool') return !value
-    return value
+    // Ints list their values as text, and some don't start at 0 (a leaf's distance is 1 to 7).
+    if (state.type === 'int') return state.values ? Number(state.values[value]) : value
+    return state.values ? state.values[value] as string : value
   }
   function digTime (block: Pick<PublicBlock, 'material' | 'hardness' | 'canHarvest'>, heldItemType: number | null, creative: boolean, inWater: boolean, notOnGround: boolean, enchantments: { name?: unknown; lvl: number }[] = [], effects: Record<number, { amplifier: number }> = {}) {
       if (creative) return 0
