@@ -7,7 +7,7 @@ description: "Write minecraft_run scripts that drive your Minecraft NPC body: fi
 
 Scripts can read and write files in your working folder with `fs` (Node's `readFile` and `writeFile`), so large data stays out of your context: keep blueprints, scans and reusable scripts there, and return only what you need to decide the next step.
 
-The API follows Mineflayer, trimmed to what an NPC body can do and extended with everyday calls (`placeAt`, `store`, `give`, `craft('name')`, …). Your body is a mob with its own navigation. **There is no pathfinder**: use `bot.moveTo(position)`, `bot.approach(block)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; other plugins are not. Reading a member outside the subset throws with a hint. The types below are the API; trust them over Mineflayer memory.
+The API follows Mineflayer, trimmed to what an NPC body can do and extended with everyday calls (`placeAt`, `store`, `give`, `craft('name')`, …). Your body is a mob with its own navigation. **There is no pathfinder**: use `bot.moveTo(position)`, `bot.approach(block or entity)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; other plugins are not. Reading a member outside the subset throws with a hint. The types below are the API; trust them over Mineflayer memory.
 
 Work in short scripts: observe, act, return what you need for the next step. Nothing is retried and failures leave completed work in place. Objects update during awaits, so `clone()` a before-state. Names work wherever ids do. Prefer these everyday calls; they walk into reach for you:
 
@@ -86,7 +86,7 @@ interface Bot {
   // Movement
   moveTo(position: Vec3): Promise<void>;   // rejects with MovementFailed, MovementStopped or MovementAlreadyRunning
   findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;   // plan with your body's own pathfinder without moving; end is where the path stops, distance how far that is from goal
-  approach(block: Block | Vec3, faceVector?: Vec3): Promise<void>;   // go until the block (that face, kept clear of the body) is within reach and in view; flyers fly, creative takes off if it can't walk there
+  approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;   // go until the block (that face, kept clear of the body) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;   // jump and place underfoot; resolves with the new position
   collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;   // walk onto dropped items, nearest first, until count match
   stopMoving(): Promise<void>;   // stops script movement and controls; keeps creative flight
@@ -123,7 +123,7 @@ interface Bot {
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities
-  attack(entity: Entity, swing?: boolean): void;   // queued; the body hits only what it's right next to (moveTo it first) and doesn't walk
+  attack(entity: Entity, swing?: boolean): void;   // queued; the body hits only what it's right next to (approach it first) and doesn't walk; a swing out of reach misses
   activateEntity(entity: Entity): Promise<void>;   // use it like a right-click
   consume(): Promise<void>;   // eat or drink the held item
 

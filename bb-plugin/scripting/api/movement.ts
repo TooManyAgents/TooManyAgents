@@ -6,8 +6,8 @@ export interface MovementAPI {
   moveTo(position: Vec3): Promise<void>;
   /** plan with your body's own pathfinder without moving; end is where the path stops, distance how far that is from goal @core */
   findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;
-  /** go until the block (that face, kept clear of the body) is within reach and in view; flyers fly, creative takes off if it can't walk there @core */
-  approach(block: Block | Vec3, faceVector?: Vec3): Promise<void>;
+  /** go until the block (that face, kept clear of the body) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there @core */
+  approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;
   /** jump and place underfoot; resolves with the new position @core */
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;
   /** walk onto dropped items, nearest first, until count match @core */

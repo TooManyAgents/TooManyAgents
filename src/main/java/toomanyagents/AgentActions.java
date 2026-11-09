@@ -417,7 +417,8 @@ final class AgentActions {
             throw ScriptRequestRejection.beforeStart("land_before_ground_navigation_or_creative_flight");
         if (request.has("position") && request.has("entity")) throw ScriptRequestRejection.beforeStart("choose_position_or_entity");
         if (List.of("walk", "look", "interact").contains(type) && !request.has("position") && !request.has("entity") && !(type.equals("look") && request.has("yaw") && request.has("pitch"))) throw ScriptRequestRejection.beforeStart("position_or_entity_required");
-        if (List.of("approach", "mine", "place", "place_entity", "update_sign", "creative_fly", "set_command_block").contains(type) && !request.has("position")) throw ScriptRequestRejection.beforeStart("position_required");
+        if (List.of("mine", "place", "place_entity", "update_sign", "creative_fly", "set_command_block").contains(type) && !request.has("position")) throw ScriptRequestRejection.beforeStart("position_required");
+        if (type.equals("approach") && !request.has("position") && !request.has("entity")) throw ScriptRequestRejection.beforeStart("position_or_entity_required");
         if (type.equals("attack") && !request.has("entity")) throw ScriptRequestRejection.beforeStart("entity_required");
         if (type.equals("set_command_block") && (!request.has("command") || !request.get("command").isJsonPrimitive()
             || !request.getAsJsonPrimitive("command").isString() || request.get("command").getAsString().length() > 32767))
@@ -623,7 +624,11 @@ final class AgentActions {
                 }
                 case "creative_slot" -> finish("completed", "creative_slot_set", hands.creativeSlot(
                     integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), text(args, "wire")));
-                case "attack" -> finish("completed", "attack_attempted", hands.attackTarget(entity(), !args.has("swing") || args.get("swing").getAsBoolean()));
+                case "attack" -> {
+                    // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach), so recent actions show it.
+                    var result = hands.attackTarget(entity(), !args.has("swing") || args.get("swing").getAsBoolean());
+                    finish("completed", text(result, "status"), result);
+                }
                 case "swing" -> finish("completed", "swung", hands.swingBody(args.has("showHand") && !args.get("showHand").getAsBoolean()
                     ? InteractionHand.MAIN_HAND : args.has("offhand") && args.get("offhand").getAsBoolean() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND));
                 case "use" -> finish("completed", "use_started", hands.useHeld(args.has("offhand") && args.get("offhand").getAsBoolean() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND));
@@ -1066,7 +1071,10 @@ final class AgentActions {
         hands.syncBody();
     }
 
-    private void navigate(Vec3 target) {
+    private void navigate(Vec3 target) { navigate(target, 0); }
+
+    // Accuracy 1 accepts a path ending beside the target, as when chasing a creature that stands where the body can't.
+    private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
         if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
         var pos = BlockPos.containing(target);
@@ -1083,7 +1091,7 @@ final class AgentActions {
             // The convenience moveTo overload accepts a neighboring tile (accuracy 1).
             // Coordinate goals need the actual target tile before our arrival check.
             // Use the physical tool's range rather than this mob species' follow range.
-            var path = mob.getNavigation().createPath(pos, 0, 64);
+            var path = mob.getNavigation().createPath(pos, accuracy, 64);
             // A path ending on the target reaches it, though some species' pathfinders (bees beside water) say not.
             // Navigation keeps a path it already has; once walked to its end, the body is there.
             boolean reaches = path != null && (path.canReach() || path.getEndNode() != null && path.getEndNode().asBlockPos().equals(pos));
@@ -1259,6 +1267,7 @@ final class AgentActions {
     // Walk until the block is within reach and one of its faces is in view, as a player steps up to a block to use it.
     // With a face, that face must be in view and the body stays out of the cell in front of it, ready to place there.
     private void approach() {
+        if (args.has("entity")) { approachEntity(); return; }
         var pos = checkedBlockTarget();
         Direction face = args.has("face") ? blockFace() : null;
         var pace = flightPace();
@@ -1294,6 +1303,21 @@ final class AgentActions {
             }
         }
         navigate(Vec3.atBottomCenterOf(approachCell));
+    }
+
+    // Runs a creature or item down until it is close enough to hit or use, planning again as it moves, as a mob chases.
+    private void approachEntity() {
+        var target = entity();
+        boolean near = hands.canReach(target)
+            && (!(target instanceof net.minecraft.world.entity.LivingEntity living) || mob.isWithinMeleeAttackRange(living));
+        var pace = FlightRoute.nativePace(mob);
+        // A flyer circles what it follows rather than closing in.
+        if (near || pace != null && mob.position().distanceTo(target.position()) <= 2.0) {
+            mob.getNavigation().stop();
+            face(target.getEyePosition());
+            finish("completed", "in_reach", null);
+        } else if (pace != null) flyingWalk(target.position(), pace);
+        else navigate(target.position(), 1);
     }
 
     // Places ready cells within reach, one every few ticks, and moves on to the nearest ready cell when none are.

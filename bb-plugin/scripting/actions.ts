@@ -343,10 +343,11 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   const elytraFly: Bot['elytraFly'] = async () => { await perform({ type: 'elytra_fly' }); };
   const stopFlying: Bot['creative']['stopFlying'] = () => { control({ type: 'creative_flying', state: false }); };
   let activeMovement: Movement | undefined;
-  function moveTo(destination: Vec3, type: 'walk' | 'approach' | 'creative_fly', extra = {}) {
+  // A null destination follows the entity in extra.
+  function moveTo(destination: Vec3 | null, type: 'walk' | 'approach' | 'creative_fly', extra = {}) {
     let position;
     try {
-      ready(); position = vector(destination, 'movement destination');
+      ready(); position = destination === null ? undefined : vector(destination, 'movement destination');
       need(!activeMovement, 'MovementAlreadyRunning', 'Await or stop the current movement first');
     } catch (error) { return Promise.reject(error); }
     const active: Movement = { id: null, stopRequested: false, done: Promise.resolve() };
@@ -355,7 +356,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
       try {
         await drainControls(); ready();
         if (active.stopRequested) throw failure('MovementStopped', 'Movement stopped before starting');
-        const started = await native('startAction', { type, position, ...extra });
+        const started = await native('startAction', { type, ...(position ? { position } : {}), ...extra });
         need(typeof started.id === 'string', 'InvalidNativeReply', 'Movement start lacks an action ID');
         active.id = started.id;
         if (active.stopRequested) await native('stopMovement', { id: active.id });
@@ -373,10 +374,14 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   const botMoveTo: Bot['moveTo'] = destination => moveTo(destination, 'walk');
   // Walk until the block is within reach with a face in view, ready to dig or use. With a face
   // vector, that face must be in view and the body stays off the cell in front of it, ready to place.
-  const approach: Bot['approach'] = (block, faceVector) => {
+  // An entity is chased as it moves, until it's close enough to hit or use.
+  const approach: Bot['approach'] = (target, faceVector) => {
     let extra;
-    try { extra = faceVector == null ? {} : { face: faces[faceIndex(faceVector)] }; } catch (error) { return Promise.reject(error); }
-    return moveTo(block && 'position' in block ? block.position : block, 'approach', extra);
+    try {
+      if (target && 'uuid' in target) return moveTo(null, 'approach', { entity: entityId(target) });
+      extra = faceVector == null ? {} : { face: faces[faceIndex(faceVector)] };
+    } catch (error) { return Promise.reject(error); }
+    return moveTo(target && 'position' in target ? target.position : target, 'approach', extra);
   };
   const flyTo: Bot['creative']['flyTo'] = destination => moveTo(destination, 'creative_fly');
   const findPath: Bot['findPath'] = async goal => {

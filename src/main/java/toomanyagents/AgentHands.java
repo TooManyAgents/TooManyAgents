@@ -784,15 +784,14 @@ public final class AgentHands extends FakePlayer {
         requireIdleHands();
         // What can never work goes first, so no one tries to get closer for nothing.
         if (!target.isAttackable()) throw error("entity_not_attackable");
-        if (!canReach(target)) throw error("entity_out_of_reach_or_obstructed");
-        if (target instanceof LivingEntity living && !body.isWithinMeleeAttackRange(living))
-            throw error("entity_out_of_melee_range: the body hits only what it is right next to; walk up to it first with moveTo(entity.position)");
+        // A swing at something out of reach misses, as a player's does; it doesn't stop the script.
+        boolean inReach = canReach(target) && (!(target instanceof LivingEntity living) || body.isWithinMeleeAttackRange(living));
         // Use the actual body as attacker: retaliation, enchantments, health and
         // species attack effects must not belong to the invisible hands player.
         long now = level().getGameTime();
         boolean damaged = false;
-        String outcome = "cooldown";
-        if (now >= nextMeleeAttackTick) {
+        String outcome = inReach ? "cooldown" : "missed_out_of_reach";
+        if (inReach && now >= nextMeleeAttackTick) {
             nextMeleeAttackTick = now + 20; // Native ordinary MeleeAttackGoal interval.
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
                 try { damaged = body.doHurtTarget(target); }
