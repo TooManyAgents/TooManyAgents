@@ -792,7 +792,8 @@ public final class AgentHands extends FakePlayer {
         boolean damaged = false;
         String outcome = inReach ? "cooldown" : "missed_out_of_reach";
         if (inReach && now >= nextMeleeAttackTick) {
-            nextMeleeAttackTick = now + 20; // Native ordinary MeleeAttackGoal interval.
+            // As often as the held item lets a player hit at full strength: a sword every 12.5 ticks, an axe every 20 or more.
+            nextMeleeAttackTick = now + Math.max(1, Math.round(getCurrentItemAttackStrengthDelay()));
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
                 try { damaged = body.doHurtTarget(target); }
                 finally { save(); }
