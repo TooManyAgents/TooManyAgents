@@ -1073,7 +1073,7 @@ final class AgentActions {
 
     private void navigate(Vec3 target) { navigate(target, 0); }
 
-    // Accuracy 1 accepts a path ending beside the target, as when chasing a creature that stands where the body can't.
+    // Accuracy 1 is for a chase: a creature can stand where the body can't.
     private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
         if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
@@ -1094,7 +1094,9 @@ final class AgentActions {
             var path = mob.getNavigation().createPath(pos, accuracy, 64);
             // A path ending on the target reaches it, though some species' pathfinders (bees beside water) say not.
             // Navigation keeps a path it already has; once walked to its end, the body is there.
-            boolean reaches = path != null && (path.canReach() || path.getEndNode() != null && path.getEndNode().asBlockPos().equals(pos));
+            // A chase walks as close as it can get, and gives up only when that is where the body already stands.
+            var end = path == null ? null : path.getEndNode();
+            boolean reaches = path != null && (path.canReach() || end != null && (end.asBlockPos().equals(pos) || accuracy > 0 && !end.asBlockPos().equals(mob.blockPosition())));
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
