@@ -25,6 +25,9 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWNativeCocoa;
+import org.lwjgl.system.JNI;
+import org.lwjgl.system.macosx.ObjCRuntime;
 
 /**
  * Answer agents without leaving the game. Tap the agent key for the agent that most needs you, or hold it
@@ -52,6 +55,8 @@ public final class AgentQuickCard {
     private boolean held, other;
     // The agent key as it was pressed, until it's released; screens included. A key rebound while held no longer counts.
     private InputConstants.Key down;
+    // Whether another key went down while it was held, which on a Mac may have started an accent.
+    private boolean chorded;
     // Archiving takes X twice: the first press arms it for this agent, until another key or a few seconds pass.
     private long pressedAt;
     private String choosing;
@@ -103,8 +108,24 @@ public final class AgentQuickCard {
 
     /** Sees every key, before anything can take it, so a release is never missed. */
     public static void track(long window, int key, int scanCode, int action) {
-        if (instance != null && window == Minecraft.getInstance().getWindow().getWindow() && instance.key.matches(key, scanCode))
+        if (instance == null || window != Minecraft.getInstance().getWindow().getWindow()) return;
+        if (instance.key.matches(key, scanCode)) {
+            if (action == GLFW.GLFW_PRESS) instance.chorded = false;
+            if (action == GLFW.GLFW_RELEASE && instance.chorded) dropAccent(window);
             instance.down = action == GLFW.GLFW_RELEASE ? null : instance.key.getKey();
+        } else if (action == GLFW.GLFW_PRESS && down()) instance.chorded = true;
+    }
+
+    /**
+     * On a Mac, Option with N, E, I, U or ` starts an accent for the next letter: Option-U then A types ä. A key pressed
+     * with the agent key was a command, so its accent is dropped when the agent key goes up.
+     */
+    private static void dropAccent(long window) {
+        if (!Minecraft.ON_OSX) return;
+        long send = ObjCRuntime.getLibrary().getFunctionAddress("objc_msgSend");
+        long view = JNI.invokePPP(GLFWNativeCocoa.glfwGetCocoaWindow(window), ObjCRuntime.sel_getUid("contentView"), send);
+        long input = view == 0 ? 0 : JNI.invokePPP(view, ObjCRuntime.sel_getUid("inputContext"), send);
+        if (input != 0) JNI.invokePPV(input, ObjCRuntime.sel_getUid("discardMarkedText"), send);
     }
 
     /** Whether the agent key is held, in game or in a screen. Any key can be bound; while it's held it types nothing in the chats. */
