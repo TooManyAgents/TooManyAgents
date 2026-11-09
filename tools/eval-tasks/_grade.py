@@ -136,3 +136,8 @@ def pen(game, at, reach=10):
             todo.append(near)
             inside.append(near)
     return inside
+
+
+def passes(game, command):
+    """How many of an execute command's forks passed its test; its result counts only the last fork."""
+    return sum(line.startswith('Test passed') for line in game.run(command).get('output', []))

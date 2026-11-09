@@ -20,8 +20,8 @@ budget_minutes = 12
 
 def score(game, agent):
     x, y, z = chest
-    owned = game.run('execute as @e[tag=eval] if data entity @s Owner')['result']
-    if not owned: return 0
-    sitting = game.run('execute as @e[tag=eval] if data entity @s Owner if data entity @s {Sitting:1b}')['result']
-    near = game.run(f'execute as @e[tag=eval,x={x - 3},y={y - 1},z={z - 3},dx=6,dy=3,dz=6] if data entity @s Owner if data entity @s {{Sitting:1b}}')['result']
+    tamed = '@e[tag=eval] if data entity @s Owner'
+    if not _grade.passes(game, f'execute as {tamed}'): return 0
+    sitting = _grade.passes(game, f'execute as {tamed} if data entity @s {{Sitting:1b}}')
+    near = _grade.passes(game, f'execute as @e[tag=eval,x={x - 3},y={y - 1},z={z - 3},dx=6,dy=3,dz=6] if data entity @s Owner if data entity @s {{Sitting:1b}}')
     return 0.5 + 0.25 * bool(sitting) + 0.25 * bool(near)

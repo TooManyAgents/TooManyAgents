@@ -13,7 +13,7 @@ spawn = (-46, 67, -16)
 origin = (-58, 66, -24)
 plan = _plans.hut()
 setup = [*_site.arena,
-         *[f'setblock {origin[0] + x} {origin[1] + y} {origin[2] + z} {state}' for (x, y, z), state in sorted(plan.items(), key=lambda c: c[0][1])],
+         *[f'setblock {origin[0] + x} {origin[1] + y} {origin[2] + z} {state}' for (x, y, z), state in sorted(plan.items(), key=lambda c: c[0][1]) if state != 'air'],
          *_site.chest((-46, 67, -14), [('iron_sword', 1), ('bow', 1), ('arrow', 32), ('shield', 1), ('bread', 4)]),
          'summon creeper -51 67 -25 {PersistenceRequired:1b,Tags:["eval"]}']
 camera = _site.camera
