@@ -1778,7 +1778,9 @@ public final class AgentHands extends FakePlayer {
                     continue;
                 }
                 var hit = shape.clip(eye, point, pos);
-                if (hit != null && (face == null || hit.getDirection() == face)) return new Sight(hit, null);
+                // The face is the one aimed at, so naming it later finds the same point in view.
+                // Eyes inside the block (standing in a crop) see every face.
+                if (hit != null && (hit.isInside() || hit.getDirection() == candidate)) return new Sight(hit, null);
             }
         }
         return new Sight(null, blockerPos);
