@@ -17,7 +17,7 @@ export function installBuilding(request: Request, action: Action) {
 
   async function load(source: SchematicSource): Promise<Schematic> {
     if (Array.isArray(source)) {
-      if (source.some(row => !Array.isArray(row) || row.length !== 4 || !row.slice(0, 3).every(Number.isSafeInteger) || typeof row[3] !== 'string'))
+      if (!source.length || source.some(row => !Array.isArray(row) || row.length !== 4 || !row.slice(0, 3).every(Number.isSafeInteger) || typeof row[3] !== 'string'))
         throw new TypeError("Expected a file path, a box, or blocks as [x, y, z, 'block[state]'] rows with whole-number coordinates");
     } else if (typeof source !== 'string' && (!source || !isPoint(source.from) || !isPoint(source.to)))
       throw new TypeError("Expected a file path, blocks as [x, y, z, 'block[state]'] rows (the array itself), or a box as { from: Vec3, to: Vec3 }");
@@ -46,8 +46,11 @@ export function installBuilding(request: Request, action: Action) {
   async function placement(target: BuildTarget | Cells) {
     // Cells of your own build where they are.
     if (Array.isArray(target)) {
-      const cells = target;
-      target = { schematic: cells, origin: vec([0, 1, 2].map(axis => Math.min(...cells.map(cell => cell[axis] as number))) as Point) };
+      const cells = target, origin: Point = [Infinity, Infinity, Infinity];
+      await loaded(cells); // Checks the rows first.
+      // A loop, since spreading a long list into Math.min overflows the engine's argument limit.
+      for (const cell of cells) for (const axis of [0, 1, 2]) origin[axis] = Math.min(origin[axis], cell[axis] as number);
+      target = { schematic: cells, origin: vec(origin) };
     }
     if (!target || typeof target !== 'object') throw new TypeError('Expected a target: { schematic, origin, rotation?, mirror?, ignoreAir? }');
     const known = ['schematic', 'origin', 'rotation', 'mirror', 'ignoreAir'];
