@@ -625,7 +625,7 @@ final class AgentActions {
                 case "creative_slot" -> finish("completed", "creative_slot_set", hands.creativeSlot(
                     integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), text(args, "wire")));
                 case "attack" -> {
-                    // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach), so recent actions show it.
+                    // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach, denied), so recent actions show it.
                     var result = hands.attackTarget(entity(), !args.has("swing") || args.get("swing").getAsBoolean());
                     finish("completed", text(result, "status"), result);
                 }
@@ -1310,15 +1310,25 @@ final class AgentActions {
     // Runs a creature or item down until it is close enough to hit or use, planning again as it moves, as a mob chases.
     private void approachEntity() {
         var target = entity();
-        boolean near = hands.canReach(target);
-        var pace = FlightRoute.nativePace(mob);
+        var pace = flightPace();
+        // A block inside reach, so a creature that moves a little is still in reach for what comes next.
         // A flyer circles what it follows rather than closing in.
-        if (near || pace != null && mob.position().distanceTo(target.position()) <= 2.0) {
+        if (hands.canReach(target, 1) || pace != null && mob.position().distanceTo(target.position()) <= 2.0) {
             mob.getNavigation().stop();
             face(target.getEyePosition());
             finish("completed", "in_reach", null);
         } else if (pace != null) flyingWalk(target.position(), pace);
-        else navigate(target.position(), 1);
+        else {
+            try { navigate(target.position(), 1); }
+            catch (RuntimeException noWalk) {
+                // A creative body takes off when it can't walk there, as a player would.
+                if (!hands.mode().creative) throw noWalk;
+                requireCreativeFlight();
+                creativeFlying = true;
+                mob.getNavigation().stop();
+                flyingWalk(target.position(), FlightRoute.CREATIVE);
+            }
+        }
     }
 
     // Places ready cells within reach, one every few ticks, and moves on to the nearest ready cell when none are.

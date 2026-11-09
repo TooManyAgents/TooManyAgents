@@ -502,10 +502,13 @@ public final class AgentHands extends FakePlayer {
         return new BlockHitResult(Vec3.atCenterOf(pos).relative(face, 0.5), face, pos, false);
     }
 
-    boolean canReach(Entity target) {
+    boolean canReach(Entity target) { return canReach(target, 0); }
+
+    /** Within a player's reach, less this margin, with nothing solid in the way. */
+    boolean canReach(Entity target, double margin) {
         syncBody();
         return target != body && target.isAlive() && target.level() == level()
-            && canInteractWithEntity(target, 0) && clearLine(target.getBoundingBox().getCenter());
+            && canInteractWithEntity(target, -margin) && clearLine(target.getBoundingBox().getCenter());
     }
 
     JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse) {
