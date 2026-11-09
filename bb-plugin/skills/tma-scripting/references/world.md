@@ -26,6 +26,7 @@ interface Bot {
   usingHeldItem: boolean;   // Whether the body is currently using its held item.
   vehicle: Entity | null | undefined;   // Mount, null when unmounted, or undefined for an unobserved mount.
   experience: Experience;   // Latest observed experience totals.
+  foodSaturation: number;   // Food saturation, used up before hunger falls.
   time: Time;   // Daylight clock and world age in ticks.
   isRaining: boolean;   // Whether rain is active in this world.
   spawnPoint: Vec3 | null;   // null until observed

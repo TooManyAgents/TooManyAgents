@@ -2,6 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { heldBy, type MinecraftThreads } from "./threads.js";
 import type { MinecraftProjects } from "./projects.js";
+import { changes, intro } from "./notices.js";
 import {
   ApiError,
   describe,
@@ -28,6 +29,8 @@ function split(request: ObjectValue) {
   return { settings, draft };
 }
 const inputText = (text: string, mentions: Json[] = []) => ({ type: "text" as const, text, mentions });
+// What the game tells an agent; the player doesn't see it.
+const gameText = (texts: string[]) => ({ ...inputText(texts.join("\n\n")), visibility: "agent-only" as const });
 
 /** One orchestration path for the Minecraft UI and the embodied-agent CLI. */
 export function minecraftAgents(
@@ -105,8 +108,8 @@ export function minecraftAgents(
     try {
       const { mode: _mode, ...request } = message;
       const instructions = await bb.storage.kv.get<string>(`instructions:${agent.agentId}`);
-      if (instructions && Array.isArray(request.input))
-        request.input = [inputText(instructions + "\n\n"), ...request.input];
+      const told = [...(agent.minecraftAccess ? [intro(agent)] : []), ...(instructions ? [instructions] : [])];
+      if (told.length && Array.isArray(request.input)) request.input = [gameText(told), ...request.input];
       const selection = await projects.selection(live, {
         ...agent.draft,
         ...request,
@@ -239,7 +242,14 @@ export function minecraftAgents(
     );
   }
 
-  async function settings(live: Session, agent: Agent, request: ObjectValue) {
+  /** Tells an agent what happened to it in the game, as its own message; an idle agent starts a turn. */
+  async function notice(agent: Agent, texts: string[], mode: "steer-if-active" | "queue-if-active") {
+    if (!agent.threadId || !texts.length) return;
+    await bb.sdk.threads.send({ threadId: agent.threadId, input: [gameText(texts)], mode } as Args<Sdk["threads"]["send"]>);
+  }
+
+  /** self: the agent changed itself, so it needs no notice. */
+  async function settings(live: Session, agent: Agent, request: ObjectValue, self = false) {
     for (const key of ["role", "minecraftAccess", "notifyInChat", "stationId"])
       if (request[key] != null) throw new ApiError("invalid_request", `${key} is not an agent setting.`);
     const { settings, draft: patch } = split(request);
@@ -248,8 +258,13 @@ export function minecraftAgents(
         "composer_setting",
         "Choose permissions and speed in the message composer; BB saves them when you send.",
       );
-    if (Object.keys(settings).length)
+    if (Object.keys(settings).length) {
       await worlds.callback(live, "body.settings", { agentId: agent.agentId, settings });
+      // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
+      if (agent.minecraftAccess && !self)
+        await notice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings), "queue-if-active")
+          .catch((error) => bb.log.warn(`Could not tell agent ${agent.agentId} about its changes: ${describe(error)}`));
+    }
     if (Object.keys(patch).length) {
       if (agent.threadId)
         await bb.sdk.threads.update({ ...patch, threadId: agent.threadId } as Args<
@@ -292,6 +307,6 @@ export function minecraftAgents(
     }));
     return { projects: rows };
   }
-  return { get, create, send, settings, archive, sync, projectDefaults, station };
+  return { get, create, send, notice, settings, archive, sync, projectDefaults, station };
 }
 export type MinecraftAgents = ReturnType<typeof minecraftAgents>;

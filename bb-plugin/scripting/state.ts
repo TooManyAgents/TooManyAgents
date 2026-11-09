@@ -11,7 +11,7 @@ export function installState(bot: Bot) {
   // Hydration fills the clock before scripts can see the bot.
   bot.time = time as Time;
   Object.assign(bot, { isRaining: null, rainState: null, thunderState: null });
-  let previous: { health?: number; isAlive?: boolean } | undefined;
+  let previous: { health?: number; food?: number; foodSaturation?: number; isAlive?: boolean } | undefined;
 
   function long(value: string, name: string) {
     if (typeof value !== 'string' || !/^-?\d{1,19}$/.test(value)) throw new TypeError(`Missing native ${name} decimal string`);
@@ -27,9 +27,10 @@ export function installState(bot: Bot) {
 
   // Mutate all public fields first. Root emits these tuples only after the rest
   // of the snapshot is hydrated. First hydration establishes state without events.
-  return function updateState(next: { worldState: WorldState; body: { health?: number; alive?: boolean } }) {
+  return function updateState(next: { worldState: WorldState; body: { health?: number; alive?: boolean };
+                                       hands: { food: number; foodSaturation: number } }) {
     const world = next.worldState, body = next.body;
-    if (!world || !body) throw new TypeError('State requires worldState and body snapshots');
+    if (!world || !body || !next.hands) throw new TypeError('State requires worldState, body and hands snapshots');
     const bigTime = long(world.dayTime, 'dayTime'), bigAge = long(world.gameTime, 'gameTime');
     if (typeof world.doDaylightCycle !== 'boolean' || typeof world.isRaining !== 'boolean') {
       throw new TypeError('State requires native daylight-cycle and rain booleans');
@@ -46,12 +47,16 @@ export function installState(bot: Bot) {
 
     const state = {
       health: Number.isFinite(body.health) ? body.health : undefined,
+      food: next.hands.food, foodSaturation: next.hands.foodSaturation,
       isAlive: typeof body.alive === 'boolean' ? body.alive : undefined
     };
+    Object.assign(bot, { health: state.health, food: state.food, foodSaturation: state.foodSaturation });
     const events: [string][] = [];
     if (previous) {
       const died = previous.isAlive === true && state.isAlive === false && state.health! <= 0;
-      if (previous.health !== state.health || died) events.push(['health']);
+      // As in Mineflayer, one 'health' event covers health, food and saturation.
+      if (previous.health !== state.health || previous.food !== state.food
+          || previous.foodSaturation !== state.foodSaturation || died) events.push(['health']);
       if (died) events.push(['death']);
     }
     previous = state;

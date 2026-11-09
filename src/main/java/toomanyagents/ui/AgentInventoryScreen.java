@@ -58,6 +58,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
+        renderVitals(graphics);
         if (scrollable()) graphics.drawCenteredString(font, "Scroll to view both inventories", leftPos + imageWidth / 2,
             height - 9, 0xAEB6B5);
         renderTooltip(graphics, mouseX, mouseY);
@@ -77,6 +78,32 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0x404040, false);
         graphics.drawString(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0x404040, false);
+    }
+
+    private static final ResourceLocation HEART_CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container"),
+        HEART_FULL = ResourceLocation.withDefaultNamespace("hud/heart/full"), HEART_HALF = ResourceLocation.withDefaultNamespace("hud/heart/half"),
+        FOOD_EMPTY = ResourceLocation.withDefaultNamespace("hud/food_empty"), FOOD_FULL = ResourceLocation.withDefaultNamespace("hud/food_full"),
+        FOOD_HALF = ResourceLocation.withDefaultNamespace("hud/food_half");
+
+    /** A mortal body's hearts and hunger above the panel, laid out as the HUD lays out the player's above the hotbar. */
+    private void renderVitals(GuiGraphics graphics) {
+        int health = menu.vitals.get(0), max = menu.vitals.get(1), food = menu.vitals.get(2);
+        if (max <= 0) return;
+        int bottom = topPos - 10, hearts = (max + 1) / 2, rows = (hearts + 9) / 10;
+        // Like the HUD, rows of more than twenty health crowd together, and closer still to fit above the panel.
+        int rowHeight = rows == 1 ? 10 : Math.max(1, Math.min(10 - (rows - 2), bottom / (rows - 1)));
+        for (int i = hearts - 1; i >= 0; i--) {
+            int x = leftPos + i % 10 * 8, y = bottom - i / 10 * rowHeight;
+            graphics.blitSprite(HEART_CONTAINER, x, y, 9, 9);
+            if (i * 2 + 1 < health) graphics.blitSprite(HEART_FULL, x, y, 9, 9);
+            else if (i * 2 + 1 == health) graphics.blitSprite(HEART_HALF, x, y, 9, 9);
+        }
+        for (int i = 0; i < 10; i++) {
+            int x = leftPos + imageWidth - i * 8 - 9;
+            graphics.blitSprite(FOOD_EMPTY, x, bottom, 9, 9);
+            if (i * 2 + 1 < food) graphics.blitSprite(FOOD_FULL, x, bottom, 9, 9);
+            else if (i * 2 + 1 == food) graphics.blitSprite(FOOD_HALF, x, bottom, 9, 9);
+        }
     }
 
     private boolean scrollable() { return height < imageHeight + 30; }

@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -96,7 +97,10 @@ final class ChatQueue {
     /** Takes the agent's current queue and the room it may use; returns the height it will draw. */
     int layout(Font font, JsonArray queued, boolean canSteer, int width, int budget) {
         this.font = font;
-        this.queued = withSaves(queued);
+        var players = new JsonArray();
+        for (var item : queued)
+            if (AgentModels.array(item.getAsJsonObject(), "content").asList().stream().anyMatch(ChatQueue::players)) players.add(item);
+        this.queued = withSaves(players);
         this.canSteer = canSteer;
         this.budget = budget;
         if (editing != null && index(id(editing)) < 0) {
@@ -279,15 +283,20 @@ final class ChatQueue {
         }));
     }
 
+    // What the game tells the agent, such as its intro or a notice, isn't the player's to see or edit.
+    private static boolean players(JsonElement item) {
+        return item.isJsonObject() && !AgentModels.text(item.getAsJsonObject(), "visibility").equals("agent-only");
+    }
+
     private static JsonObject firstText(JsonObject message) {
         for (var item : AgentModels.array(message, "content"))
-            if (item.isJsonObject() && AgentModels.text(item.getAsJsonObject(), "type").equals("text")) return item.getAsJsonObject();
+            if (players(item) && AgentModels.text(item.getAsJsonObject(), "type").equals("text")) return item.getAsJsonObject();
         return null;
     }
 
     private boolean hasOtherContent() {
         var block = firstText(editing);
-        for (var item : AgentModels.array(editing, "content")) if (item != block) return true;
+        for (var item : AgentModels.array(editing, "content")) if (item != block && players(item)) return true;
         return false;
     }
 
@@ -433,6 +442,7 @@ final class ChatQueue {
         var words = new ArrayList<String>();
         int files = 0;
         for (var item : AgentModels.array(message, "content")) {
+            if (!players(item)) continue;
             var block = item.getAsJsonObject();
             if (!AgentModels.text(block, "type").equals("text")) { files++; continue; }
             String text = AgentModels.text(block, "text");

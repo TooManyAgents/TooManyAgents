@@ -364,7 +364,7 @@ public final class InventoryAgentSidebar extends Screen {
         String activity = text(agent, "activity");
         int color = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
         if (row.parent() && AgentOrder.collapsed(row.id())) AgentAvatars.stack(g, color, EDGE, y);
-        AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, color, EDGE, y, now);
+        AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, color, AgentModels.object(agent, "vitals"), EDGE, y, now);
         if (chosen && e < 1) g.renderOutline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
         if (keys && numbersShown.getAsBoolean() && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
         if (alpha <= 0) return;

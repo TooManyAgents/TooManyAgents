@@ -36,7 +36,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player.BedSleepingProblem;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.animal.Pig;
@@ -129,6 +128,8 @@ public final class AgentHands extends FakePlayer {
     private int selectedTrade;
     private boolean closed;
     private final java.util.function.Supplier<BodySettings.Mode> mode;
+    /** Whether the body takes damage and gets hungry; its owner sets this. */
+    java.util.function.BooleanSupplier mortal = () -> false;
 
     Mob visibleBody() { return body; }
     String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
@@ -271,7 +272,21 @@ public final class AgentHands extends FakePlayer {
         syncEquipment();
     }
 
-    /** Advance use/cooldowns, not movement, hunger, damage, player AI, or mining. */
+    // Vanilla's hunger runs on these hands for the body: food heals it and starving hurts it.
+    @Override public void heal(float amount) { body.heal(amount); }
+    @Override public boolean isHurt() { return body.getHealth() > 0 && body.getHealth() < body.getMaxHealth(); }
+    @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurt(source, amount); }
+    // Invulnerable bodies don't tire; food they had stays.
+    @Override public void causeFoodExhaustion(float exhaustion) { if (mortal.getAsBoolean()) super.causeFoodExhaustion(exhaustion); }
+
+    /** Vanilla wears only a player's armor, and the body wears copies; wear the real pieces. */
+    void wearArmor(net.minecraft.world.damagesource.DamageSource source, float amount) {
+        // The helmet wears by the hit before its own quarter off.
+        if (source.is(net.minecraft.tags.DamageTypeTags.DAMAGES_HELMET)) hurtHelmet(source, amount / 0.75F);
+        hurtArmor(source, amount);
+    }
+
+    /** Advance use, cooldowns and a mortal body's hunger; not movement, damage, player AI, or mining. */
     void tickHands() {
         syncBody();
         int tick = getServer().getTickCount();
@@ -281,6 +296,7 @@ public final class AgentHands extends FakePlayer {
         if (body.isSleeping() && level().isDay()) wakeBody();
         if (takeXpDelay > 0) takeXpDelay--;
         getCooldowns().tick();
+        if (mortal.getAsBoolean()) tickHunger();
         tickEffects();
         EnchantmentHelper.tickEffects(serverLevel(), this);
         if (isUsingItem()) {
@@ -292,6 +308,40 @@ public final class AgentHands extends FakePlayer {
         if (containerMenu != inventoryMenu && !validMenu()) closeContainer();
         containerMenu.broadcastChanges();
         save();
+    }
+
+    // A player's hunger: FoodData, plus Player.aiStep's regeneration on Peaceful.
+    private void tickHunger() {
+        tireByMoving();
+        // Hunger and Saturation work only on players; the body wears them and the hands feel them.
+        var hunger = body.getEffect(net.minecraft.world.effect.MobEffects.HUNGER);
+        if (hunger != null) causeFoodExhaustion(0.005F * (hunger.getAmplifier() + 1));
+        var saturation = body.getEffect(net.minecraft.world.effect.MobEffects.SATURATION);
+        if (saturation != null) getFoodData().eat(saturation.getAmplifier() + 1, 1.0F);
+        // Starvation stops at a health threshold the hands read from themselves.
+        setHealth(Math.min(body.getHealth(), getMaxHealth()));
+        var food = getFoodData();
+        food.tick(this);
+        if (level().getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL
+            || !level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_NATURAL_REGENERATION)) return;
+        if (isHurt() && tickCount % 20 == 0) heal(1.0F);
+        if (food.getSaturationLevel() < 20.0F && tickCount % 20 == 0) food.setSaturation(food.getSaturationLevel() + 1.0F);
+        if (food.needsFood() && tickCount % 10 == 0) food.setFoodLevel(food.getFoodLevel() + 1);
+    }
+
+    private Vec3 lastBodyPosition;
+    /** The body moves itself, not the hands, so the hands tire as a player's movement would: swimming and sprinting. */
+    private void tireByMoving() {
+        var position = body.position();
+        var last = lastBodyPosition;
+        lastBodyPosition = position;
+        if (last == null) return;
+        double moved = position.distanceTo(last), flat = position.subtract(last).horizontalDistance();
+        // A teleport isn't movement.
+        if (moved > 10) return;
+        if (body.isSwimming() || body.isEyeInFluid(net.minecraft.tags.FluidTags.WATER)) causeFoodExhaustion(0.01F * (float) moved);
+        else if (body.isInWater()) causeFoodExhaustion(0.01F * (float) flat);
+        else if (body.onGround() && body.isSprinting()) causeFoodExhaustion(0.1F * (float) flat);
     }
 
     JsonObject beginMine(BlockPos pos) { return beginMine(pos, null); }
@@ -476,6 +526,9 @@ public final class AgentHands extends FakePlayer {
         if (getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem) {
             placement = new BlockPlaceContext(this, hand, getItemInHand(hand), hit);
             checkBlockAccess(placement.getClickedPos());
+            // Vanilla Adventure passes on the use; say why instead.
+            if (!getAbilities().mayBuild && !getItemInHand(hand).canPlaceOnBlockInAdventureMode(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level(), hit.getBlockPos(), false)))
+                throw error("block_action_restricted");
             requireUnwarded(placement.getClickedPos());
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))
                 throw error("placement_destination_changed");
@@ -526,6 +579,8 @@ public final class AgentHands extends FakePlayer {
         InteractionResult result;
         if (animation == UseAnim.EAT || animation == UseAnim.DRINK || animation == UseAnim.BLOCK) {
             if (getCooldowns().isOnCooldown(held.getItem())) return interaction(InteractionResult.PASS);
+            var food = held.getFoodProperties(this);
+            if (food != null && mortal.getAsBoolean() && !canEat(food.canAlwaysEat())) throw error("not_hungry: only always-edible food can be eaten at full hunger");
             var denied = CommonHooks.onItemRightClick(this, hand);
             if (denied != null) return interaction(denied);
             nativeUseHand = hand;
@@ -580,6 +635,9 @@ public final class AgentHands extends FakePlayer {
         requireIdleHands();
         var state = level().getBlockState(pos);
         var problem = sleepProblem(pos, state);
+        // As for a player, a bed in reach sets the spawn point even when it's too early or unsafe to sleep.
+        if (problem == null || problem == BedSleepingProblem.NOT_POSSIBLE_NOW || problem == BedSleepingProblem.NOT_SAFE)
+            setRespawnPosition(level().dimension(), pos, getYRot(), false, true);
         var result = problem == null
             ? Either.<BedSleepingProblem, Unit>right(Unit.INSTANCE)
             : Either.<BedSleepingProblem, Unit>left(problem);
@@ -677,6 +735,8 @@ public final class AgentHands extends FakePlayer {
         requireThread();
         if (nativeUseHand != event.getHand()) return;
         var original = event.getItem();
+        var food = original.getFoodProperties(this);
+        if (food != null && mortal.getAsBoolean()) getFoodData().eat(food);
         // Vanilla applies these effects to mobs but reserves consumption/remainders
         // for players. Use its inventory helper after the body received the effects.
         net.minecraft.world.item.Item remainder = original.is(Items.POTION) || original.is(Items.HONEY_BOTTLE)
@@ -723,7 +783,6 @@ public final class AgentHands extends FakePlayer {
         syncBody();
         requireIdleHands();
         // What can never work goes first, so no one tries to get closer for nothing.
-        if (body.getAttribute(Attributes.ATTACK_DAMAGE) == null) throw error("body_melee_attack_unavailable: this body can't attack");
         if (!target.isAttackable()) throw error("entity_not_attackable");
         if (!canReach(target)) throw error("entity_out_of_reach_or_obstructed");
         if (target instanceof LivingEntity living && !body.isWithinMeleeAttackRange(living))
@@ -738,6 +797,7 @@ public final class AgentHands extends FakePlayer {
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
                 try { damaged = body.doHurtTarget(target); }
                 finally { save(); }
+                if (damaged) causeFoodExhaustion(0.1F); // As a player's attack does.
                 outcome = damaged ? "hit" : "no_damage";
             } else outcome = "denied";
         }
@@ -990,7 +1050,6 @@ public final class AgentHands extends FakePlayer {
     }
 
     void pickupNearby() {
-        if (mode() == BodySettings.Mode.ADVENTURE) return;
         syncBody();
         var bounds = body.getBoundingBox().inflate(1.0, 0.5, 1.0);
         boolean collected = false;
@@ -1374,6 +1433,8 @@ public final class AgentHands extends FakePlayer {
         ensureObservedMenu();
         var result = new JsonObject();
         result.addProperty("mode", mode().id);
+        result.addProperty("food", getFoodData().getFoodLevel());
+        result.addProperty("foodSaturation", getFoodData().getSaturationLevel());
         result.addProperty("selected", getInventory().selected);
         result.addProperty("usingItem", isUsingItem() || body.isUsingItem());
         var experience = new JsonObject();
@@ -1492,6 +1553,18 @@ public final class AgentHands extends FakePlayer {
         saved.putInt("XpLevel", experienceLevel);
         saved.putInt("XpTotal", totalExperience);
         saved.putInt("XpSeed", getEnchantmentSeed());
+        var food = new CompoundTag();
+        getFoodData().addAdditionalSaveData(food);
+        saved.put("food", food);
+        if (getRespawnPosition() != null) {
+            var respawn = net.minecraft.nbt.NbtUtils.writeBlockPos(getRespawnPosition());
+            var spawn = new CompoundTag();
+            spawn.put("pos", respawn);
+            spawn.putString("dimension", getRespawnDimension().location().toString());
+            spawn.putFloat("angle", getRespawnAngle());
+            spawn.putBoolean("forced", isRespawnForced());
+            saved.put("respawn", spawn);
+        }
         if (!containerMenu.getCarried().isEmpty()) saved.put("cursor", containerMenu.getCarried().save(registryAccess()));
         var crafting = new ListTag();
         for (int slot = 1; slot <= 4; slot++) {
@@ -1528,6 +1601,26 @@ public final class AgentHands extends FakePlayer {
         closeHands();
     }
 
+    /** The body died: a player's death, by the agents' keep-inventory rule. Hunger starts over either way. */
+    void bodyDied(boolean keepInventory) {
+        requireThread();
+        cancelMine();
+        cancelUse();
+        if (containerMenu != inventoryMenu) closeContainer();
+        // As when a player's inventory closes, the crafting grid and cursor go back into it first.
+        inventoryMenu.removed(this);
+        if (!keepInventory) {
+            destroyVanishingCursedItems();
+            getInventory().dropAll();
+            net.minecraft.world.entity.ExperienceOrb.award(serverLevel(), body.position(), Math.min(experienceLevel * 7, 100));
+            experienceLevel = 0;
+            experienceProgress = 0;
+            totalExperience = 0;
+        }
+        foodData = new net.minecraft.world.food.FoodData();
+        save();
+    }
+
     void closeHands() {
         requireThread();
         if (closed) return;
@@ -1549,6 +1642,13 @@ public final class AgentHands extends FakePlayer {
         experienceLevel = saved.getInt("XpLevel");
         totalExperience = saved.getInt("XpTotal");
         enchantmentSeed = saved.contains("XpSeed", 3) ? saved.getInt("XpSeed") : getRandom().nextInt();
+        getFoodData().readAdditionalSaveData(saved.getCompound("food"));
+        var spawn = saved.getCompound("respawn");
+        var dimension = net.minecraft.resources.ResourceLocation.tryParse(spawn.getString("dimension"));
+        var respawn = net.minecraft.nbt.NbtUtils.readBlockPos(spawn, "pos");
+        if (dimension != null && respawn.isPresent())
+            setRespawnPosition(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension),
+                respawn.get(), spawn.getFloat("angle"), spawn.getBoolean("forced"), false);
         if (saved.contains("cursor", 10)) inventoryMenu.setCarried(ItemStack.parseOptional(registryAccess(), saved.getCompound("cursor")));
         for (var tag : saved.getList("crafting", 10)) {
             var entry = (CompoundTag) tag;

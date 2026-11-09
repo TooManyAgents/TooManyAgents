@@ -28,17 +28,20 @@ public final class BodySettings {
 
     /** Ordered by what each allows; an agent cannot give another more than its own. */
     public enum Mode {
-        // Looks and uses what is there, but holds nothing and builds or breaks nothing.
-        ADVENTURE("adventure", "Adventure", false, false),
-        SURVIVAL("survival", "Survival", false, false),
-        CREATIVE("creative", "Creative", true, false),
-        CREATIVE_COMMANDS("creative_commands", "Creative + commands", true, true);
+        // Vanilla Adventure: holds, eats and fights, but places and breaks only what a block's can_place_on and can_break allow.
+        ADVENTURE("adventure", "Adventure", false, false, true),
+        SURVIVAL("survival", "Survival", false, false, true),
+        SURVIVAL_INVULNERABLE("survival_invulnerable", "Survival (invulnerable)", false, false, false),
+        CREATIVE("creative", "Creative", true, false, false),
+        CREATIVE_COMMANDS("creative_commands", "Creative + commands", true, true, false);
 
         public final String id, label;
         public final boolean creative, commands;
+        /** Mortal bodies take damage and get hungry, as players do. */
+        public final boolean mortal;
 
-        Mode(String id, String label, boolean creative, boolean commands) {
-            this.id = id; this.label = label; this.creative = creative; this.commands = commands;
+        Mode(String id, String label, boolean creative, boolean commands, boolean mortal) {
+            this.id = id; this.label = label; this.creative = creative; this.commands = commands; this.mortal = mortal;
         }
     }
 

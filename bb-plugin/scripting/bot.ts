@@ -20,7 +20,7 @@ import { createEntityClass } from './entities.js';
 import { installInventory } from './inventory.js';
 import { installWorldQueries } from './world-queries.js';
 import { installState } from './state.js';
-import { installActions, type NativeReply } from './actions.js';
+import { installActions, reason, type NativeReply } from './actions.js';
 import { installEntityQueries } from './entity-queries.js';
 import { installChatPatterns } from './chat-patterns.js';
 import { installBlockEvents } from './block-events.js';
@@ -197,13 +197,15 @@ export function createBot(initial: InitialFrame) {
     getLoadedBounds() {
       return columns.bounds() ?? { min: bot.entity.position.floored(), max: bot.entity.position.floored() };
     } });
-  class NativeActionError extends Error {}
+  class NativeActionError extends Error { override name = 'ActionError'; }
+  const terminalCodes: Record<string, string> = { failed: 'ActionFailed', interrupted: 'ActionInterrupted', timeout: 'ActionTimedOut' };
   async function request<T = NativeReply>(operation: string, value: unknown): Promise<T> {
     try { return JSON.parse(await __mcRequest(operation, JSON.stringify(value))); }
     catch (caught) {
       const failure = caught as { code?: string; message: string };
       if (failure.code === 'minecraft_action_rejected_before_start')
-        throw Object.assign(new NativeActionError(failure.message), { phase: 'before_start', detail: failure.message });
+        throw Object.assign(new NativeActionError(failure.message),
+          { code: 'ActionRejected', reason: reason(failure.message), phase: 'before_start', detail: failure.message });
       throw failure;
     }
   }
@@ -250,8 +252,9 @@ export function createBot(initial: InitialFrame) {
     const result = await request('action', args);
     await waitForActionState(result);
     if (result.status !== 'completed') throw Object.assign(
-      new NativeActionError(`Action ${result.id}: ${result.status}: ${result.detail ?? ''}`),
-      { phase: 'terminal', status: result.status, detail: result.detail });
+      new NativeActionError(`Action ${result.status}: ${result.detail ?? ''}`),
+      { code: terminalCodes[result.status] ?? 'ActionFailed', reason: reason(result.detail), actionId: result.id,
+        phase: 'terminal', status: result.status, detail: result.detail });
     return result;
   }
   async function waitForActionState(result: { sequence: number }) {
@@ -389,7 +392,8 @@ export function createBot(initial: InitialFrame) {
       left.push(player);
     }
     const game: Game = { minY: next.minY, height: next.height, dimension: next.dimension.replace(/^minecraft:/, ''),
-      gameMode: next.hands.mode === 'survival' || next.hands.mode === 'adventure' ? next.hands.mode : 'creative' };
+      // Commands are a permission on top of Creative, not a game mode.
+      gameMode: next.hands.mode === 'creative_commands' ? 'creative' : next.hands.mode as Game['gameMode'] };
     for (const key of ['difficulty', 'hardcore'] as const)
       if (next.worldState?.[key] !== undefined) Object.assign(game, { [key]: next.worldState[key] });
     Object.assign(bot.game ??= {} as Bot['game'], game);
@@ -542,7 +546,7 @@ export function createBot(initial: InitialFrame) {
     & { creative: typeof inventory.methods.creative & typeof actions.creativeMethods;
         settings: typeof settings; heldItem: ReturnType<typeof heldItem>; tablist: typeof tablist }
     // Observed state, assigned by update() and installState.
-    & Pick<Bot, 'entity' | 'username' | 'vehicle' | 'fireworkRocketDuration' | 'usingHeldItem' | 'game'
+    & Pick<Bot, 'entity' | 'username' | 'vehicle' | 'fireworkRocketDuration' | 'usingHeldItem' | 'game' | 'health' | 'food' | 'foodSaturation'
       | 'time' | 'isRaining' | 'rainState' | 'thunderState'>;
   const published: Bot = bot satisfies Bot;
   // A subset of Node's fs/promises; the host confines paths to the agent's working folder.

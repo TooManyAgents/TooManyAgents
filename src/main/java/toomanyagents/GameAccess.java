@@ -12,6 +12,7 @@ import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -19,12 +20,14 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Rabbit;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -621,7 +624,6 @@ final class GameAccess {
             var viewer = player(current);
             requireInReach(current, ref, viewer, name);
             var mob = body(current, ref);
-            if (agentState(mob).mode() == BodySettings.Mode.ADVENTURE) throw error(name + " carries nothing in Adventure.");
             var controller = actions.get(ref);
             if (controller == null || controller.mob != mob) throw error(name + " is still loading. Try again in a moment.");
             java.util.function.BooleanSupplier valid = () -> expectedSession.equals(worldSession.get())
@@ -633,7 +635,19 @@ final class GameAccess {
                     @Override public net.minecraft.network.chat.Component getDisplayName() { return mob.getName(); }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
-                        return new AgentInventoryMenu(id, inventory, controller.hands.getInventory(), mob.getId(), agentId, valid, controller.hands::save);
+                        return new AgentInventoryMenu(id, inventory, controller.hands.getInventory(), mob.getId(), agentId, valid, controller.hands::save,
+                            new net.minecraft.world.inventory.ContainerData() {
+                                @Override public int get(int index) {
+                                    if (!mortal(mob)) return 0;
+                                    return switch (index) {
+                                        case 0 -> net.minecraft.util.Mth.ceil(mob.getHealth());
+                                        case 1 -> net.minecraft.util.Mth.ceil(mob.getMaxHealth());
+                                        default -> controller.hands.getFoodData().getFoodLevel();
+                                    };
+                                }
+                                @Override public void set(int index, int value) {}
+                                @Override public int getCount() { return 3; }
+                            });
                     }
                     // Native cleanup still runs; omit the intermediate close-screen packet.
                     @Override public boolean shouldTriggerClientSideContainerClosingOnOpen() { return false; }
@@ -708,9 +722,13 @@ final class GameAccess {
         }
         var existing = actions.get(ref);
         if (existing != null && existing.mob != mob) { existing.close("body_reloaded"); actions.remove(ref); }
-        return actions.computeIfAbsent(ref, ignored -> new AgentActions(mob, actionSession, behaviorHolds,
-            () -> player(mob.getServer()), () -> agentState(mob).mode(),
-            request -> scriptChat(mob, request), request -> tabComplete(mob, request)));
+        return actions.computeIfAbsent(ref, ignored -> {
+            var controller = new AgentActions(mob, actionSession, behaviorHolds,
+                () -> player(mob.getServer()), () -> agentState(mob).mode(),
+                request -> scriptChat(mob, request), request -> tabComplete(mob, request));
+            controller.hands.mortal = () -> mortal(mob);
+            return controller;
+        });
     }
 
     CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings) {
@@ -725,9 +743,6 @@ final class GameAccess {
             boolean physicalChange = List.of("name", "body", "mode").stream()
                 .anyMatch(key -> values.has(key) && !Objects.equals(values.get(key), settings(initialRef).get(key)));
             if (controller.busy() && physicalChange) throw error("interrupt_action_before_changing_settings");
-            // Adventure hands hold nothing, so they can't keep what they carry.
-            if (values.has("mode") && BodySettings.mode(values.get("mode").getAsString()) == BodySettings.Mode.ADVENTURE
-                && !controller.hands.getInventory().isEmpty()) throw error("Empty its inventory before switching to Adventure.");
             String typeName = values.has("body") ? string(values,"body",200) : BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
             if (!typeName.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString())) {
                 var typeId = ResourceLocation.tryParse(typeName);
@@ -742,6 +757,10 @@ final class GameAccess {
                 controller.close("body_changed");
                 replacement.getPersistentData().merge(mob.getPersistentData().copy());
                 restoreBody(replacement);
+                // A new body is the same agent: it keeps its effects, then its wounds and absorption, which effects would refill.
+                for (var effect : mob.getActiveEffects()) replacement.addEffect(new net.minecraft.world.effect.MobEffectInstance(effect));
+                replacement.setHealth(Math.min(mob.getHealth(), replacement.getMaxHealth()));
+                replacement.setAbsorptionAmount(mob.getAbsorptionAmount());
                 if (!((ServerLevel)mob.level()).addFreshEntity(replacement)) { actions.remove(ref); throw error("replacement_spawn_rejected"); }
                 mob.getPersistentData().putBoolean("too_many_agents_removing", true);
                 mob.discard(); actions.remove(ref); bodySnapshots.remove(ref);
@@ -765,6 +784,8 @@ final class GameAccess {
         result.addProperty("behavior",state.behavior());
         var controller = actions(ref,mob);
         result.add("action",controller.status(""));
+        if (mortal(mob)) result.add("vitals", JsonState.object("health", mob.getHealth(), "maxHealth", mob.getMaxHealth(),
+            "food", controller.hands.getFoodData().getFoodLevel()));
         bodySnapshots.put(ref,result);
     }
 
@@ -1001,11 +1022,123 @@ final class GameAccess {
         mob.setPersistenceRequired();
         mob.setInvulnerable(true);
         mob.setNoAi(true);
+        playerFloors(mob);
         mob.getPersistentData().putString("too_many_agents_agent", agentId);
         mob.getPersistentData().putString("too_many_agents_world",WorldState.get(level.getServer()).id());
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().location().toString()));
         return mob;
+    }
+
+    /** Server thread: whether the body takes damage and gets hungry. Only world agents' bodies can. */
+    boolean mortal(Mob mob) {
+        var state = agentState(mob);
+        return state.minecraftAccess() && state.mode().mortal;
+    }
+
+    private AgentHands hands(Mob mob) {
+        for (var controller : actions.values()) if (controller.mob == mob) return controller.hands;
+        return null;
+    }
+
+    /** Mortal bodies take what a player would; others take nothing, not even creative attacks, the void or /kill. */
+    void incomingDamage(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
+        var source = event.getSource();
+        var hands = event.getEntity() instanceof Mob mob && mob.level() instanceof ServerLevel level
+            && level.getServer() == server.get() && mortal(mob) && !speciesOnly(mob, source) ? hands(mob) : null;
+        if (hands == null || playerSpared(hands.level().getGameRules(), source)) { event.setCanceled(true); return; }
+        float amount = source.type().scaling().getScalingFunction().scaleDamage(source, hands, event.getAmount(), hands.level().getDifficulty());
+        if (amount <= 0) event.setCanceled(true);
+        else event.setAmount(amount);
+    }
+
+    // Damage only the body's species takes: drying out, drowning in air or rain, melting without fire.
+    private static boolean speciesOnly(Mob mob, net.minecraft.world.damagesource.DamageSource source) {
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.DRY_OUT)) return true;
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.DROWN))
+            return !mob.isEyeInFluid(net.minecraft.tags.FluidTags.WATER) || mob.getAirSupply() > 0;
+        return source.is(net.minecraft.world.damagesource.DamageTypes.ON_FIRE) && !mob.isOnFire();
+    }
+
+    // The gamerules that spare players damage, as in Player.isInvulnerableTo; the hands can't ask it, since FakePlayer is always invulnerable.
+    private static boolean playerSpared(GameRules rules, net.minecraft.world.damagesource.DamageSource source) {
+        return source.is(net.minecraft.tags.DamageTypeTags.IS_DROWNING) && !rules.getBoolean(GameRules.RULE_DROWNING_DAMAGE)
+            || source.is(net.minecraft.tags.DamageTypeTags.IS_FALL) && !rules.getBoolean(GameRules.RULE_FALL_DAMAGE)
+            || source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE) && !rules.getBoolean(GameRules.RULE_FIRE_DAMAGE)
+            || source.is(net.minecraft.tags.DamageTypeTags.IS_FREEZING) && !rules.getBoolean(GameRules.RULE_FREEZE_DAMAGE);
+    }
+
+    /** Damage wears a mortal body's armor and tires it, as it does a player. */
+    void bodyHurt(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post event) {
+        if (!(event.getEntity() instanceof Mob mob) || !mortal(mob)) return;
+        var hands = hands(mob);
+        if (hands == null) return;
+        if (!event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_ARMOR)) {
+            // Armor wears by the damage it was given, before its own and later reductions.
+            float worn = event.getNewDamage();
+            for (var reduction : List.of(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.ARMOR,
+                    net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.ENCHANTMENTS,
+                    net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.MOB_EFFECTS,
+                    net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.ABSORPTION))
+                worn += event.getReduction(reduction);
+            hands.wearArmor(event.getSource(), worn);
+        }
+        // As for players, a hit that absorption or armor fully stopped neither tires nor counts as hurt.
+        if (event.getNewDamage() <= 0) return;
+        hands.causeFoodExhaustion(event.getSource().getFoodExhaustion());
+    }
+
+    /** Jumping tires a mortal body as it does a player. */
+    void bodyJumped(LivingEntity entity) {
+        if (entity instanceof Mob mob && mortal(mob) && hands(mob) instanceof AgentHands hands)
+            hands.causeFoodExhaustion(mob.isSprinting() ? 0.2F : 0.05F);
+    }
+
+    /** A blocking shield wears, and an axe disables it, as for a player; vanilla does neither for mobs. */
+    void shieldBlocked(net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent event) {
+        if (!event.getBlocked() || !(event.getEntity() instanceof Mob mob) || !mortal(mob) || !(mob.level() instanceof ServerLevel level)) return;
+        // While the body uses the shield, its stack is the real one; the hands copy it back.
+        var shield = mob.getUseItem();
+        if (event.shieldDamage() >= 3) shield.hurtAndBreak(1 + net.minecraft.util.Mth.floor(event.shieldDamage()), level, mob, item -> mob.stopUsingItem());
+        var source = event.getDamageSource();
+        if (!source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE) && source.getDirectEntity() instanceof LivingEntity attacker
+            && attacker.canDisableShield() && !shield.isEmpty() && hands(mob) instanceof AgentHands hands) {
+            hands.getCooldowns().addCooldown(shield.getItem(), 100);
+            mob.stopUsingItem();
+            level.broadcastEntityEvent(mob, (byte) 30);
+        }
+    }
+
+    /** The body holds copies of the hands' items, so a totem it uses comes out of the hands. */
+    void useTotem(net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent event) {
+        if (!(event.getEntity() instanceof Mob mob) || !AgentRules.isAgent(mob)) return;
+        var hands = hands(mob);
+        var totem = hands == null ? ItemStack.EMPTY : hands.getItemInHand(event.getHandHolding());
+        if (totem.is(event.getTotem().getItem())) totem.shrink(1);
+        else event.setCanceled(true);
+    }
+
+    /** Without hunting, mobs leave agents alone unless an agent angered them. */
+    void changeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
+        var target = event.getNewAboutToBeSetTarget();
+        if (target == null || !AgentRules.isAgent(target)
+            || !(target.level() instanceof ServerLevel level) || level.getGameRules().getBoolean(AgentRules.HOSTILES_HUNT)
+            || event.getEntity().getLastHurtByMob() == target || angryAt(event.getEntity(), target)) return;
+        event.setCanceled(true);
+    }
+
+    // Grudges outlast the last hit: a neutral mob's anger, and a brain's, such as a piglin's.
+    private static boolean angryAt(LivingEntity mob, LivingEntity target) {
+        if (mob instanceof net.minecraft.world.entity.NeutralMob neutral && target.getUUID().equals(neutral.getPersistentAngerTarget())) return true;
+        var brain = mob.getBrain();
+        return brain.hasMemoryValue(net.minecraft.world.entity.ai.memory.MemoryModuleType.ANGRY_AT)
+            && brain.getMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ANGRY_AT).get().equals(target.getUUID());
+    }
+
+    /** A body is at least as tough as a player, starting at full health; stronger species keep their own. */
+    private static void playerFloors(Mob mob) {
+        var health = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+        if (health != null && health.getBaseValue() < 20) { health.setBaseValue(20); mob.setHealth(mob.getMaxHealth()); }
     }
 
     /** Native item effects have completed; the next frame carries the resulting hand stack. */
@@ -1075,7 +1208,11 @@ final class GameAccess {
                 throw error("Return to the agent's original dimension to restore it.");
             var mob = createBody(player.serverLevel(), player, null, string(saved,"name",80), string(saved,"body",200), agentId);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
+            // A body that died and couldn't respawn keeps what its death left it.
+            var death = deaths.get(mob.getUUID());
+            if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
             if (!player.serverLevel().addFreshEntity(mob)) throw error("body_recovery_spawn_rejected");
+            deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
             return null;
         });
@@ -1304,6 +1441,7 @@ final class GameAccess {
         mob.setTarget(null);
         mob.setPersistenceRequired();
         mob.setInvulnerable(true);
+        playerFloors(mob);
         AgentLocations.get(level.getServer()).observe(mob);
     }
 
@@ -1392,6 +1530,8 @@ final class GameAccess {
                 seen.add(body);
                 try {
                     mob.setNoAi(true);
+                    // Vanilla's flag also keeps hostile mobs from targeting bodies that can't be hurt.
+                    mob.setInvulnerable(!mortal(mob));
                     var physical = actions.get(body);
                     if (physical != null && physical.busy()) {
                         try { chunks.retain("body:" + mob.getStringUUID(), level, mob.blockPosition(), workingRadius()); }
@@ -1830,16 +1970,6 @@ final class GameAccess {
         return level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ));
     }
 
-    private JsonObject capabilities(Mob mob) {
-        var mode = agentState(mob).mode();
-        var capabilities = new JsonObject();
-        capabilities.addProperty("commandEditing",mode.commands);
-        capabilities.addProperty("povImages",true);
-        capabilities.addProperty("navigationRadius",64);
-        capabilities.addProperty("damageAndHunger",false);
-        return capabilities;
-    }
-
     /** A body sees what a vanilla client would track: each type's tracking range, within the working distance. */
     private static boolean observes(Mob mob, Entity entity) {
         if (entity.level() != mob.level()) return false;
@@ -1859,7 +1989,6 @@ final class GameAccess {
         result.add("localPlayer", Observations.entity(player(current)));
         result.addProperty("localPlayerDimension", player(current).level().dimension().location().toString());
         result.addProperty("radius", radius);
-        result.add("capabilities",capabilities(mob));
         var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius, mob.level().getHeight(), radius), entity -> entity.isAlive() && !(entity instanceof PartEntity<?>) && observes(mob, entity));
         nearby.sort(Comparator.comparingDouble(mob::distanceToSqr));
         var entities = new JsonArray();
@@ -2001,7 +2130,66 @@ final class GameAccess {
     }
 
     void deathEvent(net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
+        if (!event.isCanceled() && event.getEntity() instanceof Mob mob && mob.level() instanceof ServerLevel level
+            && level.getServer() == server.get() && mortal(mob)) bodyDied(mob, level);
         entityEvent("entityDead", event.getEntity(), null, null, () -> !event.isCanceled());
+    }
+
+    /** Where a dead body comes back (null: next to the player), and what its agent is told about the death. */
+    private record Death(CompoundTag hands, net.minecraft.world.level.portal.DimensionTransition respawn, String where, String notice) {}
+    private final Map<UUID, Death> deaths = new HashMap<>();
+
+    private void bodyDied(Mob mob, ServerLevel level) {
+        var rules = level.getGameRules();
+        boolean keep = rules.getBoolean(AgentRules.KEEP_INVENTORY);
+        var hands = hands(mob);
+        var respawn = hands != null && rules.getBoolean(AgentRules.RESPAWN_LIKE_PLAYERS)
+            ? hands.findRespawnPositionAndUseSpawnBlock(false, net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING) : null;
+        String where = respawn == null ? null : hands.getRespawnPosition() == null ? "at the world spawn"
+            : respawn.missingRespawnBlock() ? "at the world spawn, since your bed or respawn anchor was missing or blocked" : "at your spawn point";
+        // As for players, a missing or blocked bed stops being the spawn point.
+        if (respawn != null && respawn.missingRespawnBlock()) hands.setRespawnPosition(net.minecraft.world.level.Level.OVERWORLD, null, 0, false, false);
+        if (hands != null) hands.bodyDied(keep);
+        var message = mob.getCombatTracker().getDeathMessage();
+        if (rules.getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) level.getServer().getPlayerList().broadcastSystemMessage(message, false);
+        deaths.put(mob.getUUID(), new Death(mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn, where,
+            "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died")));
+    }
+
+    /** Server thread: whether this lost body died as a mortal body, so it respawns. */
+    boolean died(Body ref) { return deaths.containsKey(UUID.fromString(ref.entityUuid())); }
+
+    /** A respawned body's reference, which may be in another dimension, and what to tell its agent. */
+    record Respawn(Body body, String notice) {}
+
+    /** Brings a dead body back right away: next to the player, or at its spawn point or the world spawn (AgentRules). */
+    CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
+        var saved = settings.deepCopy();
+        var uuid = UUID.fromString(ref.entityUuid());
+        // Removal calls this on the server thread, where schedule runs at once; queue it so vanilla frees the UUID first.
+        return CompletableFuture.supplyAsync(() -> schedule(expectedSession, current -> {
+            var death = deaths.get(uuid);
+            if (death == null || death.respawn() == null) return CompletableFuture.<Void>completedFuture(null);
+            return RemoteChunks.get(current).prepare(death.respawn().newLevel(), BlockPos.containing(death.respawn().pos()), 16, () -> {
+                synchronized (queueLock) { return server.get() == current && expectedSession.equals(worldSession.get()); }
+            });
+        })).thenCompose(Function.identity()).thenCompose(Function.identity()).thenCompose(ready -> schedule(expectedSession, current -> {
+            if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
+            var death = deaths.get(uuid);
+            var respawn = death == null ? null : death.respawn();
+            var player = player(current);
+            var level = respawn == null ? player.serverLevel() : respawn.newLevel();
+            var mob = createBody(level, respawn == null ? player : null, respawn == null ? null : BlockPos.containing(respawn.pos()),
+                string(saved, "name", 80), string(saved, "body", 200), agentId);
+            mob.setUUID(uuid);
+            if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
+            if (!level.addFreshEntity(mob)) throw error("body_respawn_rejected");
+            deaths.remove(uuid);
+            var body = new Body(ref.entityUuid(), ref.world(), level.dimension().location().toString());
+            cacheBody(body, mob);
+            String where = death != null && death.where() != null ? death.where() : "next to " + player.getName().getString();
+            return new Respawn(body, (death == null ? "You died" : death.notice()) + ", and respawned " + where + ".");
+        }));
     }
 
     private void entityEvent(String kind, Entity subject, Entity cause, ItemStack originalItem,

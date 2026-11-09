@@ -1,5 +1,7 @@
 package toomanyagents.ui;
 
+import toomanyagents.AgentRules;
+
 import java.nio.file.Path;
 import java.util.List;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -44,6 +46,14 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     }
 
     @Override protected int controlColumn() { return 140; }
+
+    private static boolean rule(net.minecraft.server.MinecraftServer server, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.BooleanValue> key) {
+        return server.getGameRules().getBoolean(key);
+    }
+
+    private void setRule(net.minecraft.server.MinecraftServer server, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.BooleanValue> key, boolean value) {
+        server.submit(() -> server.getGameRules().getRule(key).set(value, server)).thenRunAsync(this::rebuildForm, minecraft);
+    }
 
     @Override protected void init() {
         begin();
@@ -105,6 +115,18 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);
         toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
             settings.undoAgentEdits(), v -> { settings.setUndoAgentEdits(v); rebuildForm(); }, true);
+        var server = minecraft.getSingleplayerServer();
+        if (server != null) {
+            gap();
+            group("Agents in this world", "Saved with this world as gamerules, which /gamerule also changes.");
+            toggle("Keep inventory", "Agents keep what they carry when they die.", rule(server, AgentRules.KEEP_INVENTORY),
+                v -> setRule(server, AgentRules.KEEP_INVENTORY, v), true);
+            dropdown(controlX, controlWidth, row("Respawn", "Where an agent comes back after it dies."),
+                rule(server, AgentRules.RESPAWN_LIKE_PLAYERS) ? "spawn" : "beside_me",
+                options("beside_me", "Next to me", "spawn", "Bed or world spawn"), v -> setRule(server, AgentRules.RESPAWN_LIKE_PLAYERS, v.equals("spawn")), true);
+            toggle("Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", rule(server, AgentRules.HOSTILES_HUNT),
+                v -> setRule(server, AgentRules.HOSTILES_HUNT, v), true);
+        }
         gap();
         group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
         for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})

@@ -34,8 +34,11 @@ type ActionDeps = {
 const axes = ['x', 'y', 'z'] as const;
 const faces = ['down', 'up', 'north', 'south', 'west', 'east'];
 const normals = [new Vec3(0,-1,0), new Vec3(0,1,0), new Vec3(0,0,-1), new Vec3(0,0,1), new Vec3(-1,0,0), new Vec3(1,0,0)];
-const failure = (code: string, message: string) => Object.assign(new Error(message), { name: 'ActionError', code });
-function need(valid: unknown, code: string, message: string): asserts valid { if (!valid) throw failure(code, message); }
+// Minecraft's reasons start with a snake_case word, sometimes followed by an explanation.
+export const reason = (detail = '') => /^[a-z0-9_]+/.exec(detail)?.[0] ?? '';
+const failure = (code: string, message: string, detail?: string) =>
+  Object.assign(new Error(message), { name: 'ActionError', code, ...(detail != null ? { reason: reason(detail), detail } : {}) });
+function need(valid: unknown, code: string, message: string, detail?: string): asserts valid { if (!valid) throw failure(code, message, detail); }
 function vector(value: { x: number; y: number; z: number } | undefined, label: string) {
   need(value && axes.every(axis => Number.isFinite(value[axis])), 'InvalidVector', `Invalid ${label}`);
   return new Vec3(value.x, value.y, value.z);
@@ -191,7 +194,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
         if (active.controlError && result.status !== 'completed') throw active.controlError;
         if (result.status === 'cancelled' || (active.cancelRequested && result.status !== 'completed'))
           throw failure('DiggingAborted', 'Digging aborted');
-        need(result.status === 'completed', 'NativeDigFailed', `Native digging failed: ${result.detail ?? result.status}`);
+        need(result.status === 'completed', 'NativeDigFailed', `Native digging failed: ${result.detail ?? result.status}`, result.detail);
         const after = bot.blockAt(target.position);
         need(after && after.stateId !== target.expectedStateId, 'DigNotVerified', 'Native dig did not expose a changed target block');
       } finally {
@@ -328,7 +331,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
         ready();
         if (active.controlError && result.status !== 'completed') throw active.controlError;
         if (active.cancelRequested && result.status !== 'completed') throw failure('ConsumptionAborted', 'Consumption aborted');
-        need(result.status === 'completed', 'ConsumptionFailed', `Native consumption failed: ${result.detail ?? result.status}`);
+        need(result.status === 'completed', 'ConsumptionFailed', `Native consumption failed: ${result.detail ?? result.status}`, result.detail);
       } finally {
         active.terminal = true;
         if (activeConsume === active) activeConsume = undefined;
@@ -361,8 +364,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
         const arrived = { walk: 'arrived', approach: 'in_reach', creative_fly: 'flight_arrived' }[type];
         if (result.detail === 'movement_stopped') throw failure('MovementStopped', 'Movement stopped');
         if (result.status !== 'completed' || result.detail !== arrived)
-          throw Object.assign(failure('MovementFailed', `Movement ${result.status}: ${result.detail}`),
-            { status: result.status, detail: result.detail, position: result.position });
+          throw Object.assign(failure('MovementFailed', `Movement ${result.status}: ${result.detail}`, result.detail),
+            { status: result.status, position: result.position });
       } finally { if (activeMovement === active) activeMovement = undefined; }
     })();
     return active.done;
@@ -487,7 +490,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
         ready();
         if (active.controlError && result.status !== 'completed') throw active.controlError;
         if (active.cancelRequested && result.status !== 'completed') throw failure('FishingAborted', 'Fishing cancelled');
-        need(result.status === 'completed', 'FishingFailed', `Native fishing failed: ${result.detail ?? result.status}`);
+        need(result.status === 'completed', 'FishingFailed', `Native fishing failed: ${result.detail ?? result.status}`, result.detail);
       } finally {
         active.terminal = true;
         if (activeFishing === active) activeFishing = undefined;

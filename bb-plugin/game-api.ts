@@ -156,6 +156,8 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
+      case "agent.notice":
+        return agents.notice(requireAgent(), [string(data.text, "text")], "steer-if-active");
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

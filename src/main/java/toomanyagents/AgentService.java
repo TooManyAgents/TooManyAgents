@@ -421,6 +421,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var position=agent.body==null?null:game.position(agent.body);
         if(position!=null) state.add("position",position);
         if(live.has("action")) state.add("action",live.get("action"));
+        if(live.has("vitals")) state.add("vitals",live.get("vitals"));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();
         state.addProperty("pendingWorldTools",pending); state.addProperty("waitingForGame",game.isPaused() && pending>0);
         if(!ownsConnection(agent)) state.addProperty("error","Select this agent's BB to reconnect. Its conversation binding is saved.");
@@ -635,7 +636,33 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     @Override public synchronized CompletableFuture<Void> openInventory(String id) { return guarded(() -> { var agent=require(id); return game.openInventory(agent.body,loadedSession,id,agent.name); }); }
     @Override public synchronized CompletableFuture<JsonObject> inventory(String id) { return guarded(() -> game.inventory(require(id).body,loadedSession)); }
-    synchronized void bodyLost(GameAccess.Body body) { if(!currentSession(loadedSession)) return; for(var a:agents.values()) if(Objects.equals(a.body,body) && a.bodyState==BodyState.PRESENT) { a.bodyState=BodyState.LOST; closeScopes(a.id,"body_lost"); } save(); }
+    /** A died body respawns right away; any other lost body waits for checkBody. */
+    synchronized void bodyLost(GameAccess.Body body,boolean died) {
+        if(!currentSession(loadedSession)) return;
+        for(var a:agents.values()) if(Objects.equals(a.body,body) && a.bodyState==BodyState.PRESENT) {
+            a.bodyState=BodyState.LOST; closeScopes(a.id,"body_lost");
+            if(died) respawn(a);
+        }
+        save();
+    }
+    private void respawn(Agent a) {
+        String session=loadedSession;
+        settle(a,() -> game.respawnBody(a.body,a.id,a.settings,session).thenCompose(respawned -> {
+            synchronized(this) { requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT; }
+            notice(a.id,respawned.notice());
+            return save();
+        })).exceptionally(failure -> {
+            com.mojang.logging.LogUtils.getLogger().warn("Could not respawn agent {}",a.id,failure);
+            notice(a.id,"You died, and your body couldn't respawn ("+message(failure)+"). It comes back when the player next opens your chat.");
+            return null;
+        });
+    }
+    /** Tells an agent what happened to its body, steering a running turn or starting one. */
+    private void notice(String id,String text) {
+        synchronized(this) { var agent=agents.get(id); if(agent==null || agent.threadId.isBlank() || !connected) return; }
+        agentRpc("agent.notice",id,object("text",text))
+            .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} about its body",id,failure); return null; });
+    }
     @Override public synchronized CompletableFuture<Void> checkBody(String id) { return guarded(() -> {
         var a=require(id); String session=loadedSession;
         return settle(a,() -> {

@@ -3,6 +3,7 @@ package toomanyagents.mobs;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Dolphin;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
@@ -49,6 +50,11 @@ public final class Mobs {
             event.put(CLAUDE.get(), Claude.attributes().build());
             event.put(HAIKU.get(), Claude.attributes().build());
             event.put(CODEX.get(), Codex.attributes().build());
+        });
+        modBus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent event) -> {
+            // Any body can attack: at least with a player's bare hand, and held weapons add on top.
+            for (var type : event.getTypes())
+                if (!event.has(type, Attributes.ATTACK_DAMAGE)) event.add(type, Attributes.ATTACK_DAMAGE, 1.0);
         });
         modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
             event.registerLayerDefinition(JonesRenderer.GEAR, JonesRenderer::gear);

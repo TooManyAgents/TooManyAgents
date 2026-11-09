@@ -34,8 +34,9 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
 - **Limits**: 120 s deadline (300 s max). Code may run 1 s without awaiting, or it stops with `CpuLimit`. Your script holds the body until it ends.
 - **Listeners outlast the script**: `bot.on` listeners a script leaves keep running after it returns, between your scripts and after your turn, until you remove them with `bot.off` or `bot.removeAllListeners`. Every script runs in that same context, so values on `globalThis` stay too. Results list the `listeners` still attached and any `listenerLogs` they printed in between. While listeners only wait, your body does its usual idle behavior; it acts when they do. A listener that throws is logged and stays. Over the CPU limit, an action with a lost outcome, death, unloading or leaving the world ends the context and its listeners: when `listeners` lacks ones you expect, run them again, so keep long-lived ones in a file. More in [events.md](references/events.md).
-- **Permissions** are the game's: adventure looks and uses what's there with empty hands, survival rules, creative edits and flight, commands only in Creative + commands. A denial ends the script. The user can put up **wards** around builds: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Ask the user to turn it off, or work elsewhere.
-- **Failures** reject with `error.code` and details. Inventory failures can leave items on the cursor; check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
+- **Permissions** are the game's: adventure uses and fights with what's there but can't place or break blocks, survival rules, creative edits and flight, commands only in Creative + commands. A denial ends the script. The user can put up **wards** around builds: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Ask the user to turn it off, or work elsewhere.
+- **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full), and get away from danger. A death drops what you carried unless the world keeps agent inventories, and you respawn at once.
+- **Failures** reject with `error.code` and details; when Minecraft refused, `error.reason` is its snake_case reason, such as `not_hungry` or `block_action_restricted`. Inventory failures can leave items on the cursor; check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
 
 ## Core API
 
@@ -49,6 +50,8 @@ interface Bot {
   // Body and world
   entity: Entity;   // your NPC body
   entities: Record<number, Entity>;   // entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id
+  health: number;   // Your body's health, up to its maximum; it falls only in Adventure and Survival
+  food: number;   // Hunger from 0 to 20; it falls only in Adventure and Survival
   game: Game;
   blockAt(position: Vec3, extraInfos?: boolean): Block | null;   // null means unknown, not air
   findBlocks(options: {   // positions, nearest first
@@ -130,7 +133,7 @@ interface Bot {
 
 interface Game {
   dimension: string;
-  gameMode: 'adventure' | 'survival' | 'creative';
+  gameMode: 'adventure' | 'survival' | 'survival_invulnerable' | 'creative';   // your own game mode
 }
 
 interface Gathered {

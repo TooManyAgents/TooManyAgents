@@ -20,6 +20,12 @@ export interface BodyAPI {
   vehicle: Entity | null | undefined;
   /** Latest observed experience totals. */
   experience: Experience;
+  /** Your body's health, up to its maximum; it falls only in Adventure and Survival @core */
+  health: number;
+  /** Hunger from 0 to 20; it falls only in Adventure and Survival @core */
+  food: number;
+  /** Food saturation, used up before hunger falls. */
+  foodSaturation: number;
   /** @core */
   game: Game;
   /** Daylight clock and world age in ticks. */
@@ -103,8 +109,8 @@ export interface Experience {
 export interface Game {
   /** @core */
   dimension: string;
-  /** @core */
-  gameMode: 'adventure' | 'survival' | 'creative';
+  /** your own game mode @core */
+  gameMode: 'adventure' | 'survival' | 'survival_invulnerable' | 'creative';
   /** Difficulty when reported by the world. */
   difficulty?: string;
   /** Whether the world is hardcore, when reported. */

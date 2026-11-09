@@ -51,7 +51,8 @@ public final class AgentAvatars {
     // headers: how many group headers the sidebar puts directly above this face, counting empty groups.
     // stacked: a collapsed parent, its child threads folded behind it.
     // wanting and unread: the sidebar row's mark, "?" or a dot.
-    private record Face(String id, String group, int headers, String body, String activity, int color, boolean stacked, boolean wanting, boolean unread) {}
+    // vitals: a mortal body's health and food, empty for bodies that can't be hurt.
+    private record Face(String id, String group, int headers, String body, String activity, int color, boolean stacked, boolean wanting, boolean unread, JsonObject vitals) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -79,7 +80,7 @@ public final class AgentAvatars {
                 next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
                     AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
-                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentCard.unread(agent)));
+                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentCard.unread(agent), AgentModels.object(agent, "vitals")));
                 headers = 0;
             }
         }
@@ -102,7 +103,7 @@ public final class AgentAvatars {
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
         face(graphics, portraits, AgentModels.text(agent, "bodyType"), AgentModels.text(agent, "activity"),
-            0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), -CELL / 2, -CELL / 2, System.currentTimeMillis());
+            0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
         graphics.pose().popPose();
     }
 
@@ -156,7 +157,7 @@ public final class AgentAvatars {
             previous = face;
             if (!face.id.equals(located)) {
                 if (face.stacked) stack(graphics, face.color, EDGE, y);
-                face(graphics, portraits, face.body, face.activity, face.color, EDGE, y, now);
+                face(graphics, portraits, face.body, face.activity, face.color, face.vitals, EDGE, y, now);
             }
             centers.put(face.id, Math.round((y + CELL / 2f) * scale));
             if (outline && face.id.equals(focus)) {
@@ -250,7 +251,7 @@ public final class AgentAvatars {
     }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
-    static void face(GuiGraphics graphics, AgentPortraits portraits, String body, String activity, int color, int x, int y, long now) {
+    static void face(GuiGraphics graphics, AgentPortraits portraits, String body, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
         if (activity.equals("wants_you")) {
             // A two-pixel hop, then a rest.
@@ -269,6 +270,17 @@ public final class AgentAvatars {
             outline(graphics, x, y, 0xFF000000 | rgb);
         }
         portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
+        vitals(graphics, vitals, x, y);
+    }
+
+    /** A mortal body's food as the face's bottom edge, with its health just above. */
+    private static void vitals(GuiGraphics graphics, JsonObject vitals, int x, int y) {
+        if (!vitals.has("health")) return;
+        float health = vitals.get("health").getAsFloat() / Math.max(1, vitals.get("maxHealth").getAsFloat());
+        float food = vitals.get("food").getAsFloat() / 20;
+        graphics.fill(x, y + CELL - 2, x + CELL, y + CELL, 0xFF1A1A1A);
+        graphics.fill(x, y + CELL - 2, x + Math.round(CELL * Math.clamp(health, 0, 1)), y + CELL - 1, 0xFFE0413A);
+        graphics.fill(x, y + CELL - 1, x + Math.round(CELL * Math.clamp(food, 0, 1)), y + CELL, 0xFFD39B4A);
     }
 
     /** Two darker cells behind a face, standing for the child threads folded under it. */

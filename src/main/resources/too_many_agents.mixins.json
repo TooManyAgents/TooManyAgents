@@ -14,7 +14,15 @@
     "LivingEntityCollectionMixin",
     "VehicleLivingMixin",
     "VehicleMinecartMixin",
-    "VehicleMovementMixin"
+    "VehicleMovementMixin",
+    "HuntAgentsMixin",
+    "HuntAgentsPiglinMixin",
+    "HuntAgentsPiglinBruteMixin",
+    "HuntAgentsHoglinMixin",
+    "HuntAgentsPhantomMixin",
+    "HuntAgentsTypeMixin",
+    "HuntAgentsSlimeMixin",
+    "SunBurnMixin"
   ],
   "client": [
     "ProjectBreakingMixin",

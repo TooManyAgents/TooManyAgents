@@ -126,7 +126,27 @@ public final class TooManyAgents {
                 if (game != null && !event.isCanceled()) game.publicChat(event.getPlayer(), event.getMessage());
             });
         NeoForge.EVENT_BUS.addListener(this::despawn);
+        // A dead body drops what its agent carried, as a player does, not its species' loot.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDropsEvent event) -> {
+            if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent event) -> {
+            if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent event) -> {
+            if (game != null && !event.getEntity().level().isClientSide) game.bodyJumped(event.getEntity());
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent event) -> {
+            if (game != null && !event.getEntity().level().isClientSide) game.shieldBlocked(event);
+        });
+        AgentRules.register();
         NeoForge.EVENT_BUS.addListener(this::incomingDamage);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent event) -> {
+            if (game != null) game.useTotem(event);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) -> {
+            if (game != null) game.changeTarget(event);
+        });
         NeoForge.EVENT_BUS.addListener((ScriptForcedMoveEvent event) -> {
             if (game != null) game.forcedMoveAttempt(event);
         });
@@ -153,10 +173,12 @@ public final class TooManyAgents {
             if (game != null) game.soundEvent(event);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post event) -> {
-            if (game != null && !event.getEntity().level().isClientSide)
-                game.entityEvent("entityHurt", event.getEntity(), event.getSource().getEntity(), null);
+            if (game == null || event.getEntity().level().isClientSide) return;
+            game.bodyHurt(event);
+            game.entityEvent("entityHurt", event.getEntity(), event.getSource().getEntity(), null);
         });
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.NORMAL, true,
+        // Last, so a death another mod cancels never reaches the body's drops and respawn.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, true,
             (net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> {
                 if (game != null) game.deathEvent(event);
             });
@@ -200,10 +222,10 @@ public final class TooManyAgents {
     }
 
     private void incomingDamage(LivingIncomingDamageEvent event) {
-        // Creative attacks, the void, and /kill bypass vanilla invulnerability.
-        if (!event.getEntity().getPersistentData().getString("too_many_agents_agent").isBlank()) {
-            event.setCanceled(true);
-        }
+        if (!AgentRules.isAgent(event.getEntity())) return;
+        // Until the game knows the body's mode, it is invulnerable.
+        if (game == null) event.setCanceled(true);
+        else game.incomingDamage(event);
     }
 
     private void entityJoined(EntityJoinLevelEvent event) {
@@ -213,7 +235,7 @@ public final class TooManyAgents {
     private void entityLeft(EntityLeaveLevelEvent event) {
         if (game == null || agents == null) return;
         var body = game.destroyedBody(event.getEntity());
-        if (body != null) agents.bodyLost(body);
+        if (body != null) agents.bodyLost(body, game.died(body));
     }
 
     private void entityChangingDimension(EntityTravelToDimensionEvent event) {

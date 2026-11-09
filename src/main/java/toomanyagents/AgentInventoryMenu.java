@@ -13,8 +13,10 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
@@ -35,17 +37,21 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
     public final String agentId;
     private final BooleanSupplier valid;
     private final Runnable save;
+    /** Health, max health and food, synced as a furnace syncs its progress; max health is 0 for a body that can't be hurt. */
+    public final ContainerData vitals;
 
     private AgentInventoryMenu(int id, Inventory player, RegistryFriendlyByteBuf data) {
-        this(id, player, new SimpleContainer(41), data.readVarInt(), data.readUtf(), () -> true, () -> {});
+        this(id, player, new SimpleContainer(41), data.readVarInt(), data.readUtf(), () -> true, () -> {}, new SimpleContainerData(3));
     }
 
-    AgentInventoryMenu(int id, Inventory player, Container agent, int entityId, String agentId, BooleanSupplier valid, Runnable save) {
+    AgentInventoryMenu(int id, Inventory player, Container agent, int entityId, String agentId, BooleanSupplier valid, Runnable save, ContainerData vitals) {
         super(TYPE.get(), id);
         this.entityId = entityId;
         this.agentId = agentId;
         this.valid = valid;
         this.save = save;
+        this.vitals = vitals;
+        addDataSlots(vitals);
         var entity = player.player.level().getEntity(entityId);
         LivingEntity owner = agent instanceof Inventory inventory ? inventory.player
             : entity instanceof LivingEntity living ? living : player.player;

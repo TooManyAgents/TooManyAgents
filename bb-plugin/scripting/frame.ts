@@ -38,7 +38,7 @@ export interface Frame {
   players: { username: string; uuid: string; displayName: string }[];
   stationBlocks: { stations: Located<ReturnType<Bot['stations']>[number]>[]; projectBlocks: Located<ProjectBlock>[] };
   hands: Hands & { menu: Menu & { type: string; title?: string | null; titleNbt?: Exclude<Window['title'], string> | null; generation: number; carried: StackObservation; slots: Slotted[] };
-    inventory: Slotted[]; selected: number; blockInteractionRange: number; mode: string; usingItem: boolean;
+    inventory: Slotted[]; selected: number; blockInteractionRange: number; mode: string; usingItem: boolean; food: number; foodSaturation: number;
     experience?: { level: number; progress: number; total: number }; tablist?: { header: string; footer: string } };
   worldState: Parameters<ReturnType<typeof installState>>[0]['worldState'] &
     { spawnPoint?: Point; difficulty?: string; hardcore?: boolean };
