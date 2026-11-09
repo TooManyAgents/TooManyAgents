@@ -1743,6 +1743,8 @@ public final class AgentHands extends FakePlayer {
     // A visible point on the block (on the given face, if any), or else the first block in the way.
     private record Sight(BlockHitResult hit, BlockPos blocker) {}
 
+    private static final double[][] FACE_POINTS = {{.5, .5}, {.1, .1}, {.9, .1}, {.1, .9}, {.9, .9}};
+
     private Sight sight(Vec3 eye, BlockPos pos, Direction face) {
         BlockPos blockerPos = null;
         var candidates = face == null ? Direction.values() : new Direction[]{face};
@@ -1750,16 +1752,18 @@ public final class AgentHands extends FakePlayer {
         // An empty cell (where an entity stands, say) is in view when its cube is.
         if (shape.isEmpty() && face == null) shape = net.minecraft.world.phys.shapes.Shapes.block();
         // Aim just inside the real outline: chests, slabs and stairs do not fill their block cube.
+        // Try each face's middle, then towards its corners, as a player clicks whatever part of a door the wall beside it doesn't hide.
         for (var box : shape.toAabbs()) {
-            for (var candidate : candidates) {
-                var center = box.getCenter();
+            for (var candidate : candidates) for (var at : FACE_POINTS) {
+                double x = net.minecraft.util.Mth.lerp(at[0], box.minX, box.maxX), y = net.minecraft.util.Mth.lerp(at[1], box.minY, box.maxY),
+                    z = net.minecraft.util.Mth.lerp(candidate.getAxis() == Direction.Axis.Y ? at[1] : at[0], box.minZ, box.maxZ);
                 var local = switch (candidate) {
-                    case WEST -> new Vec3(box.minX + 0.0001, center.y, center.z);
-                    case EAST -> new Vec3(box.maxX - 0.0001, center.y, center.z);
-                    case DOWN -> new Vec3(center.x, box.minY + 0.0001, center.z);
-                    case UP -> new Vec3(center.x, box.maxY - 0.0001, center.z);
-                    case NORTH -> new Vec3(center.x, center.y, box.minZ + 0.0001);
-                    case SOUTH -> new Vec3(center.x, center.y, box.maxZ - 0.0001);
+                    case WEST -> new Vec3(box.minX + 0.0001, y, z);
+                    case EAST -> new Vec3(box.maxX - 0.0001, y, z);
+                    case DOWN -> new Vec3(x, box.minY + 0.0001, z);
+                    case UP -> new Vec3(x, box.maxY - 0.0001, z);
+                    case NORTH -> new Vec3(x, y, box.minZ + 0.0001);
+                    case SOUTH -> new Vec3(x, y, box.maxZ - 0.0001);
                 };
                 var point = Vec3.atLowerCornerOf(pos).add(local);
                 if (!loadedLine(eye, point)) continue;
