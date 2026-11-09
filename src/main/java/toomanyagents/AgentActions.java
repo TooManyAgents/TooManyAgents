@@ -1644,9 +1644,12 @@ final class AgentActions {
             nearest, mob.getNavigation().createPath(nearest, 0, 64)));
     }
 
-    // Ground the body can stand on; the pathfinder marks ground beside water apart from other ground.
+    // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti apart from other ground.
     private static boolean standable(net.minecraft.world.level.pathfinder.PathType type) {
-        return type == net.minecraft.world.level.pathfinder.PathType.WALKABLE || type == net.minecraft.world.level.pathfinder.PathType.WATER_BORDER;
+        return switch (type) {
+            case WALKABLE, WATER_BORDER, DANGER_FIRE, DANGER_OTHER -> true;
+            default -> false;
+        };
     }
 
     // Why walking can't get there, and the closest the body can get.
