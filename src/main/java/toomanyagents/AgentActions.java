@@ -1310,8 +1310,7 @@ final class AgentActions {
     // Runs a creature or item down until it is close enough to hit or use, planning again as it moves, as a mob chases.
     private void approachEntity() {
         var target = entity();
-        boolean near = hands.canReach(target)
-            && (!(target instanceof net.minecraft.world.entity.LivingEntity living) || mob.isWithinMeleeAttackRange(living));
+        boolean near = hands.canReach(target);
         var pace = FlightRoute.nativePace(mob);
         // A flyer circles what it follows rather than closing in.
         if (near || pace != null && mob.position().distanceTo(target.position()) <= 2.0) {

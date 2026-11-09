@@ -788,8 +788,8 @@ public final class AgentHands extends FakePlayer {
         requireIdleHands();
         // What can never work goes first, so no one tries to get closer for nothing.
         if (!target.isAttackable()) throw error("entity_not_attackable");
-        // A swing at something out of reach misses, as a player's does; it doesn't stop the script.
-        boolean inReach = canReach(target) && (!(target instanceof LivingEntity living) || body.isWithinMeleeAttackRange(living));
+        // A swing reaches as far as a player's, whatever the body's size, and out of reach it misses without stopping the script.
+        boolean inReach = canReach(target);
         // Use the actual body as attacker: retaliation, enchantments, health and
         // species attack effects must not belong to the invisible hands player.
         long now = level().getGameTime();

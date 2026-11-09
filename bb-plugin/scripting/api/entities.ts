@@ -4,7 +4,7 @@ import type { Block, Item, ChatMessage } from './index.js';
 export interface EntitiesAPI {
   /** among bot.entities @core */
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
-  /** queued; the body hits only what it's right next to (approach it first) and doesn't walk; a swing out of reach misses @core */
+  /** queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses @core */
   attack(entity: Entity, swing?: boolean): void;
   /** use it like a right-click @core */
   activateEntity(entity: Entity): Promise<void>;
