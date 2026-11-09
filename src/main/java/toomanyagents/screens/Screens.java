@@ -10,10 +10,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.context.UseOnContext;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -30,7 +33,13 @@ public final class Screens {
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, "too_many_agents");
 
     /** A screen in an inventory carries nothing: each placement starts blank, with a fresh id and name. */
-    public static final DeferredItem<Item> ITEM = ITEMS.registerSimpleItem("screen");
+    public static final DeferredItem<Item> ITEM = ITEMS.registerItem("screen", properties -> new Item(properties) {
+        @Override public InteractionResult useOn(UseOnContext context) {
+            if (context.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
+            if (context.getLevel().isClientSide) ScreenPlacement.start(context.getClickedPos(), context.getClickedFace());
+            return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
+        }
+    });
     public static final DeferredHolder<EntityType<?>, EntityType<ScreenEntity>> ENTITY = ENTITIES.register("screen",
         () -> EntityType.Builder.<ScreenEntity>of(ScreenEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
             .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE).build("too_many_agents:screen"));

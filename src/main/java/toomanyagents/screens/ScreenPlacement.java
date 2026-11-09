@@ -23,8 +23,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
@@ -35,7 +33,8 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Placing a screen takes two right-clicks on a block face. The first sets one corner; a preview then follows your aim along
+ * Placing a screen takes two right-clicks. The first uses the item on a block face like a painting, so a usable block
+ * takes the click unless you sneak, and sets one corner; a preview then follows your aim along
  * that plane, up to 16x16, marking cells that can't hold a screen. The second places it. Switching items or Esc cancels.
  * Render thread only, apart from the placement itself, which runs on the integrated server.
  */
@@ -65,6 +64,9 @@ final class ScreenPlacement {
 
     private ScreenPlacement() {}
 
+    /** A first corner is set, so the next use places, wherever it points. */
+    static boolean placing() { return corner != null; }
+
     static void register() {
         NeoForge.EVENT_BUS.addListener(ScreenPlacement::use);
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
@@ -75,25 +77,24 @@ final class ScreenPlacement {
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {
         var mc = Minecraft.getInstance();
         if (!event.isUseItem() || event.getHand() != InteractionHand.MAIN_HAND || mc.player == null || mc.level == null) return;
-        if (!(mc.player.getMainHandItem().is(Screens.ITEM.get()))) return;
-        if (corner == null) {
-            if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
-            event.setCanceled(true);
-            var facing = hit.getDirection();
-            var up = Direction.UP;
-            if (facing.getAxis() == Direction.Axis.Y)
-                up = facing == Direction.UP ? mc.player.getDirection() : mc.player.getDirection().getOpposite();
-            corner = new Corner(mc.level, hit.getBlockPos().relative(facing), facing, up, mc.player.getInventory().selected);
-            farRight = farUp = 0;
-            released = false;
-            check();
-            return;
-        }
+        if (corner == null || !(mc.player.getMainHandItem().is(Screens.ITEM.get()))) return;
         event.setCanceled(true);
         event.setSwingHand(false);
         if (!released || !invalid.isEmpty()) return;
         event.setSwingHand(true);
         confirm();
+    }
+
+    /** The item was used on a block face, as a painting would be: that sets the first corner. */
+    static void start(BlockPos clicked, Direction facing) {
+        var mc = Minecraft.getInstance();
+        var up = Direction.UP;
+        if (facing.getAxis() == Direction.Axis.Y)
+            up = facing == Direction.UP ? mc.player.getDirection() : mc.player.getDirection().getOpposite();
+        corner = new Corner(mc.level, clicked.relative(facing), facing, up, mc.player.getInventory().selected);
+        farRight = farUp = 0;
+        released = false;
+        check();
     }
 
     private static void tick() {
