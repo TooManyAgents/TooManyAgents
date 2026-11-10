@@ -479,7 +479,7 @@ public final class AgentChatScreen extends Screen {
         if (AgentModels.text(this.creationSettings, "name").isBlank()) {
             var taken = new java.util.HashSet<String>();
             for (var agent : access.worldAgents()) taken.add(AgentModels.text(agent.getAsJsonObject(), "name"));
-            this.creationSettings.addProperty("name", toomanyagents.StarterAgents.name(taken));
+            this.creationSettings.addProperty("name", toomanyagents.TooManyAgentsClientSettings.get().newName(taken));
         }
         if (AgentModels.text(this.creationSettings, "body").isBlank()) {
             autoBodyProvider = AgentModels.text(this.creationSettings, "providerId");

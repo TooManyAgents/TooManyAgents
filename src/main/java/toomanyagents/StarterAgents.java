@@ -1,6 +1,5 @@
 package toomanyagents;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -9,11 +8,11 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class StarterAgents {
     private StarterAgents() {}
 
-    private static final List<String> NAMES = List.of(
-        "Alder", "Ash", "Basil", "Birch", "Bramble", "Clover", "Cobble", "Cricket", "Dune", "Ember",
-        "Fennel", "Fern", "Flint", "Hazel", "Heath", "Juniper", "Kestrel", "Lark", "Linden", "Loam",
-        "Maple", "Marlow", "Moss", "Nettle", "Oak", "Olive", "Pebble", "Pip", "Quill", "Reed",
-        "Robin", "Rowan", "Rue", "Sage", "Sorrel", "Sparrow", "Tansy", "Thistle", "Wren", "Yarrow");
+    public static final List<String> NAMES = List.of(
+        "Amy", "Anna", "Ash", "Bart", "Bjork", "Boris", "Dale", "Doug", "Enzo", "Garth",
+        "Gary", "Grimes", "Ham", "Heathcliff", "Holly", "Ivy", "Jess", "Kale", "Kanye", "Leonard",
+        "Liz", "Ludwig", "Lyle", "Margot", "Michael", "Naomi", "Nelson", "Norm", "Rick", "Salem",
+        "Sophie", "Soren", "Spud", "Thom", "Turbo", "Wade", "Walter", "Wayne", "Yorke", "Zoey");
 
     // Small, friendly mobs that read well as companions.
     public static final List<String> BODIES = List.of(
@@ -22,10 +21,10 @@ public final class StarterAgents {
         "minecraft:panda", "minecraft:llama", "minecraft:goat", "minecraft:frog", "minecraft:axolotl",
         "minecraft:allay", "minecraft:snow_golem", "minecraft:iron_golem", "minecraft:armadillo", "minecraft:turtle");
 
-    /** A name not already in use, when one remains. */
-    public static String name(Set<String> taken) {
-        var free = new ArrayList<>(NAMES.stream().filter(name -> !taken.contains(name)).toList());
-        var choices = free.isEmpty() ? NAMES : free;
+    /** One of these names not already in use, when one remains. */
+    public static String name(List<String> names, Set<String> taken) {
+        var free = names.stream().filter(name -> !taken.contains(name)).toList();
+        var choices = free.isEmpty() ? names : free;
         return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
@@ -36,10 +35,18 @@ public final class StarterAgents {
         return choices.isEmpty() ? body() : choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
-    /** A provider's own bodies; another provider gets one friendly mob, the same each time. */
+    /** A provider's own bodies; one we don't know gets one friendly mob, the same each time. */
     public static List<String> bodies(String providerId) {
         if (providerId.startsWith("claude")) return List.of("too_many_agents:clawd", "too_many_agents:claude", "too_many_agents:haiku");
         if (providerId.startsWith("codex")) return List.of("too_many_agents:codex");
-        return List.of(BODIES.get(Math.floorMod(providerId.hashCode(), BODIES.size())));
+        return List.of(switch (providerId) {
+            case "acp-cursor" -> "minecraft:bat";
+            case "acp-grok" -> "minecraft:panda";
+            case "acp-hermes-agent" -> "minecraft:allay";
+            case "pi" -> "minecraft:pig";
+            case "acp-opencode" -> "minecraft:armadillo";
+            case "acp-omp" -> "minecraft:axolotl";
+            default -> BODIES.get(Math.floorMod(providerId.hashCode(), BODIES.size()));
+        });
     }
 }

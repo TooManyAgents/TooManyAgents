@@ -45,6 +45,7 @@ public final class TooManyAgentsClientSettings {
     // Whether the blocks world agents change are kept in memory so their turns can be undone.
     private volatile boolean undoAgentEdits = true;
     private JsonArray defaultBodies;
+    private JsonArray defaultNames;
     private JsonObject providerBodies = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
@@ -85,6 +86,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
             if (json.has("undoAgentEdits")) undoAgentEdits = json.get("undoAgentEdits").getAsBoolean();
             if (json.get("defaultBodies") instanceof JsonArray saved) defaultBodies = saved;
+            if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
             if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
@@ -156,6 +158,15 @@ public final class TooManyAgentsClientSettings {
     public void setUndoAgentEdits(boolean keep) { undoAgentEdits = keep; save(); }
     public synchronized List<String> defaultBodies() { return defaultBodies == null ? StarterAgents.BODIES : strings(defaultBodies); }
     public synchronized void setDefaultBodies(List<String> bodies) { defaultBodies = array(bodies); save(); }
+    public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
+    /** Blank and overlong names are dropped; none left means the built-in names. */
+    public synchronized void setDefaultNames(List<String> names) {
+        var kept = names.stream().map(String::strip).filter(name -> !name.isEmpty() && name.length() <= 80).distinct().toList();
+        defaultNames = kept.isEmpty() ? null : array(kept);
+        save();
+    }
+    /** A name for a new agent that nothing else named. */
+    public String newName(java.util.Set<String> taken) { return StarterAgents.name(defaultNames(), taken); }
     public synchronized List<String> providerBodies(String providerId) {
         return providerBodies.get(providerId) instanceof JsonArray saved ? strings(saved) : StarterAgents.bodies(providerId);
     }
@@ -217,6 +228,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("sendBugReports", sendBugReports);
         result.addProperty("undoAgentEdits", undoAgentEdits);
         if (defaultBodies != null) result.add("defaultBodies", defaultBodies.deepCopy());
+        if (defaultNames != null) result.add("defaultNames", defaultNames.deepCopy());
         result.add("providerBodies", providerBodies.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
         result.addProperty("worldMode", worldMode);
@@ -254,6 +266,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("sendBugReports", sendBugReports);
             json.addProperty("undoAgentEdits", undoAgentEdits);
             if (defaultBodies != null) json.add("defaultBodies", defaultBodies);
+            if (defaultNames != null) json.add("defaultNames", defaultNames);
             json.add("providerBodies", providerBodies);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
