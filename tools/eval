@@ -194,9 +194,10 @@ def metrics(events):
     script_ms = 0
     tokens = {}
     turn_start = turn_end = None
-    deaths = 0
+    deaths = turns = 0
     for event in events:
         data = event.get('data') or {}
+        turns += event['type'] == 'turn/started'
         if event['type'] == 'turn/started' and turn_start is None: turn_start = event['createdAt']
         # The game tells a mortal agent of its death in its own message.
         if event['type'].startswith('client/') and data.get('input'):
@@ -219,7 +220,7 @@ def metrics(events):
         # Providers disagree on whether inputTokens includes the cache; the total minus output doesn't depend on it.
         usage = tokens['totalTokens'] - tokens['outputTokens'], tokens['outputTokens']
     input_tokens, output = usage or (None, None)
-    return {'deaths': deaths, 'scripts': scripts, 'script_errors': len(errors), 'errors': sorted(errors), 'output_tokens': output,
+    return {'deaths': deaths, 'turns': turns, 'scripts': scripts, 'script_errors': len(errors), 'errors': sorted(errors), 'output_tokens': output,
             'input_tokens': input_tokens,
             'wall_s': round(wall_ms / 1000, 1), 'idle_s': round((wall_ms - script_ms) / 1000, 1)}
 
@@ -418,6 +419,8 @@ def run_once(game, task, args, out, lanes):
     started = time.monotonic()
     game.wait(lambda: game.call('get', agent_id)['threadId'], 60, 'the agent thread')
     thread = game.call('get', agent_id)['threadId']
+    # A task's during can message the agent as the player would.
+    game.agent = agent_id
     director = Director(game, task, thread, started)
     timelapse = Timelapse(game, task.camera, out / thread) if hasattr(task, 'camera') else None
     # Let the turn begin before waiting for it to finish.
@@ -476,7 +479,7 @@ def commit():
     return head + ('+dirty' if dirty else '')
 
 
-MEASURES = ['score', 'judged', 'deaths', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
+MEASURES = ['score', 'judged', 'deaths', 'turns', 'scripts', 'script_errors', 'output_tokens', 'input_tokens', 'game_ticks', 'wall_s', 'idle_s']
 
 
 def summary(path):
