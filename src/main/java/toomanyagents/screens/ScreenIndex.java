@@ -40,9 +40,21 @@ final class ScreenIndex extends SavedData {
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
     private static final String[] ADJECTIVES = {"slim", "quiet", "bright", "swift", "gentle", "calm", "bold", "clever",
-        "little", "merry", "nimble", "patient", "silver", "golden", "snowy", "sunny"};
+        "little", "merry", "nimble", "patient", "silver", "golden", "snowy", "sunny",
+        "brave", "breezy", "brisk", "busy", "cheery", "curious", "dapper", "daring",
+        "dusty", "eager", "early", "fuzzy", "glad", "happy", "hardy", "humble",
+        "jolly", "keen", "kind", "lively", "lucky", "mellow", "mighty", "modest",
+        "noble", "plucky", "polite", "proud", "quick", "rosy", "rustic", "shy",
+        "sleepy", "sly", "snug", "spry", "steady", "sturdy", "tidy", "tiny",
+        "wary", "wise", "witty", "zesty", "dusky", "frosty", "misty", "amber"};
     private static final String[] ANIMALS = {"dolphin", "otter", "fox", "owl", "heron", "badger", "robin", "panda",
-        "finch", "rabbit", "turtle", "moth", "wren", "lynx", "seal", "deer"};
+        "finch", "rabbit", "turtle", "moth", "wren", "lynx", "seal", "deer",
+        "beaver", "bison", "crane", "crow", "dove", "duck", "eagle", "egret",
+        "elk", "falcon", "ferret", "gecko", "gull", "hare", "hawk", "hedgehog",
+        "ibis", "jay", "kestrel", "kiwi", "koala", "lark", "lemur", "marten",
+        "mole", "moose", "newt", "osprey", "pelican", "puffin", "quail", "raven",
+        "sparrow", "stoat", "stork", "swan", "tern", "thrush", "toad", "vole",
+        "walrus", "weasel", "wombat", "yak", "zebra", "magpie", "marmot", "mink"};
 
     /**
      * A thread's hold on a screen, kept in memory only. It lasts while any of its calls runs and for 20 seconds after
