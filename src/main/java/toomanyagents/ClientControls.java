@@ -373,12 +373,12 @@ public final class ClientControls {
                         boolean on = request.has("on") ? request.get("on").getAsBoolean() : !survey.on();
                         survey.setOn(on);
                     }
-                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_voice_clip" -> {
+                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_voice_clip" -> {
                         var server = client.getSingleplayerServer();
                         String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
-                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
+                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui", "dev_window_size", "dev_render_distance").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {
@@ -442,6 +442,11 @@ public final class ClientControls {
                             int width = request.get("width").getAsInt(), height = request.get("height").getAsInt();
                             if (width < 640 || width > 2560 || height < 480 || height > 1600) throw new IllegalArgumentException("Use a window between 640×480 and 2560×1600");
                             client.getWindow().setWindowed(width, height);
+                        }
+                        else if (action.equals("dev_render_distance")) {
+                            int chunks = request.get("chunks").getAsInt();
+                            if (chunks < 2 || chunks > 32) throw new IllegalArgumentException("Use a render distance between 2 and 32 chunks");
+                            client.options.renderDistance().set(chunks);
                         }
                         else if (action.equals("dev_inventory_click")) {
                             if (!(client.screen instanceof AgentInventoryScreen || client.screen instanceof toomanyagents.ui.BlockScreen))

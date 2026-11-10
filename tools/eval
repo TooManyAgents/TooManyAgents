@@ -18,6 +18,7 @@ config/too-many-agents-client.json, read when the client starts.
 import argparse
 import importlib.util
 import json
+import math
 import re
 from pathlib import Path
 import shutil
@@ -287,53 +288,101 @@ def error_kind(result):
 
 
 class Timelapse:
-    """Frames of a task's site from its camera, every half second of the run, made into a video, then stills of the result from four sides.
+    """Films a task's site with the game's own renderer; the player watches as a spectator with the GUI hidden.
 
-    The player watches as a spectator with the GUI hidden.
+    From a fixed camera: a frame every half second, made into a small video with unchanged frames dropped, then stills from four sides.
+    With orbit_s, for footage worth showing: the camera circles its target once every orbit_s seconds, every frame is kept at
+    full size in <thread>-build.mp4, and the finished build gets a smooth turn in <thread>-turn.mp4.
     """
-    EVERY_S = 0.5
+    TURN_FRAMES = 360  # twelve seconds at 30 frames a second
 
-    def __init__(self, game, camera, path):
-        self.game, self.camera, self.path, self.frames = game, camera, path, path.with_suffix('')
-        (eye, target) = camera
+    def __init__(self, game, task, path):
+        self.game, self.path, self.frames = game, path, path.with_suffix('')
+        self.camera, self.orbit_s = task.camera, getattr(task, 'orbit_s', 0)
+        self.every_s = getattr(task, 'every_s', 0.5)
+        # Footage to show is kept at full size.
+        self.show = bool(self.orbit_s)
         game.command('gamemode spectator @p')
-        game.command(f'tp @p {" ".join(map(str, eye))} facing {" ".join(map(str, target))}')
+        if self.show:
+            # An upright half of a wide frame by default, so two builds sit side by side.
+            game.call('ui', 'dev_window_size', '--json', json.dumps(dict(zip(('width', 'height'), getattr(task, 'frame', (800, 900))))))
+            game.call('ui', 'dev_render_distance', '--json', '{"chunks": 16}')
         game.call('ui', 'dev_hide_gui', '--json', '{"hidden": true}')
         self.frames.mkdir(parents=True)
+        self.thread = None
+        self.start()
+
+    def start(self, camera=None, orbit_s=None):
+        """Begin a clip, from another camera if given."""
+        if camera: self.camera = camera
+        if orbit_s is not None: self.orbit_s = orbit_s
+        self.look(0)
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.record, daemon=True)
         self.thread.start()
 
-    def shot(self, path):
+    def look(self, turn):
+        """Stand the player at the camera, turned that fraction of a circle around its target."""
+        (x, y, z), (tx, ty, tz) = self.camera
+        angle = math.atan2(z - tz, x - tx) + turn * math.tau
+        radius = math.hypot(x - tx, z - tz)
+        self.game.command(f'tp @p {tx + radius * math.cos(angle):.3f} {y} {tz + radius * math.sin(angle):.3f} facing {tx} {ty} {tz}')
+
+    def shot(self, path, small=True):
         try:
             screen = self.game.call('ui', 'screenshot')['path']
         except RuntimeError:
             return
-        subprocess.run(['sips', '-s', 'format', 'jpeg', '-Z', '1280', screen, '--out', path], capture_output=True)
+        size = ['-Z', '1280'] if small else ['-s', 'formatOptions', '92']
+        subprocess.run(['sips', '-s', 'format', 'jpeg', *size, screen, '--out', path], capture_output=True)
 
     def record(self):
         count = 0
-        while not self.stopped.wait(self.EVERY_S):
-            self.shot(self.frames / f'{count:05}.jpg')
+        started = time.monotonic()
+        while not self.stopped.wait(self.every_s):
+            self.shot(self.frames / f'{count:05}.jpg', small=not self.show)
             count += 1
+            # Moved after the shot, so the next one finds the camera settled.
+            if self.orbit_s:
+                try:
+                    self.look((time.monotonic() - started) / self.orbit_s)
+                except RuntimeError:
+                    pass
 
-    def finish(self):
-        """Stops recording and writes the stills and the video; frames that didn't change are dropped."""
-        self.stopped.set()
-        self.thread.join()
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-framerate', '10', '-pattern_type', 'glob', '-i', str(self.frames / '*.jpg'),
-                        '-vf', 'mpdecimate,setpts=N/10/TB,scale=trunc(iw/2)*2:trunc(ih/2)*2', '-r', '10', '-pix_fmt', 'yuv420p',
-                        str(self.path.with_suffix('.mp4'))], check=False)
+    def video(self, name, rate, filters=()):
+        """The frames as a video beside the results, then cleared."""
+        even = 'scale=trunc(iw/2)*2:trunc(ih/2)*2'
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-framerate', str(rate), '-pattern_type', 'glob', '-i', str(self.frames / '*.jpg'),
+                        '-vf', ','.join([*filters, even]), '-r', str(rate), '-crf', '16' if self.show else '23', '-pix_fmt', 'yuv420p',
+                        str(self.path.parent / name)], check=False)
         shutil.rmtree(self.frames)
         self.frames.mkdir()
+
+    def clip(self, name):
+        """End the clip being recorded and write it as <thread>-<name>.mp4."""
+        if not self.thread: return
+        self.stopped.set()
+        self.thread.join()
+        self.thread = None
+        if self.show: self.video(f'{self.path.name}-{name}.mp4', 30)
+        else: self.video(f'{self.path.name}.mp4', 10, ['mpdecimate', 'setpts=N/10/TB'])
+
+    def finish(self):
+        """Stops recording and writes the videos and stills."""
+        self.clip('build')
+        if self.show:
+            # Nothing moves while the camera turns, so each frame can take as long as it needs.
+            self.game.command('tick freeze')
+            for count in range(self.TURN_FRAMES):
+                self.look(count / self.TURN_FRAMES)
+                time.sleep(0.15)
+                self.shot(self.frames / f'{count:05}.jpg', small=False)
+            self.game.command('tick unfreeze')
+            self.video(f'{self.path.name}-turn.mp4', 30)
         # Stills from the camera, then from the other three sides of its target, as one 2x2 sheet.
-        (x, y, z), (tx, ty, tz) = self.camera
-        dx, dz = x - tx, z - tz
         sides = [self.frames / f'{turn}.jpg' for turn in (0, 90, 180, 270)]
-        self.shot(sides[0])
-        for side in sides[1:]:
-            dx, dz = -dz, dx
-            self.game.command(f'tp @p {tx + dx} {y} {tz + dz} facing {tx} {ty} {tz}')
+        for turn, side in zip((0, 0.25, 0.5, 0.75), sides):
+            self.look(turn)
             time.sleep(2)
             self.shot(side)
         self.game.call('ui', 'dev_hide_gui', '--json', '{"hidden": false}')
@@ -402,7 +451,7 @@ def run_once(game, task, args, out, lanes):
     # The body is fixed too: species navigate differently.
     spawn = ['spawn', '--provider', args.provider, '--model', args.model, '--effort', args.effort,
              '--permission-mode', 'full', '--mode', task.mode, '--behavior', 'stand', '--name', 'Eval',
-             '--body', BODY, '--json', json.dumps({'spawnAt': {'x': x, 'y': y, 'z': z}})]
+             '--body', args.body, '--json', json.dumps({'spawnAt': {'x': x, 'y': y, 'z': z}})]
     # BB connects to a newly opened world shortly after it loads; until then a spawn is rejected unattempted.
     for _ in range(60):
         try:
@@ -422,7 +471,7 @@ def run_once(game, task, args, out, lanes):
     # A task's during can message the agent as the player would.
     game.agent = agent_id
     director = Director(game, task, thread, started)
-    timelapse = Timelapse(game, task.camera, out / thread) if hasattr(task, 'camera') else None
+    timelapse = Timelapse(game, task, out / thread) if hasattr(task, 'camera') else None
     # Let the turn begin before waiting for it to finish.
     bb('thread', 'wait', thread, '--event', 'turn/started', '--timeout', '120s')
     finished = True
@@ -435,18 +484,27 @@ def run_once(game, task, args, out, lanes):
     # A scenario runs its full length whether or not the agent is still working.
     while time.monotonic() - started < getattr(task, 'scenario_s', 0): time.sleep(1)
     director.stop()
+    # A machine is tried out once built: the task runs it, films it and returns its measures.
+    trial = None
+    if hasattr(task, 'trial'):
+        if timelapse: timelapse.clip('build')
+        trial = task.trial(game, agent_id, thread, timelapse)
     if timelapse: timelapse.finish()
     # Tasks without a score are judged by eye from their stills and timelapse.
     score = min(1.0, task.score(game, agent_id)) if hasattr(task, 'score') else None
     events = thread_events(thread)
     row = {'task': task.name, 'label': args.label, 'model': args.model, 'effort': args.effort, 'commit': commit(),
            'lanes': lanes, 'tick_rate': args.tick_rate, 'thread': thread, 'finished': finished, 'done': None if score is None else score == 1, 'score': None if score is None else round(score, 2),
-           'game_ticks': game.command('time query gametime')['result'] - ticks_before, 'questions': director.questions, **metrics(events)}
+           'game_ticks': game.command('time query gametime')['result'] - ticks_before, 'questions': director.questions, 'body': args.body, 'trial': trial, **metrics(events)}
     game.call('archive', agent_id)
     (out / f'{thread}.json').write_text(json.dumps(events))
     with writing:
         with (out / 'results.jsonl').open('a') as file: file.write(json.dumps(row) + '\n')
         print(json.dumps(row), flush=True)
+    # A build worth revisiting keeps its world, to film again or try out later; leaving saves it.
+    if getattr(task, 'keep_world', False):
+        game.leave()
+        shutil.copytree(game.save(), out / f'{thread}-world', ignore=shutil.ignore_patterns('session.lock'))
 
 
 writing = threading.Lock()
@@ -526,6 +584,7 @@ def main():
     run.add_argument('--provider', default='claude-code')
     run.add_argument('--model', default='claude-sonnet-5-5')
     run.add_argument('--effort', default='medium')
+    run.add_argument('--body', default=BODY, help='the body to spawn; measured runs keep the default')
     again = commands.add_parser('refresh', help="recompute a result folder's measures from its saved transcripts")
     again.add_argument('path')
     mark = commands.add_parser('judge', help='record a judgement by eye for one run')
