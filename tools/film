@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Film a kept eval world with a smooth camera, using the game's own renderer.
+
+  tools/film --client eval3 --world run/eval/<run>/<thread>-world --out tour.mp4 --seconds 20 \\
+      '600,90,-110 570,80,-142' '570,75,-120 570,72,-142' ...
+
+Each stop is the camera's position and the point it looks at. The camera glides through the stops on a smooth curve
+while the game is frozen, one frame at a time, so the result is exactly smooth however long a frame takes to draw.
+The player is a spectator, so the path may pass through doors and walls.
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+loader = importlib.machinery.SourceFileLoader('tma_eval', str(ROOT / 'tools/eval'))
+ev = importlib.util.module_from_spec(importlib.util.spec_from_loader('tma_eval', loader))
+loader.exec_module(ev)
+
+
+def curve(points, t):
+    """A point on the Catmull-Rom curve through the points, t from 0 to 1, slowing into both ends."""
+    t = t * t * (3 - 2 * t)
+    at = min(t * (len(points) - 1), len(points) - 1 - 1e-9)
+    i, u = int(at), at - int(at)
+    a, b, c, d = (points[min(max(k, 0), len(points) - 1)] for k in (i - 1, i, i + 1, i + 2))
+    return tuple(0.5 * (2 * b[n] + (c[n] - a[n]) * u + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * u * u
+                        + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * u ** 3) for n in range(3))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--client', required=True)
+    parser.add_argument('--world', help='a kept world folder to open; omit to film the world already open')
+    parser.add_argument('--out', required=True)
+    parser.add_argument('--seconds', type=float, default=15)
+    parser.add_argument('--fps', type=int, default=30)
+    parser.add_argument('--frame', default='1440x810')
+    parser.add_argument('--time', default='1000', help='time of day in ticks')
+    parser.add_argument('--bright', action='store_true', help='night vision, for unlit interiors')
+    parser.add_argument('stops', nargs='+', help="'x,y,z x,y,z': camera position, then where it looks")
+    args = parser.parse_args()
+    stops = [[tuple(map(float, part.split(','))) for part in stop.split()] for stop in args.stops]
+    eyes, targets = [stop[0] for stop in stops], [stop[1] for stop in stops]
+    game = ev.Game(args.client)
+    if args.world:
+        game.leave()
+        shutil.rmtree(game.save(), ignore_errors=True)
+        shutil.copytree(args.world, game.save())
+        game.open()
+    width, height = map(int, args.frame.split('x'))
+    game.call('ui', 'dev_window_size', '--json', json.dumps({'width': width, 'height': height}))
+    game.call('ui', 'dev_render_distance', '--json', '{"chunks": 16}')
+    game.call('ui', 'dev_hide_gui', '--json', '{"hidden": true}')
+    for line in ['gamemode spectator @p', f'time set {args.time}', 'effect clear @p',
+                 *(['effect give @p night_vision infinite 0 true'] if args.bright else [])]: game.run(line)
+    game.load(*eyes[0])
+    time.sleep(5)
+    game.command('tick freeze')
+    frames = Path(tempfile.mkdtemp())
+    total = round(args.seconds * args.fps)
+    for count in range(total):
+        t = count / max(1, total - 1)
+        eye, target = curve(eyes, t), curve(targets, t)
+        game.command('tp @p {:.3f} {:.3f} {:.3f} facing {:.3f} {:.3f} {:.3f}'.format(*eye, *target))
+        time.sleep(0.15)
+        screen = game.call('ui', 'screenshot')['path']
+        subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '92', screen, '--out', frames / f'{count:05}.jpg'], capture_output=True)
+    game.command('tick unfreeze')
+    game.call('ui', 'dev_hide_gui', '--json', '{"hidden": false}')
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-framerate', str(args.fps), '-i', str(frames / '%05d.jpg'),
+                    '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-crf', '16', '-pix_fmt', 'yuv420p', args.out], check=True)
+    shutil.rmtree(frames)
+    print(args.out)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
