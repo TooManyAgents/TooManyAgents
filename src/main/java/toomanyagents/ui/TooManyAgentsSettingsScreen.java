@@ -28,6 +28,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private long bbPathApplyAt;
     private boolean confirmInstall;
     private KeyMapping listening;
+    private boolean editingNames;
     // BB's providers and the world's bodies, once asked for.
     private com.google.gson.JsonObject catalog;
 
@@ -140,6 +141,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         gap();
         defaultBodies();
         gap();
+        defaultNames();
+        gap();
         if (access != null) {
             place(Button.builder(Component.literal("Open archive…"), b -> minecraft.setScreen(new ArchiveScreen(access, back())))
                 .bounds(controlX, 0, controlWidth, 20).build(), row("Archived agents", "Bring back agents you have archived."));
@@ -174,6 +177,23 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (providers.isEmpty()) { providers.put("claude-code", "Claude"); providers.put("codex", "Codex"); }
         providers.forEach((id, name) ->
             bodiesDropdown(controlX, controlWidth, row(name.isBlank() ? id : name), settings.providerBodies(id), all, chosen -> settings.setProviderBodies(id, chosen)));
+    }
+
+    private void defaultNames() {
+        int count = settings.defaultNames().size();
+        place(Button.builder(Component.literal(editingNames ? "Close" : "Edit " + count + " names…"), b -> { editingNames = !editingNames; rebuildForm(); })
+            .bounds(controlX, 0, controlWidth, 20).build(),
+            row("Default names", "New agents get one of these at random unless you name them."));
+        if (!editingNames) return;
+        note("One name per line. Clear the box to use the built-in names.");
+        // Filling the box leaves it scrolled to its last line, so start it at the top.
+        var names = new net.minecraft.client.gui.components.MultiLineEditBox(font, left, 0, contentWidth, 100, Component.literal(""), Component.literal("Default names")) {{
+            setValue(String.join("\n", settings.defaultNames()));
+            setScrollAmount(0);
+        }};
+        names.setValueListener(value -> settings.setDefaultNames(value.lines().toList()));
+        place(names, rowY);
+        rowY += 104;
     }
 
     // The mod's own keys, set here as in Minecraft's key binds. Escape unbinds.

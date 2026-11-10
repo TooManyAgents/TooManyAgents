@@ -562,7 +562,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         synchronized(this) {
             if(!currentSession(session)) return failed("world_session_changed");
-            if(text(settings,"name").isBlank()) settings.addProperty("name",StarterAgents.name(agents.values().stream().map(a -> a.name).collect(Collectors.toSet())));
+            if(text(settings,"name").isBlank()) settings.addProperty("name",TooManyAgentsClientSettings.get().newName(agents.values().stream().map(a -> a.name).collect(Collectors.toSet())));
         }
         validateBody(settings);
         String name=text(settings,"name"), body=text(settings,"body");

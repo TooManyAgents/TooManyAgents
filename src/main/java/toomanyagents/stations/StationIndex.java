@@ -34,9 +34,21 @@ import toomanyagents.LocalState;
 public final class StationIndex extends SavedData {
     private static final String FILE = "too_many_agents_stations";
     private static final String[] ADJECTIVES = {"oak", "birch", "maple", "cedar", "amber", "slate", "copper", "ivory",
-        "quiet", "sunny", "cozy", "tidy", "bright", "mossy", "misty", "golden"};
+        "quiet", "sunny", "cozy", "tidy", "bright", "mossy", "misty", "golden",
+        "walnut", "cherry", "pine", "elm", "spruce", "willow", "hazel", "linen",
+        "velvet", "brass", "bronze", "iron", "pewter", "marble", "granite", "flint",
+        "chalk", "clay", "sandy", "dusty", "smoky", "shady", "breezy", "airy",
+        "snug", "warm", "cool", "calm", "still", "hushed", "sleepy", "mellow",
+        "rustic", "humble", "little", "hidden", "sunlit", "moonlit", "starry", "rainy",
+        "snowy", "frosty", "dewy", "leafy", "mint", "plum", "coral", "russet"};
     private static final String[] PLACES = {"desk", "bench", "nook", "loft", "booth", "studio", "corner", "alcove",
-        "table", "workshop", "den", "perch", "bay", "porch", "attic", "atelier"};
+        "table", "workshop", "den", "perch", "bay", "porch", "attic", "atelier",
+        "annex", "arbor", "archive", "balcony", "barn", "cabin", "cellar", "chamber",
+        "closet", "cottage", "counter", "court", "cove", "cubby", "deck", "depot",
+        "dock", "forge", "foundry", "gallery", "garden", "garret", "gazebo", "hall",
+        "hearth", "hut", "kiosk", "lab", "landing", "ledge", "library", "lodge",
+        "mill", "office", "outpost", "parlor", "pantry", "patio", "pavilion", "pier",
+        "roost", "shed", "shop", "stall", "study", "terrace", "tower", "vault"};
 
     /** Where a placed station is, as last seen on the server. */
     public record Entry(Station station, String dimension, BlockPos pos) {

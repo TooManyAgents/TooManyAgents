@@ -123,7 +123,28 @@ final class ModSettings {
         providers.forEach((id, name) -> add.accept(bodies(mobs, "providerBodies." + id, "Mobs for " + (name.isBlank() ? id : name),
             "Used instead of the default mobs for this provider's new agents when mobs are chosen by provider.",
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
+        add.accept(names(s));
         return all;
+    }
+
+    private static Setting names(TooManyAgentsClientSettings s) {
+        return new Setting("defaultNames", "Default names", "New agents get one of these at random unless they are given a name.",
+            "a JSON array of names, e.g. [\"Hazel\",\"Otis\"]; [] goes back to the built-in names", false, () -> {
+                var array = new JsonArray();
+                s.defaultNames().forEach(array::add);
+                return array;
+            }, v -> s.setDefaultNames(list("Default names", v)));
+    }
+
+    /** A list arrives as a JSON array of strings, as BB's own list settings do. */
+    private static List<String> list(String label, String value) {
+        try {
+            var result = new ArrayList<String>();
+            for (var item : com.google.gson.JsonParser.parseString(value).getAsJsonArray()) result.add(item.getAsJsonPrimitive().getAsString());
+            return result;
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException(label + " takes a JSON array of strings, e.g. [\"a\",\"b\"].");
+        }
     }
 
     private static Setting toggle(String key, String label, String description, Supplier<Boolean> value, Consumer<Boolean> set) {
@@ -147,13 +168,12 @@ final class ModSettings {
 
     private static Setting bodies(Set<String> mobs, String key, String label, String description,
                                   Supplier<List<String>> value, Consumer<List<String>> set) {
-        return new Setting(key, label, description, "comma-separated entity types, e.g. minecraft:fox,minecraft:cat", false, () -> {
+        return new Setting(key, label, description, "a JSON array of entity types, e.g. [\"minecraft:fox\",\"minecraft:cat\"]", false, () -> {
             var array = new JsonArray();
             value.get().forEach(array::add);
             return array;
         }, v -> {
-            var chosen = new ArrayList<String>();
-            for (var body : v.split(",")) if (!body.isBlank()) chosen.add(body.strip());
+            var chosen = list(label, v);
             if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
             for (var body : chosen) {
                 var type = ResourceLocation.tryParse(body);
