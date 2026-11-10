@@ -78,7 +78,7 @@ final class GameAccess {
      * Readers must not modify behaviors.
      */
     record AgentState(String projectId, String activity, boolean minecraftAccess, long finishedAt, Body body,
-                      String threadId, boolean active, BodySettings.Mode mode, String behavior, JsonObject behaviors) {}
+                      String threadId, boolean active, BodySettings.Mode mode, String behavior, String follows, JsonObject behaviors) {}
     private record PublishedWorld(String path, String session) {}
 
     private final Supplier<MinecraftServer> server;
@@ -217,7 +217,7 @@ final class GameAccess {
         var arguments = args == null ? new JsonObject() : args.deepCopy();
         // A script keeps its lease and can finish while the game is paused; neither moves anything.
         if (operation == Operation.SCRIPT && stream == null && arguments.has("operation")
-            && Set.of("heartbeat", "end", "listen").contains(arguments.get("operation").getAsString())) {
+            && Set.of("heartbeat", "end").contains(arguments.get("operation").getAsString())) {
             if (scope.closed != null) return CompletableFuture.failedFuture(error(scope.closed));
             return schedule(scope.session, expiresAt, true, current -> executeOperation(current, body, operation, arguments));
         }
@@ -1382,7 +1382,7 @@ final class GameAccess {
         if (operation.equals("end")) { controller.endScript(id); return new JsonObject(); }
         if (operation.equals("begin")) {
             int timeout = args.get("timeoutMs").getAsInt();
-            controller.claimScript(id, timeout);
+            controller.claimScript(id, timeout, args.has("idle") && args.get("idle").getAsBoolean());
         } else controller.requireScript(id);
         return switch (operation) {
             case "begin", "snapshot" -> {
@@ -1400,12 +1400,12 @@ final class GameAccess {
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
             case "findPath" -> controller.findPath(args);
+            case "resumeBehavior" -> { controller.resumeBehavior(); yield new JsonObject(); }
             case "schematic" -> controller.loadSchematic(args);
             case "diff" -> controller.diff(args);
             case "schematicFile" -> controller.schematicFile(args);
             case "heartbeat" -> JsonState.object("pausedMs", controller.scriptPausedMillis(), "paused", isPaused());
-            case "listen" -> { controller.listen(); yield new JsonObject(); }
-            case "run" -> { controller.resumeScript(args.get("timeoutMs").getAsInt()); yield new JsonObject(); }
+            case "cadence" -> { controller.cadence(args.get("wakeTick").getAsLong(), args.get("listening").getAsBoolean()); yield new JsonObject(); }
             case "action" -> controller.startScriptAction(args.getAsJsonObject("action"));
             case "status" -> controller.status(args.has("id") ? string(args, "id", 80) : "");
             case "cancel" -> controller.cancel(args.has("id") ? string(args, "id", 80) : "");
@@ -1417,7 +1417,7 @@ final class GameAccess {
     /** Server thread: the body's agent state, or idle with no project before AgentService has loaded. */
     AgentState agentState(Mob mob) {
         var state = agentStates.get(mob.getPersistentData().getString("too_many_agents_agent"));
-        return state == null ? new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", new JsonObject()) : state;
+        return state == null ? new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "", new JsonObject()) : state;
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -1594,8 +1594,11 @@ final class GameAccess {
             // Following leaves the station.
             var box = worldAgent || follows ? null : box(mob);
             if (controller.ambient.returnInside(box)) return;
+            // A world agent follows the player it named, or this client's player.
+            String named = worldAgent ? agentState(mob).follows() : "";
             var id = localPlayer.get();
-            controller.ambient.tick(box, behavior, id == null ? null : current.getPlayerList().getPlayer(id));
+            var player = !named.isEmpty() ? current.getPlayerList().getPlayerByName(named) : id == null ? null : current.getPlayerList().getPlayer(id);
+            controller.ambient.tick(box, behavior, player);
         } catch (RuntimeException | LinkageError failure) {
             // Behaviors are cosmetic: stop them for this body rather than failing every tick.
             controller.ambient.failed = true;
@@ -1630,6 +1633,8 @@ final class GameAccess {
         }
         var navigation = mob.getNavigation();
         mob.getLookControl().setLookAt(owner, 30, 30);
+        // The further behind, the faster: a walking player is kept within about five blocks, a sprinting one within seven.
+        double speed = 1 + Math.clamp((Math.sqrt(mob.position().distanceToSqr(goal)) - 3) / 2.5, 0, 1.4);
         if (mob.distanceToSqr(owner) <= 9 || confined && mob.position().distanceToSqr(goal) <= 1) {
             stopFollowingMotion(mob);
             mob.getLookControl().tick();
@@ -1639,8 +1644,9 @@ final class GameAccess {
         if (mob.tickCount % 10 == 0) {
             // Vanilla PathNavigationRegion uses getChunkNow, so pathfinding never loads chunks.
             var path = confined ? navigation.createPath(BlockPos.containing(goal), 0) : navigation.createPath(owner, 1);
-            if (path == null || !staysInside(path, box) || !navigation.moveTo(path, 1.0)) stopFollowingMotion(mob);
+            if (path == null || !staysInside(path, box) || !navigation.moveTo(path, speed)) stopFollowingMotion(mob);
         }
+        navigation.setSpeedModifier(speed);
         var path = navigation.getPath();
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) {
             stopFollowingMotion(mob);

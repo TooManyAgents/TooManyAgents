@@ -55,7 +55,7 @@ export function writeSkillDocs() {
     const parts = path === 'SKILL.md' ? [[
       'declare const bot: Bot;',
       'declare const fs: Files;   // relative paths start in your working folder; nothing outside it is reachable',
-      'declare const args: Record<string, unknown> | null;   // minecraft_run\'s args',
+      'declare const args: Record<string, unknown>;   // minecraft_run\'s args; empty in an idle script',
     ].join('\n')] : [];
     if (bot.length) parts.push(`interface Bot {\n${bot.join('\n\n')}\n}`);
     parts.push(...types);

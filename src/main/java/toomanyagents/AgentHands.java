@@ -807,7 +807,8 @@ public final class AgentHands extends FakePlayer {
             // As often as the held item lets a player hit at full strength: a sword every 12.5 ticks, an axe every 20 or more.
             nextMeleeAttackTick = now + Math.max(1, Math.round(getCurrentItemAttackStrengthDelay()));
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
-                try { damaged = body.doHurtTarget(target); }
+                // A creeper's own melee does nothing, so its body lands the hit every other mob does.
+                try { damaged = body instanceof net.minecraft.world.entity.monster.Creeper ? plainHit(target) : body.doHurtTarget(target); }
                 finally { save(); }
                 if (damaged) causeFoodExhaustion(0.1F); // As a player's attack does.
                 outcome = damaged ? "hit" : "no_damage";
@@ -817,7 +818,19 @@ public final class AgentHands extends FakePlayer {
         var result = status(outcome);
         result.addProperty("damaged", damaged);
         result.addProperty("target", target.getStringUUID());
+        // Ticks until the next swing can land.
+        result.addProperty("recharge", Math.max(0, nextMeleeAttackTick - now));
         return result;
+    }
+
+    private boolean plainHit(Entity target) {
+        var source = body.damageSources().mobAttack(body);
+        float damage = EnchantmentHelper.modifyDamage(serverLevel(), body.getWeaponItem(), target, source,
+            (float) body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+        if (!target.hurt(source, damage)) return false;
+        EnchantmentHelper.doPostAttackEffects(serverLevel(), target, source);
+        body.setLastHurtMob(target);
+        return true;
     }
 
     JsonObject releaseHeld() {

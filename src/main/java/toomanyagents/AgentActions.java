@@ -88,13 +88,20 @@ final class AgentActions {
     private List<Vec3> flightRoute;
     private int flightLeg, flightReplans;
     private String scriptId, lastScriptId;
-    // Between scripts a context's listeners keep the lease, with no deadline.
-    private boolean listening;
+    // An idle script runs between turns with no deadline; a turn takes the body from it.
+    private boolean idleScript;
+    // Its first action keeps the body where the script leaves it, as a turn's hold does.
+    private boolean pinned;
     private long scriptDeadline, scriptHeartbeat, scriptStartedWall, scriptStartedGame;
     private CompletableFuture<JsonObject> completion;
     private ScriptStream stateStream;
     private java.util.function.Function<Boolean, JsonObject> stateSnapshot;
     private long snapshotRevision;
+    // The game tick the script next needs to see: 0 every tick, -1 only when something happens.
+    private long wakeTick, lastFrameTick, lastFrameSequence;
+    private boolean listening;
+    private float lastFrameHealth;
+    private int lastFrameFood;
     private long actionSequence, completedActionSequence;
     ScriptColumns columns;
 
@@ -136,32 +143,38 @@ final class AgentActions {
     boolean scripted() { return scriptId != null; }
     String currentScriptId() { return scriptId; }
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
-    /** Whether the script moves the body; listeners only do while they act, and ambient motion runs otherwise. */
+    /** Whether the script has the body. A turn's script always does; an idle script that only waits leaves it to the agent's behavior until it acts. */
     boolean drivesBody() {
-        return scripted() && (!listening || busy() || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight);
+        return scripted() && (!idleScript || pinned || busy() || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight);
     }
+    /** The script chose a behavior, which has the body again until the script's next action. */
+    void resumeBehavior() { pinned = false; releaseBehavior(); }
 
-    void claimScript(String id, int timeoutMs) {
+    void claimScript(String id, int timeoutMs, boolean idleScript) {
         expireScript();
         if (scripted() || busy()) throw error("body_already_busy");
+        if (idleScript && behaviorHeld()) throw error("body_held_by_turn");
         UUID.fromString(id);
         if (timeoutMs < 1 || timeoutMs > 300_000) throw error("invalid_script_deadline");
-        listening = false;
+        this.idleScript = idleScript;
+        pinned = false;
         messages.clear(); messageSize = 0;
         entityEvents.clear(); entityEventSize = 0;
         sounds.clear();
         particles.clear();
         blockEvents.clear();
-        holdBehavior();
+        if (!idleScript) holdBehavior();
         schematics.clear();
         scriptId = id;
         columns = new ScriptColumns();
         ScriptChunkChangeEvent.watched = true;
         lastScriptId = id;
         snapshotRevision = 0;
+        wakeTick = 0;
+        listening = true;
         scriptStartedWall = System.nanoTime();
         scriptStartedGame = GameAccess.activeNanos();
-        scriptDeadline = scriptStartedGame + timeoutMs * 1_000_000L;
+        scriptDeadline = idleScript ? Long.MAX_VALUE : scriptStartedGame + timeoutMs * 1_000_000L;
         scriptHeartbeat = scriptStartedGame + 10_000_000_000L;
         stopMotion();
     }
@@ -172,22 +185,30 @@ final class AgentActions {
         scriptHeartbeat = GameAccess.activeNanos() + 10_000_000_000L;
     }
 
-    /** The script has returned and its listeners keep the lease. Called only after requireScript. */
-    void listen() {
-        listening = true;
-        scriptDeadline = Long.MAX_VALUE;
-    }
+    void cadence(long wakeTick, boolean listening) { this.wakeTick = wakeTick; this.listening = listening; }
 
-    /** The next script in a listening context holds the body again, under its own deadline. */
-    void resumeScript(int timeoutMs) {
-        if (timeoutMs < 1 || timeoutMs > 300_000) throw error("invalid_script_deadline");
-        listening = false;
-        holdBehavior();
-        scriptStartedWall = System.nanoTime();
-        scriptStartedGame = GameAccess.activeNanos();
-        scriptDeadline = scriptStartedGame + timeoutMs * 1_000_000L;
-        // A listener's running action or held controls are the script's own; only ambient motion stops.
-        if (!busy() && heldControls.isEmpty()) stopMotion();
+    /**
+     * A script sees a frame at the tick it waits for, when its action ends, when something happens to its own body, or every five seconds.
+     * While it only awaits an action it needs none in between: the action's result and the frame after it are what it resumes on.
+     * What happens around it (events, sounds, block changes) brings a frame only while it has listeners: otherwise
+     * a busy place would wake every script in it on every tick.
+     */
+    private boolean frameDue() {
+        long now = mob.getServer().getTickCount();
+        boolean due = wakeTick == 0 || wakeTick > 0 && now >= wakeTick || now - lastFrameTick >= 100
+            || completedActionSequence != lastFrameSequence || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight
+            || mob.getHealth() != lastFrameHealth || hands.getFoodData().getFoodLevel() != lastFrameFood
+            || columns != null && columns.incomplete()
+            || listening && (!messages.isEmpty() || !entityEvents.isEmpty() || !sounds.isEmpty() || !particles.isEmpty() || !blockEvents.isEmpty()
+                || columns != null && columns.hasChanges());
+        if (!due) return false;
+        // The wake it asked for has come. Its next wait arrives a few ticks later; until then it needs no frames.
+        if (wakeTick > 0 && now >= wakeTick) wakeTick = -1;
+        lastFrameTick = now;
+        lastFrameSequence = completedActionSequence;
+        lastFrameHealth = mob.getHealth();
+        lastFrameFood = hands.getFoodData().getFoodLevel();
+        return true;
     }
 
     /** How long the game has been paused since the script began; its deadline moves by this much. */
@@ -203,7 +224,7 @@ final class AgentActions {
 
     void releaseScript() {
         scriptId = null;
-        listening = false;
+        idleScript = pinned = false;
         schematics.clear();
         columns = null;
         creativeFlying = false;
@@ -442,8 +463,9 @@ final class AgentActions {
             && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat))) {
             requireVehicleController();
         }
-        // A listener acting after the turn must not hold ambient motion until the next turn ends.
-        if (!listening) holdBehavior();
+        // An idle script acting between turns must not hold the behavior until the next turn ends; speech moves nothing.
+        if (!idleScript) holdBehavior();
+        else if (!type.equals("chat") && !type.equals("tab_complete")) pinned = true;
         kind = type;
         completion = new CompletableFuture<>();
         action = object("id", UUID.randomUUID().toString(), "type", kind, "status", "running", "phase", "starting", "terminal", false, "session", session);
@@ -500,7 +522,6 @@ final class AgentActions {
         // Revoke mutation authority now; retain columns and queues until the
         // final snapshot has captured native cleanup effects and action status.
         scriptId = null;
-        listening = false;
         creativeFlying = false;
         try {
             stopElytraFlight();
@@ -771,7 +792,7 @@ final class AgentActions {
                 }
             }
             if (stateStream != null) {
-                if (stateStream.open()) {
+                if (stateStream.open() && frameDue()) {
                     try { stateStream.offer(stateSnapshot.apply(false)); }
                     catch (RuntimeException failure) { stateStream.fail(failure); }
                 }

@@ -17,13 +17,13 @@ import {
 } from "./protocol.js";
 
 // The UI sends body choices alongside BB choices; keep that translation out of Java.
-const bodyFields = new Set(["name", "body", "mode", "behavior", "behaviors"]);
+const bodyFields = new Set(["name", "body", "mode", "behavior", "follows", "behaviors", "idleScript"]);
 const executionFields = ["providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"] as const;
 function split(request: ObjectValue) {
   const settings: ObjectValue = {},
     draft: ObjectValue = {};
   for (const [key, value] of Object.entries(request)) {
-    if (value == null || value === "" || key === "initialTask" || key === "color") continue;
+    if (value == null || (value === "" && !["idleScript", "follows"].includes(key)) || key === "initialTask" || key === "color") continue;
     (bodyFields.has(key) ? settings : draft)[key] = value;
   }
   return { settings, draft };
@@ -261,8 +261,9 @@ export function minecraftAgents(
     if (Object.keys(settings).length) {
       await worlds.callback(live, "body.settings", { agentId: agent.agentId, settings });
       // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
+      // It reaches a working agent mid-turn: its body has already changed.
       if (agent.minecraftAccess && !self)
-        await notice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings), "queue-if-active")
+        await notice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings), "steer-if-active")
           .catch((error) => bb.log.warn(`Could not tell agent ${agent.agentId} about its changes: ${describe(error)}`));
     }
     if (Object.keys(patch).length) {

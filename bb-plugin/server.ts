@@ -20,7 +20,7 @@ export default async function tma(bb: BbPluginApi) {
   const projects = minecraftProjects(bb, worlds);
   const agents = minecraftAgents(bb, worlds, threads, projects);
   const development = await loadDevelopment(bb);
-  const scripts = minecraftScripts(bb, worlds, development);
+  const scripts = minecraftScripts(bb, worlds, agents, development);
   const setup = publishDiscovery(bb, worlds, development);
   registerGameApi(bb, worlds, threads, agents, projects, setup.check, development);
   communicationNotices(bb, worlds);
@@ -35,7 +35,7 @@ export default async function tma(bb: BbPluginApi) {
   }>;
   // Java always receives canonical tool names; agents see this instance's names.
   const names = namespace(bb.pluginId, tools.map((tool) => tool.name));
-  registerTmaCli(bb, worlds, agents, names);
+  registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
   const instructions = names.rewrite(await readFile(new URL("./surface/agents.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
@@ -51,6 +51,7 @@ export default async function tma(bb: BbPluginApi) {
       try {
         const { live, agent } = await worlds.caller(ctx.threadId);
         if (tool.name === "minecraft_run") return await scripts(args, ctx, live, agent.agentId);
+        if (tool.name === "minecraft_idle") return await scripts.idle(args, ctx.threadId, live, agent.agentId);
         return (await worlds.toolCallback(live, ctx, "tool", {
           agentId: agent.agentId,
           tool: tool.name,

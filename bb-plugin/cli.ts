@@ -27,6 +27,7 @@ export function registerTmaCli(
   worlds: MinecraftWorlds,
   agents: MinecraftAgents,
   names: { cli: string; rewrite(text: string): string },
+  idleStatus: (live: Session, agentId: string) => { status: string; logs: string[] } | undefined,
 ) {
   async function callerLocation(ctx: PluginCliContext) {
     if (ctx.threadId) {
@@ -142,6 +143,7 @@ export function registerTmaCli(
     const [project, { stations }] = await Promise.all([projectNames(), metadata(live)]);
     const station = stations.find((row) => row.id === agent.stationId);
     const settings = agent.settings;
+    const idle = idleStatus(live, agent.agentId);
     return [
       `Agent: ${agent.agentId}`,
       `  Name: ${agent.name}`,
@@ -151,7 +153,10 @@ export function registerTmaCli(
       `  Body: ${String(settings.body ?? "")} (${state(agent)})`,
       ...(station ? [`  Station: ${String(station.name)} (${String(station.id)})`] : []),
       ...(agent.minecraftAccess
-        ? [`  Behavior: ${String(settings.behavior ?? "stand")}`, `  Game mode: ${String(settings.mode ?? "survival")}`]
+        ? [`  Behavior: ${[settings.behavior ?? "stand", settings.follows].filter(Boolean).join(" ")}`,
+          ...(settings.idleScript ? [`  Idle script: ${String(settings.idleScript)}${idle ? ` (${idle.status})` : ""}`,
+            ...(idle?.logs.length ? ["  Its last logs:", ...idle.logs.map((line) => `    ${line}`)] : [])] : []),
+          `  Game mode: ${String(settings.mode ?? "survival")}`]
         : [`  Behaviors: ${station ? `${behaviorText(station.behaviors)} (from its station)` : behaviorText(settings.behaviors)}`]),
     ].join("\n");
   }

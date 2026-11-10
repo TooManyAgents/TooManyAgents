@@ -81,7 +81,12 @@ export function createBot(initial: InitialFrame) {
   const playerKeys = new WeakMap<object, string>();
   let snapshot: Frame;
   let lastPhysicsTick: number;
+  // Frames skip ticks while the guest only waits, so the current tick is estimated from when the last one arrived.
+  let lastFrameAt = Date.now();
+  const currentTick = () => lastPhysicsTick + Math.min(100, Math.floor((Date.now() - lastFrameAt) / 50));
   const stateWaits = new Set<({ revision: number } | { sequence: number }) & { resolve(): void }>();
+  // waitForTicks calls, by the game tick each resumes at.
+  const tickWaits = new Set<{ tick: number; resolve(): void }>();
   const vector = ({ x, y, z }: Point) => new Vec3(x, y, z);
   const item = (entry: StackObservation | null) => {
     if (!entry) return null;
@@ -114,14 +119,16 @@ export function createBot(initial: InitialFrame) {
     }
     return wrapped;
   };
-  // The agent's own listeners keep its context open; the bot's internal waits don't count.
-  function listeners() {
-    const counts: Record<string, number> = {};
-    for (const name of events.eventNames()) {
-      const count = events.listeners(name).filter(f => agentListeners.has(f)).length;
-      if (count) counts[String(name)] = count;
-    }
-    return counts;
+  // Which game ticks the guest needs to see. The game skips frames between them while no action runs,
+  // so a context that only waits costs almost nothing: 0 means every tick, -1 only when something happens.
+  // What happens around the body (events, block changes) brings a frame only while something listens.
+  function cadence() {
+    let wake = Infinity;
+    const now = currentTick();
+    for (const wait of tickWaits) wake = Math.min(wake, wait.tick);
+    const everyTick = stateWaits.size > 0 || wake - now <= 2
+      || ['physicsTick', 'move', 'entityMoved'].some(name => events.listenerCount(name) > 0);
+    return { wakeTick: everyTick ? 0 : wake === Infinity ? -1 : wake, listening: events.eventNames().length > 0 };
   }
   const { attributesByName, biomesByName, blockLoot, blocksByName, effects, effectsByName, enchantmentsByName,
     entitiesByName, entityLoot, foodsByName, items, itemsByName, particles } = registry;
@@ -156,19 +163,12 @@ export function createBot(initial: InitialFrame) {
       // from before a synchronous setControlState/activateItem call.
       await drainControls();
       await new Promise<void>((resolve, reject) => {
+        const wait = { tick: currentTick() + ticks, resolve: () => { clearTimeout(timeout); resolve(); } };
         const timeout = setTimeout(() => {
-          events.off('physicsTick', tickListener);
+          tickWaits.delete(wait);
           reject(new Error(`Timeout waiting for ${ticks} ticks after ${(ticks * 50 + 5000)}ms`));
         }, ticks * 50 + 5000);
-        const tickListener = () => {
-          ticks--;
-          if (ticks === 0) {
-            clearTimeout(timeout);
-            events.off('physicsTick', tickListener);
-            resolve();
-          }
-        };
-        events.on('physicsTick', tickListener);
+        tickWaits.add(wait);
       });
     },
   };
@@ -215,6 +215,7 @@ export function createBot(initial: InitialFrame) {
     return copy;
   }
   const building = installBuilding(request, action);
+  let behaviorSet: Promise<void> = Promise.resolve();
   const stationMethods = { stations: () => snapshot.stationBlocks.stations.map(stationRow),
     projectBlocks: () => snapshot.stationBlocks.projectBlocks.map(stationRow),
     async configureProjectBlock(pos, settings) {
@@ -233,6 +234,16 @@ export function createBot(initial: InitialFrame) {
     // The plugin checks the report; scripts can reach the bridge directly.
     reportBug: report => request<{ id: string }>('reportBug', report),
 
+    // Finished before the script ends even when it isn't awaited, as the queued calls are.
+    setBehavior(behavior, player) {
+      const name = typeof player === 'string' ? player : player?.username;
+      if (!['stand', 'wander', 'follow'].includes(behavior)) throw new TypeError("The behavior is 'stand', 'wander' or 'follow'");
+      if (name && behavior !== 'follow') throw new TypeError('Only follow takes a player');
+      const set = request('setBehavior', { type: behavior, ...(name ? { player: name } : {}) }).then(() => {});
+      behaviorSet = set.catch(() => {});
+      return set;
+    },
+
     async camera(options = {}) {
       const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height', 'plan', 'entities'];
       const unknown = Object.keys(options).filter(key => !known.includes(key));
@@ -245,7 +256,7 @@ export function createBot(initial: InitialFrame) {
       const { camera } = reply;
       return { file: reply.file, camera: { ...camera, position: vec(camera.position), direction: vec(camera.direction), up: vec(camera.up) } };
     },
-  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'camera'>;
+  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'setBehavior' | 'camera'>;
   Object.assign(bot, stationMethods);
 
   async function action(args: object) {
@@ -276,7 +287,9 @@ export function createBot(initial: InitialFrame) {
     const moved = !entity.position.equals(position as Vec3) || entity.yaw !== (180 - yaw) * Math.PI / 180 || entity.pitch !== -pitch * Math.PI / 180;
     for (const key of entityFields) if (Object.hasOwn(source, key)) Object.assign(entity, { [key]: source[key] });
     Object.assign(entity, { yaw: (180 - yaw) * Math.PI / 180, pitch: -pitch * Math.PI / 180,
-      name: kind?.name ?? 'unknown', displayName: kind?.displayName ?? name, type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind?.type ?? 'other',
+      // A kind this game data doesn't list, such as a mod's own creature, goes by its registry name.
+      name: kind?.name ?? type.replace(/^.*:/, ''), displayName: kind?.displayName ?? name,
+      type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind?.type ?? (Object.hasOwn(source, 'health') ? 'mob' : 'other'),
       isValid: true });
     if (Object.hasOwn(source, 'experienceValue')) entity.count = source.experienceValue;
     if (kind?.name === 'player') entity.username = name;
@@ -457,6 +470,8 @@ export function createBot(initial: InitialFrame) {
       // A frame can cover several ticks when the script falls behind; tick counts still follow the game.
       for (let tick = Math.max(lastPhysicsTick, next.tick - 20); tick < next.tick; tick++) emit('physicsTick');
       lastPhysicsTick = next.tick;
+      lastFrameAt = Date.now();
+      for (const wait of tickWaits) if (wait.tick <= next.tick) { tickWaits.delete(wait); wait.resolve(); }
     }
     for (const event of next.entityEvents ?? []) {
       if (event.name === 'forcedMove') { emit('forcedMove'); continue; }
@@ -532,7 +547,7 @@ export function createBot(initial: InitialFrame) {
     enqueueControl: inventory.enqueueControl, drainControls: inventory.drainControls,
     isKnownActionError: error => error instanceof NativeActionError,
     emit });
-  async function drainControls() { await inventory.drainControls(); await actions.drainControls(); }
+  async function drainControls() { await inventory.drainControls(); await actions.drainControls(); await behaviorSet; }
   lastPhysicsTick = initial.tick;
   const recipeMethods = installRecipeQueries(bot, recipeFactory);
   const porcelainMethods = installPorcelain(bot, inventory.transferStack, Item, action);
@@ -567,5 +582,5 @@ export function createBot(initial: InitialFrame) {
     },
   } as ScriptGlobals['fs'];
   const globals: ScriptGlobals = { bot: guardBot(published), Vec3, Item, ChatMessage, MessageBuilder: ChatMessage.MessageBuilder, fs };
-  return { ...globals, update, drainControls, listeners };
+  return { ...globals, update, drainControls, cadence };
 }

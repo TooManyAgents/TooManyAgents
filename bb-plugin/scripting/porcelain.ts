@@ -1,8 +1,8 @@
 // Convenience built only from the public bot API: gathering dropped items, Mineflayer
-// collectBlock's mine-and-gather, pillaring up, placing at a cell, chests, giving, and
+// collectBlock's mine-and-gather, pillaring up, placing at a cell, chests, giving, fighting, and
 // terrain slices. Failures of one target are reported and the rest still run; nothing is retried.
 import { Vec3 } from 'vec3';
-import type { Bot, Item, Entity, Block, ItemMatch, Recipe } from './api/index.js';
+import type { Bot, Item, Entity, Block, ItemMatch, Recipe, Gathered } from './api/index.js';
 import type { installInventory } from './inventory.js';
 import type { ItemClass } from './items.js';
 
@@ -27,7 +27,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
 
   // The cell a drop rests in, or will land in if it is still falling.
   function restingCell(position: Vec3) {
-    const cell = position.floored();
+    // A drop lying on farmland or a slab is in the cell above it.
+    const cell = position.offset(0, 0.5, 0).floored();
     for (let fall = 0; fall < 16; fall++) {
       const below = bot.blockAt(cell.offset(0, -1, 0));
       if (!below || below.boundingBox !== 'empty') break;
@@ -41,6 +42,10 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     for (const item of bot.inventory.items()) total.set(item.name, (total.get(item.name) ?? 0) + item.count);
     return total;
   }
+
+  // A missed drop that was picked up after all, on the way to another, isn't a miss.
+  const missedDrops = new WeakMap<object, Entity>();
+  const stillMissed = (miss: object) => !missedDrops.has(miss) || isDrop(missedDrops.get(miss)!);
 
   // Walk onto each drop, nearest first; the body picks up whatever comes within about a block.
   async function collect(target: NonNullable<Parameters<Bot['collect']>[0]> = {}) {
@@ -57,7 +62,12 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       drops = Object.values(bot.entities).filter(entity => isDrop(entity) && matches(entity.getDroppedItem()!)
         && entity.position.distanceTo(point) <= maxDistance);
     }
-    const before = counts(), missed = [], names = new Set();
+    const before = counts(), missed: Gathered['missed'] = [], names = new Set();
+    const miss = (drop: Entity, item: Item, position: Vec3, reason: string) => {
+      const entry = { name: item.name, count: item.count, position, reason };
+      missedDrops.set(entry, drop);
+      missed.push(entry);
+    };
     // Matching items gained so far.
     const gained = () => {
       let total = 0;
@@ -71,20 +81,26 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       const drop = [...pending].reduce((a, b) => a.position.distanceTo(here) <= b.position.distanceTo(here) ? a : b);
       pending.delete(drop);
       if (!isDrop(drop)) continue;
-      const item = drop.getDroppedItem()!, position = drop.position.clone();
-      try { await bot.moveTo(restingCell(position)); }
-      catch (error) {
-        if ((error as { code?: string }).code !== 'MovementFailed') throw error;
-        missed.push({ name: item.name, count: item.count, position, reason: (error as Error).message });
-        continue;
+      const item = drop.getDroppedItem()!;
+      let position = drop.position, reason = '';
+      // A drop still flying lands somewhere else: go again, to where it came to rest.
+      for (let tries = 0, moved = true; moved && tries < 3 && isDrop(drop); tries++) {
+        position = drop.position.clone();
+        try { await bot.moveTo(restingCell(position)); }
+        catch (error) {
+          if ((error as { code?: string }).code !== 'MovementFailed') throw error;
+          reason = (error as Error).message;
+          break;
+        }
+        // A fresh drop can't be picked up for its first 10 ticks.
+        for (let tick = 0; tick < 20 && isDrop(drop); tick++) await bot.waitForTicks(1);
+        moved = isDrop(drop) && drop.position.distanceTo(position) > 1;
       }
-      // A fresh drop can't be picked up for its first 10 ticks.
-      for (let tick = 0; tick < 20 && isDrop(drop); tick++) await bot.waitForTicks(1);
-      if (isDrop(drop)) missed.push({ name: item.name, count: item.count, position, reason: 'still on the ground; the inventory may be full' });
+      if (isDrop(drop)) miss(drop, item, position, reason || 'still on the ground; the inventory may be full');
     }
     const after = counts(), collected = [];
     for (const [name, count] of after) if (count > (before.get(name) ?? 0)) collected.push({ name, count: count - (before.get(name) ?? 0) });
-    return { collected, missed };
+    return { collected, missed: missed.filter(stillMissed) };
   }
 
 
@@ -215,6 +231,32 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     return [...given].map(([name, count]) => ({ name, count }));
   };
 
+  // Go at one creature until it's over: draw a weapon, close in, swing as often as the weapon allows.
+  const TIERS = ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden'];
+  const fight: Bot['fight'] = async (foe, { untilHealth = 0 } = {}) => {
+    if (!foe?.isValid || typeof foe.uuid !== 'string') throw failure('InvalidEntity', 'fight needs a creature in view');
+    // The best sword carried, else the best axe, else whatever is in hand.
+    const armed = ['sword', 'axe'].flatMap(kind => TIERS.map(tier => bot.inventory.items().find(item => item.name === `${tier}_${kind}`))).find(Boolean);
+    if (armed && bot.heldItem?.type !== armed.type) await bot.equip(armed, 'hand');
+    let blocked = 0, harmless = 0;
+    while (true) {
+      if (foe.alive === false || foe.health! <= 0) return 'killed';
+      if (!foe.isValid) return 'gone';
+      if (bot.health <= untilHealth) return 'hurt';
+      try { await bot.approach(foe); blocked = 0; }
+      catch (error) {
+        if ((error as { code?: string }).code !== 'MovementFailed') throw error;
+        if (foe.isValid && ++blocked === 3) return 'unreachable';
+        continue;
+      }
+      const swing = await action({ type: 'attack', entity: foe.uuid }) as { detail?: string; result?: { recharge?: number } };
+      // Ten landed swings in a row that did nothing: it can't be hurt this way.
+      harmless = swing.detail === 'hit' ? 0 : swing.detail === 'no_damage' || swing.detail === 'denied' ? harmless + 1 : harmless;
+      if (harmless === 10) return 'unharmed';
+      await bot.waitForTicks(Math.max(1, swing.result?.recharge ?? 1));
+    }
+  };
+
   // A text cross-section of the terrain: a plane through x, y or z, one character per block.
   const SPECIAL: Record<string, string> = { air: '.', cave_air: '.', void_air: '.', water: '~', lava: '!' };
   const slice: Bot['slice'] = (plane, { radius = 8, around = bot.entity.position } = {}) => {
@@ -311,9 +353,12 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           await bot.tool.equipForBlock(block, { requireHarvest: true });
           await bot.approach(block);
           block = bot.blockAt(target.position);
+          // Only what this block drops is gathered, not whatever else lies about.
+          const lying = new Set(Object.values(bot.entities).filter(isDrop));
           await bot.dig(block!);
           await bot.waitForTicks(5);   // let the drops land
-          missed.push(...(await collect({ point: target.position, maxDistance: 6 })).missed);
+          missed.push(...(await collect(Object.values(bot.entities).filter(entity =>
+            isDrop(entity) && !lying.has(entity) && entity.position.distanceTo(target.position) <= 6))).missed);
         } catch (error) {
           if (!(error as { code?: string }).code) throw error;
           failures++; firstError ??= error;
@@ -324,10 +369,10 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       if (failures && failures === [targets].flat().length) throw firstError;
       const collected = [];
       for (const [name, count] of counts()) if (count > (before.get(name) ?? 0)) collected.push({ name, count: count - (before.get(name) ?? 0) });
-      return { collected, missed };
+      return { collected, missed: missed.filter(stillMissed) };
     },
   };
-  const methods = { collect, pillarUp, placeAt, store, take, give, slice, craft: wrappedCraft, collectBlock } satisfies Pick<Bot, 'collect' | 'pillarUp' | 'placeAt' | 'store' | 'take' | 'give' | 'slice' | 'craft' | 'collectBlock'>;
+  const methods = { collect, pillarUp, placeAt, store, take, give, fight, slice, craft: wrappedCraft, collectBlock } satisfies Pick<Bot, 'collect' | 'pillarUp' | 'placeAt' | 'store' | 'take' | 'give' | 'fight' | 'slice' | 'craft' | 'collectBlock'>;
   Object.assign(bot, methods);
   return methods;
 }

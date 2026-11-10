@@ -6,6 +6,8 @@ export interface EntitiesAPI {
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
   /** queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses @core */
   attack(entity: Entity, swing?: boolean): void;
+  /** go at one creature until it's over: draws your best sword or axe, chases it and swings as fast as the weapon allows. Resolves 'killed', 'gone' (out of view), 'unreachable', 'unharmed' (your swings do nothing to it), or 'hurt' once your health is at or below untilHealth (default 0: to the death) @core */
+  fight(entity: Entity, options?: { untilHealth?: number }): Promise<'killed' | 'gone' | 'unreachable' | 'unharmed' | 'hurt'>;
   /** use it like a right-click @core */
   activateEntity(entity: Entity): Promise<void>;
   /** Start using the selected hand. */

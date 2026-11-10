@@ -5,6 +5,13 @@ These add to the core interfaces in SKILL.md.
 - `attack`, `activateItem`, `deactivateItem` and `swingArm` are queued: `await bot.waitForTicks(1)` before checking. Misuse emits an `error` event rather than throwing.
 - `activateItem()` starts using the held item (shield, bow); `deactivateItem()` releases it. `consume()` eats or drinks until done.
 - `activateEntityAt(entity, point)` interacts at a world-space point on the entity.
+- `fight(entity)` draws your best sword or axe (else what you hold), chases the creature and swings as fast as the weapon recharges. It resolves `'killed'`, `'gone'` (out of view), `'unreachable'` (three failed approaches), `'unharmed'` (ten swings that did nothing) or `'hurt'` once your health is at or below `untilHealth`; what to do then, eat, run or go on, is yours:
+
+```js
+for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.distanceTo(bot.entity.position) < 16);) {
+  if (await bot.fight(foe, { untilHealth: 8 }) !== 'killed') break;
+}
+```
 - What you tame belongs to the player you work for: it follows, sits for and defends them, not you.
 - `sleep(bed)` and `wake()`; sleeping needs night or a storm. `fish()` casts the held rod and resolves when the catch is reeled in.
 - `entityAtCursor()` is the nearest entity in your line of sight, blocked by solid blocks.

@@ -1,10 +1,12 @@
 import { Worker } from 'node:worker_threads';
 
+const clock = ms => `${Math.floor(ms / 3_600_000)}:${String(Math.floor(ms / 60_000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
 // This boundary accepts only JSON. The worker has no bridge credentials, and
 // the caller must validate every operation against the current body/session.
-// A context runs one script at a time; the listeners a script leaves keep it open.
+// A context runs one script.
 export async function openContext({
-  bootstrap = '', onRequest, onUpdates, pause, cpuSliceMs = 1000, initial = null,
+  bootstrap = '', onRequest, onUpdates, onCadence, pause, cpuSliceMs = 1000, initial = null,
   workerUrl = new URL('./worker.mjs', import.meta.url),
 }) {
   if (typeof bootstrap !== 'string' || typeof onRequest !== 'function' ||
@@ -13,9 +15,6 @@ export async function openContext({
   if (!Number.isSafeInteger(cpuSliceMs) || cpuSliceMs < 1 || cpuSliceMs > 1000) throw new Error('Invalid cpuSliceMs');
   const controller = new AbortController();
   const pending = new Set();
-  // Logs from listeners and timers while no script runs, for the next script's result.
-  let idleLogs = [];
-  let listeners = {};
   let runs = 0;
   let current;
   let updates = 0;
@@ -53,10 +52,13 @@ export async function openContext({
       elapsedMs: Math.round(performance.now() - run.started), logs: run.logs };
   }
 
+  // The script's own doing (its CPU or memory limit, a broken sandbox), as opposed to something outside ending it.
+  const broke = error => close(Object.assign(error instanceof Error ? error : new Error(String(error)), { sandbox: true }));
+
   // The caller says when the game pauses, to freeze or restart guest timers.
   if (pause) pause.set = paused => { if (!closed) worker.postMessage({ type: 'pause', paused }); };
-  worker.on('error', error => close(error));
-  worker.on('exit', code => close(new Error(`Script worker exited (${code})`)));
+  worker.on('error', broke);
+  worker.on('exit', code => broke(new Error(`Script worker exited (${code})`)));
   worker.on('message', message => {
     if (closed) return;
     try {
@@ -113,28 +115,26 @@ export async function openContext({
         });
       } else if (message.type === 'log') {
         if (typeof message.text !== 'string') throw new Error('Invalid script log');
-        if (current) {
-          if (current.logs.length >= 1000) throw new Error('Script output limit exceeded');
-          current.logs.push(message.text);
-        } else {
-          idleLogs.push(message.text);
-          if (idleLogs.length > 100) idleLogs.shift();
+        if (!current) throw new Error('Script log with no script running');
+        if (current.logs.length >= 1000) {
+          if (!current.tailLogs) throw new Error('Script output limit exceeded');
+          current.logs.shift();
         }
+        // A long run's lines say when they were logged, as h:mm:ss since it started.
+        current.logs.push(current.tailLogs ? `${clock(performance.now() - current.started)} ${message.text}` : message.text);
       } else if (message.type === 'result' || message.type === 'failed') {
         if (!current || message.run !== current.id) throw new Error('Unexpected script result');
         const run = current;
         current = undefined;
-        listeners = message.listeners;
-        const outcome = { ...stats(run), listeners, pending: message.pending };
+        const outcome = { ...stats(run), pending: message.pending };
         if (message.type === 'failed') run.reject(Object.assign(new Error(String(message.message).slice(0, 4096)), outcome));
         else run.resolve({ value: JSON.parse(message.payload), ...outcome });
-      } else if (message.type === 'quiet') {
-        listeners = {};
-        close(new Error('No listeners remain'));
+      } else if (message.type === 'cadence') {
+        onCadence?.(message.cadence);
       } else if (message.type === 'error') {
-        close(new Error(String(message.message).slice(0, 4096)));
+        broke(new Error(String(message.message).slice(0, 4096)));
       } else throw new Error('Invalid script worker message');
-    } catch (error) { close(error); }
+    } catch (error) { broke(error); }
   });
   await opened;
 
@@ -142,12 +142,13 @@ export async function openContext({
     signal: controller.signal,
     /** Resolves with the error that ended the context once its worker is gone. */
     ended,
-    get listeners() { return listeners; },
     get running() { return !!current; },
     get closed() { return closed; },
     close,
-    takeIdleLogs() { const logs = idleLogs; idleLogs = []; return logs; },
-    run({ source, args = null, maxOutputBytes = 64 * 1024 }) {
+    /** What the running script has logged so far. */
+    get logs() { return current?.logs ?? []; },
+    // tailLogs: a script with no deadline keeps its latest 1000 lines instead of failing at the output limit.
+    run({ source, args = null, maxOutputBytes = 64 * 1024, tailLogs = false }) {
       if (closed) return Promise.reject(closed);
       if (current) return Promise.reject(new Error('A script is already running in this context'));
       if (typeof source !== 'string' || Buffer.byteLength(source) > 256 * 1024)
@@ -155,8 +156,8 @@ export async function openContext({
       if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 1024 * 1024)
         return Promise.reject(new Error('Invalid maxOutputBytes'));
       return new Promise((resolve, reject) => {
-        current = { id: ++runs, resolve, reject, logs: [], requests: 0, completedRequests: 0, started: performance.now() };
-        worker.postMessage({ type: 'run', id: current.id, source, args: JSON.stringify(args), maxOutputBytes });
+        current = { id: ++runs, resolve, reject, logs: [], tailLogs, requests: 0, completedRequests: 0, started: performance.now() };
+        worker.postMessage({ type: 'run', id: current.id, source, args: JSON.stringify(args), maxOutputBytes, tailLogs });
       });
     },
   };

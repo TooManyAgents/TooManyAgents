@@ -1,8 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 
-// One body's script context. It runs each script the host sends in the same
-// global scope, so listeners a script leaves on bot outlive it.
+// One body's script context, for one script.
 const { bootstrap, cpuSliceMs } = workerData;
 const quickjs = await getQuickJS();
 const runtime = quickjs.newRuntime();
@@ -34,16 +33,13 @@ vm.setProp(vm.global, '__mcNow', clock);
 clock.dispose();
 const pending = new Map();
 let nextId = 0;
-let updateHandler, listenersHandle;
+let updateHandler, cadenceHandle;
+let reportedCadence = '';
 let nextUpdate = 1;
 let ended = false;
 let scheduled = false;
-// The script now running, if any. Between scripts only listeners and timers run.
+// The script now running, if any.
 let current = null;
-// Until the first script runs, an empty context is not yet finished.
-let started = false, quiet = false;
-// Logs between scripts are capped too, so a chatty listener cannot flood the host.
-let idleOutputBytes = 0, idleOutputDropped = false;
 const timers = new Map();
 let nextTimer = 0;
 // Guest timers stand still while the game is paused, like the world they wait on.
@@ -124,15 +120,14 @@ function end(message) {
   pending.clear();
   current?.main.dispose();
   updateHandler?.dispose();
-  listenersHandle?.dispose();
+  cadenceHandle?.dispose();
   vm.dispose();
   runtime.dispose();
 }
 
-// Each script is its own file, run-N.js, whose code starts on this line.
+// The script is its own file, run-N.js, whose code starts on this line.
 const sourceStart = 3;
-// Listeners can fail long after their script ended, so recent scripts stay quotable.
-const sources = new Map();
+let sourceLines = [];
 
 function interrupted(handle) {
   const value = vm.dump(handle);
@@ -155,33 +150,24 @@ function guestError(handle) {
 
 // Point at the first frame inside the agent's code, quoting that line.
 function scriptLocation(stack) {
-  for (const [, run, line, column] of String(stack ?? '').matchAll(/run-(\d+)\.js:(\d+):(\d+)/g)) {
-    const lines = sources.get(Number(run));
+  for (const [, line, column] of String(stack ?? '').matchAll(/run-\d+\.js:(\d+):(\d+)/g)) {
     const index = Number(line) - sourceStart;
-    if (!lines || index < 0 || index >= lines.length) continue;
-    const script = current && current.id === Number(run) ? '' : 'an earlier script, ';
-    return ` (at ${script}line ${index + 1}:${column}: ${lines[index].trim().slice(0, 160)})`;
+    if (index < 0 || index >= sourceLines.length) continue;
+    return ` (at line ${index + 1}:${column}: ${sourceLines[index].trim().slice(0, 160)})`;
   }
   return '';
 }
 
 function log(text) {
-  if (current) {
+  // Timers left behind after the script ended have nowhere to log.
+  if (!current) return;
+  // A script with no deadline logs without a total limit; the runner keeps its latest lines.
+  if (current.tailLogs) text = text.slice(0, 2000);
+  else {
     current.outputBytes += Buffer.byteLength(text);
     if (current.outputBytes > current.maxOutputBytes) throw new Error('Script output limit exceeded');
-  } else {
-    idleOutputBytes += Buffer.byteLength(text);
-    if (idleOutputBytes > 64 * 1024) {
-      if (!idleOutputDropped) parentPort.postMessage({ type: 'log', text: '[later logs dropped: over 64 KB since your last script]' });
-      idleOutputDropped = true;
-      return;
-    }
   }
   parentPort.postMessage({ type: 'log', text });
-}
-
-function listeners() {
-  return JSON.parse(vm.getString(vm.unwrapResult(vm.callFunction(listenersHandle, vm.undefined))));
 }
 
 function pump() {
@@ -208,21 +194,23 @@ function pump() {
         finishRun({ type: 'failed', message: 'Script output limit exceeded' });
       else finishRun({ type: 'result', payload });
     } else if (runtime.hasPendingJob()) schedulePump();
-    else if (started && !current && !quiet && !pending.size && !Object.keys(listeners()).length) {
-      // Nothing left that the agent asked to keep running.
-      quiet = true;
-      parentPort.postMessage({ type: 'quiet' });
-    }
+    else reportCadence();
   } catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
+}
+
+// Once the guest is waiting, say which ticks it needs to see; only changes cross.
+function reportCadence() {
+  const cadence = vm.getString(vm.unwrapResult(vm.callFunction(cadenceHandle, vm.undefined)));
+  if (cadence === reportedCadence) return;
+  reportedCadence = cadence;
+  parentPort.postMessage({ type: 'cadence', cadence: JSON.parse(cadence) });
 }
 
 function finishRun(message) {
   const { id } = current;
   current.main?.dispose();
   current = null;
-  idleOutputBytes = 0;
-  idleOutputDropped = false;
-  parentPort.postMessage({ ...message, run: id, listeners: listeners(), pending: pending.size });
+  parentPort.postMessage({ ...message, run: id, pending: pending.size });
   schedulePump();
 }
 
@@ -232,18 +220,15 @@ function schedulePump() {
   setImmediate(pump);
 }
 
-function run({ id, source, args, maxOutputBytes }) {
+function run({ id, source, args, maxOutputBytes, tailLogs }) {
   if (current) throw new Error('A script is already running in this context');
-  sources.set(id, source.split('\n'));
-  for (const old of sources.keys()) if (sources.size > 32 && old !== id) sources.delete(old);
-  started = true;
-  quiet = false;
+  sourceLines = source.split('\n');
   loadingState = false;
   startSlice(cpuSliceMs);
   const argsHandle = vm.newString(args);
   vm.setProp(vm.global, '__mcArgs', argsHandle);
   argsHandle.dispose();
-  // __mcJson and __mcFinish are constants, so earlier scripts cannot replace them.
+  // __mcJson and __mcFinish are constants, so the script cannot replace them.
   // The returned promise contains a JSON string, never a host object or handle.
   const result = vm.evalCode(`((args) => (async () => {
       const value = await (async () => {
@@ -255,11 +240,11 @@ ${source}
   if (result.error) {
     const message = guestError(result.error);
     result.error.dispose();
-    current = { id, main: null, outputBytes: 0, maxOutputBytes };
+    current = { id, main: null, outputBytes: 0, maxOutputBytes, tailLogs };
     finishRun({ type: 'failed', message });
     return;
   }
-  current = { id, main: result.value, outputBytes: 0, maxOutputBytes };
+  current = { id, main: result.value, outputBytes: 0, maxOutputBytes, tailLogs };
   schedulePump();
 }
 
@@ -375,7 +360,7 @@ try {
     throw new Error(message);
   }
   setup.value.dispose();
-  for (const [name, assign] of [['__mcUpdate', h => { updateHandler = h; }], ['__mcListeners', h => { listenersHandle = h; }]]) {
+  for (const [name, assign] of [['__mcUpdate', h => { updateHandler = h; }], ['__mcCadence', h => { cadenceHandle = h; }]]) {
     const handle = vm.getProp(vm.global, name);
     if (vm.typeof(handle) !== 'function') throw new Error(`Script bootstrap has no ${name}`);
     assign(handle);

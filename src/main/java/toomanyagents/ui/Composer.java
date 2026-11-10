@@ -45,6 +45,8 @@ final class Composer {
         final String letter, title;
         final int key;
         Supplier<String> label = () -> "";
+        // Shown on hover, for a control whose label doesn't say what a click does.
+        String tip = "";
         Supplier<List<Option>> options = List::of;
         Consumer<String> choose = value -> {};
         BooleanSupplier shown = () -> true, locked = () -> false, on;
@@ -58,6 +60,7 @@ final class Composer {
         Control(String title) { this("", GLFW.GLFW_KEY_UNKNOWN, title); }
         boolean keyed() { return !letter.isEmpty(); }
         Control label(Supplier<String> value) { label = value; return this; }
+        Control tip(String value) { tip = value; return this; }
         Control options(Supplier<List<Option>> value, Consumer<String> chosen) { options = value; choose = chosen; return this; }
         Control shown(BooleanSupplier value) { shown = value; return this; }
         Control locked(BooleanSupplier value) { locked = value; return this; }
@@ -226,7 +229,8 @@ final class Composer {
     void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
 
     private Control stop;
-    // Clicked rows under the game mode: archive, then a world agent's undo.
+    // Clicked rows under the game mode: a world agent's idle script, which clicking turns off, then archive and its undo.
+    private Control idle = new Control("Idle script").shown(() -> false);
     private Control archive = new Control("Archive").shown(() -> false), undo = new Control("Undo").shown(() -> false);
     private static final String ENTER = "\u21B5";
 
@@ -234,6 +238,7 @@ final class Composer {
     void stop(Control control) { stop = control; }
     void undo(Control control) { undo = control; }
     void archive(Control control) { archive = control; }
+    void idle(Control control) { idle = control; }
 
     private Runnable send = () -> {};
 
@@ -623,6 +628,8 @@ final class Composer {
             // Hovering a control names its keys, which work while this composer has the keyboard.
             if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
                 .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
+            hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
+                .ifPresent(hit -> graphics.renderTooltip(font, Component.literal(hit.control().tip), mouseX, mouseY));
             return;
         }
         // Anything the host draws later can't fall through the open panel.
@@ -685,16 +692,20 @@ final class Composer {
             graphics.drawString(font, AgentCard.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
-        y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
-        return clickedRow(graphics, undo, UNDO, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+        y = clickedRow(graphics, idle, STOP, false, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+        y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, true, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+        return clickedRow(graphics, undo, UNDO, true, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
     }
 
-    /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it. */
-    private int clickedRow(GuiGraphics graphics, Control control, String[] icon, int x, int y, int x1, int at,
+    /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it, or are cut short. */
+    private int clickedRow(GuiGraphics graphics, Control control, String[] icon, boolean wrap, int x, int y, int x1, int at,
                            int clipTop, int clipBottom, int mouseX, int mouseY) {
         if (!control.shown.getAsBoolean()) return y;
         var lines = new ArrayList<FormattedCharSequence>();
-        for (String line : control.label.get().split("\n")) lines.addAll(font.split(Component.literal(line), x1 - at));
+        for (String line : control.label.get().split("\n")) {
+            if (wrap) lines.addAll(font.split(Component.literal(line), x1 - at));
+            else lines.add(Component.literal(AgentCard.ellipsis(line, x1 - at)).getVisualOrderText());
+        }
         int next = detailRow(graphics, control, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
         int color = usable(control) ? control.color.getAsInt() : DIM;
         // Icons are drawn seven pixels wide.
@@ -703,6 +714,7 @@ final class Composer {
         return next;
     }
 
+    private static final String[] STOP = {".......", ".#####.", ".#####.", ".#####.", ".#####.", ".#####.", "......."};
     private static final String[] UNDO = {"..#....", ".##....", "######.", ".##...#", "..#...#", "......#", "..####."};
 
     /** A details row's key, hover and click; height is its content's. Returns where the next row starts. */

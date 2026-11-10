@@ -19,12 +19,13 @@ export function intro(agent: Agent) {
   return `Your name is ${agent.name} and you are playing minecraft as ${body(agent.settings)} mob. Your game mode is ${mode(agent.settings)}.`;
 }
 
-/** What someone else changed about a world agent: its name, body or game mode. */
+/** What someone else changed about a world agent: its name, body or game mode, or that they turned its idle script off. */
 export function changes(before: ObjectValue, after: ObjectValue) {
   const changed = (key: string) => after[key] != null && after[key] !== before[key];
   return [
     ...(changed("name") ? [`Your name was changed to ${after.name}.`] : []),
     ...(changed("body") ? [`Your body was changed to ${body(after)}.`] : []),
     ...(changed("mode") ? [`Your game mode was changed to ${mode(after)}.`] : []),
+    ...(before.idleScript && !after.idleScript ? [`The player turned off your idle script ${before.idleScript}. You have none until you set one again.`] : []),
   ];
 }

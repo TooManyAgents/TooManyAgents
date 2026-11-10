@@ -33,6 +33,12 @@ final class ScriptColumns {
     private final Set<Long> sent = new HashSet<>();
     private final Set<BlockPos> blocks = new LinkedHashSet<>();
     private final Set<SectionPos> light = new LinkedHashSet<>();
+    private boolean more;
+
+    /** Whether loaded chunks are still waiting to be sent. */
+    boolean incomplete() { return more; }
+    /** Whether blocks changed in chunks the script has. */
+    boolean hasChanges() { return !blocks.isEmpty(); }
 
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
@@ -59,12 +65,13 @@ final class ScriptColumns {
         var keep = new HashSet<Long>();
         var columns = new JsonObject();
         var nbtBudget = new ScriptNbt.Budget(262_144, 4 * 1024 * 1024);
+        more = false;
         for (var pos : wanted) {
             // getChunkNow never starts a load/generation operation.
             var chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
             if (sent.contains(pos.toLong())) { keep.add(pos.toLong()); continue; }
-            if (columns.size() >= NEW_COLUMNS_PER_FRAME) continue;
+            if (columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
             columns.add(pos.x + "," + pos.z, column(level, chunk, nbtBudget));
             keep.add(pos.toLong());
         }

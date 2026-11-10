@@ -24,8 +24,8 @@ public final class OverheadAgentCards {
     static final float SCALE = 2F / 3F;
     private static final int TITLE_Y = 11, MAX_WIDTH = 110;
     private static final float TITLE_SCALE = 0.65F;
-    /** interaction: the id of the approval or question the speech asks, otherwise empty. */
-    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText, boolean speechMore, String interaction) {}
+    /** interaction: the id of the approval or question the speech asks, otherwise empty. scripted: its idle script is running. */
+    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText, boolean speechMore, String interaction, boolean scripted) {}
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
     private Map<UUID, NameTag> agents = Map.of();
@@ -114,7 +114,7 @@ public final class OverheadAgentCards {
 
     private static void draw(NameTag agent, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
         var client = Minecraft.getInstance();
-        var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()), hearing, levels);
+        var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()), hearing, levels, agent.scripted());
         String title = agent.title().replace('\n', ' ');
         int width = Math.min(MAX_WIDTH, Math.max(header.width(), (int)Math.ceil(client.font.width(title) * TITLE_SCALE)));
         // The card's bottom edge stays where the vanilla badge sits.
@@ -129,21 +129,26 @@ public final class OverheadAgentCards {
         }
     }
 
-    /** One row: the agent's name and provider icon, centered together. While it hears you or talks, a voice takes the icon's place. */
-    record Header(String name, ResourceLocation provider, int color, boolean hearing, float[] voice) {
-        private static final int ICON = 13, BARS = 4;
+    /** One row: the agent's name and provider icon, centered together, then the idle script's mark while it runs. While it hears you or talks, a voice takes the icon's place. */
+    record Header(String name, ResourceLocation provider, int color, boolean hearing, float[] voice, boolean scripted) {
+        private static final int ICON = 13, BARS = 4, SCRIPT = 11;
 
-        int width() { return Minecraft.getInstance().font.width(name) + (provider == null && !hearing ? 0 : ICON); }
+        int width() { return Minecraft.getInstance().font.width(name) + (provider == null && !hearing ? 0 : ICON) + (scripted ? SCRIPT : 0); }
 
         void draw(Matrix4f matrix, MultiBufferSource buffers, int x, int y, int width, int light, boolean seeThrough) {
             var font = Minecraft.getInstance().font;
-            int icon = provider == null && !hearing ? 0 : ICON;
-            String shown = AgentCard.ellipsis(name, width - icon);
-            float nameX = x + (width - font.width(shown) - icon) / 2F;
+            int icon = provider == null && !hearing ? 0 : ICON, script = scripted ? SCRIPT : 0;
+            String shown = AgentCard.ellipsis(name, width - icon - script);
+            float nameX = x + (width - font.width(shown) - icon - script) / 2F;
             text(shown, nameX, y, 0xFFFFFFFF, 1, matrix, buffers, light, seeThrough);
             int iconX = (int)(nameX + font.width(shown) + 4);
             if (hearing) waveform(matrix, buffers, iconX + 1, y + 3, light, seeThrough);
             else if (provider != null) icon(matrix, buffers, provider, iconX, y - 1, light);
+            if (scripted) {
+                var out = buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
+                int markX = iconX + icon, rgb = 0xFF000000 | color;
+                AgentAvatars.scriptMark(System.currentTimeMillis(), (px, py) -> quad(matrix, out, markX + px, y + py, markX + px + 1, y + py + 1, 0, rgb, light));
+            }
         }
 
         /** The crosshair's waveform in miniature; while transcribing, a light running along the flat line. */

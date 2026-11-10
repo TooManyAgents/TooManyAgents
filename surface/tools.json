@@ -2,7 +2,7 @@
   {
     "name": "minecraft_run",
     "minecraft": true,
-    "description": "Do all world work here: inspect your body, inventory, entities, players and blocks, then move, mine, place, craft, use items and menus, chat and run commands, as one awaited JavaScript procedure using your body's bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. The body stays under script control between steps. Returns the script's JSON result and logs. Listeners it leaves on bot keep running after it returns, and later scripts share its globals. Permissions and physical limits still apply; no automatic retry after uncertain outcomes. API coverage is in the scripting instructions.",
+    "description": "Do all world work here: inspect your body, inventory, entities, players and blocks, then move, mine, place, craft, use items and menus, chat and run commands, as one awaited JavaScript procedure using your body's bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. The body stays under script control between steps. Returns the script's JSON result and logs. To keep doing something after your turn ends, use minecraft_idle instead of looping. Permissions and physical limits still apply; no automatic retry after uncertain outcomes. API coverage is in the scripting instructions.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -24,6 +24,29 @@
           "minimum": 1,
           "maximum": 300000,
           "default": 120000
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "operation": "SCRIPT"
+  },
+  {
+    "name": "minecraft_idle",
+    "minecraft": true,
+    "description": "Set the script your body runs whenever you aren't working in a turn, with no model running: tending, guarding, watching, waiting. It takes the same code or file as minecraft_run with no args, uses the same bot API, and replaces any idle script you had. It starts when this turn ends, has no deadline, starts again from the top after each of your turns, and wakes you with its result when it returns or throws. What made it return will make it return again unless the script remembers it, in a file. Call it with neither code nor file to stop it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 262144,
+          "description": "JavaScript source, saved in your working folder as a file named after you."
+        },
+        "file": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "A .js file in your working folder to use instead of code."
         }
       },
       "required": [],

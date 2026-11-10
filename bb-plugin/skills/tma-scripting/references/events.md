@@ -2,17 +2,22 @@
 
 These add to the core interfaces in SKILL.md. Listen with `bot.on(event, listener)`, `once` and `off`; listeners run after the whole observed state for that moment is up to date.
 
-Listeners keep running after the script that added them returns, so a script can set up reactions that last, then return at once:
+Listeners end with the script that added them, so a script that reacts keeps waiting. Only one action runs at a time, and a listener's action collides with the script's own (`MovementAlreadyRunning`, `action_already_running_cancel_or_wait`), so let listeners note what happened and one loop do the acting. As an idle script (see SKILL.md) this one guards a spot between your turns and wakes you by returning:
 
 ```js
-globalThis.home ??= bot.entity.position.clone();
-bot.on('message', async (message, position, sender) => {
-  if (sender && /come home/i.test(message.toString())) await bot.moveTo(home);
-});
-return 'listening';
+const home = bot.entity.position.clone();
+let asked;
+bot.on('chat', (username, message) => { if (/need you/i.test(message)) asked = username; });
+while (!asked) {
+  const foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.distanceTo(home) < 12);
+  if (foe) {
+    if (await bot.fight(foe, { untilHealth: 8 }) === 'hurt') return `badly hurt by ${foe.name}`;
+  } else if (bot.entity.position.distanceTo(home) > 3) await bot.moveTo(home).catch(() => {});
+  else await bot.waitForTicks(20);
+}
+return `${asked} asked for me`;
 ```
-
-Each later result shows what is still attached, e.g. `"listeners": { "message": 1 }`. Only one action runs at a time, so a listener's action and your next script's can collide (`MovementAlreadyRunning`, `action_already_running_cancel_or_wait`); stop or remove listeners before work they would interrupt.
+ Waiting is nearly free; listening to `physicsTick`, `move` or `entityMoved` needs every tick observed and costs much more, so poll with `waitForTicks` instead when a few ticks late is fine.
 
 - `message(ChatMessage, position, sender, verified)`: `position` is chat, system or game_info. `awaitMessage(...patterns, timeoutMs?)` resolves with the first matching text.
 - `addChatPattern(name, regex)` and `addChatPatternSet(name, regexes)` emit `chat:<name>` with the matches; `removeChatPattern(nameOrId)` removes them.

@@ -361,7 +361,7 @@ public final class InventoryAgentSidebar extends Screen {
         if (chosen && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x14FFFFFF, alpha));
         else if (over && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x0CFFFFFF, alpha));
         hits.add(new Hit(0, y - 1, w, y + CELL + 1, () -> select.accept(row.id())));
-        String activity = text(agent, "activity");
+        String activity = AgentAvatars.activity(agent);
         int color = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
         if (row.parent() && AgentOrder.collapsed(row.id())) AgentAvatars.stack(g, color, EDGE, y);
         AgentAvatars.face(g, portraits, text(agent, "bodyType"), activity, color, AgentModels.object(agent, "vitals"), EDGE, y, now);

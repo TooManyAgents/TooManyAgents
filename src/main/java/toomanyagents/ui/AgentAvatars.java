@@ -22,7 +22,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * This world's agents as faces on the HUD, a step larger than the panels, up to the game's own GUI scale. The border is the project color:
- * circling while working, and the face hops when it wants you.
+ * circling while working, dashes crawling round it while the idle script runs, and the face hops when it wants you.
  * Hidden while a screen is open, where the sidebar takes over. The quick card shows it even when it's turned off.
  */
 public final class AgentAvatars {
@@ -78,7 +78,7 @@ public final class AgentAvatars {
             for (var member : group.members()) {
                 var agent = member.agent();
                 next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
-                    AgentModels.text(agent, "activity"), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
+                    activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
                     AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentCard.unread(agent), AgentModels.object(agent, "vitals")));
                 headers = 0;
@@ -102,7 +102,7 @@ public final class AgentAvatars {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        face(graphics, portraits, AgentModels.text(agent, "bodyType"), AgentModels.text(agent, "activity"),
+        face(graphics, portraits, AgentModels.text(agent, "bodyType"), activity(agent),
             0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
         graphics.pose().popPose();
     }
@@ -250,6 +250,23 @@ public final class AgentAvatars {
         return previous == null || !previous.group.equals(face.group) ? 1 : 0;
     }
 
+    /** What a face shows: the agent's activity, or "scripted" while it is idle and its idle script has the body. */
+    static String activity(JsonObject agent) {
+        String activity = AgentModels.text(agent, "activity");
+        return AgentModels.flag(agent, "idleRunning") && !activity.equals("working") && !activity.equals("wants_you") ? "scripted" : activity;
+    }
+
+    /** A pixel drawn at an offset from a mark's corner. */
+    interface Pixel { void at(int x, int y); }
+
+    /** The idle script's mark, seven pixels square: the face's crawling dashes in miniature. */
+    static void scriptMark(long now, Pixel pixel) {
+        for (int i = 0; i < 24; i++) if (dash(i, now)) { int[] point = perimeter(i, 6); pixel.at(point[0], point[1]); }
+    }
+
+    /** Whether a border's pixel is lit while an idle script runs: two on, two off, crawling clockwise. */
+    private static boolean dash(int i, long now) { return Math.floorMod(i - (int) (now / 180), 4) < 2; }
+
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
     static void face(GuiGraphics graphics, AgentPortraits portraits, String body, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
@@ -263,8 +280,13 @@ public final class AgentAvatars {
             for (int i = 0; i < PERIMETER; i++) {
                 int behind = Math.floorMod(head - i, PERIMETER);
                 int alpha = behind < 10 ? 255 - behind * 20 : 64;
-                int[] point = perimeter(i);
+                int[] point = perimeter(i, CELL - 1);
                 graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
+            }
+        } else if (activity.equals("scripted")) {
+            for (int i = 0; i < PERIMETER; i++) {
+                int[] point = perimeter(i, CELL - 1);
+                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, (dash(i, now) ? 255 : 64) << 24 | rgb);
             }
         } else {
             outline(graphics, x, y, 0xFF000000 | rgb);
@@ -292,9 +314,8 @@ public final class AgentAvatars {
         }
     }
 
-    /** Clockwise from the top-left corner around the cell's one-pixel border. */
-    private static int[] perimeter(int i) {
-        int side = CELL - 1;
+    /** Clockwise from the top-left corner around a square's one-pixel border, side + 1 pixels across. */
+    private static int[] perimeter(int i, int side) {
         if (i < side) return new int[] {i, 0};
         if (i < 2 * side) return new int[] {side, i - side};
         if (i < 3 * side) return new int[] {side - (i - 2 * side), side};

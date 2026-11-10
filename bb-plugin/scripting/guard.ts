@@ -5,7 +5,7 @@ const hints: Record<string, string> = {
   pathfinder: 'Pathfinder is not part of this subset: your body uses its own native navigation. Use await bot.moveTo(position) to walk somewhere, bot.approach(block) to get a block within reach and in view (like GoalLookAtBlock), bot.collect(options) for dropped items, and bot.stopMoving().',
   navigate: 'Use await bot.moveTo(position); your body navigates natively.',
   loadPlugin: plugins, loadPlugins: plugins, hasPlugin: plugins,
-  pvp: `${plugins} Use bot.attack(entity).`,
+  pvp: `${plugins} Use await bot.fight(entity), or bot.attack(entity) for one swing.`,
   autoEat: plugins, armorManager: plugins,
   oxygenLevel: 'Use bot.entity.airSupply.',
   player: 'Use bot.entity for your body.',

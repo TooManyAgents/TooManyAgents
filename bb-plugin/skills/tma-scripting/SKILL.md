@@ -33,7 +33,10 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
 - **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
 - **Limits**: 120 s deadline (300 s max). Code may run 1 s without awaiting, or it stops with `CpuLimit`. Your script holds the body until it ends.
-- **Listeners outlast the script**: `bot.on` listeners a script leaves keep running after it returns, between your scripts and after your turn, until you remove them with `bot.off` or `bot.removeAllListeners`. Every script runs in that same context, so values on `globalThis` stay too. Results list the `listeners` still attached and any `listenerLogs` they printed in between. While listeners only wait, your body does its usual idle behavior; it acts when they do. A listener that throws is logged and stays. Over the CPU limit, an action with a lost outcome, death, unloading or leaving the world ends the context and its listeners: when `listeners` lacks ones you expect, run them again, so keep long-lived ones in a file. More in [events.md](references/events.md).
+- **Behavior**: `await bot.setBehavior('follow')` (or `'wander'`, `'stand'`; `'follow', 'Name'` for a named player) sets how your body moves while nothing else moves it. It's kept until you change it, and the player can change it too, so "follow me" is that one call. Your first script in a turn holds the body where it leaves it until the turn ends, and setting the behavior again gives the body back to it. Turn following off before you work somewhere, or you'll walk away when your turn ends.
+- **Idle script**: the `minecraft_idle` tool sets one script that runs with no model whenever you aren't working in a turn: tending a farm, guarding, waiting for something. It has no deadline. It stops at your first script in a turn and starts again from the top when the turn ends, after you die and when the world reloads, so it looks before it acts and keeps what it must remember in files. Waiting in it (`waitForTicks`, a listener, a Promise) costs almost nothing, so wait a second or more between checks rather than a tick; while it only waits it's told at once of what happens to your body and of what its listeners are for; anything else, like a creature arriving, it sees when its wait ends or within five seconds. When it returns or throws you're woken with the value or error and its last logs: return when you want to be woken, whether that's low health, a full chest or ten minutes passing. The player can turn it off, and you're told. It takes no `args`, and logs as much as it likes: the latest lines are kept with their times, and `bb tma agents show --self` shows them and whether it's running, as does your first script in a turn, which takes the body from it. Nothing else watches your body between turns, so a script that should survive trouble checks for it itself. Until its first action your behavior still moves the body, so a script that only watches runs while you follow someone; from its first action the body stays where the script leaves it. Try a script with an ordinary run first. More in [events.md](references/events.md).
+- **Fighting**: `await bot.fight(entity)` goes at one creature until it's over and says how it ended; `bot.attack` is a single swing. Your body stands still while you think, and a zombie kills it in about eight seconds, so finish a fight inside one script rather than between scripts.
+- **Listeners** last as long as the script that added them: await something that ends the work, as in [events.md](references/events.md).
 - **Permissions** are the game's: adventure uses and fights with what's there but can't place or break blocks, survival rules, creative edits and flight, commands only in Creative + commands. A denial ends the script. The user can put up **wards** around builds: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Ask the user to turn it off, or work elsewhere.
 - **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full), and get away from danger. A death drops what you carried unless the world keeps agent inventories, and you respawn at once.
 - **Failures** reject with `error.code` and details; when Minecraft refused, `error.reason` is its snake_case reason, such as `not_hungry` or `block_action_restricted`. Inventory failures can leave items on the cursor; check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
@@ -44,7 +47,7 @@ Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.on
 ```ts
 declare const bot: Bot;
 declare const fs: Files;   // relative paths start in your working folder; nothing outside it is reachable
-declare const args: Record<string, unknown> | null;   // minecraft_run's args
+declare const args: Record<string, unknown>;   // minecraft_run's args; empty in an idle script
 
 interface Bot {
   // Body and world
@@ -62,6 +65,7 @@ interface Bot {
     point?: Vec3;                    // default: your position
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
+  setBehavior(behavior: 'stand' | 'wander' | 'follow', player?: string | { username?: string }): Promise<void>;   // how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow' the player or the one named
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
   camera(options?: {   // render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows the loaded world fully lit, creatures, items and other entities as labeled boxes their size, and signs labeled with their text
     from?: Vec3;          // camera position, default your eyes
@@ -124,6 +128,7 @@ interface Bot {
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities
   attack(entity: Entity, swing?: boolean): void;   // queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses
+  fight(entity: Entity, options?: { untilHealth?: number }): Promise<'killed' | 'gone' | 'unreachable' | 'unharmed' | 'hurt'>;   // go at one creature until it's over: draws your best sword or axe, chases it and swings as fast as the weapon allows. Resolves 'killed', 'gone' (out of view), 'unreachable', 'unharmed' (your swings do nothing to it), or 'hurt' once your health is at or below untilHealth (default 0: to the death)
   activateEntity(entity: Entity): Promise<void>;   // use it like a right-click
   consume(): Promise<void>;   // eat or drink the held item
 

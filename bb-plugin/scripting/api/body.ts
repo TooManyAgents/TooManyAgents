@@ -55,6 +55,8 @@ export interface BodyAPI {
   waitForChunksToLoad(): Promise<void>;
   /** @core */
   waitForTicks(ticks: number): Promise<void>;
+  /** how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow' the player or the one named @core */
+  setBehavior(behavior: 'stand' | 'wander' | 'follow', player?: string | { username?: string }): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;
   /** render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows the loaded world fully lit, creatures, items and other entities as labeled boxes their size, and signs labeled with their text @core */
