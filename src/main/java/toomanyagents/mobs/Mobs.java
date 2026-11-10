@@ -63,6 +63,7 @@ public final class Mobs {
             event.registerLayerDefinition(ClaudeRenderer.BABY_LAYER, ClaudeRenderer::babyLayer);
             event.registerLayerDefinition(CodexRenderer.LAYER, CodexRenderer::layer);
         });
+        modBus.addListener((EntityRenderersEvent.AddLayers event) -> HeldItemLayer.addWhereMissing(event));
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(JONES.get(), JonesRenderer::new);
             event.registerEntityRenderer(CLAWD.get(), ClawdRenderer::new);

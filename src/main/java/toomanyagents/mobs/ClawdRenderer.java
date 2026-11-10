@@ -29,6 +29,7 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
 
     ClawdRenderer(EntityRendererProvider.Context context) {
         super(context, new Model(context.bakeLayer(LAYER)), 0.4F);
+        addLayer(new HeldItemLayer<>(this, context.getItemInHandRenderer(), "right_arm", 0.9F, 3));
     }
 
     @Override
@@ -100,6 +101,12 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
             leftArm.y += arms;
             rightArm.zRot = Mth.sin(step) * 0.5F * stride;
             leftArm.zRot = Mth.sin(step) * 0.5F * stride;
+
+            // A swing jabs the right claw up and lunges the body after it.
+            float jab = Mth.sin(Mth.sqrt(attackTime) * Mth.PI);
+            rightArm.zRot += jab * 1.1F;
+            rightArm.y -= jab * 2;
+            body.zRot += jab * 0.12F;
 
             // The whole body is its head.
             body.yRot = headYaw * Mth.DEG_TO_RAD * 0.3F;

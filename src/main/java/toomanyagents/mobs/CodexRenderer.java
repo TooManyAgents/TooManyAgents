@@ -1,5 +1,7 @@
 package toomanyagents.mobs;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
@@ -9,8 +11,10 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 
 /**
  * Codex: a blue robot with a cloud-shaped head, a recessed dark screen for a face, stubby legs and arms splayed 18
@@ -25,6 +29,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
 
     CodexRenderer(EntityRendererProvider.Context context) {
         super(context, new Model(context.bakeLayer(LAYER)), 0.4F);
+        addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));
     }
 
     @Override
@@ -67,7 +72,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
         return LayerDefinition.create(mesh, 128, 64);
     }
 
-    static final class Model extends HierarchicalModel<Codex> {
+    static final class Model extends HierarchicalModel<Codex> implements ArmedModel {
         private final ModelPart root, body, head, rightArm, leftArm, rightLeg, leftLeg;
 
         Model(ModelPart root) {
@@ -112,8 +117,21 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
             rightArm.zRot += idle * 0.05F;
             leftArm.zRot -= idle * 0.05F;
 
+            // A swing brings the right arm up and over, as a player's does.
+            float back = 1 - attackTime;
+            rightArm.xRot -= Mth.sin((1 - back * back * back * back) * Mth.PI) * 1.4F;
+            rightArm.zRot += Mth.sin(attackTime * Mth.PI) * 0.3F;
+
             head.yRot = headYaw * Mth.DEG_TO_RAD;
             head.xRot = headPitch * Mth.DEG_TO_RAD * 0.6F;
+        }
+
+        // Held items are placed and sized for a player's 12px arm; this one is 9px and a little narrower.
+        @Override
+        public void translateToHand(HumanoidArm arm, PoseStack pose) {
+            (arm == HumanoidArm.RIGHT ? rightArm : leftArm).translateAndRotate(pose);
+            pose.translate((arm == HumanoidArm.RIGHT ? -0.5F : 0.5F) / 16, 0, 0);
+            pose.scale(0.75F, 0.75F, 0.75F);
         }
     }
 }
