@@ -30,6 +30,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -89,16 +92,20 @@ public final class Link {
     static final class Partial {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         int next;
+
+        String text() { return bytes.toString(StandardCharsets.UTF_8); }
     }
+
+    /**
+     * A guest's two queues on the host, each run in order on a thread of its own while it has work: what it sent, parsed
+     * and handled off the network threads, and what goes to it, encoded off the server thread. One guest's large
+     * message, either way, delays only its own.
+     */
+    private record Queues(Executor in, Executor out) {}
 
     private static final AtomicLong ids = new AtomicLong();
     private static final Map<UUID, Map<Long, Partial>> serverPartials = new ConcurrentHashMap<>();
-    // Encodes what the host sends, in order, off the server and network threads.
-    private static final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
-        Thread thread = new Thread(task, "too_many_agents-link");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final Map<UUID, Queues> queues = new ConcurrentHashMap<>();
     private static volatile Server server;
     /** Takes each part the host sends, on a guest's client (GuestLink). */
     static volatile Consumer<Part> fromHost = part -> {};
@@ -116,6 +123,7 @@ public final class Link {
                 .playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             serverPartials.remove(event.getEntity().getUUID());
+            queues.remove(event.getEntity().getUUID());
             logged.remove(event.getEntity().getUUID());
         });
     }
@@ -135,10 +143,23 @@ public final class Link {
     }
 
     private static CompletableFuture<Void> toClient(ServerPlayer to, JsonObject message) {
+        if (to.hasDisconnected()) return CompletableFuture.completedFuture(null);
         return CompletableFuture.runAsync(() -> {
             try { split(bytes(message), TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part)); }
             catch (RuntimeException e) { if (mayLog(to.getUUID())) LOG.warn("Link couldn't send to {}", to.getName().getString(), e); }
-        }, worker);
+        }, queues(to.getUUID()).out());
+    }
+
+    private static Queues queues(UUID player) {
+        return queues.computeIfAbsent(player, id -> new Queues(queue("too_many_agents-link-in"), queue("too_many_agents-link-out")));
+    }
+
+    private static Executor queue(String name) {
+        return new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
+            Thread thread = new Thread(task, name);
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     private static void onServer(ServerPlayer from, JsonObject message) {
@@ -216,13 +237,15 @@ public final class Link {
             return;
         }
         if (!(context.player() instanceof ServerPlayer player)) return;
-        try {
-            Map<Long, Partial> partials = serverPartials.computeIfAbsent(player.getUUID(), uuid -> new ConcurrentHashMap<>());
-            JsonObject message = assemble(partials, part, MAX_TO_SERVER, player.getUUID());
-            if (message != null) onServer(player, message);
-        } catch (RuntimeException e) {
-            if (mayLog(player.getUUID())) LOG.warn("Link dropped a message", e);
-        }
+        var uuid = player.getUUID();
+        Map<Long, Partial> partials = serverPartials.computeIfAbsent(uuid, id -> new ConcurrentHashMap<>());
+        Partial whole = assemble(partials, part, MAX_TO_SERVER, uuid);
+        // Still counted against MAX_PARTIALS until handled, so a guest can't queue more than that.
+        if (whole != null) queues(uuid).in().execute(() -> {
+            try { onServer(player, parse(whole.text())); }
+            catch (RuntimeException e) { if (mayLog(uuid)) LOG.warn("Link dropped a message", e); }
+            finally { partials.remove(part.message()); }
+        });
     }
 
     /** Whether to log another problem caused by this peer: a few a minute, so a hostile one can't flood the log. */
@@ -257,13 +280,13 @@ public final class Link {
         return message.getAsJsonObject();
     }
 
-    /** Adds a part, returning the whole message once its last part arrives. */
-    static JsonObject assemble(Map<Long, Partial> partials, Part part, int max, Object peer) {
+    /** Adds a part, returning the whole message once its last part arrives. The caller takes it out of partials. */
+    static Partial assemble(Map<Long, Partial> partials, Part part, int max, Object peer) {
         Partial partial = partials.get(part.message());
         if (partial == null) {
             if (part.index() != 0) return null; // rest of a message already dropped
             if (partials.size() >= MAX_PARTIALS) {
-                if (mayLog(peer)) LOG.warn("Link dropped message {}: too many partial messages", part.message());
+                if (mayLog(peer)) LOG.warn("Link dropped message {}: too many messages waiting", part.message());
                 return null;
             }
             partial = new Partial();
@@ -281,9 +304,7 @@ public final class Link {
         }
         partial.bytes.writeBytes(part.data());
         partial.next++;
-        if (!part.last()) return null;
-        partials.remove(part.message());
-        return parse(partial.bytes.toString(StandardCharsets.UTF_8));
+        return part.last() ? partial : null;
     }
 
     static String string(JsonObject object, String key) {

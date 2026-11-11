@@ -297,7 +297,7 @@ final class WorldServer implements Link.Server {
         });
     }
 
-    // Network thread from here on, unless noted.
+    // The guest's inbound link queue from here on, unless noted (Link).
 
     @Override
     public void event(ServerPlayer from, String op, JsonObject data) {

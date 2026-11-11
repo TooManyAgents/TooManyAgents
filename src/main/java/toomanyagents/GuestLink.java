@@ -104,10 +104,13 @@ public final class GuestLink {
 
     private static void receive(Link.Part part) {
         try {
-            JsonObject message = Link.assemble(partials, part, Link.MAX_TO_CLIENT, "host");
+            var whole = Link.assemble(partials, part, Link.MAX_TO_CLIENT, "host");
+            if (whole == null) return;
+            partials.remove(part.message());
+            JsonObject message = Link.parse(whole.text());
             // A script's frames go straight to its stream, which merges them when its reader is behind; queued here they would pile up.
-            if (message != null && "stream".equals(Link.string(message, "op"))) onClient(message);
-            else if (message != null) worker.execute(() -> {
+            if ("stream".equals(Link.string(message, "op"))) onClient(message);
+            else worker.execute(() -> {
                 try { onClient(message); }
                 catch (RuntimeException e) { if (Link.mayLog("host")) LOG.warn("Link dropped a message", e); }
             });
