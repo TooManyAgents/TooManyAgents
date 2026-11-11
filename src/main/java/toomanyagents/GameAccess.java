@@ -488,7 +488,7 @@ final class GameAccess implements World {
                 toomanyagents.stations.Station.hide(row.getAsJsonObject());
         }
         // Where the world is saved is the host's computer's business.
-        if (guests.containsKey(actor)) { info.remove("directory"); info.remove("previousDirectory"); }
+        if (guest(actor)) { info.remove("directory"); info.remove("previousDirectory"); }
         return info;
     }
 
@@ -557,7 +557,7 @@ final class GameAccess implements World {
     /** BB's projects, as AgentService last synced them. Stations and project blocks may name any but a world project. */
     public void stationProjects(String instanceId, JsonArray rows) {
         var actor = actor();
-        boolean guest = guests.containsKey(actor);
+        boolean guest = guest(actor);
         // A guest's BB that isn't connected yet says nothing: their stations keep the projects they last had. And it is bounded.
         if (guest && (instanceId.isBlank() || instanceId.length() > 200 || rows.size() > 1024)) return;
         var colors = new HashMap<String, String>();
@@ -740,7 +740,7 @@ final class GameAccess implements World {
     public String currentWorldId() {
         var current = publishedWorld;
         if (JsonState.flag(worldInfo,"newerFormat")) throw new IllegalStateException(TooManyAgents.NEWER_FORMAT);
-        if (worldInfo.has("needsDecision") && worldInfo.get("needsDecision").getAsBoolean()) throw new IllegalStateException(guests.containsKey(actor())
+        if (worldInfo.has("needsDecision") && worldInfo.get("needsDecision").getAsBoolean()) throw new IllegalStateException(guest(actor())
             ? hostName(worldInfo) + " has to choose how to open this world first. Your agents wait until then."
             : "This world was moved or copied. Choose how to open it in Projects.");
         return current != null && Objects.equals(current.session(),worldSession.get()) ? current.path() : null;
@@ -961,6 +961,10 @@ final class GameAccess implements World {
     }
 
     /** The player the current World call acts for. Read it before scheduling: it is only set on the calling thread. */
+    /** Before a player is in the world there is nobody to ask about, and these maps take no null. */
+    private boolean guest(UUID player) { return player != null && guests.containsKey(player); }
+    private Owner guestOwner(UUID player) { return player == null ? null : guests.get(player); }
+
     private UUID actor() {
         var player = acting.get();
         return player != null ? player : localPlayer.get();
@@ -978,7 +982,7 @@ final class GameAccess implements World {
 
     /** Server thread. Removes a guest's loaded bodies for an agent its records don't know: a spawn whose answer never reached it. */
     void discardSpawn(MinecraftServer current, UUID player, String agentId) {
-        var owner = guests.get(player);
+        var owner = guestOwner(player);
         var known = owner == null ? null : owner.records.get();
         if (known == null) throw error("That player's records haven't arrived yet.");
         owner.making.remove(agentId);
@@ -1001,7 +1005,7 @@ final class GameAccess implements World {
      * own records must have it.
      */
     void requireAgent(MinecraftServer current, UUID player, String agentId, boolean making) {
-        var mine = guests.get(player);
+        var mine = guestOwner(player);
         var known = mine == null ? null : mine.records.get();
         boolean theirs = !making && (known == null || !known.known().contains(agentId));
         if (host != null && host.records.get() instanceof BodyRecords records) theirs |= records.known().contains(agentId);
@@ -1031,7 +1035,7 @@ final class GameAccess implements World {
     }
 
     /** A player's registered owner, or null while they are offline. A null player is the host, whose player isn't known yet. */
-    private Owner owner(UUID player) { return isHost(player) ? host : guests.get(player); }
+    private Owner owner(UUID player) { return isHost(player) ? host : guestOwner(player); }
 
     Owner owner(Mob mob) { return owner(ownerId(mob)); }
 
@@ -1039,7 +1043,7 @@ final class GameAccess implements World {
     String listens(UUID owner, UUID player) {
         if (Objects.equals(owner, player) || isHost(owner) && isHost(player)) return "owner";
         String level = isHost(owner) ? TooManyAgentsClientSettings.get().listens(player)
-            : guests.get(owner) instanceof Owner guest ? guest.listens.get(player) : null;
+            : guestOwner(owner) instanceof Owner guest ? guest.listens.get(player) : null;
         return level == null ? "none" : level;
     }
 
@@ -1175,7 +1179,7 @@ final class GameAccess implements World {
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current, actor);
             // A guest's agent goes where the guest is, or where their rod's cast landed: never into someone else's place from afar.
-            if (target != null && guests.containsKey(actor) && player.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > SPAWN_REACH * SPAWN_REACH
+            if (target != null && guest(actor) && player.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > SPAWN_REACH * SPAWN_REACH
                 && !landedNear(player, target))
                 throw error("Spawn within " + SPAWN_REACH + " blocks of yourself, or where your summoning rod's cast landed.");
             requireRoom(current, actor);
@@ -1339,7 +1343,7 @@ final class GameAccess implements World {
         // Only a guest's body is tagged, so the host's stay theirs whatever account opens the world.
         if (!isHost(owner)) {
             mob.getPersistentData().putString(OWNER, owner.toString());
-            if (guests.get(owner) instanceof Owner guest) guest.making.add(agentId);
+            if (guestOwner(owner) instanceof Owner guest) guest.making.add(agentId);
         }
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().location().toString()));

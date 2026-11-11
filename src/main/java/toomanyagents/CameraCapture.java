@@ -251,7 +251,7 @@ final class CameraCapture {
             world = WorldCopy.of(level, cx - radius, cz - radius, cx + radius, cz + radius, frustum, eye);
             far = world.reach(eye) + 1;
             // Whose agent looks: a guest's tags its body, the host's doesn't.
-            String tag = body.getPersistentData().getString("too_many_agents_owner");
+            String tag = body == null ? "" : body.getPersistentData().getString("too_many_agents_owner");
             UUID viewer;
             try { viewer = tag.isBlank() ? null : UUID.fromString(tag); } catch (IllegalArgumentException invalid) { viewer = new UUID(0, 0); }
             if (view.entities()) for (var entity : level.getEntities((Entity) null, range, e -> !e.isInvisible() && !e.isSpectator())) {
