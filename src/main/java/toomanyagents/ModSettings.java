@@ -20,7 +20,9 @@ final class ModSettings {
     private record Setting(String key, String label, String description, String accepts, boolean readOnly,
                            Supplier<JsonElement> value, Consumer<String> set) {}
 
-    private static final List<String> BEHAVIORS = List.of("stand", "wander", "follow", "jump", "spin", "look");
+    // The host's settings, for every player's agents in their world.
+    private static final Set<String> HOSTS = Set.of("agentWorkingDistance", "undoAgentEdits");
+    private static final List<String> BEHAVIORS =List.of("stand", "wander", "follow", "jump", "spin", "look");
     private static final List<String> MODES = java.util.stream.Stream.concat(java.util.stream.Stream.of("world"),
         Arrays.stream(BodySettings.Mode.values()).map(mode -> mode.id)).toList();
 
@@ -37,9 +39,15 @@ final class ModSettings {
     static JsonObject set(Map<String, String> providers, JsonArray bodies, String key, String value) {
         var setting = settings(providers, bodies).get(key);
         if (setting == null) throw new IllegalArgumentException("Unknown setting: " + key + ". Run bb tma settings for the list.");
-        if (setting.readOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. Ask the user to change it in Mod settings.");
+        if (setting.readOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. "
+            + (HOSTS.contains(key) && toomanyagents.ui.Players.guest() ? byHost() : "Ask your player to change it in Mod settings."));
         setting.set().accept(value.strip());
         return row(setting);
+    }
+
+    /** Why a guest can't change the host's settings. */
+    private static String byHost() {
+        return toomanyagents.ui.Players.setByHost() + " for every player's agents in this world; only they can change it.";
     }
 
     private static JsonObject row(Setting setting) {
@@ -70,25 +78,29 @@ final class ModSettings {
             s::modernChatFont, s::setModernChatFont));
         add.accept(toggle("collapseNewChildThreads", "Collapse new child threads", "Fold a thread's children under it when its first child appears.",
             s::collapseNewChildThreads, s::setCollapseNewChildThreads));
-        add.accept(toggle("screenNames", "Always show screen nametags", "Otherwise a screen's name shows only while the user looks at it.",
+        add.accept(toggle("screenNames", "Always show screen nametags", "Otherwise a screen's name shows only while your player looks at it.",
             s::screenNames, s::setScreenNames));
-        add.accept(toggle("stationNames", "Always show station nametags", "Otherwise a station's name shows only while the user looks at it.",
+        add.accept(toggle("stationNames", "Always show station nametags", "Otherwise a station's name shows only while your player looks at it.",
             s::stationNames, s::setStationNames));
-        add.accept(toggle("projectNames", "Always show project nametags", "Otherwise a project block's name shows only while the user looks at it.",
+        add.accept(toggle("projectNames", "Always show project nametags", "Otherwise a project block's name shows only while your player looks at it.",
             s::projectNames, s::setProjectNames));
         add.accept(new Setting("panelScaleStep", "Chat UI shrink", "How many steps below the game's GUI scale the chat and sidebar text draw.",
             "0-" + TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, false,
             () -> new JsonPrimitive(s.panelScaleStep()), v -> s.setPanelScaleStep(integer(v, 0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP))));
+        // On a joined world these are the host's, for every player's agents; the host's world reports them.
+        boolean guest = toomanyagents.ui.Players.guest();
+        var host = JsonState.obj(TooManyAgents.worldInfo(), "hostSettings");
+        String hosts = guest ? " " + byHost() : "";
         add.accept(new Setting("agentWorkingDistance", "World agent render distance",
-            "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act.",
-            "16-96, a multiple of 16", false, () -> new JsonPrimitive(s.agentWorkingDistance()), v -> {
+            "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act." + hosts,
+            "16-96, a multiple of 16", guest, () -> new JsonPrimitive(guest && host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : s.agentWorkingDistance()), v -> {
                 int blocks = integer(v, 16, 96);
                 if (blocks % 16 != 0) throw new IllegalArgumentException("Use a multiple of 16 blocks.");
                 s.setAgentWorkingDistance(blocks);
             }));
         add.accept(choice("worldBehavior", "World agent behavior", "What new agents that play the game do between tasks.",
             BodySettings.WORLD_BEHAVIORS, false, s::worldBehavior, s::setWorldBehavior));
-        add.accept(choice("worldMode", "World agent game mode", "The game mode of new agents that play the game; world matches the world's own. Only the user can change it.",
+        add.accept(choice("worldMode", "World agent game mode", "The game mode of new agents that play the game; world matches the world's own. Only your player can change it.",
             MODES, true, s::worldMode, s::setWorldMode));
         for (String[] state : new String[][] {{"working", "working"}, {"wants_you", "wanting you"}, {"idle", "idle"}})
             add.accept(choice("behaviors." + state[0], "Project agent behavior when " + state[1],
@@ -106,7 +118,7 @@ final class ModSettings {
                     }
                     s.setBehaviors(behaviors);
                 }));
-        // Only the user decides whether anything leaves their machine.
+        // Only the player decides whether anything leaves their machine.
         add.accept(toggle("sendBugReports", "Send API bug reports",
             "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             true, s::sendBugReports, s::setSendBugReports));
@@ -114,8 +126,8 @@ final class ModSettings {
             "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
             s::onlySelectedBodies, s::setOnlySelectedBodies));
         add.accept(toggle("undoAgentEdits", "Undo creative agents' turns",
-            "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes.",
-            s::undoAgentEdits, s::setUndoAgentEdits));
+            "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes." + hosts,
+            guest, () -> guest && host.has("undoAgentEdits") ? JsonState.flag(host, "undoAgentEdits") : s.undoAgentEdits(), s::setUndoAgentEdits));
         add.accept(toggle("bodiesByProvider", "Choose mobs by provider", "Draw new agents' mobs from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
         add.accept(bodies(mobs, "defaultBodies", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
@@ -124,14 +136,16 @@ final class ModSettings {
             "Used instead of the default mobs for this provider's new agents when mobs are chosen by provider.",
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
         add.accept(names(s));
-        // Who the user's agents listen to is only theirs to change, except in development clients, where test agents set it.
-        var client = net.minecraft.client.Minecraft.getInstance();
-        if (client.getConnection() != null && client.player != null) for (var player : client.getConnection().getOnlinePlayers()) {
-            var profile = player.getProfile();
-            if (profile.getId().equals(client.player.getUUID())) continue;
-            add.accept(choice("listen." + profile.getName(), "What your agents take from " + profile.getName(),
-                "none: their chat never reaches your agents. talk: your agents hear their chat, and they see your agents speak. direct: they can also @mention your agents to message them.",
-                List.of("none", "talk", "direct"), !DevelopmentClient.enabled(), () -> s.listens(profile.getId()), v -> s.setListens(profile.getId(), profile.getName(), v)));
+        // Who your player's agents listen to is only theirs to change, except in development clients, where test agents set it.
+        var levels = Arrays.stream(toomanyagents.ui.Players.Listen.values()).toList();
+        for (var player : toomanyagents.ui.Players.known()) {
+            String label = "Listening to " + player.name() + (player.online() ? "" : " (offline)");
+            add.accept(new Setting("listen." + player.name(), label, toomanyagents.ui.Players.Listen.summary(),
+                String.join(", ", levels.stream().map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
+                () -> new JsonPrimitive(s.listens(player.id())), v -> {
+                    if (levels.stream().noneMatch(l -> l.id.equals(v))) throw new IllegalArgumentException(label + " takes none, talk or direct.");
+                    s.setListens(player.id(), player.name(), v);
+                }));
         }
         return all;
     }

@@ -128,7 +128,7 @@ public final class AgentEdits {
 
     private static String owner(Entity entity) {
         if (entity instanceof AgentHands hands) return hands.agentId();
-        String id = entity instanceof Mob mob ? mob.getPersistentData().getString("too_many_agents_agent") : "";
+        String id = entity instanceof Mob mob && AgentRules.isAgent(mob) ? mob.getPersistentData().getString("too_many_agents_agent") : "";
         return id.isBlank() ? null : id;
     }
 
@@ -145,7 +145,8 @@ public final class AgentEdits {
             var now = level.getBlockState(change.pos());
             // Already back, as when one half of a door goes with the other.
             if (now.getBlock() == change.before().getBlock()) continue;
-            if (now.getBlock() != change.after().getBlock()) { left++; continue; }
+            // Changed since, or inside a ward placed since: a ward keeps agents' changes out, undoing included.
+            if (now.getBlock() != change.after().getBlock() || Wards.locked(level, change.pos())) { left++; continue; }
             level.setBlock(change.pos(), change.before(), Block.UPDATE_ALL);
             var entity = change.data() == null ? null : level.getBlockEntity(change.pos());
             if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }
@@ -181,7 +182,7 @@ public final class AgentEdits {
         if (dirty) publish();
     }
 
-    private static boolean keeping() { return TooManyAgentsClientSettings.get().undoAgentEdits(); }
+    static boolean keeping() { return TooManyAgentsClientSettings.get().undoAgentEdits(); }
 
     /** Server thread. */
     private static void publish() {

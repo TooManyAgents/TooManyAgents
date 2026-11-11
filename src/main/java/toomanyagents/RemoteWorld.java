@@ -37,9 +37,11 @@ final class RemoteWorld implements World {
     private final BiConsumer<String, Body> observed;
     private final BiConsumer<Body, Boolean> lost;
     private final java.util.function.Consumer<JsonObject> tags;
-    private final BiConsumer<String, String> told;
+    private final GameAccess.Told told;
     // Published by the network thread; the objects are never changed after.
     private volatile String session;
+    // What this world's host proves itself by; keys this player's records for the world. See LocalState.joined.
+    private volatile String hostSecret = "";
     private volatile JsonObject world = new JsonObject();
     private volatile boolean paused;
     private volatile Map<String, JsonObject> bodies = Map.of();
@@ -87,8 +89,8 @@ final class RemoteWorld implements World {
         }
     }
 
-    /** told: a message another player addressed to one of this owner's agents, by agent id, already marked with who said it. */
-    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, BiConsumer<String, String> told) {
+    /** told: a message another player addressed to one of this owner's agents, by agent id, with who said it. */
+    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, GameAccess.Told told) {
         this.observed = observed;
         this.lost = lost;
         this.tags = tags;
@@ -102,6 +104,7 @@ final class RemoteWorld implements World {
 
     private void clear() {
         session = null;
+        hostSecret = "";
         world = new JsonObject();
         paused = false;
         bodies = Map.of();
@@ -169,9 +172,17 @@ final class RemoteWorld implements World {
             }
             case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), WorldServer.body(data.get("body")));
             case "body.lost" -> lost.accept(WorldServer.body(data.get("body")), JsonState.flag(data, "died"));
-            case "rod.landed" -> toomanyagents.stations.SummoningOrb.summon.accept(JsonState.text(data, "spawn"), WorldServer.blockPos(data.get("pos")));
+            case "rod.landed" -> {
+                // Only a cast this client sent comes back: the host names it by the nonce sent with it.
+                String spawn = toomanyagents.stations.SummoningRod.landed(JsonState.text(data, "nonce"));
+                if (spawn != null) toomanyagents.stations.SummoningOrb.summon.accept(spawn, WorldServer.blockPos(data.get("pos")));
+            }
             case "tags" -> tags.accept(data);
-            case "told" -> told.accept(JsonState.text(data, "agentId"), JsonState.text(data, "message"));
+            case "told" -> {
+                UUID from;
+                try { from = UUID.fromString(JsonState.text(data, "from")); } catch (IllegalArgumentException invalid) { return; }
+                told.accept(JsonState.text(data, "agentId"), from, JsonState.text(data, "name"), JsonState.text(data, "text"));
+            }
             case "screens" -> GuestScreens.pushed(data);
             case "stream" -> {
                 var stream = streams.get(JsonState.text(data, "request"));
@@ -184,12 +195,18 @@ final class RemoteWorld implements World {
     private void welcome(JsonObject data) {
         // One still on its way when this client left.
         if (!Link.connected()) return;
+        // A host that can't prove which world it is isn't joined: this player's records stay apart from it.
+        String secret = JsonState.text(data, "hostSecret");
+        if (!secret.matches("[0-9a-f]{64}")) return;
         String next = WorldServer.string(data, "worldSession");
         if (!Objects.equals(next, session)) bodies = Map.of();
         world = JsonState.obj(data, "world");
         paused = JsonState.flag(data, "paused");
+        hostSecret = secret;
         session = next;
     }
+
+    public String hostSecret() { return hostSecret; }
 
     // Requests
 
@@ -219,9 +236,16 @@ final class RemoteWorld implements World {
             case "stale" -> new AgentService.StaleSessionException();
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
-            case "disconnected" -> new IllegalStateException("The connection to the host's world closed; the outcome is unknown.");
+            case "disconnected" -> new IllegalStateException("The connection to " + hostsWorld() + " closed; the outcome is unknown.");
+            case "not_sent" -> new IllegalStateException("Not connected to " + hostsWorld() + "; nothing was done.");
             default -> new IllegalStateException(link.getMessage());
         };
+    }
+
+    /** "alpha's world", or "the host's world" when it hasn't said. */
+    private static String hostsWorld() {
+        String name = TooManyAgents.hostName();
+        return name.isBlank() ? "the host's world" : name + "'s world";
     }
 
     private static Scope own(World.Scope scope) {
@@ -373,6 +397,8 @@ final class RemoteWorld implements World {
         String current = session;
         if (current == null) return;
         var data = projects;
+        // Until BB connects there are no projects to say: the host keeps the ones it last had.
+        if (JsonState.text(data, "instanceId").isBlank()) return;
         String text = current + "\n" + data;
         if (text.equals(sentProjects)) return;
         sentProjects = text;

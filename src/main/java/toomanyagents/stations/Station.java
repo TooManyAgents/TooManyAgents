@@ -28,8 +28,7 @@ public record Station(String id, String name, String projectId, String projectRe
     static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 2, 0, "", "");
 
     public Station {
-        behaviors = behaviors == null ? new JsonObject() : behaviors.deepCopy();
-        try { validBehaviors(behaviors); }
+        try { behaviors = behaviors == null ? new JsonObject() : validBehaviors(behaviors); }
         catch (IllegalArgumentException obsolete) { behaviors = new JsonObject(); }
         radius = Math.clamp(radius, 0, MAX_RADIUS);
         up = Math.clamp(up, 0, MAX_HEIGHT);
@@ -156,21 +155,44 @@ public record Station(String id, String name, String projectId, String projectRe
         return name;
     }
 
-    /** Per status, one of stand, wander, follow, jump, spin, or look at the player. */
+    /** Per status, one of stand, wander, follow, jump, spin, or look at the player. Returns them as knownBehaviors keeps them. */
     static JsonObject validBehaviors(JsonElement value) {
         if (!value.isJsonObject()) throw new IllegalArgumentException("Behaviors must be an object keyed by status.");
         for (var entry : value.getAsJsonObject().entrySet()) {
             if (!Set.of("working", "wants_you", "idle").contains(entry.getKey()))
                 throw new IllegalArgumentException("Unknown behavior status: " + entry.getKey() + ".");
-            boolean valid = entry.getValue().isJsonObject() && switch (stringOr(entry.getValue().getAsJsonObject().get("type"))) {
-                case "stand", "wander", "follow", "jump", "spin" -> !entry.getValue().getAsJsonObject().has("target");
-                case "look" -> !entry.getValue().getAsJsonObject().has("target") || "player".equals(stringOr(entry.getValue().getAsJsonObject().get("target")));
-                default -> false;
-            };
-            if (!valid) throw new IllegalArgumentException("Invalid " + entry.getKey()
+            if (behavior(entry.getValue()) == null) throw new IllegalArgumentException("Invalid " + entry.getKey()
                 + " behavior: use stand, wander, follow, jump, spin, or look at the player.");
         }
-        return value.getAsJsonObject();
+        return knownBehaviors(value);
+    }
+
+    /** Only the valid behaviors of known statuses, each with only its type and target: what another player sent, made safe to keep. */
+    public static JsonObject knownBehaviors(JsonElement value) {
+        var result = new JsonObject();
+        if (value == null || !value.isJsonObject()) return result;
+        for (var status : java.util.List.of("working", "wants_you", "idle")) {
+            var behavior = behavior(value.getAsJsonObject().get(status));
+            if (behavior != null) result.add(status, behavior);
+        }
+        return result;
+    }
+
+    /** A behavior's type and target, or null when it isn't one. */
+    private static JsonObject behavior(JsonElement value) {
+        if (value == null || !value.isJsonObject()) return null;
+        var row = value.getAsJsonObject();
+        String type = stringOr(row.get("type"));
+        boolean valid = switch (type) {
+            case "stand", "wander", "follow", "jump", "spin" -> !row.has("target");
+            case "look" -> !row.has("target") || "player".equals(stringOr(row.get("target")));
+            default -> false;
+        };
+        if (!valid) return null;
+        var result = new JsonObject();
+        result.addProperty("type", type);
+        if (row.has("target")) result.addProperty("target", "player");
+        return result;
     }
 
     private static String stringOr(JsonElement value) {

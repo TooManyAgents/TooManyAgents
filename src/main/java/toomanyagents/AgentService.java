@@ -173,6 +173,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             }).thenCompose(done -> game.suspendBody(agent.body,agent.storedBody,session))
                 .thenAccept(done -> { synchronized(this) { requireCurrent(agent,session); agent.despawned=true; } });
         }
+        tellLoweredModes();
         if(agent.bodyState==BodyState.STORED) {
             return game.restoreSavedBody(agent.body,agent.storedBody,session).thenCompose(done -> {
                 synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; agent.despawned=false; }
@@ -201,7 +202,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(null,"world_session_changed");
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
-        records=(game.joined() ? LocalState.joined(worldId) : LocalState.world(worldId)).resolve("agents.json");
+        records=(game.joined() ? LocalState.joined(worldId,game.hostSecret()) : LocalState.world(worldId)).resolve("agents.json");
         var saved=LocalState.read(records);
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
         // One invalid agent sets aside only its own record.
@@ -281,7 +282,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             var agent=agents.get(it.next());
             // An agent without a conversation is told its mode when it starts.
             if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
-            if(!connected || !ownsConnection(agent)) continue;
+            // Telling an archived agent would wake it; it is told once restored.
+            if(!connected || !ownsConnection(agent) || agent.archived()) continue;
             it.remove();
             String id=agent.id;
             agentRpc("agent.notice",id,object("settings",object("mode",text(agent.settings,"mode"))))
@@ -358,9 +360,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private JsonObject worldView(JsonObject world,String instance) {
         world.addProperty("worldProjectId",instance.equals(connectedInstance) ? worldProjectId : "");
         // This computer's player, whose agents these are, and whether they joined someone else's world.
+        // In a world, the player's id there: an offline-mode server gives the player another than their account's.
         var user=net.minecraft.client.Minecraft.getInstance().getUser();
+        var player=net.minecraft.client.Minecraft.getInstance().player;
         world.addProperty("player",user.getName());
-        world.addProperty("playerId",String.valueOf(user.getProfileId()));
+        world.addProperty("playerId",player!=null ? player.getUUID().toString() : String.valueOf(user.getProfileId()));
         world.addProperty("joined",game.joined());
         return world;
     }
@@ -472,8 +476,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var next = new HashMap<UUID, NameTag>();
         for (var entry : tags.entrySet()) {
             if (!(entry.getValue() instanceof JsonObject row) || text(row, "owner").equals(String.valueOf(self))) continue;
-            try { next.put(UUID.fromString(entry.getKey()), new NameTag(text(row, "name"), text(row, "provider"), text(row, "color"),
-                text(row, "ownerName") + "'s agent", text(row, "speechKind"), text(row, "speechText"), flag(row, "speechMore"), "", flag(row, "scripted"))); }
+            try { next.put(UUID.fromString(entry.getKey()), NameTag.other(row)); }
             catch (IllegalArgumentException ignored) {}
         }
         others = Map.copyOf(next);
@@ -662,8 +665,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 agent.body=created; agent.spawnPoint=point;
                 agents.put(id,agent);
             }
-            // The world must never contain an agent whose local ownership was not saved first.
-            try { save().join(); }
+            // The world must never contain an agent whose local ownership was not saved first. A guest's body is already
+            // in the host's world when this runs on the link's thread, which mustn't wait on the disk: its save is queued in order.
+            try {
+                if(game.joined()) save().exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not save agent {}",id,failure); return null; });
+                else save().join();
+            }
             catch (RuntimeException failure) {
                 synchronized(this) { agents.remove(id,agent); }
                 throw failure;
@@ -772,9 +779,20 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         });
     }); }
     CompletableFuture<Void> sendMention(String id,String message) { return send(id,object("text",message,"delivery","steer-if-active")); }
-    /** Another player's message to one of these agents, already marked with who said it; their owner let them direct it. */
-    // Another player's message waits its turn; only the owner steers a working agent.
-    void told(String id,String message) { send(id,object("text",message,"delivery","queue")).exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; }); }
+    /**
+     * Another player's message to one of these agents, from the world. It reaches the agent only when this player lets
+     * them message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
+     */
+    void told(String id,UUID from,String name,String text) {
+        if(!TooManyAgentsClientSettings.get().listens(from).equals("direct")) return;
+        if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
+        String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
+        String agentName;
+        synchronized(this) { var agent=agents.get(id); if(agent==null || agent.deleted()) return; agentName=agent.name; }
+        send(id,object("text",speaker+" says: "+text,"delivery","queue"))
+            .thenRun(() -> AgentReplies.told(speaker,agentName,text))
+            .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; });
+    }
     /** Your message to another player's agent, by its body. False when its owner doesn't take your messages; the world told you why. */
     synchronized CompletableFuture<Boolean> tell(String body,String message) { return game.tell(body,message,loadedSession); }
     /** Speech to text by the voice service chosen in BB; prompt is vocabulary the speaker is likely to use. */
@@ -1133,13 +1151,25 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 }
                 case "behavior" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.WORLD_BEHAVIORS.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
-                case "follows" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && value.getAsString().matches("[A-Za-z0-9_]{0,16}");
+                case "follows" -> {
+                    if(!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString() || !value.getAsString().matches("[A-Za-z0-9_]{0,16}")) yield false;
+                    // Following would carry an agent into another player's places, so it follows only its own player.
+                    String own=ownName();
+                    if(!value.getAsString().isEmpty() && !value.getAsString().equalsIgnoreCase(own))
+                        throw new IllegalArgumentException("An agent follows only its own player, "+own+", not "+value.getAsString()+".");
+                    yield true;
+                }
                 case "idleScript" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.idleScript(value.getAsString()) != null;
                 default -> false;
             };
             if(!valid) throw new IllegalArgumentException("Invalid body setting: "+entry.getKey());
         }
         if(settings.has("behaviors")) validateBehaviors(settings.get("behaviors"));
+    }
+    /** This player's name: in a world, the one it knows them by. */
+    private static String ownName() {
+        var client=net.minecraft.client.Minecraft.getInstance();
+        return client.player!=null ? client.player.getGameProfile().getName() : client.getUser().getName();
     }
     private static JsonObject toolResult(JsonObject result) {
         var content=new JsonArray();

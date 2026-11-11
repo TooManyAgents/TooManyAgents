@@ -65,12 +65,9 @@ public final class BodySettings {
         };
     }
 
-    /** Why a picker can't offer a mode above the player's cap. */
-    public static final String ABOVE_OWN_MODE = "Higher than your own game mode";
-
     /** Why a mode above cap is refused, naming the highest allowed. */
     public static String aboveCap(Mode cap) {
-        return "A body can have at most " + cap.label + ": no higher than its player's own game mode, unless the player is an operator.";
+        return "An agent can have at most " + cap.label + " here: no higher than your own game mode, unless you are an operator.";
     }
 
     /** A record's game mode; project agents have none and act in Survival. */

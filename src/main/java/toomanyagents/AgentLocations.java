@@ -20,8 +20,12 @@ final class AgentLocations extends SavedData {
         BlockPos center() { return chunk.getMiddleBlockPosition(0); }
     }
     final Map<UUID, Location> entries = new HashMap<>();
-    /** Bodies destroyed while their owner was away, who is told when they return. */
+    /** Bodies destroyed, until they exist again; their owners are told while their agents name them. */
     final java.util.Set<UUID> untold = new java.util.HashSet<>();
+    /** Bodies a guest keeps on their computer, which may come back into this world once. */
+    final java.util.Set<UUID> stored = new java.util.HashSet<>();
+    /** Bodies the host or an operator removed while unloaded, removed when they next load. */
+    final java.util.Set<UUID> evicted = new java.util.HashSet<>();
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
@@ -34,6 +38,8 @@ final class AgentLocations extends SavedData {
         var location = new Location(data.getString("too_many_agents_agent"), data.getString("too_many_agents_world"),
             mob.level().dimension().location().toString(), mob.chunkPosition(), data.getString("too_many_agents_owner"));
         if (!location.equals(entries.put(mob.getUUID(), location))) setDirty();
+        // A body in the world isn't kept on its owner's computer.
+        if (stored.remove(mob.getUUID())) setDirty();
     }
 
     // Signs the stored bodies guests keep, so only what this world saved comes back into it. Never leaves the host.
@@ -46,7 +52,33 @@ final class AgentLocations extends SavedData {
 
     void remove(UUID id) { if (entries.remove(id) != null) setDirty(); }
 
+    void keep(UUID id, Location location) { if (!location.equals(entries.put(id, location))) setDirty(); }
+
+    /** Forgets every body recorded for an owner's agent, which is gone. */
+    void forget(String agent, String owner) {
+        for (var id : java.util.List.copyOf(entries.keySet())) {
+            var location = entries.get(id);
+            if (!location.agent.equals(agent) || !location.owner.equals(owner)) continue;
+            entries.remove(id);
+            untold.remove(id);
+            stored.remove(id);
+            evicted.remove(id);
+            setDirty();
+        }
+    }
+
+    /** An owner's bodies in this world: not lost, and not kept on their computer. */
+    int bodies(String owner, String world) {
+        int count = 0;
+        for (var entry : entries.entrySet())
+            if (entry.getValue().owner.equals(owner) && entry.getValue().world.equals(world)
+                && !untold.contains(entry.getKey()) && !stored.contains(entry.getKey())) count++;
+        return count;
+    }
+
     void untold(UUID id, boolean waiting) { if (waiting ? untold.add(id) : untold.remove(id)) setDirty(); }
+    void stored(UUID id, boolean away) { if (away ? stored.add(id) : stored.remove(id)) setDirty(); }
+    void evicted(UUID id, boolean waiting) { if (waiting ? evicted.add(id) : evicted.remove(id)) setDirty(); }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (newer != null) return newer.copy();
@@ -62,9 +94,9 @@ final class AgentLocations extends SavedData {
             rows.add(row);
         });
         tag.put("bodies", rows);
-        var lost = new ListTag();
-        for (var id : untold) lost.add(net.minecraft.nbt.NbtUtils.createUUID(id));
-        tag.put("untold", lost);
+        tag.put("untold", ids(untold));
+        tag.put("stored", ids(stored));
+        tag.put("evicted", ids(evicted));
         if (key.length != 0) tag.putByteArray("key", key);
         tag.putInt("format", TooManyAgents.SAVE_FORMAT);
         return tag;
@@ -80,6 +112,16 @@ final class AgentLocations extends SavedData {
         }
         result.key = tag.getByteArray("key");
         for (var value : tag.getList("untold", Tag.TAG_INT_ARRAY)) result.untold.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        for (var value : tag.getList("stored", Tag.TAG_INT_ARRAY)) result.stored.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        // Saved before stored bodies were kept: any body may be stored until it is seen in the world.
+        if (tag.getInt("format") < 2) result.stored.addAll(result.entries.keySet());
+        for (var value : tag.getList("evicted", Tag.TAG_INT_ARRAY)) result.evicted.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
         return result;
+    }
+
+    private static ListTag ids(java.util.Set<UUID> ids) {
+        var list = new ListTag();
+        for (var id : ids) list.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        return list;
     }
 }

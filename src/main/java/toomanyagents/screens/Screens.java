@@ -130,6 +130,14 @@ public final class Screens {
 
     static boolean owned(ScreenEntity screen) { return owned(screen.owner()); }
 
+    /** Another player's name as this client knows it: null is the host. */
+    static String ownerName(UUID owner) {
+        if (owner == null) return toomanyagents.ui.Players.host("The host");
+        var connection = Minecraft.getInstance().getConnection();
+        var info = connection == null ? null : connection.getPlayerInfo(owner);
+        return info != null ? info.getProfile().getName() : "Another player";
+    }
+
     /** What this client's own screen shows, by id, or blank: other players' pages aren't known here. */
     public static String url(String screenId) {
         try {

@@ -78,7 +78,8 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::interactSpecific);
         NeoForge.EVENT_BUS.addListener(this::interact);
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) -> otherAgent(event.getEntity(), event.getTarget()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) -> otherAgent(event.getEntity(), event.getTarget(), true));
+        toomanyagents.ui.Players.register();
         NeoForge.EVENT_BUS.addListener(this::interactBlock);
         NeoForge.EVENT_BUS.addListener(this::frame);
         NeoForge.EVENT_BUS.addListener(this::stationTooltip);
@@ -92,7 +93,8 @@ public final class ClientControls {
             if (agents == null) return java.util.Map.of();
             var others = agents.others();
             if (others.isEmpty()) return agents.nameTags();
-            var tags = new java.util.HashMap<>(others);
+            var tags = new java.util.HashMap<java.util.UUID, toomanyagents.ui.OverheadAgentCards.NameTag>();
+            others.forEach((body, tag) -> tags.put(body, tag.unfolded()));
             tags.putAll(agents.nameTags());
             return tags;
         }, speech);
@@ -147,7 +149,15 @@ public final class ClientControls {
             .executes(context -> {
                 openChatOnTick = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "agent");
                 return 1;
-            }))));
+            }))).then(toomanyagents.ui.Players.listenCommand()));
+    }
+
+    /** Why this world has no agents yet: its host hasn't answered, or it doesn't run the mod. Null once it has. */
+    private static String unavailable() {
+        if (TooManyAgents.inWorld()) return null;
+        var client = Minecraft.getInstance();
+        if (client.level != null && !client.hasSingleplayerServer() && !Link.connected()) return "This world doesn't run Too Many Agents.";
+        return "Connecting to " + toomanyagents.ui.Players.hostsWorld() + "…";
     }
 
     private void tick(ClientTickEvent.Post event) {
@@ -180,7 +190,9 @@ public final class ClientControls {
         while (chatKey.consumeClick()) {
             if (client.screen != null) continue;
             var agents = service.get();
-            if (agents == null || !TooManyAgents.inWorld() || client.level == null) continue;
+            if (agents == null || client.level == null) continue;
+            String waiting = unavailable();
+            if (waiting != null) { client.player.displayClientMessage(Component.literal(waiting), true); continue; }
             String card = toomanyagents.ui.AgentQuickCard.openAgent();
             if (card != null) selectedAgent = card;
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
@@ -197,7 +209,8 @@ public final class ClientControls {
             if (agents != null && TooManyAgents.inWorld() && client.level != null) {
                 openInventory();
             } else if (client.player != null) {
-                client.player.displayClientMessage(Component.literal("Agents need a world running Too Many Agents."), false);
+                String waiting = unavailable();
+                client.player.displayClientMessage(Component.literal(waiting != null ? waiting : "Agents need a world running Too Many Agents."), false);
             }
         }
     }
@@ -228,9 +241,8 @@ public final class ClientControls {
         if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
             var row=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream().map(JsonElement::getAsJsonObject)
                 .filter(r -> { var w=toomanyagents.wards.Wards.Ward.of(r); return w.dimension().equals(dimension) && w.pos().equals(pos); }).findFirst();
-            String refusal=row.map(toomanyagents.ui.WardScreen::refusal).orElse(null);
-            if(refusal!=null) client.player.displayClientMessage(Component.literal(refusal),true);
-            else if(row.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,toomanyagents.wards.Wards.Ward.of(row.get())));
+            // Everyone may look; the screen says who may change it.
+            row.ifPresent(r -> client.setScreen(new toomanyagents.ui.WardScreen(agents,r)));
         }
         else if(block instanceof toomanyagents.stations.StationBlockEntity station)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,station.station().id());
@@ -258,7 +270,7 @@ public final class ClientControls {
         }
         String agent = managed(event.getTarget());
         if (agent == null) {
-            if (event.getHand() == InteractionHand.MAIN_HAND) otherAgent(event.getEntity(), event.getTarget());
+            if (event.getHand() == InteractionHand.MAIN_HAND) otherAgent(event.getEntity(), event.getTarget(), false);
             return;
         }
         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -279,14 +291,32 @@ public final class ClientControls {
         return entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living);
     }
 
+    // When a hit last said whose an agent is, by body, so fighting one doesn't repeat it on every swing.
+    private final java.util.Map<java.util.UUID, Long> hitSaid = new java.util.HashMap<>();
+
     /** Another player's agent only says whose it is; the click or hit goes on as it would for any mob. */
-    private void otherAgent(net.minecraft.world.entity.player.Player player, Entity entity) {
+    private void otherAgent(net.minecraft.world.entity.player.Player player, Entity entity, boolean hit) {
         var client = Minecraft.getInstance();
         var agents = service.get();
         if (agents == null || player != client.player) return;
         if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
-        var tag = agents.others().get(entity.getUUID());
-        if (tag != null) client.player.displayClientMessage(Component.literal(tag.name() + " - " + tag.title()), true);
+        var body = entity.getUUID();
+        var tag = agents.others().get(body);
+        if (tag == null) return;
+        long now = System.currentTimeMillis();
+        if (hit) {
+            hitSaid.values().removeIf(said -> now - said >= 10_000);
+            if (hitSaid.putIfAbsent(body, now) != null) return;
+        }
+        var other = tag.other();
+        String whose = other == null ? tag.title() : other.who() + "'s agent";
+        String line = tag.name() + " is " + whose + ".";
+        if (other != null && other.away()) line += " It waits until " + other.who() + " is back.";
+        else if (!hit && other != null && other.takesMessages()) {
+            String mention = mentions.mention(body);
+            if (mention != null) line += " Type " + mention + " in chat to message it.";
+        }
+        client.player.displayClientMessage(Component.literal(line), true);
     }
 
     private void openChat(PlayerInteractEvent event, String agent) {

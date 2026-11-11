@@ -11,7 +11,15 @@ public final class WorldLocationScreen extends SettingsFormScreen {
     private final Screen parent;
     private boolean busy;
     public WorldLocationScreen(AgentUiAccess access,Screen parent) {
-        super(Component.literal(newer(AgentModels.object(access.projects(),"world")) ? "Update needed" : "Resolve world location"));this.access=access;this.parent=parent;
+        super(Component.literal(label(access)));this.access=access;this.parent=parent;
+    }
+    /** What the sidebar's link and this screen's title say. */
+    static String label(AgentUiAccess access) {
+        return newer(AgentModels.object(access.projects(),"world")) ? "Update needed" : Players.guest() ? "Waiting for "+Players.host("the host") : "Resolve world location";
+    }
+    /** Only the host chooses how their world opens; a guest is told who and why. */
+    static String hostChooses() {
+        return Players.host("The host")+" has to choose how to open this world first. Your agents wait until then.";
     }
     static boolean needed(AgentUiAccess access) {
         var world=AgentModels.object(access.projects(),"world");
@@ -24,7 +32,8 @@ public final class WorldLocationScreen extends SettingsFormScreen {
             begin();section("Saved by a newer version");note(toomanyagents.TooManyAgents.NEWER_FORMAT);done();return;
         }
         begin();section("World location changed");
-        if(needed(access)) {
+        if(needed(access)&&Players.guest()) note(hostChooses());
+        else if(needed(access)) {
             boolean unreadable=world.has("locationUnreadable")&&world.get("locationUnreadable").getAsBoolean();
             note(unreadable ? "The local location record is unreadable. Restore it and reopen this world to reconnect the original, or open a separate copy."
                 : "Is this the original world in a new location, or a separate copy?");

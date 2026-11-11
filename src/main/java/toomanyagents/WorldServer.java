@@ -46,9 +46,18 @@ final class WorldServer implements Link.Server {
     private final java.util.function.Consumer<JsonObject> hostClient;
     // Server thread only: what the host's own client was last given.
     private String sentTags;
-    // Signs the stored bodies guests keep. Read on the server thread before any guest can ask.
+    // This world's key: signs the stored bodies guests keep, and proves to each guest that this is the host it joined before.
+    // Read on the server thread before any guest can ask, and again whenever another world opens.
     private volatile byte[] key = new byte[0];
+    private volatile MinecraftServer keyServer;
     private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_TAGS = 512, MAX_SCREEN_CALLS = 64;
+    // What one guest may publish: its agents, their records, and the players it lists.
+    private static final int MAX_AGENTS = 256, MAX_RECORDS = 4096, MAX_PLAYERS = 256;
+    // Requests and events a guest may send: a burst, then this many a second.
+    private static final double BURST = 600, RATE = 200;
+    // The public fields of an agent's tag, with the longest text each may have; 0 for true or false.
+    private static final Map<String, Integer> TAG_FIELDS = Map.of("name", 80, "provider", 64, "color", 32, "speechKind", 32,
+        "speechText", 2048, "speechMore", 0, "scripted", 0);
 
     /** A joined player: what their own agent service last published, and what they opened here. */
     private static final class Guest {
@@ -65,6 +74,20 @@ final class WorldServer implements Link.Server {
         // What other players may see of this guest's agents, as it last sent them.
         volatile JsonObject tags = new JsonObject();
         volatile GameAccess.Owner owner;
+        // Set once the guest leaves. Under this guest's lock, nothing of theirs opens after.
+        boolean gone;
+        private double tokens = BURST;
+        private long refilled = System.nanoTime();
+
+        /** Whether the guest may send another request or event now. */
+        synchronized boolean take() {
+            long now = System.nanoTime();
+            tokens = Math.min(BURST, tokens + (now - refilled) / 1e9 * RATE);
+            refilled = now;
+            if (tokens < 1) return false;
+            tokens--;
+            return true;
+        }
     }
 
     /** hostTags: what other players may see of the host's agents. hostClient: takes every player's, as each guest gets them. */
@@ -77,22 +100,31 @@ final class WorldServer implements Link.Server {
         NeoForge.EVENT_BUS.addListener(this::loggedIn);
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
+        // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
         toomanyagents.stations.SummoningOrb.landed = (caster, spawn, pos) -> {
+            game.landed(caster, pos);
             if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
-            else Link.send(caster, "rod.landed", JsonState.object("spawn", spawn, "pos", json(pos)));
+            else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", json(pos)));
         };
     }
+
+    // Server thread: the last tags of guests who left, whose bodies wait frozen, so others see whose they are and that
+    // they're away. A few dozen players at most, newest last.
+    private record Departed(String name, JsonObject tags) {}
+    private final Map<UUID, Departed> departed = new java.util.LinkedHashMap<>();
 
     private void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         var current = server.get();
         if (!(event.getEntity() instanceof ServerPlayer player) || current == null || session.get() == null
             || player.getServer() != current || isHost(player)) return;
         var uuid = player.getUUID();
+        departed.remove(uuid);
         var guest = new Guest();
         guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
             (agentId, body) -> { if (!body.equals(guest.observed.put(agentId, body))) send(uuid, "body.observed", JsonState.object("agentId", agentId, "body", json(body))); },
             (body, died) -> send(uuid, "body.lost", JsonState.object("body", json(body), "died", died)));
-        guest.owner.told = (agentId, message) -> send(uuid, "told", JsonState.object("agentId", agentId, "message", message));
+        // Who said what: the guest checks it takes their messages, and writes who said it itself.
+        guest.owner.told = (agentId, from, name, text) -> send(uuid, "told", JsonState.object("agentId", agentId, "from", from.toString(), "name", name, "text", text));
         guests.put(uuid, guest);
         game.guest(uuid, guest.owner);
         // The guest also asks, in case its channel isn't open yet.
@@ -104,9 +136,18 @@ final class WorldServer implements Link.Server {
         var guest = guests.remove(uuid);
         if (guest == null) return;
         game.guestLeft(uuid);
-        guest.scopes.values().forEach(scope -> scope.close("owner_disconnected"));
-        guest.scopes.clear();
-        guest.streams.values().forEach(stream -> stream.fail(new IllegalStateException("owner_disconnected")));
+        departed.put(uuid, new Departed(event.getEntity().getGameProfile().getName(), guest.tags));
+        while (departed.size() > 64) departed.remove(departed.keySet().iterator().next());
+        List<World.Scope> scopes;
+        List<ScriptStream> streams;
+        synchronized (guest) {
+            guest.gone = true;
+            scopes = List.copyOf(guest.scopes.values());
+            streams = List.copyOf(guest.streams.values());
+            guest.scopes.clear();
+        }
+        scopes.forEach(scope -> scope.close("owner_disconnected"));
+        streams.forEach(stream -> stream.fail(new IllegalStateException("owner_disconnected")));
         for (var handle : List.copyOf(guest.screenCalls.keySet())) endScreenCall(guest, handle);
     }
 
@@ -123,6 +164,8 @@ final class WorldServer implements Link.Server {
         data.addProperty("worldSession", session.get());
         data.add("world", game.as(player).worldInfo());
         data.addProperty("paused", game.isPaused());
+        // Only this world's key makes it, and it differs for each player, so no other host can claim to be this one.
+        if (keyServer == server.get() && key.length != 0) data.addProperty("hostSecret", java.util.HexFormat.of().formatHex(mac("joined\n" + player)));
         return data;
     }
 
@@ -135,8 +178,13 @@ final class WorldServer implements Link.Server {
 
     /** Server thread, every tick: each guest's world and bodies, and everyone's agent tags, when they changed. */
     void tick(MinecraftServer current) {
-        if (current != server.get() || session.get() == null || current.getTickCount() % 5 != 0) return;
-        if (key.length == 0) key = AgentLocations.get(current).key();
+        if (current != server.get() || session.get() == null) return;
+        if (keyServer != current) {
+            key = AgentLocations.get(current).key();
+            keyServer = current;
+            departed.clear();
+        }
+        if (current.getTickCount() % 5 != 0) return;
         // What guests publish is checked where it arrives, but nothing of theirs may stop the host's tick.
         try { push(current); }
         catch (RuntimeException failure) { LOG.warn("Could not publish the world to its players", failure); }
@@ -198,30 +246,42 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         var current = server.get();
         if (guest == null || current == null) return;
+        if (!guest.take()) {
+            if (Link.mayLog(uuid)) LOG.warn("Ignored world events from {}: too many at once", from.getName().getString());
+            return;
+        }
         try {
             switch (op) {
                 case "owner" -> {
-                    guest.records = bodyRecords(data.get("records"));
+                    // Checked whole before any of it is used, and bounded: the host's tick walks these every tick.
+                    var records = bodyRecords(data.get("records"));
+                    var rows = JsonState.obj(data, "states");
+                    var listed = JsonState.obj(data, "levels");
+                    if (rows.size() > MAX_AGENTS || listed.size() > MAX_PLAYERS) throw new IllegalArgumentException("too many agents or players");
                     var states = new HashMap<String, AgentState>();
-                    for (var entry : JsonState.obj(data, "states").entrySet()) states.put(entry.getKey(), agentState(entry.getValue().getAsJsonObject()));
-                    guest.states = Map.copyOf(states);
+                    for (var entry : rows.entrySet()) states.put(agentId(entry.getKey()), agentState(entry.getValue().getAsJsonObject()));
                     var levels = new HashMap<UUID, String>();
-                    for (var entry : JsonState.obj(data, "levels").entrySet()) {
+                    for (var entry : listed.entrySet()) {
                         String level = entry.getValue().getAsString();
                         if (level.equals("talk") || level.equals("direct")) levels.put(UUID.fromString(entry.getKey()), level);
                     }
+                    guest.records = records;
+                    guest.states = Map.copyOf(states);
                     guest.owner.listens = Map.copyOf(levels);
                 }
                 case "tags" -> {
-                    // Only flat rows keyed by body: every player's client reads these.
+                    // Only the known fields of rows keyed by body, each bounded: every player's client reads these.
                     var rows = new JsonObject();
                     for (var entry : data.entrySet()) {
                         if (rows.size() >= MAX_TAGS || !(entry.getValue() instanceof JsonObject row)) continue;
                         UUID.fromString(entry.getKey());
                         var flat = new JsonObject();
                         for (var field : row.entrySet()) {
-                            if (!(field.getValue() instanceof JsonPrimitive value)) continue;
-                            flat.add(field.getKey(), value.isString() && value.getAsString().length() > 2048 ? new JsonPrimitive(value.getAsString().substring(0, 2048)) : value);
+                            Integer limit = TAG_FIELDS.get(field.getKey());
+                            if (limit == null || !(field.getValue() instanceof JsonPrimitive value)) continue;
+                            if (limit == 0 && value.isBoolean()) flat.add(field.getKey(), value);
+                            else if (limit > 0 && value.isString())
+                                flat.addProperty(field.getKey(), clip(value.getAsString(), limit, field.getKey().equals("speechText")));
                         }
                         rows.add(entry.getKey(), flat);
                     }
@@ -270,11 +330,11 @@ final class WorldServer implements Link.Server {
                 }
                 case "castRod" -> {
                     var hand = net.minecraft.world.InteractionHand.valueOf(JsonState.text(data, "hand"));
-                    // Opaque to the host: it only comes back to this player where the orb lands.
-                    String spawn = com.google.gson.JsonParser.parseString(JsonState.text(data, "spawn")).getAsJsonObject().toString();
+                    // The cast's choices stay on the guest's client; only its nonce comes back to it where the orb lands.
+                    String nonce = UUID.fromString(JsonState.text(data, "nonce")).toString();
                     current.execute(() -> {
                         var caster = current.getPlayerList().getPlayer(uuid);
-                        if (caster != null) toomanyagents.stations.SummoningRod.cast(caster, hand, spawn);
+                        if (caster != null) toomanyagents.stations.SummoningRod.cast(caster, hand, nonce);
                     });
                 }
                 case "pickRodProvider" -> {
@@ -289,7 +349,7 @@ final class WorldServer implements Link.Server {
                 default -> LOG.debug("Ignored world event {} from {}", op, from.getName().getString());
             }
         } catch (RuntimeException failure) {
-            LOG.warn("Ignored a malformed {} event from {}", op, from.getName().getString(), failure);
+            if (Link.mayLog(uuid)) LOG.warn("Ignored a malformed {} event from {}: {}", op, from.getName().getString(), failure.toString());
         }
     }
 
@@ -297,7 +357,7 @@ final class WorldServer implements Link.Server {
     private static void serverEvent(MinecraftServer current, UUID player, Runnable work) {
         current.execute(() -> {
             try { work.run(); }
-            catch (RuntimeException failure) { LOG.warn("Ignored a world event from {}: {}", player, failure.getMessage()); }
+            catch (RuntimeException failure) { if (Link.mayLog(player)) LOG.warn("Ignored a world event from {}: {}", player, failure.getMessage()); }
         });
     }
 
@@ -308,7 +368,7 @@ final class WorldServer implements Link.Server {
                 requireOwned(current, player, bodies);
                 work.accept(game.as(player));
             } catch (RuntimeException failure) {
-                LOG.warn("Ignored a world event from {}: {}", player, failure.getMessage());
+                if (Link.mayLog(player)) LOG.warn("Ignored a world event from {}: {}", player, failure.getMessage());
             }
         });
     }
@@ -321,6 +381,7 @@ final class WorldServer implements Link.Server {
         if (isHost(from)) return failed("The host reaches its world directly.");
         var guest = guests.get(uuid);
         if (guest == null) return failed("Not joined to this world yet.");
+        if (!guest.take()) return failed("Too many requests from you at once. Wait a moment and try again.");
         if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid));
         if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
             guest.inFlight.decrementAndGet();
@@ -335,18 +396,24 @@ final class WorldServer implements Link.Server {
     private CompletableFuture<JsonElement> answer(ServerPlayer from, Guest guest, MinecraftServer current, String op, JsonObject args) {
         var uuid = from.getUUID();
         var world = game.as(uuid);
-        // Found or made here, in arrival order, so a later scope.close always finds it.
+        // Found or made here, in arrival order, so a later scope.close always finds it; never once the guest has left.
         String scopeId = string(args, "scope");
-        if (scopeId != null && guest.scopes.size() >= MAX_SCOPES && !guest.scopes.containsKey(scopeId)) return failed("Too many turns at once.");
-        var scope = scopeId == null ? null : guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(string(args, "session")));
+        World.Scope scope = null;
+        if (scopeId != null) synchronized (guest) {
+            if (guest.gone) return failed("owner_disconnected");
+            if (guest.scopes.size() >= MAX_SCOPES && !guest.scopes.containsKey(scopeId)) return failed("Too many turns at once.");
+            scope = guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(string(args, "session")));
+        }
         var bodies = bodies(args);
-        String agentId = op.equals("discardSpawn") ? null : string(args, "agentId");
+        // A station is freed only for its own placer, which the host checks itself, so this works before the guest's records arrive.
+        String agentId = Set.of("discardSpawn", "releaseStation", "releaseArchivedStation").contains(op) ? null : string(args, "agentId");
         boolean making = op.startsWith("spawn") || op.equals("removeAgent");
         var owned = bodies.isEmpty() && agentId == null ? CompletableFuture.<Void>completedFuture(null) : current.submit(() -> {
             requireOwned(current, uuid, bodies);
             if (agentId != null) game.requireAgent(current, uuid, agentId, making);
         });
-        return owned.thenCompose(ready -> call(from, guest, world, scope, op, args));
+        var turn = scope;
+        return owned.thenCompose(ready -> call(from, guest, world, turn, op, args));
     }
 
     private CompletableFuture<JsonElement> call(ServerPlayer from, Guest guest, World world, World.Scope scope, String op, JsonObject a) {
@@ -447,10 +514,13 @@ final class WorldServer implements Link.Server {
         });
     }
 
-    /** Text a guest sent, without control characters and at most length long. */
-    private static String clip(String text, int length) {
+    /** Text a guest sent, without control characters or formatting codes, and at most length long. */
+    private static String clip(String text, int length) { return clip(text, length, false); }
+
+    /** Multiline text keeps its line breaks. */
+    private static String clip(String text, int length, boolean multiline) {
         if (text == null) return "";
-        text = text.codePoints().filter(c -> !Character.isISOControl(c))
+        text = text.codePoints().filter(c -> c != '§' && (!Character.isISOControl(c) || multiline && c == '\n'))
             .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
         return text.length() <= length ? text : text.substring(0, length);
     }
@@ -463,7 +533,10 @@ final class WorldServer implements Link.Server {
         if (!JsonState.flag(a, "stream")) return world.callInTurn(scope, body, operation, args, expiresAt).thenApply(result -> result);
         String request = string(a, "request");
         var stream = new ScriptStream();
-        guest.streams.put(request, stream);
+        synchronized (guest) {
+            if (guest.gone) return failed("owner_disconnected");
+            guest.streams.put(request, stream);
+        }
         var drained = new CompletableFuture<Void>();
         var forwarder = new Thread(() -> {
             try {
@@ -482,7 +555,7 @@ final class WorldServer implements Link.Server {
             } catch (InterruptedException failure) {
                 Thread.currentThread().interrupt();
             } catch (RuntimeException failure) {
-                LOG.warn("Script stream to {} ended", from.getName().getString(), failure);
+                if (Link.mayLog(from.getUUID())) LOG.warn("Script stream to {} ended", from.getName().getString(), failure);
             } finally {
                 guest.streams.remove(request, stream);
                 drained.complete(null);
@@ -505,13 +578,18 @@ final class WorldServer implements Link.Server {
         return reply;
     }
 
-    /** A stored body leaves for its owner's computer signed, and only comes back as this world saved it, for that player and body. */
+    /** A stored body leaves for its owner's computer signed, and only comes back as this world saved it, for that player, body and dimension. */
     private String sign(UUID player, Body body, String saved) {
+        return java.util.HexFormat.of().formatHex(mac(player + "\n" + body.entityUuid() + "\n" + body.dimension() + "\n" + saved)) + ":" + saved;
+    }
+
+    /** This world's signature of text. Before the world's key loads it throws, so nothing is signed with another world's or none. */
+    private byte[] mac(String text) {
+        if (keyServer != server.get() || key.length == 0) throw new IllegalStateException("This world's key hasn't loaded yet.");
         try {
             var mac = javax.crypto.Mac.getInstance("HmacSHA256");
             mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
-            var signature = mac.doFinal((player + "\n" + body.entityUuid() + "\n" + saved).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(signature) + ":" + saved;
+            return mac.doFinal(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (java.security.GeneralSecurityException failure) { throw new IllegalStateException(failure); }
     }
 
@@ -549,37 +627,47 @@ final class WorldServer implements Link.Server {
         }
     }
 
-    /** Server thread: every owner's public tags by body, with their owner. None while no guest is here: the host's are no one else's. */
+    /**
+     * Server thread: every owner's public tags by body, with their owner, and the last of players who left, marked away.
+     * None while no other player is or was here: the host's are no one else's.
+     */
     private JsonObject tags(MinecraftServer current) {
         var tags = new JsonObject();
         var host = current.getSingleplayerProfile();
-        if (guests.isEmpty() || host == null) return tags;
-        addTags(current, tags, host.getId(), host.getName(), hostTags.get());
+        if (guests.isEmpty() && departed.isEmpty() || host == null) return tags;
+        addTags(current, tags, host.getId(), host.getName(), hostTags.get(), false);
         guests.forEach((uuid, guest) -> {
             var player = current.getPlayerList().getPlayer(uuid);
-            if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
+            if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags, false);
         });
+        departed.forEach((uuid, gone) -> addTags(current, tags, uuid, gone.name(), gone.tags(), true));
         return tags;
     }
 
-    /** Server thread: the tags as one player gets them, without the speech of agents whose owner doesn't let them hear it. */
+    /**
+     * Server thread: the tags as one player gets them. Each says whether its owner takes this player's messages and
+     * hears them; an agent whose owner doesn't hear them, or is away, says nothing to them.
+     */
     private JsonObject heard(JsonObject tags, UUID player) {
         var result = new JsonObject();
         for (var entry : tags.entrySet()) {
-            var tag = entry.getValue().getAsJsonObject();
-            if (game.listens(UUID.fromString(JsonState.text(tag, "owner")), player).equals("none")) {
-                tag = tag.deepCopy();
+            var tag = entry.getValue().getAsJsonObject().deepCopy();
+            String level = game.listens(UUID.fromString(JsonState.text(tag, "owner")), player);
+            boolean away = JsonState.flag(tag, "away");
+            if (level.equals("none") || away) {
                 tag.addProperty("speechKind", "");
                 tag.addProperty("speechText", "");
                 tag.addProperty("speechMore", false);
             }
+            tag.addProperty("takesMessages", !away && level.equals("direct"));
+            tag.addProperty("hearsYou", !level.equals("none"));
             result.add(entry.getKey(), tag);
         }
         return result;
     }
 
     /** Skips a body that is loaded and someone else's. */
-    private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows) {
+    private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows, boolean away) {
         next: for (var entry : rows.entrySet()) {
             UUID id;
             try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
@@ -591,6 +679,7 @@ final class WorldServer implements Link.Server {
             var tag = row.deepCopy();
             tag.addProperty("owner", owner.toString());
             tag.addProperty("ownerName", ownerName);
+            tag.addProperty("away", away);
             tags.add(entry.getKey(), tag);
         }
     }
@@ -678,14 +767,21 @@ final class WorldServer implements Link.Server {
         return row;
     }
 
+    /** A guest's records, as agent ids. Throws when malformed or too many, so they are used whole or not at all. */
     static BodyRecords bodyRecords(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
+        var retainedRows = JsonState.array(row, "retained");
+        var knownRows = JsonState.array(row, "known");
+        if (retainedRows.size() > MAX_RECORDS || knownRows.size() > MAX_RECORDS) throw new IllegalArgumentException("too many agent records");
         var retained = new HashSet<String>();
-        for (var id : JsonState.array(row, "retained")) retained.add(id.getAsString());
+        for (var id : retainedRows) retained.add(agentId(id.getAsString()));
         var known = new HashSet<String>();
-        for (var id : JsonState.array(row, "known")) known.add(id.getAsString());
+        for (var id : knownRows) known.add(agentId(id.getAsString()));
         return new BodyRecords(Set.copyOf(retained), Set.copyOf(known));
     }
+
+    /** Agents are named by UUID. */
+    private static String agentId(String id) { return UUID.fromString(id).toString(); }
 
     static JsonObject json(AgentState state) {
         var row = new JsonObject();
@@ -703,9 +799,18 @@ final class WorldServer implements Link.Server {
         return row;
     }
 
+    /** A guest's agent state, bounded, with only the behaviors and settings the world knows. */
     static AgentState agentState(JsonObject row) {
-        return new AgentState(JsonState.text(row, "projectId"), JsonState.text(row, "activity"), JsonState.flag(row, "minecraftAccess"),
-            row.get("finishedAt").getAsLong(), body(row.get("body")), JsonState.text(row, "threadId"), JsonState.flag(row, "active"),
-            BodySettings.mode(JsonState.text(row, "mode")), JsonState.text(row, "behavior"), JsonState.text(row, "follows"), JsonState.obj(row, "behaviors"));
+        String behavior = JsonState.text(row, "behavior"), follows = JsonState.text(row, "follows");
+        return new AgentState(bounded(row, "projectId", 200), bounded(row, "activity", 64), JsonState.flag(row, "minecraftAccess"),
+            row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
+            BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
+            follows.matches("[A-Za-z0-9_]{0,16}") ? follows : "", toomanyagents.stations.Station.knownBehaviors(row.get("behaviors")));
+    }
+
+    private static String bounded(JsonObject row, String key, int length) {
+        String text = JsonState.text(row, key);
+        if (text.length() > length) throw new IllegalArgumentException(key + " too long");
+        return text;
     }
 }

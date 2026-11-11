@@ -236,7 +236,7 @@ public final class InventoryAgentSidebar extends Screen {
         hits.add(new Hit(2, 6, 20, 21, this::toggle));
         if (text > 0) {
             if (WorldLocationScreen.needed(access)) {
-                String label = WorldLocationScreen.newer(AgentModels.object(access.projects(), "world")) ? "Update needed" : "Resolve world location";
+                String label = WorldLocationScreen.label(access);
                 quiet(g, label, w - 6 - width(label), 10, text, mouseX, mouseY, resolveWorld);
             }
             else {

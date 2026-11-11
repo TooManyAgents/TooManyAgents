@@ -167,6 +167,9 @@ final class Building {
         private final AgentHands hands;
         private final Clear clear;
         private final boolean creative;
+        // As for a player: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns,
+        // need creative and an operator owner (Player.canUseGameMasterBlocks).
+        private final boolean gameMaster;
         // World position to wanted state, for cells that don't match yet.
         private final Map<BlockPos, BlockState> pending = new HashMap<>();
         private final Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new HashMap<>();
@@ -179,9 +182,10 @@ final class Building {
         private boolean furnishing;
         private int placed;
 
-        Job(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Clear clear, AgentHands hands) {
+        Job(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Clear clear, AgentHands hands, boolean gameMaster) {
             this.level = level; this.plan = plan; this.placement = placement; this.hands = hands; this.clear = clear;
             this.creative = hands.mode().creative;
+            this.gameMaster = creative && gameMaster;
             if (clear == Clear.ALL && !creative) throw new IllegalStateException("survival_cannot_clear: dig what's in the way first (bot.dig), then build");
             var size = placement.size(plan);
             int top = placement.origin().getY() + size.getY() - 1;
@@ -209,7 +213,7 @@ final class Building {
             for (var entry : List.copyOf(pending.entrySet())) {
                 var pos = entry.getKey();
                 var have = level.getBlockState(pos);
-                if (protectedBlock(have) || !clearable(have, entry.getValue()) || !level.mayInteract(hands, pos)
+                if (protectedBlock(have) || protectedBlock(entry.getValue()) || !clearable(have, entry.getValue()) || !level.mayInteract(hands, pos)
                     || toomanyagents.wards.Wards.locked(level, pos)) continue;
                 level.setBlock(pos, entry.getValue(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 loadData(pos);
@@ -290,7 +294,7 @@ final class Building {
         private String ready(BlockPos pos, BlockState want, Entity except) {
             var have = level.getBlockState(pos);
             if (matches(want, have)) return null;
-            if (protectedBlock(have)) return "protected";
+            if (protectedBlock(have) || protectedBlock(want)) return "protected";
             if (!clearable(have, want)) return "blocked";
             if (!level.mayInteract(hands, pos) || toomanyagents.wards.Wards.locked(level, pos)) return "protected";
             if (want.isAir()) return null;
@@ -340,7 +344,7 @@ final class Building {
         private void loadData(BlockPos pos) {
             var tag = data.remove(pos);
             var entity = tag == null ? null : level.getBlockEntity(pos);
-            if (entity == null) return;
+            if (entity == null || entity.onlyOpCanSetNbt() && !gameMaster) return;
             var copy = tag.copy();
             copy.putInt("x", pos.getX()); copy.putInt("y", pos.getY()); copy.putInt("z", pos.getZ());
             entity.loadWithComponents(copy, level.registryAccess());
@@ -364,8 +368,9 @@ final class Building {
                 || state.hasProperty(BlockStateProperties.BED_PART) && state.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD;
         }
 
-        private static boolean protectedBlock(BlockState state) {
-            return state.getBlock() instanceof toomanyagents.stations.StationBlock || state.getBlock() instanceof toomanyagents.stations.ProjectBlock;
+        private boolean protectedBlock(BlockState state) {
+            return state.getBlock() instanceof toomanyagents.stations.StationBlock || state.getBlock() instanceof toomanyagents.stations.ProjectBlock
+                || !gameMaster && state.getBlock() instanceof net.minecraft.world.level.block.GameMasterBlock;
         }
 
         // Drops cells that match now, whoever placed them.
