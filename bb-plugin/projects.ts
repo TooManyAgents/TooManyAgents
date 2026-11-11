@@ -7,6 +7,8 @@ import { ApiError, describe, object, string, type ObjectValue, type Session, typ
 // Minecraft dye names. "No project" is always white and the world's own project black.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
 
+type Projects = Awaited<ReturnType<BbPluginApi["sdk"]["projects"]["list"]>>;
+
 /** The world project's name. A joined world is named for its host, so it can't be mistaken for one of this player's worlds. */
 function worldProjectName(world: ObjectValue) {
   if (!world.joined) return `Too Many Agents: ${world.name}`;
@@ -90,9 +92,9 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
 
   /**
    * This world's BB project: its saved mapping, else the project that owns its workspace folder, else a new one.
-   * known: the world's metadata, when the caller has just read it.
+   * known: the world's metadata, when the caller has just read it; listed: BB's projects, personal ones included, likewise.
    */
-  async function ensureWorldProject(live: Session, known?: ObjectValue): Promise<string> {
+  async function ensureWorldProject(live: Session, known?: ObjectValue, listed?: Projects): Promise<string> {
     const previous = creating.get(live.worldId);
     if (previous) return previous;
     const work = (async () => {
@@ -103,7 +105,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       if (!primaryHostId)
         throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
       // A project created before a lost mapping response is found by its owned folder, so a retry never duplicates it.
-      const projects = await bb.sdk.projects.list();
+      const projects = listed?.filter((project) => project.kind !== "personal") ?? await bb.sdk.projects.list();
       let project = projects.find((project) => project.id === world.worldProjectId)
         ?? projects.find((project) =>
           project.sources.some((source) => source.path === path && source.hostId === primaryHostId));
@@ -309,11 +311,13 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   async function list(live: Session) {
     // Every world gets its project as soon as it connects. If that fails, "This world" stays as a placeholder
     // whose first spawn tries again.
-    const ownId = await ensureWorldProject(live).catch((error) => {
+    let projects = await bb.sdk.projects.list({ includePersonal: true });
+    const ownId = await ensureWorldProject(live, undefined, projects).catch((error) => {
       bb.log.warn(`Could not set up this world's project: ${describe(error)}`);
       return "";
     });
-    const projects = await bb.sdk.projects.list({ includePersonal: true });
+    // A world project made just now isn't listed yet.
+    if (ownId && !projects.some((project) => project.id === ownId)) projects = await bb.sdk.projects.list({ includePersonal: true });
     const own = projects.find((project) => project.id === ownId);
     const rows = [
       { ...(own ?? { id: "world", sources: [] }), name: "This world", kind: "world" },
