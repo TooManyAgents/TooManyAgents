@@ -160,7 +160,6 @@ public final class StationIndex extends SavedData {
         Station normalized;
         if (existing != null && existing.dimension.equals(dimension) && existing.pos.equals(block.getBlockPos())) {
             normalized = station.withName(existing.station.name()).withIdentity(station.id(), existing.station.agentId());
-            block.inherit(existing.owner);
         } else {
             boolean keep = !station.id().isEmpty() && existing == null;
             String id = keep ? station.id() : UUID.randomUUID().toString();

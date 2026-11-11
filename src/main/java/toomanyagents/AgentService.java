@@ -218,7 +218,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(null,"world_session_changed");
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
-        records=LocalState.agentRecords(worldId);
+        records=LocalState.world(worldId).resolve("agents.json");
         projectRefs=obj(LocalState.read(LocalState.world(worldId).resolve("stations.json")),"projects").deepCopy();
         var saved=LocalState.read(records);
         otherPlayers=GameAccess.Owner.others(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk");
@@ -251,8 +251,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=JSON.fromJson(row.get("body"),GameAccess.Body.class);
         if(agent.body!=null) agent.body=new GameAccess.Body(agent.body.entityUuid(),worldId,agent.body.dimension());
         agent.settings=BodySettings.copy(obj(row,"settings"));
-        // Saved by a version that lowered the recorded mode to the cap, keeping what was chosen beside it.
-        if(!text(row,"chosenMode").isBlank()) agent.settings.addProperty("mode",text(row,"chosenMode"));
         if(agent.settings.has("behaviors")) try { validateBehaviors(agent.settings.get("behaviors")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behaviors"); }
         if(agent.settings.has("behavior")) try { BodySettings.behavior(text(agent.settings,"behavior")); }
@@ -1120,8 +1118,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return applyBodyState(agent,text(request,"state"),flag(request,"running"),session).thenApply(done -> new JsonObject());
                 }
                 case "world.workspace": {
-                    String world=loadedWorldId;
-                    return CompletableFuture.supplyAsync(() -> { try { return object("path",LocalState.workspace(world).toString()); }
+                    // This player's project folder for the world, hosted or joined.
+                    Path path=LocalState.root().resolve("workspaces").resolve(loadedWorldId);
+                    return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); }
                         catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
                 case "world.project": {

@@ -50,48 +50,6 @@ public final class LocalState {
         return root().resolve("worlds").resolve(UUID.fromString(id).toString());
     }
 
-    /**
-     * This world's agent records. Earlier versions kept a joined world's records apart, in joined/<id>; they are taken in
-     * the first time. Where both have agents, both are kept, and an agent in both keeps the record made here, as does the
-     * listen setting. The old file stays beside, renamed as adopted.
-     */
-    public static Path agentRecords(String id) {
-        String name = UUID.fromString(id).toString();
-        var records = world(id).resolve("agents.json");
-        var oldRecords = root().resolve("joined").resolve(name).resolve("agents.json");
-        if (!Files.exists(oldRecords)) return records;
-        var kept = read(records);
-        var adopted = read(oldRecords);
-        try {
-            // Records with no agents are only what opening the world made, and so is an empty workspace: the joined ones are this world's.
-            if (!(kept.get("agents") instanceof JsonArray agents) || agents.isEmpty()) {
-                kept = adopted;
-                var unused = root().resolve("workspaces").resolve(name);
-                if (Files.isDirectory(unused) && Files.isDirectory(root().resolve("joined-workspaces").resolve(name)))
-                    try (var files = Files.list(unused)) { if (files.findAny().isEmpty()) Files.delete(unused); }
-            } else if (adopted.get("agents") instanceof JsonArray more) {
-                var ids = new java.util.HashSet<String>();
-                for (var row : agents) if (row.isJsonObject()) ids.add(JsonState.text(row.getAsJsonObject(), "id"));
-                for (var row : more) if (!row.isJsonObject() || !ids.contains(JsonState.text(row.getAsJsonObject(), "id"))) agents.add(row);
-            }
-            if (kept.size() > 0) write(records, kept);
-            Files.move(oldRecords, oldRecords.resolveSibling("agents.json.adopted"));
-        } catch (IOException failure) { throw new IllegalStateException("Could not take in earlier records: " + oldRecords, failure); }
-        LOG.info("Took in the records kept for joining world {}", id);
-        return records;
-    }
-
-    /**
-     * The folder of this player's project for a world, hosted or joined. One an earlier version made for a joined world,
-     * in joined-workspaces, stays where its BB project points, unless this world has one here already.
-     */
-    public static Path workspace(String id) throws IOException {
-        String name = UUID.fromString(id).toString();
-        var folder = root().resolve("workspaces").resolve(name);
-        var old = root().resolve("joined-workspaces").resolve(name);
-        return !Files.exists(folder) && Files.isDirectory(old) ? old : Files.createDirectories(folder);
-    }
-
     /** Only use on the server thread. Unresolved copies must not read the original's attachments. */
     public static Path world(MinecraftServer server) {
         var state = WorldState.get(server);

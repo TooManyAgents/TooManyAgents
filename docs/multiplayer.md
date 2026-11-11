@@ -52,7 +52,6 @@ Accepted cost: opening your own pre-multiplayer world on a new account leaves it
 - A friend's copy of a world has the same id. So your agents are recognised in it, and when you and a friend swap who hosts.
 - The same agent may have a body in each copy. Its record names the body it last used. In a copy that never made that body, the body is lost there: opening the agent's chat gives it back the body this copy made for it, or a new one beside you. Going back works the same way. Nothing is removed.
 - Before your agents first come into a world you join, you're warned to play only with people you trust: once for each host, known by the proof it gives (`WorldServer.hello`), which a copy of the save shares. Another world claiming the same id is a new host and is asked about again. Accepted, it shares your records for that id, as any host you trust does.
-- Earlier versions kept a joined world's records apart, in `joined/<id>` and `joined-workspaces/<id>`. The first time a world loads, its joined records are taken in. Where `worlds/<id>` has agents too, both are kept, and an agent in both, and the listen setting, keep the `worlds/<id>` record. The joined project folder stays where its BB project points unless `workspaces/<id>` is in use.
 
 ## Who an agent listens to
 

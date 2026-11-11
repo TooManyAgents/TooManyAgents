@@ -67,10 +67,7 @@ public final class TrustWarning extends WarningScreen {
     private static boolean accepted(String world, String secret) {
         try {
             var file = acceptedHosts(world);
-            if (Files.exists(file) && Files.readAllLines(file).contains(hash(secret))) return true;
-            // Earlier versions marked the one host accepted in joined/<id>.
-            var old = LocalState.root().resolve("joined").resolve(file.getParent().getFileName());
-            return Files.exists(old.resolve("trusted")) && Files.readString(old.resolve("host.pin")).strip().equals(hash(secret));
+            return Files.exists(file) && Files.readAllLines(file).contains(hash(secret));
         } catch (IOException | IllegalArgumentException unknown) { return false; }
     }
 
