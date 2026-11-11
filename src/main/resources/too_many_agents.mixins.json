@@ -26,7 +26,8 @@
     "AgentTamesMixin",
     "AgentTamesHorseMixin",
     "SunBurnMixin",
-    "MobLootMixin"
+    "MobLootMixin",
+    "HandsGameModeMixin"
   ],
   "client": [
     "ProjectBreakingMixin",
