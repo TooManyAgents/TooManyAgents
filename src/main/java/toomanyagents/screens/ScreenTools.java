@@ -273,6 +273,12 @@ public final class ScreenTools {
     // Server thread: worked out again only when a station or a screen changes.
     private static Linking linking;
 
+    /** The server stopped: the screens keep nothing of it. */
+    public static void stopped() {
+        linking = null;
+        ScreenIndex.stopped();
+    }
+
     private static Linking linking(MinecraftServer server) {
         var stations = StationIndex.get(server);
         var index = ScreenIndex.get(server);

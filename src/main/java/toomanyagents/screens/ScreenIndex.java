@@ -145,6 +145,8 @@ final class ScreenIndex extends SavedData {
         return current != null && current.server == server ? current.snapshot.deepCopy() : null;
     }
 
+    static void stopped() { published = null; }
+
     static Map<UUID, Entry> visibleRecords(MinecraftServer server) {
         var value = published;
         return value != null && value.server == server ? value.entries : Map.of();

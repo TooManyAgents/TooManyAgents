@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
@@ -22,14 +21,8 @@ final class Trust {
     private static final Path FILE = LocalState.root().resolve("screen-trust.json");
     private static Set<String> worlds;
     private static final Set<MinecraftServer> undecided = Collections.newSetFromMap(new WeakHashMap<>());
-    private static MinecraftServer checkedServer;
     private static String checkedWorld;
     private static boolean checked, checkedAllowed;
-
-    private static boolean allowed(MinecraftServer server, String world) {
-        if (server == null) return world != null && load().contains(world);
-        return world == null ? undecided.contains(server) : load().contains(world);
-    }
 
     /** This client's world: the integrated server's when hosting, else the joined one's, which the host can't name for you. */
     private static String world(MinecraftServer server) {
@@ -55,15 +48,15 @@ final class Trust {
         LocalState.writeLater(FILE, data);
     }
 
-    /** Checked every frame, so the answer is kept until the world, its ID or the list changes. */
+    /** Checked every frame, so the answer is kept until the world or the list changes. */
     static synchronized boolean allowedHere() {
         var server = Minecraft.getInstance().getSingleplayerServer();
         String world = world(server);
-        if (!checked || server != checkedServer || !Objects.equals(world, checkedWorld)) {
+        if (world == null) return server != null && undecided.contains(server);
+        if (!checked || !world.equals(checkedWorld)) {
             checked = true;
-            checkedServer = server;
             checkedWorld = world;
-            checkedAllowed = allowed(server, world);
+            checkedAllowed = load().contains(world);
         }
         return checkedAllowed;
     }

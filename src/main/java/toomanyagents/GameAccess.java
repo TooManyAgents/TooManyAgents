@@ -1203,15 +1203,16 @@ final class GameAccess implements World {
     }
 
     // Every summonable mob type, found once per world: it builds one of each.
-    private volatile JsonArray bodyTypes;
-    private volatile MinecraftServer bodyTypesServer;
+    private record BodyTypes(String session, JsonArray types) {}
+    private volatile BodyTypes bodyTypes;
 
     public CompletableFuture<JsonArray> bodies() {
         var actor = actor();
         var current = server.get();
         var known = bodyTypes;
-        if (known != null && bodyTypesServer == current) return CompletableFuture.completedFuture(known.deepCopy());
-        return schedule(worldSession.get(), Long.MAX_VALUE, true, ignored -> {
+        String session = worldSession.get();
+        if (known != null && known.session().equals(session)) return CompletableFuture.completedFuture(known.types().deepCopy());
+        return schedule(session, Long.MAX_VALUE, true, ignored -> {
             var level = player(current, actor).serverLevel();
             var result = new JsonArray();
             BuiltInRegistries.ENTITY_TYPE.stream()
@@ -1230,8 +1231,7 @@ final class GameAccess implements World {
                         LOG.warn("Cannot inspect NPC body type {}", BuiltInRegistries.ENTITY_TYPE.getKey(type), exception);
                     }
                 });
-            bodyTypes = result;
-            bodyTypesServer = current;
+            bodyTypes = new BodyTypes(session, result);
             return result.deepCopy();
         });
     }
