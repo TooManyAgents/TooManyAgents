@@ -67,6 +67,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         BodyState bodyState=BodyState.PRESENT;
         // The saved entity while stored.
         String storedBody="";
+        // The game mode its player chose, while the cap holds it lower; blank otherwise.
+        String chosenMode="";
         Conversation conversation=Conversation.ACTIVE;
         // The archive state was chosen in Minecraft, so BB's doesn't override it.
         boolean localArchive;
@@ -245,6 +247,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.conversation=Conversation.valueOf(text(row,"conversation").toUpperCase(Locale.ROOT)); agent.localArchive=flag(row,"localArchive");
         agent.bbInstanceId=text(row,"bbInstanceId");
         agent.startNonce=text(row,"startNonce");
+        agent.chosenMode=text(row,"chosenMode");
         agent.spawn=obj(row,"spawn").deepCopy();
         agent.spawnPoint=JSON.fromJson(row.get("spawnPoint"),GameAccess.SpawnPoint.class);
         agents.put(agent.id,agent);
@@ -263,20 +266,60 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             lowerModes(cap);
         }
     }
-    /** Lowers recorded game modes above the cap to it, so the panel shows what the body does. */
+    /**
+     * Lowers recorded game modes above the cap to it, so the panel shows what the body does, and brings back what the
+     * player chose once the cap allows it again. The player is told in a line, each agent in a notice.
+     */
     private synchronized void lowerModes(BodySettings.Mode cap) {
         if(!currentSession(loadedSession)) return;
-        boolean lowered=false;
+        boolean lowered=false, restored=false;
         for(var agent:agents.values()) {
-            if(agent.deleted() || !agent.settings.has("mode") || !BodySettings.mode(agent.settings).above(cap)) continue;
-            agent.settings.addProperty("mode",cap.id);
-            loweredModes.add(agent.id); lowered=true;
+            if(agent.deleted() || !agent.settings.has("mode")) continue;
+            var mode=BodySettings.mode(agent.settings);
+            if(mode.above(cap)) {
+                if(agent.chosenMode.isBlank()) agent.chosenMode=mode.id;
+                agent.settings.addProperty("mode",cap.id);
+                loweredModes.add(agent.id); lowered=true;
+            } else if(!agent.chosenMode.isBlank()) {
+                var chosen=BodySettings.mode(agent.chosenMode);
+                var back=chosen.above(cap) ? cap : chosen;
+                if(!chosen.above(cap)) agent.chosenMode="";
+                if(back==mode) continue;
+                agent.settings.addProperty("mode",back.id);
+                loweredModes.add(agent.id); restored=true;
+            }
         }
-        if(!lowered) return;
+        if(!lowered && !restored) return;
+        AgentReplies.line(lowered ? "Your agents' game modes were lowered to " + cap.label + " to match yours. They go back when yours allows it."
+            : "Your agents' game modes are back to what you chose.");
         save();
         tellLoweredModes();
     }
-    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected. */
+    // What agents are to be told of their time while their player was away, once BB is connected, by agent id.
+    private final Map<String,List<String>> news=new HashMap<>();
+
+    /**
+     * What happened to this player's stations and agents in a joined world while they were away: a line for them now, and
+     * a notice for each agent once BB is connected, which waits behind a running turn. Any thread.
+     */
+    void news(JsonArray rows) {
+        for(var value:rows) {
+            var row=value.getAsJsonObject();
+            // The host words these; they are kept short.
+            String line=clipped(text(row,"line")), notice=clipped(text(row,"notice")), id=text(row,"agentId");
+            if(!line.isBlank()) AgentReplies.line(line);
+            if(!notice.isBlank() && !id.isBlank()) synchronized(this) { news.computeIfAbsent(id,key -> new ArrayList<>()).add(notice); }
+        }
+        synchronized(this) { tellLoweredModes(); }
+    }
+
+    private static String clipped(String text) {
+        text=text.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c))
+            .collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString();
+        return text.length()<=300 ? text : text.substring(0,300);
+    }
+
+    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the news for each. */
     private synchronized void tellLoweredModes() {
         for(var it=loweredModes.iterator(); it.hasNext();) {
             var agent=agents.get(it.next());
@@ -289,13 +332,24 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             agentRpc("agent.notice",id,object("settings",object("mode",text(agent.settings,"mode"))))
                 .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} its game mode changed",id,failure); return null; });
         }
+        if(!connected) return;
+        for(var it=news.entrySet().iterator(); it.hasNext();) {
+            var entry=it.next();
+            var agent=agents.get(entry.getKey());
+            if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
+            if(!ownsConnection(agent)) continue;
+            it.remove();
+            String id=agent.id;
+            agentRpc("agent.notice",id,object("text",String.join("\n",entry.getValue()),"delivery","queue"))
+                .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} what happened while its player was away",id,failure); return null; });
+        }
     }
     private synchronized CompletableFuture<Void> save() {
         if(records==null) return CompletableFuture.completedFuture(null);
         var rows=new JsonArray();
         for(var agent:agents.values()) rows.add(object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
             "storedBody",agent.storedBody,"conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
-            "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint));
+            "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint,"chosenMode",agent.chosenMode));
         return LocalState.writeLater(records,object("worldId",loadedWorldId,"agents",rows));
     }
 
@@ -556,7 +610,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return catalog().thenCompose(catalog -> {
             var allowed=new ArrayList<String>(); for(var row:array(catalog,"bodies")) allowed.add(row.getAsString());
             return allowed.contains(body) ? CompletableFuture.completedFuture(null)
-                : failed("Bodies are limited to the user's selection. Choose one of: "+String.join(", ",allowed)+".");
+                : failed("Bodies are limited to your player's selection. Choose one of: "+String.join(", ",allowed)+".");
         });
     }
     @Override public CompletableFuture<JsonObject> composer(String agentId,String op,JsonObject arguments) {
@@ -732,6 +786,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 requireCurrent(agent,session); agent.body=body;
                 for(var entry:physical.entrySet()) agent.settings.add(entry.getKey(),entry.getValue());
+                // A mode the player picks now is the one they chose.
+                if(physical.has("mode")) agent.chosenMode="";
                 adopt(agent,game.settings(body));
                 agent.name=text(agent.settings,"name");
             }
@@ -764,7 +820,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             return save();
         })).exceptionally(failure -> {
             com.mojang.logging.LogUtils.getLogger().warn("Could not respawn agent {}",a.id,failure);
-            notice(a.id,"You died, and your body couldn't respawn ("+message(failure)+"). It comes back when the player next opens your chat.");
+            notice(a.id,"You died, and your body couldn't respawn ("+message(failure)+"). It comes back when your player next opens your chat.");
             return null;
         });
     }
@@ -1246,7 +1302,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "look" -> target == null || target.isJsonPrimitive() && target.getAsString().equals("player");
                 default -> false;
             };
-            if (!valid) throw new IllegalArgumentException("Invalid " + entry.getKey() + " behavior: use stand, wander, follow, jump, spin, or look at the player.");
+            if (!valid) throw new IllegalArgumentException("Invalid " + entry.getKey() + " behavior: use stand, wander, follow, jump, spin, or look at your player.");
         }
     }
 }

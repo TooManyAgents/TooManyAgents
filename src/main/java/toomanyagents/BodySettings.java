@@ -69,7 +69,7 @@ public final class BodySettings {
 
     /** Why a mode above cap is refused, naming the highest allowed. */
     public static String aboveCap(Mode cap) {
-        return "An agent can have at most " + cap.label + " here: no higher than your own game mode, unless you are an operator.";
+        return "An agent can have at most " + cap.label + " here: no higher than its player's own game mode, unless they're an operator.";
     }
 
     /** A record's game mode; project agents have none and act in Survival. */

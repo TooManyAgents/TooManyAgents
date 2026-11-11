@@ -90,7 +90,12 @@ final class RemoteWorld implements World {
     }
 
     /** told: a message another player addressed to one of this owner's agents, by agent id, with who said it. */
-    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, GameAccess.Told told) {
+    // What happened to this player's things while they were away, as the host tells it once they're back.
+    private final java.util.function.Consumer<com.google.gson.JsonArray> news;
+
+    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, GameAccess.Told told,
+                java.util.function.Consumer<com.google.gson.JsonArray> news) {
+        this.news = news;
         this.observed = observed;
         this.lost = lost;
         this.tags = tags;
@@ -104,6 +109,7 @@ final class RemoteWorld implements World {
 
     private void clear() {
         session = null;
+        refusal = null;
         hostSecret = "";
         world = new JsonObject();
         paused = false;
@@ -127,7 +133,7 @@ final class RemoteWorld implements World {
             for (String agentId : unanswered)
                 Link.request("discardSpawn", args("agentId", agentId), REQUEST_MILLIS).thenRun(() -> unanswered.remove(agentId));
         }
-        if (session != null || !Link.connected() || now - helloAt < 1000) return;
+        if (session != null || refusal != null || !Link.connected() || now - helloAt < 1000) return;
         helloAt = now;
         Link.request("hello", new JsonObject(), 10_000).whenComplete((value, failure) -> {
             if (failure == null && value instanceof JsonObject hello) welcome(hello);
@@ -184,6 +190,7 @@ final class RemoteWorld implements World {
                 told.accept(JsonState.text(data, "agentId"), from, JsonState.text(data, "name"), JsonState.text(data, "text"));
             }
             case "screens" -> GuestScreens.pushed(data);
+            case "news" -> news.accept(JsonState.array(data, "news"));
             case "stream" -> {
                 var stream = streams.get(JsonState.text(data, "request"));
                 if (stream != null) stream.offer(JsonState.obj(data, "snapshot"));
@@ -192,9 +199,23 @@ final class RemoteWorld implements World {
         }
     }
 
+    // Why this client's agents can't join, when the host runs another version; null otherwise.
+    private volatile String refusal;
+
+    String refusal() { return refusal; }
+
     private void welcome(JsonObject data) {
         // One still on its way when this client left.
         if (!Link.connected()) return;
+        // Agents join only a host running this same version: another's requests and fields differ.
+        String version = JsonState.text(data, "version"), host = JsonState.text(JsonState.obj(data, "world"), "host");
+        if (!version.equals(Link.version())) {
+            String where = host.isBlank() ? "This server" : host + "'s world";
+            refusal = where + " runs " + (version.isBlank() ? "an older Too Many Agents" : "Too Many Agents " + version) + " - you have "
+                + Link.version() + ". Use the same version to bring your agents.";
+            return;
+        }
+        refusal = null;
         // A host that can't prove which world it is isn't joined: this player's records stay apart from it.
         String secret = JsonState.text(data, "hostSecret");
         if (!secret.matches("[0-9a-f]{64}")) return;
@@ -230,7 +251,7 @@ final class RemoteWorld implements World {
     /** The host's failure as GameAccess would have raised it. */
     private static RuntimeException failure(Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
-        if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException("The host's world didn't answer in time; the outcome is unknown.");
+        if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException(toomanyagents.stations.Stations.capitalized(hostsWorld()) + " didn't answer in time; the outcome is unknown.");
         if (!(failure instanceof Link.Failure link)) return failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure);
         return switch (link.kind) {
             case "stale" -> new AgentService.StaleSessionException();
@@ -242,10 +263,11 @@ final class RemoteWorld implements World {
         };
     }
 
-    /** "alpha's world", or "the host's world" when it hasn't said. */
+    /** "alpha's world", or "this server" on one no player hosts, or "the host's world" before the world says. */
     private static String hostsWorld() {
         String name = TooManyAgentsClient.hostName();
-        return name.isBlank() ? "the host's world" : name + "'s world";
+        if (!name.isBlank()) return name + "'s world";
+        return TooManyAgentsClient.worldInfo().has("id") ? "this server" : "the host's world";
     }
 
     private static Scope own(World.Scope scope) {

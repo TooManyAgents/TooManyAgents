@@ -80,6 +80,12 @@ public final class TooManyAgentsClient {
         return joined == null ? "" : joined.hostSecret();
     }
 
+    /** Why this client's agents can't join the world it joined, as the host answered: another version. Null otherwise. */
+    public static String joinRefusal() {
+        var joined = remote;
+        return joined == null ? null : joined.refusal();
+    }
+
     /** This client has a world session, hosted or joined. */
     public static boolean inWorld() {
         var joined = remote;
@@ -134,12 +140,35 @@ public final class TooManyAgentsClient {
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags, self()); },
-            (agentId, from, name, text) -> { if (agents != null) agents.told(agentId, from, name, text); });
+            (agentId, from, name, text) -> { if (agents != null) agents.told(agentId, from, name, text); },
+            news -> { if (agents != null) agents.news(news); });
         controls = new ClientControls(modBus, () -> agents);
         modBus.addListener(this::setup);
         NeoForge.EVENT_BUS.addListener(this::serverSnapshot);
         NeoForge.EVENT_BUS.addListener(this::clientTick);
         NeoForge.EVENT_BUS.addListener(this::chatReceived);
+    }
+
+    /**
+     * Whether this player may break the station, project block or ward at pos, from what the world tells its players: its
+     * placer, the host or an operator. Only so it doesn't crack for nothing; the host decides.
+     */
+    private static boolean mayMine(net.minecraft.world.entity.player.Player player, net.minecraft.core.BlockPos pos) {
+        if (Minecraft.getInstance().hasSingleplayerServer() || player.hasPermissions(2)) return true;
+        String dimension = player.level().dimension().location().toString();
+        String owner = null;
+        if (player.level().getBlockEntity(pos) instanceof toomanyagents.stations.ProjectBlockEntity project)
+            owner = project.owner() == null ? "" : project.owner().toString();
+        var info = worldInfo();
+        for (var key : java.util.List.of("stations", "wards")) for (var value : JsonState.array(info, key)) {
+            var row = value.getAsJsonObject();
+            var xyz = JsonState.array(row, "pos");
+            if (owner == null && xyz.size() == 3 && dimension.equals(JsonState.text(row, "dimension")) && xyz.get(0).getAsInt() == pos.getX()
+                && xyz.get(1).getAsInt() == pos.getY() && xyz.get(2).getAsInt() == pos.getZ()) owner = JsonState.text(row, "owner");
+        }
+        if (owner == null) return true;
+        var placer = owner.isBlank() ? worldOwner() : UUID.fromString(owner);
+        return player.getUUID().equals(placer);
     }
 
     /** This client's own player, who hosts any world it opens. */
@@ -150,6 +179,7 @@ public final class TooManyAgentsClient {
             try {
                 var user = Minecraft.getInstance().getUser();
                 toomanyagents.stations.Stations.hostedBy(new GameProfile(user.getProfileId(), user.getName()));
+                toomanyagents.stations.Stations.clientMayMine = TooManyAgentsClient::mayMine;
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
                 var game = TooManyAgents.game;
                 // A guest's agents reach the host's world; everyone else's, this game's own.

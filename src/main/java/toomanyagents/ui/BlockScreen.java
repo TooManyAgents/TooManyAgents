@@ -70,16 +70,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         action(block, "items", null).whenComplete((result, error) -> client.execute(() -> {
             if (error == null) return;
             if (!(client.screen instanceof BlockScreen)) client.setScreen(null);
-            if (client.player != null) client.player.displayClientMessage(Component.literal(refusal(AgentModels.error(error))), true);
+            if (client.player != null) client.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
         }));
-    }
-
-    /** The world refuses another player's block by naming it, "beta's project block"; say so as a sentence. */
-    private static String refusal(String message) {
-        var whose = java.util.regex.Pattern.compile("(.+)'s (station|project block)").matcher(message);
-        if (!whose.matches()) return message;
-        String owner = whose.group(1);
-        return "This " + whose.group(2) + " is " + owner + "'s - only " + owner + " can change it.";
     }
     private static java.util.concurrent.CompletableFuture<JsonObject> action(Block block, String operation, JsonObject fields) {
         var request = new JsonObject(); request.addProperty("operation", operation); request.addProperty("dimension", block.dimension()); request.addProperty("id", block.stationId());
