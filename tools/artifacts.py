@@ -164,7 +164,7 @@ def freeze(launch, source):
         entries = {info.filename: archive.read(info) for info in archive.infolist() if not info.is_dir()}
     if PLUGIN_ENTRY not in entries or CONTRACT_ENTRY not in entries:
         raise RuntimeError('The built JAR has no bundled plugin or tool contract.')
-    for entry in launch['classpath']:
+    for entry in launch['classpath'] + launch['server']['classpath']:
         path = Path(entry)
         if path.is_relative_to(BUILD) and path.suffix != '.jar' or \
                 path.is_relative_to(ROOT) and not path.is_relative_to(BUILD) and not path.is_relative_to(ROOT / '.gradle-user'):
@@ -179,7 +179,10 @@ def freeze(launch, source):
     game.update(json.dumps([launch['java'], launch['mainClass'], launch['classpath'], files], sort_keys=True).encode())
     components = {'game': game.hexdigest(), 'plugin': sha256(entries[PLUGIN_ENTRY]),
                   'contract': sha256(entries[CONTRACT_ENTRY])}
-    artifact_id = sha256((sha256(jar_bytes) + components['game']).encode())[:12]
+    # The development server's launch is part of the artifact but not of what clients compare.
+    server = sha256(json.dumps([launch['server']['mainClass'], launch['server']['classpath'],
+                                _build_files(launch['server'])], sort_keys=True).encode())
+    artifact_id = sha256((sha256(jar_bytes) + components['game'] + server).encode())[:12]
     final = ARTIFACTS / artifact_id
     if (final / 'manifest.json').is_file():
         return load(artifact_id)
@@ -202,12 +205,14 @@ def freeze(launch, source):
     jar_name = f'too-many-agents-{launch["version"]}.jar'
     (pending / jar_name).write_bytes(jar_bytes)
     shutil.copyfile(ROOT / 'bb-plugin/stage-development.mjs', pending / 'stage-development.mjs')
+    def run(description):
+        return {'java': launch['java'], 'mainClass': description['mainClass'],
+                'classpath': [frozen(entry) if Path(entry).is_relative_to(BUILD) else entry for entry in description['classpath']],
+                'vmArgsFile': frozen(description['vmArgsFile']), 'programArgsFile': frozen(description['programArgsFile'])}
+
     manifest = {
         'id': artifact_id, 'version': launch['version'], 'builtAt': int(time.time() * 1000), 'source': source,
-        'jar': jar_name, 'components': components,
-        'launch': {'java': launch['java'], 'mainClass': launch['mainClass'],
-                   'classpath': [frozen(entry) if Path(entry).is_relative_to(BUILD) else entry for entry in launch['classpath']],
-                   'vmArgsFile': frozen(launch['vmArgsFile']), 'programArgsFile': frozen(launch['programArgsFile'])},
+        'jar': jar_name, 'components': components, 'launch': run(launch), 'server': run(launch['server']),
     }
     (pending / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     try:
@@ -274,7 +279,8 @@ def _prune(keep_ids):
             shutil.rmtree(artifact['dir'], ignore_errors=True)
     used = set()
     for path in ARTIFACTS.glob('*/manifest.json'):
-        used.update(json.loads(path.read_text())['launch']['classpath'])
+        manifest = json.loads(path.read_text())
+        used.update(manifest['launch']['classpath'], (manifest.get('server') or {}).get('classpath', []))
         for launch_file in (path.parent / 'launch').iterdir():
             used.update(re.findall(re.escape(str(LIBS)) + r'/[^\s"\':=,;]+', launch_file.read_text()))
     for path in LIBS.glob('*.jar'):

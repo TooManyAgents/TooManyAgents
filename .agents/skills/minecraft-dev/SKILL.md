@@ -42,6 +42,16 @@ Each test client is its own player, named after the client. To put `beta` in `al
 - `tools/game --client beta ui dev_leave`, then `ui dev_join --json '{"port":25599}'` from the title screen. `ui dev_disconnect` returns beta to the title screen.
 - Drive and observe each side with its own `--client`. Alpha's `command "tp beta alpha"` brings the guest over.
 
+## Dedicated server
+
+`tools/dev server start|stop|reload|status` runs this checkout's packaged JAR on a dedicated NeoForge server in `run/server/`, headless, on `127.0.0.1:25598`. Start returns once the server is ready or has failed; its output is in `run/dev/server/server.log`, crash reports in `run/server/crash-reports/`.
+
+- First start writes an offline, flat test world with command blocks, no spawn protection and RCON on `127.0.0.1:25597`. Its password stays in `run/server/server.properties`; never print it. Later starts keep edits there; delete `run/server/` for a fresh world.
+- `tools/dev server command "op alpha"` runs any Minecraft command over RCON and prints the reply. Use it for `op`, `gamemode`, `tp`, `kill`, `execute if ...`; `tools/game command` only reaches a client's own hosted world.
+- Clients join from the title screen: `tools/game --client alpha ui dev_leave`, then `ui dev_join --json '{"port":25598}'`.
+- `tools/dev server reload` builds, and restarts the server only if the build changed. Reload clients separately.
+- Only one checkout can run the server at a time, since the ports are fixed.
+
 ## Previewing without an agent
 
 `tools/fixtures/chat.py --client alpha` opens a fixture conversation in the real agent view (dimmed workspace, sidebar, details, composer). It covers every timeline row and work kind, a finished and a live turn, every approval kind, questions and forms, queued messages, mentions, attachments, and the Markdown in `tools/fixtures/chat/reply.md`. Use it to check chat rendering or restyle it without running an agent; then `ui screenshot`.

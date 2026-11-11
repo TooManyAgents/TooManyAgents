@@ -425,7 +425,8 @@ class Supervisor:
         artifacts.prune(self.artifacts_in_use)
 
     def artifacts_in_use(self):
-        used = set()
+        import dev_server
+        used = {dev_server.read_state().get('artifact')}
         for other in clients():
             status = read_status(client(other))
             used.update(filter(None, [(status.get(key) or {}).get('artifact') for key in ('running', 'plugin', 'game')]))
@@ -699,6 +700,9 @@ COMMANDS = ('start', 'list', 'status', 'reload', 'stop', 'dispose', 'supervise')
 
 
 def main(argv):
+    if argv[:1] == ['server']:
+        import dev_server
+        return dev_server.main(argv[1:])
     if not argv or argv[0] not in COMMANDS and argv[0] not in ('-h', '--help'):
         argv = ['start', *argv]
     parser = argparse.ArgumentParser(prog='tools/dev', description='Run named development clients of this checkout.')

@@ -119,6 +119,11 @@ neoForge {
                 systemProperty 'too_many_agents.devWorld', 'true'
             }
         }
+        // tools/dev server launches it in run/server with the packaged JAR in its mods folder.
+        packagedServer {
+            server()
+            loadedMods.set([])
+        }
     }
     mods {
         too_many_agents { sourceSet sourceSets.main }
@@ -130,6 +135,10 @@ neoForge {
 
 tasks.named('runClient') {
     doFirst { throw new GradleException('Start development clients with tools/dev (tools/dev start test for the test world).') }
+}
+tasks.named('runPackagedServer') {
+    classpathProvider.setFrom(configurations.runtimeClasspath)
+    doFirst { throw new GradleException('Start the development server with tools/dev server start.') }
 }
 tasks.named('runPackagedClient') {
     // Empty loadedMods alone still lets FML discover main's processed resources on the classpath.
@@ -145,25 +154,30 @@ tasks.named('runPackagedClient') {
 def devLaunch = tasks.register('devLaunch') {
     def prepare = tasks.named('preparePackagedClientRun')
     def run = tasks.named('runPackagedClient')
+    def prepareServer = tasks.named('preparePackagedServerRun')
+    def runServer = tasks.named('runPackagedServer')
     def jar = tasks.named('jar')
     def output = layout.buildDirectory.file('dev/launch.json')
     def launcher = javaToolchains.launcherFor(java.toolchain)
-    dependsOn prepare, jar
+    dependsOn prepare, prepareServer, jar
     outputs.file(output)
     outputs.upToDateWhen { false }
     doLast {
-        def classpath = run.get().classpathProvider.files
         def projectOutput = [sourceSets.main.output.classesDirs.files, sourceSets.main.output.resourcesDir].flatten()
-        if (classpath.any { entry -> projectOutput.any { entry.toPath().startsWith(it.toPath()) } })
-            throw new GradleException('The packaged client classpath includes project output.')
+        def describe = { runTask, prepareTask ->
+            def classpath = runTask.classpathProvider.files
+            if (classpath.any { entry -> projectOutput.any { entry.toPath().startsWith(it.toPath()) } })
+                throw new GradleException("The ${runTask.name} classpath includes project output.")
+            [mainClass: runTask.mainClass.get(), classpath: classpath*.absolutePath,
+             vmArgsFile: prepareTask.vmArgsFile.get().asFile.absolutePath,
+             programArgsFile: prepareTask.programArgsFile.get().asFile.absolutePath]
+        }
         output.get().asFile.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
             version: project.version,
             jar: jar.get().archiveFile.get().asFile.absolutePath,
             java: launcher.get().executablePath.asFile.absolutePath,
-            mainClass: run.get().mainClass.get(),
-            classpath: classpath*.absolutePath,
-            vmArgsFile: prepare.get().vmArgsFile.get().asFile.absolutePath,
-            programArgsFile: prepare.get().programArgsFile.get().asFile.absolutePath,
+            *: describe(run.get(), prepare.get()),
+            server: describe(runServer.get(), prepareServer.get()),
         ])) + '\n'
     }
 }
