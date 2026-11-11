@@ -357,7 +357,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint,"chosenMode",agent.chosenMode));
         return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"agents",rows));
     }
-    @Override public synchronized String otherPlayers() { return otherPlayers; }
+    @Override public synchronized String otherPlayers() { return currentSession(loadedSession) ? otherPlayers : null; }
     @Override public synchronized void setOtherPlayers(String level) {
         if(!currentSession(loadedSession)) throw new IllegalStateException("world_session_changed");
         if(!GameAccess.Owner.others(level).equals(level)) throw new IllegalArgumentException("Other players in this world takes none, talk or direct.");
@@ -862,7 +862,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      * other players message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
      */
     void told(String id,UUID from,String name,String text) {
-        if(!otherPlayers().equals("direct")) return;
+        if(!"direct".equals(otherPlayers())) return;
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
         String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
         String agentName;
