@@ -205,7 +205,7 @@ final class AgentActions {
      * A script sees a frame at the tick it waits for, when its action ends, when something happens to its own body, or every five seconds.
      * While it only awaits an action it needs none in between: the action's result and the frame after it are what it resumes on.
      * What happens around it (events, sounds, block changes) brings a frame only while it has listeners: otherwise
-     * a busy place would wake every script in it on every tick.
+     * a busy place would wake every script in it on every tick. A queue half full brings one too, before it overflows.
      */
     private boolean frameDue() {
         long now = mob.getServer().getTickCount();
@@ -213,6 +213,8 @@ final class AgentActions {
             || completedActionSequence != lastFrameSequence || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight
             || mob.getHealth() != lastFrameHealth || hands.getFoodData().getFoodLevel() != lastFrameFood
             || columns != null && columns.incomplete()
+            // A long dig alone fills a queue with the body's own arm swings well inside five seconds.
+            || messages.size() >= 32 || entityEvents.size() >= 32 || blockEvents.size() >= 128 || particles.size() >= 128 || sounds.size() >= 128
             || listening && (!messages.isEmpty() || !entityEvents.isEmpty() || !sounds.isEmpty() || !particles.isEmpty() || !blockEvents.isEmpty()
                 || columns != null && columns.hasChanges());
         if (!due) return false;
