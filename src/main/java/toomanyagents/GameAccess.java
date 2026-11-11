@@ -1040,6 +1040,7 @@ final class GameAccess {
                 return game.removeAgent(player, ref, session, agentId, knownRemoved);
             }
             public CompletableFuture<Boolean> tell(String body, String text, String session) { return game.tell(player, body, text, session); }
+            public CompletableFuture<Void> say(String body, String text, String session) { return game.say(player, body, text, session); }
             public void forgetDimension(Body previous) { game.forgetDimension(previous); }
         };
     }
@@ -3008,18 +3009,32 @@ final class GameAccess {
             for (var feedback : result.getAsJsonArray("feedback"))
                 owner.recordMessage(chatRecord((ServerLevel) mob.level(), Component.literal(feedback.getAsString()), "system", null));
             return result;
-        } else {
-            var formatted = Component.translatable("chat.type.text", agentName(mob), Component.literal(text));
-            // Like its speech bubble, an agent's chat reaches its owner and the players its owner lets hear it.
-            var speaker = ownerId(mob);
-            for (var player : current.getPlayerList().getPlayers())
-                if (hears(speaker, player.getUUID())) player.sendSystemMessage(formatted);
-            current.sendSystemMessage(formatted);
-            var record = chatRecord((ServerLevel) mob.level(), formatted, "chat", mob.getUUID());
-            record.addProperty("verified", false); // Native body speech has no player signature.
-            broadcastScriptChat(mob, record);
-        }
+        } else chat(mob, text);
         return JsonState.object("status", "sent");
+    }
+
+    /** An agent's line in chat. Like its speech bubble, it reaches its owner and the players its owner lets hear it. */
+    private void chat(Mob mob, String text) {
+        var current = mob.getServer();
+        var formatted = Component.translatable("chat.type.text", agentName(mob), Component.literal(text));
+        var speaker = ownerId(mob);
+        for (var player : current.getPlayerList().getPlayers())
+            if (hears(speaker, player.getUUID())) player.sendSystemMessage(formatted);
+        current.sendSystemMessage(formatted);
+        var record = chatRecord((ServerLevel) mob.level(), formatted, "chat", mob.getUUID());
+        record.addProperty("verified", false); // Native body speech has no player signature.
+        broadcastScriptChat(mob, record);
+    }
+
+    /** The reply of the acting player's agent to a mention, said in chat by its body. */
+    CompletableFuture<Void> say(UUID actor, String body, String text, String expectedSession) {
+        return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
+            if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
+            var id = UUID.fromString(body);
+            for (var level : current.getAllLevels())
+                if (level.getEntity(id) instanceof Mob mob && AgentRules.isAgent(mob) && actor.equals(ownerId(mob))) { chat(mob, text); return null; }
+            throw error("not_your_agent");
+        });
     }
 
     /** An agent's name in chat: in italics, which no player's name has, and whose agent it is on hover, so it can't pass for a player's line. */

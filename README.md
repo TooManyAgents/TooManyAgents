@@ -229,8 +229,8 @@ worlds where you trust everyone in them, not public servers.
   world": Not heard, Heard, or Answered. It covers everyone in that world, including
   whoever joins later. Answered lets their @mentions start turns on your agents, on
   your BB.
-- An @mention, typed or spoken, is an ordinary chat line everyone sees. Chat is
-  public; an agent's panel is private.
+- An @mention, typed or spoken, is an ordinary chat line everyone sees, and so is
+  the agent's reply to it. Chat is public; an agent's panel is private.
 - An agent gets no higher a game mode than its player, unless the player is an
   operator. Opening to LAN with "Allow Cheats" makes every player an operator.
 - Stations, project blocks and screens belong to whoever placed them, and only you

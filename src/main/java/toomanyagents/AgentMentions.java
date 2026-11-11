@@ -430,6 +430,7 @@ final class AgentMentions {
     /** Gives the agent what was said to it; the chat line itself goes out as any other. */
     private static void deliver(AgentService current, Candidate candidate, String body) {
         var client = Minecraft.getInstance();
+        if (candidate.other == null) AgentReplies.mentioned(candidate.id());
         var sent = candidate.other == null ? current.sendMention(candidate.id(), body).thenApply(done -> true) : current.tell(candidate.id(), body);
         sent.whenComplete((taken, failure) -> client.execute(() -> {
             if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure));

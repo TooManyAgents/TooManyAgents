@@ -549,6 +549,10 @@ final class RemoteWorld implements World {
         return done("removeAgent", args("body", Link.json(ref), "session", expectedSession, "agentId", agentId, "knownRemoved", knownRemoved));
     }
 
+    public CompletableFuture<Void> say(String body, String text, String session) {
+        return request("say", args("body", body, "text", text, "session", session), REQUEST_MILLIS, done -> null);
+    }
+    @Override
     public CompletableFuture<Boolean> tell(String body, String text, String session) {
         return request("tell", args("body", body, "text", text, "session", session), REQUEST_MILLIS, JsonElement::getAsBoolean);
     }

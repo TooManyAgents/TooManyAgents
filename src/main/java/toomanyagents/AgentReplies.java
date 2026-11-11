@@ -32,6 +32,8 @@ final class AgentReplies {
     // What each of your agents last addressed to you, its body here or not, and when you joined: anything that wanted you before then isn't news.
     private final Map<String, String> said = new HashMap<>();
     private long joined = System.currentTimeMillis();
+    // Agents whose next reply answers a mention in chat.
+    private static final Set<String> mentioned = java.util.concurrent.ConcurrentHashMap.newKeySet();
     // Agents whose next reply answers your voice.
     private final Set<String> spokenTo = new HashSet<>();
     // Minecraft's narrator speaks only when its accessibility option is on, so agents get a voice of their own.
@@ -59,6 +61,9 @@ final class AgentReplies {
         client.execute(() -> { if (client.player != null) client.gui.getChat().addMessage(Component.literal(text).withStyle(ChatFormatting.GRAY)); });
     }
 
+    /** The agent's next reply answers a mention in chat, so it is said in chat, for everyone. Any thread. */
+    static void mentioned(String agentId) { mentioned.add(agentId); }
+
     /** The agent's next reply answers your voice, so it is read aloud. */
     void spokeTo(String agentId) { spokenTo.add(agentId); }
 
@@ -73,6 +78,7 @@ final class AgentReplies {
         if (Minecraft.getInstance().level == null || agents == null) {
             said.clear();
             spokenTo.clear();
+            mentioned.clear();
             joined = System.currentTimeMillis();
             return;
         }
@@ -105,7 +111,11 @@ final class AgentReplies {
         var settings = TooManyAgentsClientSettings.get();
         String kind = tag.speechKind(), text = tag.speechText();
         var client = Minecraft.getInstance();
-        if (settings.repliesInChat()) {
+        boolean asked = kind.equals("reply") && mentioned.remove(agentId);
+        var agents = service.get();
+        // Asked in chat, answered in chat: the world says it to everyone who hears this agent, you included.
+        if (asked && agents != null) agents.say(body.toString(), text).exceptionally(failure -> null);
+        else if (settings.repliesInChat()) {
             // Gold, like the bubbles, when the agent is waiting on you.
             var line = Component.literal(text).withStyle(kind.equals("reply") ? ChatFormatting.RESET : ChatFormatting.GOLD);
             // The rest of the message is a click away in the agent's chat.

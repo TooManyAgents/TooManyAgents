@@ -871,7 +871,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
         synchronized(this) { var agent=agents.get(id); if(agent==null || agent.deleted()) return; }
         send(id,object("text",speaker+" says: "+text,"delivery","queue"))
+            .thenRun(() -> AgentReplies.mentioned(id))
             .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; });
+    }
+    /** Your agent's reply to a mention, said in chat by its body, in one line. */
+    synchronized CompletableFuture<Void> say(String body,String text) {
+        return game.get().say(body,net.minecraft.util.StringUtil.trimChatMessage(text.replaceAll("[\\p{Cntrl}\\s§]+"," ").strip()),loadedSession);
     }
     /** Your message to another player's agent, by its body. False when its owner doesn't take your messages; the world told you why. */
     synchronized CompletableFuture<Boolean> tell(String body,String message) { return game.get().tell(body,message,loadedSession); }
