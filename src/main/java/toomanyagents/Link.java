@@ -46,6 +46,8 @@ public final class Link {
     // What a guest sends is small: requests, its agents' states, a stored body. What the host sends can be a script's world.
     private static final int MAX_TO_SERVER = 4 << 20, MAX_TO_CLIENT = 32 << 20;
     private static final int MAX_PARTIALS = 16;
+    // Gson reads any depth, but copying or printing a value recurses: one deeply nested message would overflow the stack.
+    private static final int MAX_DEPTH = 64;
 
     record Part(long message, int index, boolean last, byte[] data) implements CustomPacketPayload {
         static final Type<Part> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("too_many_agents", "link"));
@@ -102,6 +104,8 @@ public final class Link {
     });
     private static volatile Server server;
     private static volatile BiConsumer<String, JsonObject> listener;
+    // Problems logged per peer this minute: when it started, and how many.
+    private static final Map<Object, long[]> logged = new ConcurrentHashMap<>();
 
     private Link() {
     }
@@ -111,8 +115,10 @@ public final class Link {
                 .optional()
                 .executesOn(HandlerThread.NETWORK)
                 .playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
-        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) ->
-                serverPartials.remove(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
+            serverPartials.remove(event.getEntity().getUUID());
+            logged.remove(event.getEntity().getUUID());
+        });
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             clientPartials.clear();
             for (Long id : pending.keySet()) {
@@ -141,7 +147,7 @@ public final class Link {
     private static CompletableFuture<Void> toClient(ServerPlayer to, JsonObject message) {
         return CompletableFuture.runAsync(() -> {
             try { split(message, TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part)); }
-            catch (RuntimeException e) { LOG.warn("Link couldn't send to {}", to.getName().getString(), e); }
+            catch (RuntimeException e) { if (mayLog(to.getUUID())) LOG.warn("Link couldn't send to {}", to.getName().getString(), e); }
         }, worker);
     }
 
@@ -205,20 +211,24 @@ public final class Link {
         return connection != null && connection.hasChannel(Part.TYPE);
     }
 
+    /** Fails with kind "not_sent" when nothing reached the host, so nothing ran there. */
     public static CompletableFuture<JsonElement> request(String op, JsonObject args, long timeoutMillis) {
-        if (!connected()) return CompletableFuture.failedFuture(new Failure("disconnected", "not connected to a server with Too Many Agents"));
+        if (!connected()) return CompletableFuture.failedFuture(new Failure("not_sent", "not connected to a server with Too Many Agents"));
         long id = ids.incrementAndGet();
         CompletableFuture<JsonElement> future = new CompletableFuture<>();
         pending.put(id, future);
-        future.orTimeout(timeoutMillis, TimeUnit.MILLISECONDS).whenComplete((value, failure) -> pending.remove(id, future));
+        future.whenComplete((value, failure) -> pending.remove(id, future));
+        // Timed out on this link's worker, like every other answer, never on the JDK's shared timer thread.
+        CompletableFuture.delayedExecutor(timeoutMillis, TimeUnit.MILLISECONDS, worker)
+            .execute(() -> future.completeExceptionally(new java.util.concurrent.TimeoutException()));
         JsonObject message = new JsonObject();
         message.addProperty("k", "req");
         message.addProperty("id", id);
         message.addProperty("op", op);
         message.add("args", args);
-        // The connection can close between the check above and here.
+        // The connection can close between the check above and here. The host drops a message missing its last part.
         try { toServer(message); }
-        catch (RuntimeException e) { future.completeExceptionally(new Failure("disconnected", "disconnected")); }
+        catch (RuntimeException e) { future.completeExceptionally(new Failure("not_sent", "disconnected")); }
         return future;
     }
 
@@ -274,29 +284,61 @@ public final class Link {
             if (context.flow() == PacketFlow.SERVERBOUND) {
                 if (!(context.player() instanceof ServerPlayer player)) return;
                 Map<Long, Partial> partials = serverPartials.computeIfAbsent(player.getUUID(), uuid -> new ConcurrentHashMap<>());
-                JsonObject message = assemble(partials, part, MAX_TO_SERVER);
+                JsonObject message = assemble(partials, part, MAX_TO_SERVER, player.getUUID());
                 if (message != null) onServer(player, message);
             } else {
-                JsonObject message = assemble(clientPartials, part, MAX_TO_CLIENT);
+                JsonObject message = assemble(clientPartials, part, MAX_TO_CLIENT, "host");
                 // A script's frames go straight to its stream, which merges them when its reader is behind; queued here they would pile up.
                 if (message != null && "stream".equals(string(message, "op"))) onClient(message);
                 else if (message != null) worker.execute(() -> {
                     try { onClient(message); }
-                    catch (RuntimeException e) { LOG.warn("Link dropped a message", e); }
+                    catch (RuntimeException e) { if (mayLog("host")) LOG.warn("Link dropped a message", e); }
                 });
             }
         } catch (RuntimeException e) {
-            LOG.warn("Link dropped a message", e);
+            Object from = context.player() instanceof ServerPlayer player ? player.getUUID() : "host";
+            if (mayLog(from)) LOG.warn("Link dropped a message", e);
         }
     }
 
+    /** Whether to log another problem caused by this peer: a few a minute, so a hostile one can't flood the log. */
+    static boolean mayLog(Object peer) {
+        long now = System.nanoTime();
+        var window = logged.compute(peer, (key, last) -> last == null || now - last[0] > TimeUnit.MINUTES.toNanos(1)
+            ? new long[]{now, 1} : new long[]{last[0], last[1] + 1});
+        return window[1] <= 5;
+    }
+
+    /** A message whose arrays and objects nest at most MAX_DEPTH deep, read token by token before Gson builds it. */
+    static JsonObject parse(String text) {
+        try {
+            var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(text));
+            reader.setLenient(true);
+            int depth = 0;
+            do {
+                switch (reader.peek()) {
+                    case BEGIN_ARRAY -> { reader.beginArray(); depth++; }
+                    case BEGIN_OBJECT -> { reader.beginObject(); depth++; }
+                    case END_ARRAY -> { reader.endArray(); depth--; }
+                    case END_OBJECT -> { reader.endObject(); depth--; }
+                    case NAME -> reader.nextName();
+                    default -> reader.skipValue();
+                }
+                if (depth > MAX_DEPTH) throw new IllegalArgumentException("message nested deeper than " + MAX_DEPTH);
+            } while (depth > 0);
+        } catch (java.io.IOException malformed) {
+            throw new IllegalArgumentException("malformed message", malformed);
+        }
+        return JsonParser.parseString(text).getAsJsonObject();
+    }
+
     /** Adds a part, returning the whole message once its last part arrives. */
-    private static JsonObject assemble(Map<Long, Partial> partials, Part part, int max) {
+    private static JsonObject assemble(Map<Long, Partial> partials, Part part, int max, Object peer) {
         Partial partial = partials.get(part.message());
         if (partial == null) {
             if (part.index() != 0) return null; // rest of a message already dropped
             if (partials.size() >= MAX_PARTIALS) {
-                LOG.warn("Link dropped message {}: too many partial messages", part.message());
+                if (mayLog(peer)) LOG.warn("Link dropped message {}: too many partial messages", part.message());
                 return null;
             }
             partial = new Partial();
@@ -304,19 +346,19 @@ public final class Link {
         }
         if (part.index() != partial.next) {
             partials.remove(part.message());
-            LOG.warn("Link dropped message {}: part {} arrived out of order", part.message(), part.index());
+            if (mayLog(peer)) LOG.warn("Link dropped message {}: part {} arrived out of order", part.message(), part.index());
             return null;
         }
         if (partial.bytes.size() + part.data().length > max) {
             partials.remove(part.message());
-            LOG.warn("Link dropped message {}: larger than {} bytes", part.message(), max);
+            if (mayLog(peer)) LOG.warn("Link dropped message {}: larger than {} bytes", part.message(), max);
             return null;
         }
         partial.bytes.writeBytes(part.data());
         partial.next++;
         if (!part.last()) return null;
         partials.remove(part.message());
-        return JsonParser.parseString(partial.bytes.toString(StandardCharsets.UTF_8)).getAsJsonObject();
+        return parse(partial.bytes.toString(StandardCharsets.UTF_8));
     }
 
     private static String string(JsonObject object, String key) {
