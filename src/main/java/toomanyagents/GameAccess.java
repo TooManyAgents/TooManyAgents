@@ -1145,6 +1145,7 @@ final class GameAccess {
         worldSources = null;
         // Counted in this server's ticks, which start again at zero with the next.
         told.clear();
+        deaths.clear();
     }
 
     CompletableFuture<JsonObject> development(JsonObject request) {
@@ -2808,8 +2809,12 @@ final class GameAccess {
         entityEvent("entityDead", event.getEntity(), null, null, () -> !event.isCanceled());
     }
 
-    /** Whose agent's body died, where it comes back (null: next to its owner), and what its agent is told about the death. */
-    private record Death(UUID owner, String agent, CompoundTag hands, net.minecraft.world.level.portal.DimensionTransition respawn, String where, String notice) {}
+    /**
+     * Whose agent's body died, where it comes back (a null dimension: next to its owner), and what its agent is told about
+     * the death. Kept only while its server runs.
+     */
+    private record Death(UUID owner, String agent, CompoundTag hands, ResourceKey<net.minecraft.world.level.Level> dimension, Vec3 respawn,
+                         String where, String notice) {}
     // Oldest first: each player keeps at most MAX_LOST, as for lost bodies.
     private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
 
@@ -2827,7 +2832,8 @@ final class GameAccess {
         var message = mob.getCombatTracker().getDeathMessage();
         if (rules.getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) level.getServer().getPlayerList().broadcastSystemMessage(message, false);
         deaths.put(mob.getUUID(), new Death(ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"),
-            mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn, where,
+            mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn == null ? null : respawn.newLevel().dimension(),
+            respawn == null ? null : respawn.pos(), where,
             "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died")));
         // Each player's oldest are forgotten past the limit, the host's too.
         var owner = ownerId(mob);
@@ -2849,18 +2855,19 @@ final class GameAccess {
         // Removal calls this on the server thread, where schedule runs at once; queue it so vanilla frees the UUID first.
         return CompletableFuture.supplyAsync(() -> schedule(expectedSession, current -> {
             var death = deaths.get(uuid);
-            if (death == null || death.respawn() == null || !Objects.equals(death.owner(), actor)) return CompletableFuture.<Void>completedFuture(null);
-            return RemoteChunks.get(current).prepare(death.respawn().newLevel(), BlockPos.containing(death.respawn().pos()), 16, ownerKey(actor),
+            var level = death == null || death.dimension() == null ? null : current.getLevel(death.dimension());
+            if (level == null || !Objects.equals(death.owner(), actor)) return CompletableFuture.<Void>completedFuture(null);
+            return RemoteChunks.get(current).prepare(level, BlockPos.containing(death.respawn()), 16, ownerKey(actor),
                 () -> live(current, expectedSession, Long.MAX_VALUE, null));
         })).thenCompose(Function.identity()).thenCompose(Function.identity()).thenCompose(ready -> schedule(expectedSession, current -> {
             if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
             if (!reusable(current, actor, uuid, agentId)) throw error("That body was never this agent's.");
             requireRoom(current, actor);
             var death = deaths.get(uuid);
-            var respawn = death == null ? null : death.respawn();
+            var at = death == null || death.dimension() == null ? null : current.getLevel(death.dimension());
             var player = player(current, actor);
-            var level = respawn == null ? player.serverLevel() : respawn.newLevel();
-            var mob = createBody(level, respawn == null ? player : null, respawn == null ? null : BlockPos.containing(respawn.pos()),
+            var level = at == null ? player.serverLevel() : at;
+            var mob = createBody(level, at == null ? player : null, at == null ? null : BlockPos.containing(death.respawn()),
                 string(saved, "name", 80), string(saved, "body", 200), agentId, actor);
             mob.setUUID(uuid);
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
@@ -2868,7 +2875,7 @@ final class GameAccess {
             deaths.remove(uuid);
             var body = new Body(ref.entityUuid(), ref.world(), level.dimension().location().toString());
             cacheBody(body, mob);
-            String where = death != null && death.where() != null ? death.where() : "next to " + player.getName().getString();
+            String where = at != null ? death.where() : "next to " + player.getName().getString();
             return new Respawn(body, (death == null ? "You died" : death.notice()) + ", and respawned " + where + ".");
         }));
     }
