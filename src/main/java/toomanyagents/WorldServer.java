@@ -343,10 +343,10 @@ final class WorldServer implements Link.Server {
                 }
                 case "scope.close" -> {
                     var scope = guest.scopes.remove(JsonState.text(data, "scope"));
-                    if (scope != null) scope.close(string(data, "reason"));
+                    if (scope != null) scope.close(JsonState.string(data, "reason"));
                 }
                 case "requestActionStop" -> onServer(current, uuid, guest.world, data, world ->
-                    world.requestActionStop(body(data.get("body")), string(data, "session"), string(data, "scriptId")));
+                    world.requestActionStop(body(data.get("body")), JsonState.string(data, "session"), JsonState.string(data, "scriptId")));
                 case "forgetDimension" -> onServer(current, uuid, guest.world, data, world -> world.forgetDimension(body(data.get("body"))));
                 case "releaseScreenLeases" -> {
                     // Only the guest's own threads, each by name: none named means all of them, never everyone's.
@@ -356,7 +356,7 @@ final class WorldServer implements Link.Server {
                     for (var state : guest.states.values()) {
                         String own = state.threadId();
                         if (!own.isBlank() && (thread.isBlank() || thread.equals(own)) && !others.contains(own))
-                            guest.world.releaseScreenLeases(own, string(data, "session"));
+                            guest.world.releaseScreenLeases(own, JsonState.string(data, "session"));
                     }
                 }
                 case "screen.end" -> endScreenCall(guest, JsonState.text(data, "handle"));
@@ -447,21 +447,21 @@ final class WorldServer implements Link.Server {
         var uuid = from.getUUID();
         var world = guest.world;
         // Found or made here, in arrival order, so a later scope.close or stream.close always finds it; never once the guest has left.
-        String scopeId = string(args, "scope");
+        String scopeId = JsonState.string(args, "scope");
         World.Scope scope = null;
-        String request = string(args, "request");
+        String request = JsonState.string(args, "request");
         var stream = op.equals("callInTurn") && JsonState.flag(args, "stream") ? new ScriptStream() : null;
         if (scopeId != null || stream != null) synchronized (guest) {
             if (guest.gone) return failed("owner_disconnected");
             if (scopeId != null) {
                 if (guest.scopes.size() >= MAX_SCOPES && !guest.scopes.containsKey(scopeId)) return failed("Too many turns at once.");
-                scope = guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(string(args, "session")));
+                scope = guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(JsonState.string(args, "session")));
             }
             if (stream != null) guest.streams.put(request, stream);
         }
         var bodies = bodies(args);
         // A station is freed only for its own placer, which the host checks itself, so this works before the guest's records arrive.
-        String agentId = Set.of("discardSpawn", "releaseStation", "releaseArchivedStation").contains(op) ? null : string(args, "agentId");
+        String agentId = Set.of("discardSpawn", "releaseStation", "releaseArchivedStation").contains(op) ? null : JsonState.string(args, "agentId");
         boolean unrecorded = op.startsWith("spawn") || op.equals("removeAgent");
         var owned = bodies.isEmpty() && agentId == null ? CompletableFuture.<Void>completedFuture(null) : current.submit(() -> {
             requireOwned(current, uuid, bodies);
@@ -473,7 +473,7 @@ final class WorldServer implements Link.Server {
     }
 
     private CompletableFuture<JsonElement> call(ServerPlayer from, Guest guest, World world, World.Scope scope, ScriptStream stream, String op, JsonObject a) {
-        String session = string(a, "session");
+        String session = JsonState.string(a, "session");
         // The guest sends the time left; its clock isn't ours.
         long left = a.has("expiresAt") ? a.get("expiresAt").getAsLong() : Long.MAX_VALUE;
         long expiresAt = left == Long.MAX_VALUE ? Long.MAX_VALUE : GameAccess.activeNanos() + left;
@@ -489,19 +489,19 @@ final class WorldServer implements Link.Server {
             case "screen.rename" -> {
                 var current = from.server;
                 var player = from.getUUID();
-                String screen = string(a, "screen"), name = string(a, "name");
+                String screen = JsonState.string(a, "screen"), name = JsonState.string(a, "name");
                 if (screen == null || name == null) yield failed("Name the screen and its new name.");
                 yield current.submit(() -> (JsonElement) toomanyagents.screens.ScreenServer.rename(current, player, screen, name));
             }
             case "worldMetadata" -> world.worldMetadata(session, expiresAt).thenApply(result -> result);
-            case "releaseStation" -> done(world.releaseStation(string(a, "agentId"), session));
-            case "releaseArchivedStation" -> done(world.releaseArchivedStation(string(a, "agentId"), session));
-            case "undo" -> world.undo(string(a, "agentId"), session).thenApply(result -> result);
-            case "projectRemoved" -> done(world.projectRemoved(string(a, "projectId"), session));
+            case "releaseStation" -> done(world.releaseStation(JsonState.string(a, "agentId"), session));
+            case "releaseArchivedStation" -> done(world.releaseArchivedStation(JsonState.string(a, "agentId"), session));
+            case "undo" -> world.undo(JsonState.string(a, "agentId"), session).thenApply(result -> result);
+            case "projectRemoved" -> done(world.projectRemoved(JsonState.string(a, "projectId"), session));
             case "blockUi" -> world.blockUi(JsonState.obj(a, "request"), session).thenApply(result -> result);
-            case "configureStation" -> world.configureStation(string(a, "idOrName"), JsonState.obj(a, "fields"), session, expiresAt).thenApply(result -> result);
+            case "configureStation" -> world.configureStation(JsonState.string(a, "idOrName"), JsonState.obj(a, "fields"), session, expiresAt).thenApply(result -> result);
             case "worldCommand" -> world.worldCommand(JsonState.obj(a, "request"), session).thenApply(result -> result);
-            case "openInventory" -> done(world.openInventory(body(a.get("body")), session, string(a, "agentId"), string(a, "name")));
+            case "openInventory" -> done(world.openInventory(body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.string(a, "name")));
             case "inventory" -> world.inventory(body(a.get("body")), session).thenApply(result -> result);
             // With the body as it now is, which the guest's next push would only bring later.
             case "updateSettings" -> world.updateSettings(body(a.get("body")), session, JsonState.obj(a, "settings")).thenApply(updated -> {
@@ -511,24 +511,24 @@ final class WorldServer implements Link.Server {
                 return result;
             });
             case "bodies" -> world.bodies().thenApply(result -> result);
-            case "spawn" -> spawned(remember -> world.spawn(string(a, "name"), string(a, "entityType"), string(a, "agentId"),
+            case "spawn" -> spawned(remember -> world.spawn(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "agentId"),
                 blockPos(a.get("target")), session, expiresAt, remember));
-            case "spawnNear" -> spawned(remember -> world.spawnNear(string(a, "name"), string(a, "entityType"), string(a, "agentId"),
+            case "spawnNear" -> spawned(remember -> world.spawnNear(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "agentId"),
                 body(a.get("parent")), blockPos(a.get("target")), session, scope, expiresAt, remember));
-            case "spawnAtStation" -> spawned(remember -> world.spawnAtStation(string(a, "name"), string(a, "entityType"), string(a, "fallbackType"),
-                string(a, "agentId"), string(a, "projectId"), string(a, "stationId"), session, scope, expiresAt, remember));
-            case "recoverBody" -> world.recoverBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
-            case "respawnBody" -> world.respawnBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
+            case "spawnAtStation" -> spawned(remember -> world.spawnAtStation(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "fallbackType"),
+                JsonState.string(a, "agentId"), JsonState.string(a, "projectId"), JsonState.string(a, "stationId"), session, scope, expiresAt, remember));
+            case "recoverBody" -> world.recoverBody(body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
+            case "respawnBody" -> world.respawnBody(body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
             case "archiveBody" -> done(world.archiveBody(body(a.get("body")), session));
-            case "unarchiveBody" -> world.unarchiveBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(WorldServer::json);
-            case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
-            case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, string(a, "summary")));
+            case "unarchiveBody" -> world.unarchiveBody(body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(WorldServer::json);
+            case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
+            case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, JsonState.string(a, "summary")));
             case "discardSpawn" -> {
-                String agentId = string(a, "agentId");
+                String agentId = JsonState.string(a, "agentId");
                 var player = from.getUUID();
                 yield from.server.submit(() -> { game.discardSpawn(from.server, player, agentId); return (JsonElement) JsonNull.INSTANCE; });
             }
-            case "tell" -> world.tell(string(a, "body"), string(a, "text"), session).thenApply(JsonPrimitive::new);
+            case "tell" -> world.tell(JsonState.string(a, "body"), JsonState.string(a, "text"), session).thenApply(JsonPrimitive::new);
             default -> failed("Unknown world request: " + op);
         };
     }
@@ -540,13 +540,13 @@ final class WorldServer implements Link.Server {
     private CompletableFuture<JsonElement> screenBegin(ServerPlayer from, Guest guest, JsonObject a, long expiresAt) {
         var current = from.server;
         var uuid = from.getUUID();
-        String agentId = string(a, "agentId"), threadId = string(a, "threadId"), tool = string(a, "tool"), session = string(a, "session");
+        String agentId = JsonState.string(a, "agentId"), threadId = JsonState.string(a, "threadId"), tool = JsonState.string(a, "tool"), session = JsonState.string(a, "session");
         var state = agentId == null ? null : guest.states.get(agentId);
         if (state == null || threadId == null || threadId.isBlank() || !threadId.equals(state.threadId()))
             return failed("conversation_unavailable");
         if (tool == null) return failed("Name the screen tool.");
         if (guest.screenCalls.size() >= MAX_SCREEN_CALLS) return failed("Too many screen calls at once.");
-        UUID body = string(a, "body") == null ? null : UUID.fromString(string(a, "body"));
+        UUID body = JsonState.string(a, "body") == null ? null : UUID.fromString(JsonState.string(a, "body"));
         // Who sits at the guest's stations, for naming them in its agent's errors, from what the guest published.
         var threads = new HashMap<String, String>();
         guest.states.forEach((id, agent) -> { if (!agent.threadId().isBlank()) threads.put(id, agent.threadId()); });
@@ -560,7 +560,7 @@ final class WorldServer implements Link.Server {
             // Its agent's body's name labels the screen for everyone while it holds the lease: the name over that body, not one the guest makes up.
             String name = "an agent";
             if (body != null) for (var level : current.getAllLevels()) if (level.getEntity(body) instanceof net.minecraft.world.entity.Mob mob) name = mob.getName().getString();
-            var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, clip(name, 64), clip(string(a, "projectId"), 128),
+            var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, clip(name, 64), clip(JsonState.string(a, "projectId"), 128),
                 body, Map.copyOf(threads));
             var begun = toomanyagents.screens.ScreenServer.begin(current, uuid, caller, tool, args);
             var reply = begun.reply();
@@ -599,7 +599,7 @@ final class WorldServer implements Link.Server {
         var operation = operation(a);
         var args = JsonState.obj(a, "args");
         if (stream == null) return world.callInTurn(scope, body, operation, args, expiresAt).thenApply(result -> result);
-        String request = string(a, "request");
+        String request = JsonState.string(a, "request");
         var drained = new CompletableFuture<Void>();
         var forwarder = new Thread(() -> {
             try {
@@ -760,12 +760,6 @@ final class WorldServer implements Link.Server {
 
     private static Operation operation(JsonObject args) { return Operation.valueOf(JsonState.text(args, "operation")); }
 
-    /** A string field, or null when missing or null. */
-    static String string(JsonObject object, String key) {
-        var value = object.get(key);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
-    }
-
     // The wire shapes, shared with RemoteWorld.
 
     static JsonElement json(Body body) {
@@ -775,7 +769,7 @@ final class WorldServer implements Link.Server {
 
     static Body body(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
-        var body = new Body(string(row, "entityUuid"), string(row, "world"), string(row, "dimension"));
+        var body = new Body(JsonState.string(row, "entityUuid"), JsonState.string(row, "world"), JsonState.string(row, "dimension"));
         // The server thread parses these; a malformed one must stop here.
         if (body.world() == null || body.dimension() == null) throw new IllegalArgumentException("invalid_body");
         UUID.fromString(body.entityUuid());
@@ -789,7 +783,7 @@ final class WorldServer implements Link.Server {
 
     static SpawnPoint spawnPoint(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
-        return new SpawnPoint(string(row, "dimension"), row.get("x").getAsDouble(), row.get("y").getAsDouble(), row.get("z").getAsDouble(), row.get("yaw").getAsFloat());
+        return new SpawnPoint(JsonState.string(row, "dimension"), row.get("x").getAsDouble(), row.get("y").getAsDouble(), row.get("z").getAsDouble(), row.get("yaw").getAsFloat());
     }
 
     static JsonElement json(BlockPos pos) {
@@ -817,7 +811,7 @@ final class WorldServer implements Link.Server {
     static Respawn respawn(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
         // The host words this and the agent reads it: one short line.
-        return new Respawn(body(row.get("body")), clip(string(row, "notice"), 300));
+        return new Respawn(body(row.get("body")), clip(JsonState.string(row, "notice"), 300));
     }
 
     static JsonElement json(BodyRecords records) {

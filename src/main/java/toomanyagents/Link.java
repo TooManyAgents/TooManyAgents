@@ -163,10 +163,10 @@ public final class Link {
     }
 
     private static void onServer(ServerPlayer from, JsonObject message) {
-        String kind = string(message, "k");
+        String kind = JsonState.string(message, "k");
         Server handler = server;
         if ("evt".equals(kind)) {
-            if (handler != null) handler.event(from, string(message, "op"), object(message, "data"));
+            if (handler != null) handler.event(from, JsonState.string(message, "op"), JsonState.obj(message, "data"));
             return;
         }
         if (!"req".equals(kind)) return;
@@ -177,7 +177,7 @@ public final class Link {
         }
         CompletableFuture<JsonElement> result;
         try {
-            result = handler.request(from, string(message, "op"), object(message, "args"));
+            result = handler.request(from, JsonState.string(message, "op"), JsonState.obj(message, "args"));
         } catch (RuntimeException e) {
             result = CompletableFuture.failedFuture(e);
         }
@@ -301,15 +301,5 @@ public final class Link {
         partial.bytes.writeBytes(part.data());
         partial.next++;
         return part.last() ? partial : null;
-    }
-
-    static String string(JsonObject object, String key) {
-        JsonElement value = object.get(key);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
-    }
-
-    static JsonObject object(JsonObject object, String key) {
-        JsonElement value = object.get(key);
-        return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
     }
 }

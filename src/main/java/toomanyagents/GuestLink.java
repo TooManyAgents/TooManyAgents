@@ -109,7 +109,7 @@ public final class GuestLink {
             partials.remove(part.message());
             JsonObject message = Link.parse(whole.text());
             // A script's frames go straight to its stream, which merges them when its reader is behind; queued here they would pile up.
-            if ("stream".equals(Link.string(message, "op"))) onClient(message);
+            if ("stream".equals(JsonState.string(message, "op"))) onClient(message);
             else worker.execute(() -> {
                 try { onClient(message); }
                 catch (RuntimeException e) { if (Link.mayLog("host")) LOG.warn("Link dropped a message", e); }
@@ -120,17 +120,17 @@ public final class GuestLink {
     }
 
     private static void onClient(JsonObject message) {
-        String kind = Link.string(message, "k");
+        String kind = JsonState.string(message, "k");
         if ("evt".equals(kind)) {
             BiConsumer<String, JsonObject> events = listener;
-            if (events != null) events.accept(Link.string(message, "op"), Link.object(message, "data"));
+            if (events != null) events.accept(JsonState.string(message, "op"), JsonState.obj(message, "data"));
         } else if ("res".equals(kind)) {
             CompletableFuture<JsonElement> future = pending.remove(message.get("id").getAsLong());
             if (future == null) return;
             if (message.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
                 future.complete(message.get("result"));
             } else {
-                future.completeExceptionally(new Link.Failure(Link.string(message, "kind"), Link.string(message, "code"), Link.string(message, "message")));
+                future.completeExceptionally(new Link.Failure(JsonState.string(message, "kind"), JsonState.string(message, "code"), JsonState.string(message, "message")));
             }
         }
     }

@@ -119,16 +119,12 @@ public final class ScreenViews {
         var world = toomanyagents.TooManyAgentsClient.worldInfo();
         for (var row : world.has("stations") && world.get("stations").isJsonArray() ? world.getAsJsonArray("stations") : new com.google.gson.JsonArray()) {
             var fields = row.getAsJsonObject();
-            String name = text(fields, "ownerName");
-            if (owner.toString().equals(text(fields, "owner")) && !name.isBlank() && !name.equals("another player")) return name;
+            String name = ScreenTools.text(fields, "ownerName");
+            if (owner.toString().equals(ScreenTools.text(fields, "owner")) && !name.isBlank() && !name.equals("another player")) return name;
         }
         return "";
     }
     private static final Map<UUID, String> knownNames = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static String text(com.google.gson.JsonObject row, String key) {
-        return row.has(key) && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
-    }
 
     /** What this client's own screen shows, by id, or blank: other players' pages aren't known here. */
     public static String url(String screenId) {

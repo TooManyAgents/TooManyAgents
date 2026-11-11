@@ -220,7 +220,7 @@ final class RemoteWorld implements World {
 
     private void join(JsonObject data) {
         if (!GuestLink.connected()) return;
-        String next = WorldServer.string(data, "worldSession");
+        String next = JsonState.string(data, "worldSession");
         if (!Objects.equals(next, session)) bodies = Map.of();
         world = JsonState.obj(data, "world");
         paused = JsonState.flag(data, "paused");
@@ -324,7 +324,7 @@ final class RemoteWorld implements World {
             try { ScreenCalls.check(tool, arguments); }
             catch (RuntimeException invalid) { return CompletableFuture.<JsonObject>failedFuture(invalid); }
             var resolved = request("screen.begin", message, REQUEST_MILLIS, JsonElement::getAsJsonObject).thenApply(begun -> {
-                String handle = WorldServer.string(begun, "handle");
+                String handle = JsonState.string(begun, "handle");
                 return ScreenCalls.remote(begun, caller, tool, arguments, live, () -> {
                     if (handle != null) GuestLink.publish("screen.end", args("handle", handle));
                 });
@@ -492,7 +492,7 @@ final class RemoteWorld implements World {
 
     /** The body exists on the host before the owner records it here. Whenever it isn't recorded, the host is asked to remove it again. */
     private CompletableFuture<Body> spawned(String op, JsonObject args, Scope scope, BiConsumer<Body, SpawnPoint> remember) {
-        String session = WorldServer.string(args, "session"), agentId = WorldServer.string(args, "agentId");
+        String session = JsonState.string(args, "session"), agentId = JsonState.string(args, "agentId");
         var result = new CompletableFuture<Body>();
         Supplier<CompletableFuture<Body>> send = () -> {
             GuestLink.request(op, args, SPAWN_MILLIS).whenComplete((value, failure) -> {

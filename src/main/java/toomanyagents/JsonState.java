@@ -9,6 +9,8 @@ import java.nio.file.*;
 final class JsonState {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
     static String text(JsonObject row,String key) { var value=row.get(key); return value!=null && value.isJsonPrimitive()?value.getAsString():""; }
+    /** A string, or null when missing or null. */
+    static String string(JsonObject row,String key) { var value=row.get(key); return value==null || value.isJsonNull()?null:value.getAsString(); }
     static JsonObject obj(JsonObject row,String key) { return row.get(key) instanceof JsonObject value?value:new JsonObject(); }
     static JsonArray array(JsonObject row,String key) { return row.get(key) instanceof JsonArray value?value:new JsonArray(); }
     static boolean flag(JsonObject row,String key) { return row.has(key) && !row.get(key).isJsonNull() && row.get(key).getAsBoolean(); }
