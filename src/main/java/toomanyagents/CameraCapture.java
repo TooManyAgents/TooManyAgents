@@ -288,7 +288,7 @@ final class CameraCapture {
         }
     }
 
-    /** viewer is the player whose agent looks, or null for the host. */
+    /** viewer is the player whose agent looks, or null for no one's. */
     private static String label(Entity entity, UUID viewer) {
         String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath().replace('_', ' ');
         if (entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living) || entity instanceof Player) return entity.getName().getString();
@@ -593,11 +593,9 @@ final class CameraCapture {
                 if (root.equals(own)) continue;
                 (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).add(root);
             }
-            if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block")))) {
-                if (!net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer())
-                    throw new IllegalStateException("camera images need Minecraft's client assets, which this game does not have");
-                vanilla.add(0, ClientAssets.root());
-            }
+            if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) vanilla.add(0, ClientAssets.root());
+            else if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block"))))
+                throw new IllegalStateException("camera images need Minecraft's client assets, which this game does not have");
             roots.add(own.resolve("too_many_agents/camera"));
             roots.add(own);
             roots.addAll(vanilla);
