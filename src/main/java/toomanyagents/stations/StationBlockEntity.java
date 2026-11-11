@@ -155,14 +155,8 @@ public final class StationBlockEntity extends BlockEntity {
     // Neither travels in an item or a creative pick: whoever places one owns the new station.
     @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }
 
-    /** Others' clients get only what every player sees. The host's client gets the whole record while no one else can join. */
+    /** Every client gets only what every player sees; its owner's client reads the rest from the world info. */
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        if (!server().isPublished()) {
-            var tag = saveCustomOnly(registries);
-            tag.putString("projectId", station.projectId());
-            tag.putString("projectColor", projectColor);
-            return tag;
-        }
         var tag = new CompoundTag();
         Station.CODEC.encodeStart(NbtOps.INSTANCE, station.shown()).ifSuccess(value -> tag.put("station", value));
         tag.putString("projectColor", projectColor);
