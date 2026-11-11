@@ -57,8 +57,14 @@ final class WorldServer implements Link.Server {
     private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_TAGS = 512, MAX_SCREEN_CALLS = 64;
     // What one guest may publish: its agents, their records, and the players it lists.
     private static final int MAX_AGENTS = 256, MAX_RECORDS = 4096, MAX_PLAYERS = 256;
-    // Requests and events a guest may send: a burst, then this many a second.
+    // Requests and events a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
     private static final double BURST = 600, RATE = 200;
+    private static final int HEAVY = 50, CAMERA = 20;
+    // Script operations that search, scan or build much on the server thread.
+    private static final Set<String> HEAVY_SCRIPT = Set.of("findPath", "begin", "schematic", "diff", "schematicFile");
+    // Requests that scan every entity, load a body's area or make one.
+    private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "removeAgent", "discardSpawn",
+        "saveBody", "suspendBody", "restoreSavedBody", "recoverBody", "respawnBody");
     // The public fields of an agent's tag, with the longest text each may have; 0 for true or false.
     private static final Map<String, Integer> TAG_FIELDS = Map.of("name", 80, "provider", 64, "color", 32, "speechKind", 32,
         "speechText", 2048, "speechMore", 0, "scripted", 0);
@@ -80,16 +86,18 @@ final class WorldServer implements Link.Server {
         volatile GameAccess.Owner owner;
         // Set once the guest leaves. Under this guest's lock, nothing of theirs opens after.
         boolean gone;
+        // Whether what happened while they were away was sent, once their client said what its agents are.
+        volatile boolean toldNews;
         private double tokens = BURST;
         private long refilled = System.nanoTime();
 
-        /** Whether the guest may send another request or event now. */
-        synchronized boolean take() {
+        /** Whether the guest may send another request or event now, which costs this many of its tokens. */
+        synchronized boolean take(int cost) {
             long now = System.nanoTime();
             tokens = Math.min(BURST, tokens + (now - refilled) / 1e9 * RATE);
             refilled = now;
-            if (tokens < 1) return false;
-            tokens--;
+            if (tokens < cost) return false;
+            tokens -= cost;
             return true;
         }
     }
@@ -171,6 +179,7 @@ final class WorldServer implements Link.Server {
         data.addProperty("worldSession", session.get());
         data.add("world", game.as(player).worldInfo());
         data.addProperty("paused", game.isPaused());
+        data.addProperty("version", Link.version());
         // Only this world's key makes it, and it differs for each player, so no other host can claim to be this one.
         if (keyServer == server.get() && key.length != 0) data.addProperty("hostSecret", java.util.HexFormat.of().formatHex(mac("joined\n" + player)));
         return data;
@@ -256,7 +265,7 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         var current = server.get();
         if (guest == null || current == null) return;
-        if (!guest.take()) {
+        if (!guest.take(1)) {
             if (Link.mayLog(uuid)) LOG.warn("Ignored world events from {}: too many at once", from.getName().getString());
             return;
         }
@@ -274,6 +283,10 @@ final class WorldServer implements Link.Server {
                     guest.records = records;
                     guest.states = Map.copyOf(states);
                     guest.owner.listens = levels;
+                    if (!guest.toldNews) {
+                        guest.toldNews = true;
+                        serverEvent(current, uuid, () -> tellNews(current, uuid));
+                    }
                 }
                 case "tags" -> {
                     // Only the known fields of rows keyed by body, each bounded: every player's client reads these.
@@ -387,7 +400,7 @@ final class WorldServer implements Link.Server {
         if (isHost(from)) return failed("The host reaches its world directly.");
         var guest = guests.get(uuid);
         if (guest == null) return failed("Not joined to this world yet.");
-        if (!guest.take()) return failed("Too many requests from you at once. Wait a moment and try again.");
+        if (!guest.take(cost(op, args))) return failed("Too many requests from you at once. Wait a moment and try again.");
         if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid));
         if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
             guest.inFlight.decrementAndGet();
@@ -429,7 +442,12 @@ final class WorldServer implements Link.Server {
         long expiresAt = left == Long.MAX_VALUE ? Long.MAX_VALUE : GameAccess.activeNanos() + left;
         return switch (op) {
             case "callInTurn" -> callInTurn(from, guest, world, scope, a, expiresAt);
-            case "call" -> world.call(body(a.get("body")), session, operation(a), JsonState.obj(a, "args")).thenApply(result -> result);
+            // Through the world's queue as a turn of its own, in the guest's share of it.
+            case "call" -> {
+                var turn = world.newToolScope(session);
+                yield world.callInTurn(turn, body(a.get("body")), operation(a), JsonState.obj(a, "args"), expiresAt)
+                    .whenComplete((result, failure) -> turn.close("tool_finished")).thenApply(result -> result);
+            }
             case "screen.begin" -> screenBegin(from, guest, a, expiresAt);
             case "screen.rename" -> {
                 var current = from.server;
@@ -497,9 +515,6 @@ final class WorldServer implements Link.Server {
         // Who sits at the guest's stations, for naming them in its agent's errors, from what the guest published.
         var threads = new HashMap<String, String>();
         guest.states.forEach((id, agent) -> { if (!agent.threadId().isBlank()) threads.put(id, agent.threadId()); });
-        // Its agent's name labels the screen for everyone while it holds the lease.
-        var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, clip(string(a, "name"), 64), clip(string(a, "projectId"), 128),
-            body, Map.copyOf(threads));
         var args = JsonState.obj(a, "args");
         return current.submit(() -> {
             if (!java.util.Objects.equals(session, this.session.get())) throw new IllegalStateException("world_session_changed");
@@ -507,6 +522,11 @@ final class WorldServer implements Link.Server {
             // A guest can publish any thread id, so it must also be no one else's.
             if (game.othersThread(uuid, threadId)) throw new IllegalStateException("conversation_unavailable");
             if (body != null) requireOwned(current, uuid, List.of(new Body(body.toString(), "", "")));
+            // Its agent's body's name labels the screen for everyone while it holds the lease: the name over that body, not one the guest makes up.
+            String name = "an agent";
+            if (body != null) for (var level : current.getAllLevels()) if (level.getEntity(body) instanceof net.minecraft.world.entity.Mob mob) name = mob.getName().getString();
+            var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, clip(name, 64), clip(string(a, "projectId"), 128),
+                body, Map.copyOf(threads));
             var begun = toomanyagents.screens.ScreenServer.begin(current, uuid, caller, tool, args);
             var reply = begun.reply();
             if (begun.end() == null) return (JsonElement) reply;
@@ -518,6 +538,24 @@ final class WorldServer implements Link.Server {
             reply.addProperty("handle", handle);
             return reply;
         });
+    }
+
+    /** What a request costs a guest's rate limit: heavy work on the server thread costs more. */
+    private static int cost(String op, JsonObject args) {
+        if (HEAVY_REQUESTS.contains(op)) return HEAVY;
+        if (!op.equals("callInTurn") && !op.equals("call")) return 1;
+        String operation = JsonState.text(JsonState.obj(args, "args"), "operation");
+        if (HEAVY_SCRIPT.contains(operation)) return HEAVY;
+        return operation.equals("camera") ? CAMERA : 1;
+    }
+
+    /** Server thread: tells a returning guest, and their agents, what happened to their stations and agents while they were away. */
+    private void tellNews(MinecraftServer current, UUID player) {
+        var news = toomanyagents.stations.StationIndex.get(current).takeNews(player);
+        if (news.isEmpty()) return;
+        var rows = new JsonArray();
+        for (var item : news) rows.add(JsonState.object("agentId", item.agentId(), "line", item.line(), "notice", item.notice()));
+        send(player, "news", JsonState.object("news", rows));
     }
 
     /** Text a guest sent, without control characters or formatting codes, and at most length long. */
@@ -696,12 +734,17 @@ final class WorldServer implements Link.Server {
         return result;
     }
 
-    /** Skips a body that is loaded and someone else's. */
+    /** Only for bodies this world made for that owner, and that aren't now someone else's. */
     private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows, boolean away) {
+        var locations = AgentLocations.get(current);
+        var recorded = toomanyagents.stations.Stations.recorded(current, owner);
+        String key = recorded == null ? "" : recorded.toString();
         next: for (var entry : rows.entrySet()) {
             UUID id;
             try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
             if (!(entry.getValue() instanceof JsonObject row)) continue;
+            var location = locations.entries.get(id);
+            if (location == null || !location.owner().equals(key)) continue;
             for (var level : current.getAllLevels()) {
                 var entity = level.getEntity(id);
                 if (entity != null && !owner.equals(game.ownerId(entity))) continue next;
