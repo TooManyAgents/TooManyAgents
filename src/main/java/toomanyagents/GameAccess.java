@@ -507,20 +507,19 @@ final class GameAccess {
      * change, and the names of owners change only as players come and go, so it is built again only when one of these differs.
      */
     private record WorldSources(MinecraftServer server, JsonObject state, long stations, List<ScreenTools.Link> links,
-                                List<toomanyagents.wards.Wards.Ward> wards, Set<UUID> online, String defaultMode, String host, JsonObject settings) {
+                                List<toomanyagents.wards.Wards.Ward> wards, Set<UUID> online, String defaultMode, String host, JsonObject rules) {
         /** Server thread. */
         static WorldSources of(MinecraftServer current) {
             StationIndex.get(current);
-            var rules = current.getGameRules();
+            // The world's agent gamerules, by id, for every player to see.
+            var rules = new JsonObject();
+            for (var key : List.of(AgentRules.UNDO, AgentRules.KEEP_INVENTORY, AgentRules.RESPAWN_LIKE_PLAYERS, AgentRules.HOSTILES_HUNT))
+                rules.addProperty(key.getId(), current.getGameRules().getBoolean(key));
+            for (var key : List.of(AgentRules.WORKING_DISTANCE, AgentRules.BODIES, AgentRules.STATIONS, AgentRules.SCREENS, AgentRules.ARCHIVED_BODIES))
+                rules.addProperty(key.getId(), current.getGameRules().getInt(key));
             return new WorldSources(current, WorldState.get(current).snapshot(), StationIndex.version(), ScreenTools.links(current),
                 toomanyagents.wards.Wards.all(current), current.getPlayerList().getPlayers().stream().map(Entity::getUUID).collect(java.util.stream.Collectors.toSet()),
-                BodySettings.forWorld(current).id, toomanyagents.stations.Stations.hostName(current),
-                // What the host or operators decide for every player's agents here, for guests to see.
-                JsonState.object("undoAgentEdits", AgentEdits.keeping(current), "agentWorkingDistance", workingRadius(current),
-                    "keepInventory", rules.getBoolean(AgentRules.KEEP_INVENTORY), "respawnLikePlayers", rules.getBoolean(AgentRules.RESPAWN_LIKE_PLAYERS),
-                    "hostilesHunt", rules.getBoolean(AgentRules.HOSTILES_HUNT), "bodies", AgentRules.limit(current, AgentRules.BODIES),
-                    "stations", AgentRules.limit(current, AgentRules.STATIONS),
-                    "screens", AgentRules.limit(current, AgentRules.SCREENS), "archivedBodies", AgentRules.limit(current, AgentRules.ARCHIVED_BODIES)));
+                BodySettings.forWorld(current).id, toomanyagents.stations.Stations.hostName(current), rules);
         }
     }
     // Server thread: what the tick last built worldInfo from.
@@ -557,7 +556,7 @@ final class GameAccess {
         snapshot.addProperty("defaultMode", sources.defaultMode());
         // Blank on a dedicated server, which no player hosts.
         snapshot.addProperty("host", sources.host());
-        snapshot.add("hostSettings", sources.settings().deepCopy());
+        snapshot.add("rules", sources.rules().deepCopy());
         return snapshot;
     }
 
