@@ -65,6 +65,8 @@ final class RemoteWorld implements World {
         final String session;
         final Set<CompletableFuture<?>> pending = new HashSet<>();
         String closed;
+        // Set before a call names this scope to the host, which then has to hear when it closes.
+        volatile boolean named;
 
         Scope(String session) { this.session = session; }
 
@@ -78,7 +80,7 @@ final class RemoteWorld implements World {
                 failing = new ArrayList<>(pending);
                 pending.clear();
             }
-            Link.publish("scope.close", JsonState.object("scope", id, "reason", closed));
+            if (named) Link.publish("scope.close", JsonState.object("scope", id, "reason", closed));
             for (var call : failing) call.completeExceptionally(new IllegalStateException(closed));
         }
 
@@ -290,6 +292,7 @@ final class RemoteWorld implements World {
         var scope = own(turn);
         var message = args("scope", scope.id, "session", scope.session, "body", WorldServer.json(body), "operation", operation.name(),
             "args", args == null ? new JsonObject() : args, "expiresAt", left(expiresAt));
+        scope.named = true;
         if (stream == null) return scope.track(() -> request("callInTurn", message, CALL_MILLIS, JsonElement::getAsJsonObject));
         String id = UUID.randomUUID().toString();
         message.addProperty("stream", true);
@@ -523,6 +526,7 @@ final class RemoteWorld implements World {
         };
         if (scope == null) return send.get();
         args.addProperty("scope", scope.id);
+        scope.named = true;
         return scope.track(send);
     }
 
