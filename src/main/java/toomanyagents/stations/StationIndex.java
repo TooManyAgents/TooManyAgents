@@ -50,10 +50,11 @@ public final class StationIndex extends SavedData {
         "mill", "office", "outpost", "parlor", "pantry", "patio", "pavilion", "pier",
         "roost", "shed", "shop", "stall", "study", "terrace", "tower", "vault"};
 
-    /** Where a placed station is, as last seen on the server. */
-    public record Entry(Station station, String dimension, BlockPos pos) {
+    /** Where a placed station is, as last seen on the server, and whose its block says it is (Stations.owner): null is no one's. */
+    public record Entry(Station station, String dimension, BlockPos pos, UUID owner) {
         public JsonObject json() {
             var row = station.json();
+            row.addProperty("owner", owner == null ? "" : owner.toString());
             row.addProperty("dimension", dimension);
             row.add("pos", xyz(pos));
             // The area as a block-inclusive box, for outlines and screen linking.
@@ -70,11 +71,9 @@ public final class StationIndex extends SavedData {
     }
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
-    /** Station id -> the player who placed it. A station without one is the world's owner's (Stations.owner). */
-    private final Map<String, UUID> owners = new java.util.HashMap<>();
     /**
-     * Portable project references resolve only through this computer's BB attachments. Each binding is its owner's, blank
-     * for the world's owner's: no player's reference resolves, or is removed, through another's.
+     * Portable project references resolve only through this computer's BB attachments. Each binding is its owner's: no
+     * player's reference resolves, or is removed, through another's.
      */
     private JsonObject attachments = new JsonObject();
     private static final int MAX_BINDINGS = 1024;
@@ -113,11 +112,8 @@ public final class StationIndex extends SavedData {
     }
 
     private static StationIndex saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, StationIndex::load), FILE);
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, (tag, registries) -> load(tag, server)), FILE);
     }
-
-    /** Server thread: the players recorded as placing stations, read without publishing, as the world's owner is decided. */
-    public static Collection<UUID> placers(MinecraftServer server) { return java.util.List.copyOf(saved(server).owners.values()); }
 
     /** The latest snapshot for this server, safe to read from any thread. */
     public static JsonObject snapshot(MinecraftServer server) {
@@ -149,53 +145,52 @@ public final class StationIndex extends SavedData {
         var entry = entries.get(idOrName);
         if (entry != null) return entry;
         var named = entries.values().stream().filter(row -> row.station.name().equalsIgnoreCase(idOrName.strip())).toList();
-        return named.stream().filter(row -> server != null && Stations.owns(server, player, owners.get(row.station.id()))).findFirst().orElse(named.isEmpty() ? null : named.get(0));
+        return named.stream().filter(row -> Stations.owns(player, row.owner)).findFirst().orElse(named.isEmpty() ? null : named.get(0));
     }
 
     /**
      * A station block joined the level: placed, loaded with its chunk, or made by a command. A block the index
      * already knows at this spot keeps its id, name and the index's occupant. Anything else is a new station with a
-     * fresh id, unless its saved id is free (the index lost it). A copy of a known station never takes its occupant.
+     * fresh id, unless its saved id is free (the index lost it, or an undo put it back). A copy of a known station never
+     * takes its occupant. Its owner is the block's.
      */
     void added(StationBlockEntity block) {
         residentStationBlocks.add(block);
         var station = block.station();
-        station = resolve(station);
         String dimension = block.dimension();
         var existing = station.id().isEmpty() ? null : entries.get(station.id());
         Station normalized;
         if (existing != null && existing.dimension.equals(dimension) && existing.pos.equals(block.getBlockPos())) {
             normalized = station.withName(existing.station.name()).withIdentity(station.id(), existing.station.agentId());
+            block.inherit(existing.owner);
         } else {
             boolean keep = !station.id().isEmpty() && existing == null;
             String id = keep ? station.id() : UUID.randomUUID().toString();
             normalized = station.withIdentity(id, keep ? station.agentId() : "");
             normalized = normalized.withName(availableName(normalized.name(), id));
         }
+        normalized = resolve(normalized, block.owner());
         block.adopt(normalized);
-        put(new Entry(normalized, dimension, block.getBlockPos()));
+        put(new Entry(normalized, dimension, block.getBlockPos(), block.owner()));
         changed(block.server());
     }
 
-    /** A player placed the block: it joins the index, as theirs. Like a body, the world's owner's is unmarked, so it stays theirs wherever the world goes. */
-    void placed(StationBlockEntity block, UUID owner) {
+    /**
+     * A player, their agent or a machine placed the block, with these settings: a new station, owner's. Never one with an
+     * id or occupant from its item, which a creative pick of an occupied station could carry.
+     */
+    void placed(StationBlockEntity block, Station settings, UUID owner) {
+        block.adopt(settings.settings());
+        block.ownedBy(owner);
         added(block);
-        var recorded = Stations.recorded(block.server(), owner);
-        if (recorded != null) owners.put(block.station().id(), recorded);
-        // Its project resolves through its owner's BB, now that it has one.
-        block.adopt(resolve(block.station()));
-        update(block);
     }
-
-    /** The player who placed a station, as recorded: null is the world's owner (Stations.owner). */
-    public UUID owner(String stationId) { return owners.get(stationId); }
 
     /** The block's record changed. */
     void update(StationBlockEntity block) {
         var station = block.station();
         var existing = entries.get(station.id());
         if (station.id().isEmpty() || existing != null && !existing.pos.equals(block.getBlockPos())) return;
-        put(new Entry(station, block.dimension(), block.getBlockPos()));
+        put(new Entry(station, block.dimension(), block.getBlockPos(), block.owner()));
         changed(block.server());
     }
 
@@ -205,7 +200,6 @@ public final class StationIndex extends SavedData {
         var existing = entries.get(block.station().id());
         if (existing == null || !existing.pos.equals(block.getBlockPos()) || !existing.dimension.equals(block.dimension())) return;
         drop(block.station().id());
-        owners.remove(block.station().id());
         changed(block.server());
     }
 
@@ -215,7 +209,7 @@ public final class StationIndex extends SavedData {
         var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && new ChunkPos(entry.pos).equals(chunk)
             && level.isLoaded(entry.pos) && !level.getBlockState(entry.pos).is(Stations.STATION.get())).toList();
         if (gone.isEmpty()) return;
-        gone.forEach(entry -> { drop(entry.station.id()); owners.remove(entry.station.id()); });
+        gone.forEach(entry -> drop(entry.station.id()));
         changed(level.getServer());
     }
 
@@ -232,7 +226,7 @@ public final class StationIndex extends SavedData {
             if (entries.values().stream().anyMatch(row -> row != entry && row.station.agentId().equals(agentId)))
                 throw new IllegalArgumentException("That agent already has a station.");
         }
-        var updated = new Entry(entry.station.withIdentity(id, agentId), entry.dimension, entry.pos);
+        var updated = new Entry(entry.station.withIdentity(id, agentId), entry.dimension, entry.pos, entry.owner);
         put(updated);
         var level = level(server, entry);
         if (level != null && level.isLoaded(entry.pos) && level.getBlockEntity(entry.pos) instanceof StationBlockEntity block
@@ -287,13 +281,13 @@ public final class StationIndex extends SavedData {
     public void releaseOrphans(MinecraftServer server, UUID owner, Set<String> bodies) {
         if (!orphansReleased.add(owner)) return;
         for (var entry : java.util.List.copyOf(entries.values()))
-            if (Stations.owns(server, owner, owners.get(entry.station.id())) && entry.station.occupied()
+            if (Stations.owns(owner, entry.owner) && entry.station.occupied()
                 && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
-    /** A player's BB, or none while it isn't connected. A player who left keeps their last until they return. owner is as recorded. */
+    /** A player's BB, or none while it isn't connected. A player who left keeps their last until they return. */
     private Catalog catalog(UUID owner) {
-        if (server == null || (owner = Stations.owner(server, owner)) == null) return Catalog.NONE;
+        if (owner == null) return Catalog.NONE;
         var connected = catalogs.get(owner);
         return connected != null ? connected : departed.getOrDefault(owner, Catalog.NONE);
     }
@@ -311,17 +305,16 @@ public final class StationIndex extends SavedData {
     /** A project's color in the owner's BB. */
     public String color(UUID owner, String projectId) { return catalog(owner).colors().getOrDefault(projectId, ""); }
 
-    public String color(Station station) { return color(owner(station.id()), station.projectId()); }
+    public String color(Entry entry) { return color(entry.owner, entry.station.projectId()); }
 
     /** A portable reference lets station items copy a project without carrying a BB ID. Each of a player's projects has one. */
     String attach(UUID player, String projectId) {
         requireProject(player, projectId);
         if (projectId.isEmpty()) return "";
         var catalog = catalog(player);
-        String owner = ownerKey(player);
         int owned = 0;
         for (var entry : attachments.entrySet()) {
-            if (!owner.equals(bindingOwner(entry.getValue()))) continue;
+            if (!boundFor(entry.getValue(), player)) continue;
             if (bound(entry.getValue(), catalog, projectId)) return entry.getKey();
             owned++;
         }
@@ -331,7 +324,7 @@ public final class StationIndex extends SavedData {
         var binding = new JsonObject();
         binding.addProperty("instanceId", catalog.instanceId());
         binding.addProperty("projectId", projectId);
-        if (!owner.isEmpty()) binding.addProperty("owner", owner);
+        binding.addProperty("owner", player.toString());
         attachments.add(reference, binding);
         saveAttachments();
         return reference;
@@ -342,24 +335,19 @@ public final class StationIndex extends SavedData {
         return binding instanceof JsonObject row && catalog.instanceId().equals(text(row, "instanceId")) && projectId.equals(text(row, "projectId"));
     }
 
-    /** Whose a binding is: a player's id, or blank for the world's owner's. */
-    private static String bindingOwner(com.google.gson.JsonElement binding) {
-        return binding instanceof JsonObject row ? text(row, "owner") : "";
+    /** Whether a saved binding is player's. */
+    private boolean boundFor(com.google.gson.JsonElement binding, UUID player) {
+        return binding instanceof JsonObject row && Stations.owns(player, Stations.owner(server, text(row, "owner")));
     }
 
-    private String ownerKey(UUID player) {
-        var recorded = server == null ? null : Stations.recorded(server, Stations.owner(server, player));
-        return recorded == null ? "" : recorded.toString();
-    }
-
-    Station resolve(Station station) { return station.withProject(project(owner(station.id()), station.projectRef())); }
+    private Station resolve(Station station, UUID owner) { return station.withProject(project(owner, station.projectRef())); }
 
     /** The project a portable reference names in the owner's BB, or blank. */
     public String project(UUID owner, String reference) {
         loadAttachments();
         var catalog = catalog(owner);
         if (attachmentFile == null || catalog.instanceId().isEmpty() || !(attachments.get(reference) instanceof JsonObject binding)
-            || !ownerKey(owner).equals(bindingOwner(binding))) return "";
+            || !boundFor(binding, owner)) return "";
         String project = text(binding, "projectId");
         return bound(binding, catalog, project) && catalog.colors().containsKey(project) ? project : "";
     }
@@ -389,9 +377,9 @@ public final class StationIndex extends SavedData {
     private void refreshBindings() {
         if (server == null) return;
         for (var entry : java.util.List.copyOf(entries.values())) {
-            var station = resolve(entry.station);
+            var station = resolve(entry.station, entry.owner);
             if (station.projectId().equals(entry.station.projectId())) continue;
-            put(new Entry(station, entry.dimension, entry.pos));
+            put(new Entry(station, entry.dimension, entry.pos, entry.owner));
             for (var block : residentStationBlocks)
                 if (!block.isRemoved() && block.station().id().equals(station.id())) block.adopt(station);
         }
@@ -413,8 +401,7 @@ public final class StationIndex extends SavedData {
         loadAttachments();
         var catalog = catalog(player);
         if (projectId.isEmpty() || catalog.instanceId().isEmpty() || attachmentFile == null) return;
-        String owner = ownerKey(player);
-        var removed = attachments.entrySet().stream().filter(entry -> owner.equals(bindingOwner(entry.getValue())) && bound(entry.getValue(), catalog, projectId))
+        var removed = attachments.entrySet().stream().filter(entry -> boundFor(entry.getValue(), player) && bound(entry.getValue(), catalog, projectId))
             .map(Map.Entry::getKey).toList();
         removed.forEach(attachments::remove);
         if (!removed.isEmpty()) saveAttachments();
@@ -491,11 +478,8 @@ public final class StationIndex extends SavedData {
         for (var entry : entries.values()) {
             chunks.computeIfAbsent(entry.dimension, dimension -> new java.util.HashSet<>()).add(ChunkPos.asLong(entry.pos));
             var row = entry.json();
-            // Who placed it; blank is the host.
-            var owner = owners.get(entry.station.id());
-            row.addProperty("owner", owner == null ? "" : owner.toString());
             // Everyone sees a station's color, even where its project is hidden.
-            row.addProperty("color", color(entry.station));
+            row.addProperty("color", color(entry));
             stations.add(row);
         }
         var result = new JsonObject();
@@ -512,8 +496,7 @@ public final class StationIndex extends SavedData {
             Station.CODEC.encodeStart(NbtOps.INSTANCE, entry.station).ifSuccess(value -> row.put("station", value));
             row.putString("dimension", entry.dimension);
             row.put("pos", NbtUtils.writeBlockPos(entry.pos));
-            var owner = owners.get(entry.station.id());
-            if (owner != null) row.putUUID("owner", owner);
+            if (entry.owner != null) row.putUUID("owner", entry.owner);
             list.add(row);
         }
         tag.put("stations", list);
@@ -533,7 +516,7 @@ public final class StationIndex extends SavedData {
         return tag;
     }
 
-    private static StationIndex load(CompoundTag tag, HolderLookup.Provider registries) {
+    private static StationIndex load(CompoundTag tag, MinecraftServer server) {
         var index = new StationIndex();
         if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
         for (var item : tag.getList("stations", Tag.TAG_COMPOUND)) {
@@ -541,8 +524,7 @@ public final class StationIndex extends SavedData {
             var station = Station.CODEC.parse(NbtOps.INSTANCE, row.get("station")).result().orElse(null);
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (station == null || pos == null || station.id().isEmpty()) continue;
-            index.put(new Entry(station, row.getString("dimension"), pos));
-            if (row.hasUUID("owner")) index.owners.put(station.id(), row.getUUID("owner"));
+            index.put(new Entry(station, row.getString("dimension"), pos, Stations.owner(server, row.hasUUID("owner") ? row.getUUID("owner") : null)));
         }
         for (var item : tag.getList("departed", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;

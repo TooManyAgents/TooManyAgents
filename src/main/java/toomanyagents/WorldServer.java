@@ -239,7 +239,7 @@ final class WorldServer implements Link.Server {
             String made = session.get() + " " + mergedVersion + " " + levels;
             if (!made.equals(hostMadeTags)) {
                 hostMadeTags = made;
-                var forHost = heard(tags, levels);
+                var forHost = heard(others(tags, host), levels);
                 if (!(session.get() + "\n" + forHost).equals(sentTags)) {
                     sentTags = session.get() + "\n" + forHost;
                     client.accept(forHost);
@@ -254,7 +254,7 @@ final class WorldServer implements Link.Server {
             String made = mergedVersion + " " + levels;
             if (!made.equals(guest.madeTags)) {
                 guest.madeTags = made;
-                var forGuest = heard(tags, levels);
+                var forGuest = heard(others(tags, uuid), levels);
                 String tagsText = forGuest.toString();
                 if (!tagsText.equals(guest.sentTags)) {
                     guest.sentTags = tagsText;
@@ -710,6 +710,15 @@ final class WorldServer implements Link.Server {
         return tags;
     }
 
+    /** The tags of agents that aren't player's own: what that player's client shows as other players' agents. */
+    private static JsonObject others(JsonObject tags, UUID player) {
+        var result = new JsonObject();
+        tags.entrySet().forEach(entry -> {
+            if (!player.toString().equals(JsonState.text(entry.getValue().getAsJsonObject(), "owner"))) result.add(entry.getKey(), entry.getValue());
+        });
+        return result;
+    }
+
     /** Server thread: how each owner listens to a player: with the merged tags, all that player's tags are made from. */
     private Map<UUID, String> levels(java.util.Collection<UUID> owners, UUID player) {
         var levels = new java.util.LinkedHashMap<UUID, String>();
@@ -746,7 +755,7 @@ final class WorldServer implements Link.Server {
             try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
             if (!(entry.getValue() instanceof JsonObject row)) continue;
             var location = locations.entries.get(id);
-            if (location == null || !location.ownedBy(current, owner)) continue;
+            if (location == null || !location.ownedBy(owner)) continue;
             for (var level : current.getAllLevels()) {
                 var entity = level.getEntity(id);
                 if (entity != null && !owner.equals(game.ownerId(entity))) continue next;

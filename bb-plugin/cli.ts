@@ -2,7 +2,6 @@ import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginCli
 import { isAbsolutePath, pathStyle } from "./paths.js";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftWorlds } from "./minecraft.js";
-import { stationOwner } from "./projects.js";
 import { ApiError, object, type Agent, type Json, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
 const text = (description: string) => ({
@@ -101,11 +100,8 @@ export function registerTmaCli(
   async function metadata(live: Session) {
     const world = object(await worlds.callback(live, "world_metadata", {}));
     const rows = (key: string) => (Array.isArray(world[key]) ? world[key] : []).map((row) => object(row));
-    // Each station says whether it's this player's, or whose it is.
-    const stations = rows("stations").map((row): ObjectValue => {
-      const owner = stationOwner(world, row);
-      return { ...row, yours: !owner, ...(owner ? { ownerName: owner } : {}) };
-    });
+    // Each station says whether it's this player's, as the host says, or whose it is.
+    const stations = rows("stations").map(({ mine, ...row }): ObjectValue => ({ ...row, yours: mine === true }));
     return { name: String(world.name ?? ""), stations, screenLinks: rows("screenLinks") };
   }
   async function projectNames() {

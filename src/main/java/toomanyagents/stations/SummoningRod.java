@@ -109,9 +109,6 @@ public final class SummoningRod extends Item {
         caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);
     }
 
-    /** The client's: whether its player placed what was recorded as placed by this player (null is the world's owner). */
-    public static volatile java.util.function.Predicate<java.util.UUID> clientPlaced = placer -> true;
-
     /**
      * Dipping into a project block takes its project, or clears the rod's when the block has none. Another player's
      * block does nothing: its project is in their BB.
@@ -119,19 +116,18 @@ public final class SummoningRod extends Item {
     @Override public InteractionResult useOn(UseOnContext context) {
         var level = context.getLevel();
         if (!(level.getBlockEntity(context.getClickedPos()) instanceof ProjectBlockEntity block)) return InteractionResult.PASS;
+        // Only the host knows whose the block is, so the client just waits for it: no swing or sound of its own.
+        if (!(level instanceof ServerLevel server)) return InteractionResult.CONSUME;
         var holder = Stations.actor(context.getPlayer());
-        boolean own = level instanceof ServerLevel server ? Stations.owns(server.getServer(), holder, block.owner()) : clientPlaced.test(block.owner());
-        if (!own) return InteractionResult.FAIL;
+        if (!Stations.owns(holder, block.owner())) return InteractionResult.FAIL;
         var stack = context.getItemInHand();
         var settings = settings(stack);
-        if (level instanceof ServerLevel server) {
-            var index = StationIndex.get(server.getServer());
-            String projectId = index.project(holder, block.projectRef());
-            String indexed = index.color(holder, projectId);
-            stack.set(Stations.ROD_DATA.get(), new Settings(settings.providerId(), block.projectRef(), projectId, ProjectColor.valid(indexed) ? indexed : block.color()));
-        }
-        level.playSound(context.getPlayer(), context.getClickedPos(), SoundEvents.DYE_USE, SoundSource.PLAYERS, 1.0F, block.projectRef().isEmpty() ? 0.7F : 1.0F);
-        return InteractionResult.sidedSuccess(level.isClientSide);
+        var index = StationIndex.get(server.getServer());
+        String projectId = index.project(holder, block.projectRef());
+        String indexed = index.color(holder, projectId);
+        stack.set(Stations.ROD_DATA.get(), new Settings(settings.providerId(), block.projectRef(), projectId, ProjectColor.valid(indexed) ? indexed : block.color()));
+        level.playSound(null, context.getClickedPos(), SoundEvents.DYE_USE, SoundSource.PLAYERS, 1.0F, block.projectRef().isEmpty() ? 0.7F : 1.0F);
+        return InteractionResult.SUCCESS;
     }
 
     /** Raised to cast; see the client's RodCasting. Dipping into a project block comes first. */

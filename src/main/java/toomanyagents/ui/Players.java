@@ -51,23 +51,14 @@ public final class Players {
     /** "Set by alpha", or "Set by the server" when no player hosts it: the caption for a setting only the host changes. */
     public static String setByHost() { return "Set by " + host("the server"); }
 
-    /**
-     * Whose a published station or ward row is: null when it's this player's, otherwise its owner's name. A row with no owner
-     * is the world's owner's (Stations.owner). Compared with this player's in-world id, which an offline-mode server makes
-     * differ from their account's.
-     */
+    /** Whose a published station row is: null when the host says it's this player's (mine), otherwise its owner's name. */
     public static String owner(JsonObject row) {
-        String recorded = AgentModels.text(row, "owner");
-        var owner = recorded.isBlank() ? TooManyAgentsClient.worldOwner() : java.util.UUID.fromString(recorded);
-        var player = Minecraft.getInstance().player;
-        if (player != null && player.getUUID().equals(owner)) return null;
+        if (AgentModels.flag(row, "mine")) return null;
         String name = AgentModels.text(row, "ownerName");
         if (!name.isBlank()) return name;
-        return owner == null ? "no one" : "another player";
+        return ownerless(row) ? "no one" : "another player";
     }
 
-    /** Whether a published station or ward row is no one's: it records no owner, and the world has none. */
-    public static boolean ownerless(JsonObject row) {
-        return AgentModels.text(row, "owner").isBlank() && TooManyAgentsClient.worldOwner() == null;
-    }
+    /** Whether a published station row is no one's. */
+    public static boolean ownerless(JsonObject row) { return AgentModels.text(row, "owner").isBlank(); }
 }

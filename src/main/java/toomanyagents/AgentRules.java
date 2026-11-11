@@ -63,7 +63,7 @@ public final class AgentRules {
         if (agent.isBlank()) return false;
         if (!(entity.level() instanceof ServerLevel level)) return true;
         var location = AgentLocations.get(level.getServer()).entries.get(entity.getUUID());
-        return location != null && location.agent().equals(agent) && location.owner().equals(data.getString("too_many_agents_owner"));
+        return location != null && location.agent().equals(agent) && java.util.Objects.equals(location.owner(), AgentHands.owner(entity));
     }
 
     /** For brain mobs: the player they'd hunt, or a nearer agent they can see and attack. */

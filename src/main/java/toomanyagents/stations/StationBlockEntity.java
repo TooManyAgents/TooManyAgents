@@ -20,10 +20,12 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** A placed station's record. Its settings travel with the item; id and occupant stay with the placed block. */
+/** A placed station's record. Its settings travel with the item; id, occupant and owner stay with the placed block. */
 public final class StationBlockEntity extends BlockEntity {
     private Station station = Station.BLANK;
     private String projectColor = "";
+    // Who placed it, as saved: read through owner().
+    private UUID owner;
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
@@ -33,6 +35,17 @@ public final class StationBlockEntity extends BlockEntity {
 
     public Station station() { return station; }
     public String projectColor() { return projectColor; }
+
+    /** Server: whose it is (Stations.owner). */
+    public UUID owner() { return Stations.owner(server(), owner); }
+
+    void ownedBy(UUID owner) {
+        this.owner = owner;
+        setChanged();
+    }
+
+    /** A block saved before stations kept their owner takes the one the index recorded. */
+    void inherit(UUID owner) { if (this.owner == null) ownedBy(owner); }
 
     /**
      * Server: applies a configuration request. Names must be unique, and a project must be one of BB's, never a
@@ -64,7 +77,7 @@ public final class StationBlockEntity extends BlockEntity {
 
     void refreshAppearance() {
         if (!(level instanceof ServerLevel) || !level.isLoaded(worldPosition)) return;
-        projectColor = index().color(station);
+        projectColor = index().color(owner(), station.projectId());
         var status = station.projectId().isEmpty() ? StationBlock.Status.UNLINKED
             : station.occupied() ? StationBlock.Status.OCCUPIED : StationBlock.Status.LINKED;
         var state = getBlockState();
@@ -88,12 +101,14 @@ public final class StationBlockEntity extends BlockEntity {
         projectColor = tag.getString("projectColor");
         station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK)
             .withProject(tag.getString("projectId"));
+        owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         if (newer != null) { tag.merge(newer); return; }
         Station.CODEC.encodeStart(NbtOps.INSTANCE, station).ifSuccess(value -> tag.put("station", value));
+        if (owner != null) tag.putUUID("owner", owner);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 
@@ -128,20 +143,11 @@ public final class StationBlockEntity extends BlockEntity {
         if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
     }
 
-    // Whose it was when the block went: a survival break makes its drops after the index has forgotten it.
-    private UUID removedOwner;
-
-    private UUID owner() {
-        return removedOwner != null ? removedOwner : Stations.owner(server(), index().owner(station.id()));
-    }
-
     /** Server: the block is gone, so the index forgets it. */
-    void removed() {
-        removedOwner = owner();
-        index().removed(this);
-    }
+    void removed() { index().removed(this); }
 
-    @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); }
+    // Neither travels in an item or a creative pick: whoever places one owns the new station.
+    @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }
 
     /** Others' clients get only what every player sees. The host's client gets the whole record while no one else can join. */
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {

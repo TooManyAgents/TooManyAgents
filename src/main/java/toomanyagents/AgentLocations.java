@@ -15,20 +15,12 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 /** Last known chunks let a dormant body wake without scanning terrain or creating a replacement. Server thread only. */
 final class AgentLocations extends SavedData {
-    /** owner: the player whose body it is, as on the body; blank for the world's owner's (Stations.owner). */
-    record Location(String agent, String world, String dimension, ChunkPos chunk, String owner) {
+    /** owner: the player whose body it is, as its tag says (Stations.owner), or null for no one's. */
+    record Location(String agent, String world, String dimension, ChunkPos chunk, UUID owner) {
         BlockPos center() { return chunk.getMiddleBlockPosition(0); }
 
-        /** Whether it is player's body. The world's owner's are blank, or carry their id when made before they owned the world. */
-        boolean ownedBy(MinecraftServer server, UUID player) {
-            return player != null && player.equals(player(server));
-        }
-
-        /** The player whose body it is, or null for no one's. */
-        UUID player(MinecraftServer server) {
-            if (owner.isEmpty()) return WorldState.owner(server);
-            try { return UUID.fromString(owner); } catch (IllegalArgumentException invalid) { return null; }
-        }
+        /** Whether it is player's body. */
+        boolean ownedBy(UUID player) { return toomanyagents.stations.Stations.owns(player, owner); }
     }
     // Oldest first, so what a guest has too many of goes oldest first.
     final Map<UUID, Location> entries = new LinkedHashMap<>();
@@ -48,7 +40,7 @@ final class AgentLocations extends SavedData {
     private MinecraftServer server;
 
     static AgentLocations get(MinecraftServer server) {
-        var locations = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, AgentLocations::load), "too_many_agents_locations");
+        var locations = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, (tag, registries) -> load(tag, server)), "too_many_agents_locations");
         locations.server = server;
         return locations;
     }
@@ -56,7 +48,7 @@ final class AgentLocations extends SavedData {
     void observe(Mob mob) {
         var data = mob.getPersistentData();
         var location = new Location(data.getString("too_many_agents_agent"), data.getString("too_many_agents_world"),
-            mob.level().dimension().location().toString(), mob.chunkPosition(), data.getString("too_many_agents_owner"));
+            mob.level().dimension().location().toString(), mob.chunkPosition(), AgentHands.owner(mob));
         if (!location.equals(entries.put(mob.getUUID(), location))) setDirty();
         // A body in the world isn't kept on its owner's computer.
         if (stored.remove(mob.getUUID())) setDirty();
@@ -81,7 +73,7 @@ final class AgentLocations extends SavedData {
     void forget(String agent, UUID owner) {
         for (var id : java.util.List.copyOf(entries.keySet())) {
             var location = entries.get(id);
-            if (!location.agent.equals(agent) || !location.ownedBy(server, owner)) continue;
+            if (!location.agent.equals(agent) || !location.ownedBy(owner)) continue;
             if (untold.remove(id) | stored.remove(id)) entries.remove(id);
             else gone.add(id);
             setDirty();
@@ -95,7 +87,7 @@ final class AgentLocations extends SavedData {
     int bodies(UUID owner, String world) {
         int count = 0;
         for (var entry : entries.entrySet())
-            if (entry.getValue().ownedBy(server, owner) && entry.getValue().world.equals(world)
+            if (entry.getValue().ownedBy(owner) && entry.getValue().world.equals(world)
                 && !untold.contains(entry.getKey()) && !stored.contains(entry.getKey()) && !gone.contains(entry.getKey())) count++;
         return count;
     }
@@ -103,7 +95,7 @@ final class AgentLocations extends SavedData {
     /** The owner's agent's body in this world, if it has one: not lost, stored or gone. */
     UUID body(String agent, UUID owner) {
         for (var entry : entries.entrySet())
-            if (entry.getValue().agent.equals(agent) && entry.getValue().ownedBy(server, owner)
+            if (entry.getValue().agent.equals(agent) && entry.getValue().ownedBy(owner)
                 && !untold.contains(entry.getKey()) && !stored.contains(entry.getKey()) && !gone.contains(entry.getKey())) return entry.getKey();
         return null;
     }
@@ -130,7 +122,7 @@ final class AgentLocations extends SavedData {
     private void limit(java.util.Set<UUID> ids, UUID id, int max) {
         var location = entries.get(id);
         if (location == null) return;
-        var owned = ids.stream().filter(other -> entries.get(other) instanceof Location kept && kept.owner.equals(location.owner)).toList();
+        var owned = ids.stream().filter(other -> entries.get(other) instanceof Location kept && java.util.Objects.equals(kept.owner, location.owner)).toList();
         // Oldest first; a rule lowered since forgets as many as it must.
         for (var old : owned.subList(0, Math.max(0, owned.size() - max))) {
             ids.remove(old);
@@ -158,7 +150,7 @@ final class AgentLocations extends SavedData {
             row.putString("world", location.world);
             row.putString("dimension", location.dimension);
             row.putLong("chunk", location.chunk.toLong());
-            if (!location.owner.isBlank()) row.putString("owner", location.owner);
+            if (location.owner != null) row.putString("owner", location.owner.toString());
             rows.add(row);
         });
         tag.put("bodies", rows);
@@ -178,13 +170,13 @@ final class AgentLocations extends SavedData {
         return tag;
     }
 
-    private static AgentLocations load(CompoundTag tag, HolderLookup.Provider registries) {
+    private static AgentLocations load(CompoundTag tag, MinecraftServer server) {
         var result = new AgentLocations();
         if (TooManyAgents.newer(tag)) result.newer = tag.copy();
         for (var value : tag.getList("bodies", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) value;
             if (row.hasUUID("id")) result.entries.put(row.getUUID("id"), new Location(row.getString("agent"),
-                row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), row.getString("owner")));
+                row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), toomanyagents.stations.Stations.owner(server, row.getString("owner"))));
         }
         result.key = tag.getByteArray("key");
         for (var value : tag.getList("untold", Tag.TAG_INT_ARRAY)) result.untold.add(net.minecraft.nbt.NbtUtils.loadUUID(value));

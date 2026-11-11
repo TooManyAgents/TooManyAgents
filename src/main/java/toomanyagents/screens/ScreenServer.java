@@ -20,9 +20,6 @@ import toomanyagents.stations.Stations;
 public final class ScreenServer {
     private ScreenServer() {}
 
-    /** The players recorded as placing screens, as the world's owner is decided. */
-    public static java.util.List<UUID> placers(MinecraftServer server) { return ScreenIndex.placers(server); }
-
     /** Hangs a screen the player placed, as theirs, after checking everything again. Whether it was placed. */
     public static boolean place(MinecraftServer server, UUID playerId, ResourceKey<Level> dimension, BlockPos pos,
                                 Direction facing, Direction up, int width, int height, int slot) {
@@ -44,14 +41,13 @@ public final class ScreenServer {
             return false;
         }
         int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
-        if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(server, playerId, entry.owner())).count() >= most) {
+        if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(playerId, entry.owner())).count() >= most) {
             player.displayClientMessage(Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
             return false;
         }
         var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
         if (!screen.survives()) return false;
-        // Like a body, the world's owner's is unmarked, so it stays theirs wherever the world goes.
-        screen.setOwner(Stations.recorded(server, playerId));
+        screen.setOwner(playerId);
         screen.playPlacementSound();
         level.gameEvent(player, GameEvent.ENTITY_PLACE, screen.position());
         level.addFreshEntity(screen);
@@ -109,7 +105,7 @@ public final class ScreenServer {
     public static void release(MinecraftServer server, UUID player, String id) {
         var index = ScreenIndex.get(server);
         var entry = index.entry(id);
-        if (entry == null || !Stations.owns(server, player, entry.owner())) return;
+        if (entry == null || !Stations.owns(player, entry.owner())) return;
         index.release(server, id);
         index.releaseUse(server, id);
     }
@@ -119,7 +115,7 @@ public final class ScreenServer {
         var linked = ScreenTools.linkedStations(server);
         var screens = new JsonArray();
         for (var entry : ScreenIndex.get(server).entries()) {
-            if (!Stations.owns(server, player, entry.owner())) continue;
+            if (!Stations.owns(player, entry.owner())) continue;
             var row = entry.json();
             var station = linked.get(entry.screen().id());
             row.addProperty("station", station == null ? "" : station.station().id());
@@ -136,7 +132,7 @@ public final class ScreenServer {
 
     /** What a camera shows of a screen's page for an agent of viewer's: only their own screen's address. */
     public static String page(MinecraftServer server, ScreenEntity screen, UUID viewer) {
-        if (!Stations.owns(server, viewer, screen.owner())) return "";
+        if (!Stations.owns(viewer, screen.owner())) return "";
         var entry = ScreenIndex.get(server).entry(screen.getUUID().toString());
         return entry == null ? "" : entry.screen().url();
     }

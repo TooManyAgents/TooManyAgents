@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { heldBy, type MinecraftThreads } from "./threads.js";
-import { stationOwner, type MinecraftProjects } from "./projects.js";
+import type { MinecraftProjects } from "./projects.js";
 import { changes, intro } from "./notices.js";
 import {
   ApiError,
@@ -97,9 +97,9 @@ export function minecraftAgents(
     const rows = (Array.isArray(world.stations) ? world.stations : []).map((row) => object(row));
     const named = (row: ObjectValue) => typeof row.name === "string" && row.name.toLowerCase() === idOrName.trim().toLowerCase();
     // Other players' stations may share a name with this player's own.
-    const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => named(row) && !stationOwner(world, row)) ?? rows.find(named);
+    const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => named(row) && row.mine === true) ?? rows.find(named);
     if (!found) throw new ApiError("station_missing", `No station is named ${idOrName}.`);
-    if (stationOwner(world, found))
+    if (found.mine !== true)
       throw new ApiError("station_not_yours", `Station ${found.name} is another player's; you can only spawn at your player's stations.`);
     if (!found.projectId)
       throw new ApiError("station_without_project", `Station ${found.name} has no project yet.`);

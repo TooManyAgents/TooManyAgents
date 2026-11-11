@@ -425,11 +425,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private JsonObject worldView(JsonObject world,String instance) {
         world.addProperty("worldProjectId",instance.equals(connectedInstance) ? worldProjectId : "");
         // This computer's player, whose agents these are, and whether they joined someone else's world.
-        // In a world, the player's id there: an offline-mode server gives the player another than their account's.
-        var user=net.minecraft.client.Minecraft.getInstance().getUser();
-        var player=net.minecraft.client.Minecraft.getInstance().player;
-        world.addProperty("player",user.getName());
-        world.addProperty("playerId",player!=null ? player.getUUID().toString() : String.valueOf(user.getProfileId()));
+        world.addProperty("player",net.minecraft.client.Minecraft.getInstance().getUser().getName());
         world.addProperty("joined",game.joined());
         // Whether this player's world is open to others now.
         var server=net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
@@ -547,11 +543,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         });
         return rows;
     }
-    /** Every player's public tags, from the host; keeps those of other players, captioned with their owner's name. */
-    void otherAgents(JsonObject tags, UUID self) {
+    /** Other players' public tags, as the host sends them to this player, captioned with their owner's name. */
+    void otherAgents(JsonObject tags) {
         var next = new HashMap<UUID, NameTag>();
         for (var entry : tags.entrySet()) {
-            if (!(entry.getValue() instanceof JsonObject row) || text(row, "owner").equals(String.valueOf(self))) continue;
+            if (!(entry.getValue() instanceof JsonObject row)) continue;
             try { next.put(UUID.fromString(entry.getKey()), NameTag.other(row)); }
             catch (IllegalArgumentException ignored) {}
         }

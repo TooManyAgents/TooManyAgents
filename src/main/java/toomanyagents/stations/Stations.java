@@ -147,7 +147,7 @@ public final class Stations {
         String dimension = level.dimension().location().toString();
         var index = StationIndex.get(server);
         long placed = index.entries().stream().filter(entry -> !(entry.pos().equals(pos) && entry.dimension().equals(dimension))
-            && owns(server, player, index.owner(entry.station().id()))).count();
+            && player.equals(entry.owner())).count();
         int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.STATIONS);
         return placed < most ? null : limitReached(most, most == 1 ? "station" : "stations", "agentStationsPerPlayer");
     }
@@ -163,8 +163,7 @@ public final class Stations {
      */
     static boolean keepsOccupant(ServerLevel level, BlockPos pos, UUID breaker) {
         if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block) || !block.station().occupied()) return false;
-        var server = level.getServer();
-        return breaker == null || owns(server, breaker, StationIndex.get(server).owner(block.station().id()));
+        return breaker == null || breaker.equals(block.owner());
     }
 
     /** On a player's own client: whether an agent is one of theirs. Set by the client; the host decides. */
@@ -187,42 +186,40 @@ public final class Stations {
     }
 
     /**
-     * Whose a recorded owner is. What the world's owner made carries no owner (as did everything from before owners):
-     * it is theirs, as world.json records them, or no one's when nothing is recorded.
+     * Whose a body, station, project block, screen or station item is, from the player id saved with it. Everything new
+     * saves one. A blank was saved before multiplayer: it is the world's owner's, or no one's (null) when the world has
+     * none. Nothing else reads what was saved.
      */
-    public static UUID owner(MinecraftServer server, UUID recorded) {
-        return recorded != null ? recorded : toomanyagents.WorldState.owner(server);
+    public static UUID owner(MinecraftServer server, UUID saved) {
+        return saved != null ? saved : toomanyagents.WorldState.owner(server);
     }
 
-    /** How player is recorded as an owner: not at all for the world's owner, as before owners, else their id. */
-    public static UUID recorded(MinecraftServer server, UUID player) {
-        return player != null && player.equals(toomanyagents.WorldState.owner(server)) ? null : player;
+    /** owner, for an id saved as text. Text that isn't a player id is no one's, never the world's owner's. */
+    public static UUID owner(MinecraftServer server, String saved) {
+        if (saved.isBlank()) return owner(server, (UUID) null);
+        try { return UUID.fromString(saved); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
     }
+
+    /** Whether player is owner, as owner() gives it. No player owns what is no one's. */
+    public static boolean owns(UUID player, UUID owner) { return player != null && player.equals(owner); }
 
     /**
-     * Configuring something placer placed, here a station, project block or screen, named name or blank: null when player
+     * Configuring something owner placed, here a station, project block or screen, named name or blank: null when player
      * placed it, else why not, "desk is beta's station - only beta can change it.". Only its placer configures it, since
-     * its project lives in their BB. placer is as recorded: null is the world's owner.
+     * its project lives in their BB.
      */
-    public static String refusal(MinecraftServer server, UUID player, UUID placer, String thing, String name) {
-        if (owns(server, player, placer)) return null;
-        String owner = owner(server, placer) == null ? "no one" : ownerName(server, placer);
-        String whose = name.isBlank() ? "This " + thing + " is " + owner + "'s" : name + " is " + owner + "'s " + thing;
-        return whose + (owner(server, placer) == null ? " - break it and place your own." : " - only " + owner + " can change it.");
-    }
-
-    /** Whether player placed it. placer is as recorded: null is the world's owner. */
-    public static boolean owns(MinecraftServer server, UUID player, UUID placer) {
-        return player != null && player.equals(owner(server, placer));
+    public static String refusal(MinecraftServer server, UUID player, UUID owner, String thing, String name) {
+        if (owns(player, owner)) return null;
+        String who = ownerName(server, owner);
+        String whose = name.isBlank() ? "This " + thing + " is " + who + "'s" : name + " is " + who + "'s " + thing;
+        return whose + (owner == null ? " - break it and place your own." : " - only " + who + " can change it.");
     }
 
     /** Configuring the station or project block at pos: only its placer, as above. Null for any other block, a ward too. */
     public static String refusal(ServerLevel level, BlockPos pos, UUID player) {
-        var server = level.getServer();
         var block = level.getBlockEntity(pos);
-        if (block instanceof StationBlockEntity station)
-            return refusal(server, player, StationIndex.get(server).owner(station.station().id()), "station", station.station().name());
-        if (block instanceof ProjectBlockEntity project) return refusal(server, player, project.owner(), "project block", "");
+        if (block instanceof StationBlockEntity station) return refusal(level.getServer(), player, station.owner(), "station", station.station().name());
+        if (block instanceof ProjectBlockEntity project) return refusal(level.getServer(), player, project.owner(), "project block", "");
         return null;
     }
 
@@ -235,11 +232,10 @@ public final class Stations {
     }
 
     /**
-     * Whose a thing is, by name: the host's, an online player's, or one the server has seen; else "another player", or
-     * "no one". Those two are lowercase, for the middle of a sentence. placer is as recorded.
+     * An owner's name: the host's, an online player's, or one the server has seen; else "another player", or "no one" for
+     * null. Those two are lowercase, for the middle of a sentence.
      */
-    public static String ownerName(MinecraftServer server, UUID placer) {
-        var owner = owner(server, placer);
+    public static String ownerName(MinecraftServer server, UUID owner) {
         if (owner == null) return "no one";
         if (isHost(server, owner)) return hostPlayer.getName();
         var online = server.getPlayerList().getPlayer(owner);

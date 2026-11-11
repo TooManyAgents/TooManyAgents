@@ -82,21 +82,19 @@ public final class ScreenViews {
         return server != null ? ScreenIndex.awake(server, screen) : GuestScreens.awake(screen);
     }
 
-    /** Whether this client's player placed the screen. One without an owner is the world's owner's (Stations.owner). */
+    /** Whether the host says this client's player owns the screen: its owner is their id in this world. */
     static boolean owned(UUID owner) {
         var mc = Minecraft.getInstance();
-        if (owner == null) owner = toomanyagents.TooManyAgentsClient.worldOwner();
         return mc.player != null && mc.player.getUUID().equals(owner);
     }
 
     static boolean owned(ScreenEntity screen) { return owned(screen.owner()); }
 
     /**
-     * Another player's name as this client knows it, else "another player", or "no one": lowercase, for the middle of a
-     * sentence. One without an owner is the world's owner's.
+     * Another player's name as this client knows it, else "another player", or "no one" for null: lowercase, for the
+     * middle of a sentence.
      */
     static String ownerName(UUID owner) {
-        if (owner == null) owner = toomanyagents.TooManyAgentsClient.worldOwner();
         if (owner == null) return "no one";
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);

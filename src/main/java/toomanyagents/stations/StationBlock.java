@@ -133,16 +133,14 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
-            var index = StationIndex.get(level.getServer());
+            var server = level.getServer();
             // An agent places a station for its owner; a machine for whoever's settings the item carries.
             var owner = Stations.actor(placer);
-            if (owner == null) owner = stack.get(Stations.STATION_OWNER.get());
-            if (owner == null) { index.added(block); return; }
+            if (owner == null) owner = Stations.owner(server, stack.get(Stations.STATION_OWNER.get()));
             // The placer keeps of the item's settings what they would holding it.
             var settings = stack.get(Stations.STATION_DATA.get());
-            if (settings != null) block.adopt(StationItem.owned(stack.copy(), settings, level.getServer(), owner)
-                .withIdentity(block.station().id(), block.station().agentId()));
-            index.placed(block, owner);
+            StationIndex.get(server).placed(block, settings != null && owner != null
+                ? StationItem.owned(stack.copy(), settings, server, owner) : block.station(), owner);
         }
     }
 

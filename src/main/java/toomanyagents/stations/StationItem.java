@@ -44,25 +44,21 @@ public final class StationItem extends BlockItem {
 
     /**
      * What holder keeps of an item's settings. Instructions, provider, model and project are their owner's: anyone else
-     * who picks the item up keeps only its name, area and body, as every player sees a placed station. A creative pick
-     * carries only that and the station's id: its owner gets that station's settings.
+     * who picks the item up keeps only its name, area and body, as every player sees a placed station, and those are
+     * theirs from then on. A creative pick carries only that and the station's id: its owner gets that station's settings.
      */
     static Station owned(ItemStack stack, Station settings, net.minecraft.server.MinecraftServer server, java.util.UUID holder) {
-        java.util.UUID owner = stack.get(Stations.STATION_OWNER.get());
-        boolean picked = !settings.id().isEmpty();
-        if (picked) {
-            var index = StationIndex.get(server);
-            var entry = index.entries().stream().filter(row -> row.station().id().equals(settings.id())).findFirst().orElse(null);
-            owner = entry == null ? null : Stations.owner(server, index.owner(entry.station().id()));
-            if (entry != null && holder.equals(owner)) {
+        if (!settings.id().isEmpty()) {
+            var entry = StationIndex.get(server).entries().stream().filter(row -> row.station().id().equals(settings.id())).findFirst().orElse(null);
+            if (entry != null && holder.equals(entry.owner())) {
                 stack.set(Stations.STATION_DATA.get(), entry.station().settings());
-                stack.set(Stations.STATION_OWNER.get(), owner);
+                stack.set(Stations.STATION_OWNER.get(), holder);
                 return entry.station().settings();
             }
-        } else if (owner == null || owner.equals(holder)) return settings;
+        } else if (holder.equals(Stations.owner(server, stack.get(Stations.STATION_OWNER.get())))) return settings;
         var shown = settings.shown().settings();
         stack.set(Stations.STATION_DATA.get(), shown);
-        stack.remove(Stations.STATION_OWNER.get());
+        stack.set(Stations.STATION_OWNER.get(), holder);
         return shown;
     }
 

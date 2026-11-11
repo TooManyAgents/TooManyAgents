@@ -31,7 +31,7 @@ final class ScreenIndex extends SavedData {
     private static final String FILE = "too_many_agents_screens";
     static final int MAX_NAME = 32;
 
-    /** Where a placed screen is, as last seen on the server, and who placed it: null for the world's owner (Stations.owner). */
+    /** Where a placed screen is, as last seen on the server, and who placed it (Stations.owner): null for no one. */
     record Entry(UUID entity, Screen screen, String dimension, BlockPos pos, String facing, String up, int width, int height, UUID owner) {
         Entry with(Screen record) { return new Entry(entity, record, dimension, pos, facing, up, width, height, owner); }
 
@@ -131,12 +131,7 @@ final class ScreenIndex extends SavedData {
     }
 
     private static ScreenIndex saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, ScreenIndex::load), FILE);
-    }
-
-    /** Server thread: the players recorded as placing screens, read without loading pages, as the world's owner is decided. */
-    static java.util.List<UUID> placers(MinecraftServer server) {
-        return saved(server).entries.values().stream().map(Entry::owner).filter(java.util.Objects::nonNull).toList();
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, (tag, registries) -> load(tag, server)), FILE);
     }
 
     /** The latest snapshot for this server, safe to read from any thread. */
@@ -194,7 +189,7 @@ final class ScreenIndex extends SavedData {
 
     /** Whether the screen is the host player's, whose page this computer keeps. */
     static boolean hosts(MinecraftServer server, Entry entry) {
-        return toomanyagents.stations.Stations.isHost(server, toomanyagents.stations.Stations.owner(server, entry.owner));
+        return toomanyagents.stations.Stations.isHost(server, entry.owner);
     }
 
     Entry entry(String id) { return entries.get(id); }
@@ -452,7 +447,7 @@ final class ScreenIndex extends SavedData {
         return tag;
     }
 
-    private static ScreenIndex load(CompoundTag tag, HolderLookup.Provider registries) {
+    private static ScreenIndex load(CompoundTag tag, MinecraftServer server) {
         var index = new ScreenIndex();
         if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
         for (var item : tag.getList("screens", Tag.TAG_COMPOUND)) {
@@ -464,7 +459,8 @@ final class ScreenIndex extends SavedData {
             var normalized = new Screen(entity.toString(), index.availableName(screen.name(), entity), "", "");
             if (!normalized.equals(screen)) index.setDirty();
             index.entries.put(normalized.id(), new Entry(entity, normalized, row.getString("dimension"), pos,
-                row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height"), row.hasUUID("owner") ? row.getUUID("owner") : null));
+                row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height"),
+                toomanyagents.stations.Stations.owner(server, row.hasUUID("owner") ? row.getUUID("owner") : null)));
         }
         return index;
     }

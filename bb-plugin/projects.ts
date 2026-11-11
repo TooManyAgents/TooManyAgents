@@ -7,19 +7,6 @@ import { ApiError, describe, object, string, type ObjectValue, type Session, typ
 // Minecraft dye names. "No project" is always white and the world's own project black.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
 
-/**
- * Whose a station row from world metadata is: null for this player's own, else the placer's name if known.
- * A row without an owner is the world host's. playerId should be the player's in-world id; on an offline-mode server
- * their account id differs from it, so a row named for this player is theirs too.
- */
-export function stationOwner(world: ObjectValue, row: ObjectValue): string | null {
-  const owner = typeof row.owner === "string" ? row.owner : "";
-  const mine = owner === world.playerId || (typeof row.ownerName === "string" && row.ownerName !== "" && row.ownerName === world.player);
-  if (owner ? mine : !world.joined) return null;
-  if (typeof row.ownerName === "string" && row.ownerName) return row.ownerName;
-  return !owner && typeof world.host === "string" && world.host ? world.host : "another player";
-}
-
 /** The world project's name. A joined world is named for its host, so it can't be mistaken for one of this player's worlds. */
 function worldProjectName(world: ObjectValue) {
   if (!world.joined) return `Too Many Agents: ${world.name}`;
@@ -96,8 +83,9 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
    */
   function shared(world: ObjectValue) {
     if (world.joined === true || world.published === true || world.shared === true) return true;
-    const rows = ["stations", "wards", "screenLinks"].flatMap((key) => Array.isArray(world[key]) ? world[key] : []);
-    return rows.some((row) => { const owner = object(row).owner; return typeof owner === "string" && owner !== "" && owner !== world.playerId; });
+    const rows = ["stations", "screenLinks"].flatMap((key) => Array.isArray(world[key]) ? world[key] : []);
+    // The host says which are this player's.
+    return rows.some((row) => object(row).mine === false);
   }
 
   /**
