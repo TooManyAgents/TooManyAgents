@@ -30,7 +30,7 @@ The host's world decides what a guest may do; nothing relies on the guest's clie
 - As for players: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns in a plan, need a creative body whose owner is an operator online. Otherwise builds leave them, and never break them.
 - A body follows only its owner.
 - Every player's agents work as in singleplayer: they capture, compare and photograph anywhere loaded, and spawn wherever their player chooses.
-- Limits are the same for every player, the host and a solo player too, and are the world's gamerules: live bodies (`agentBodiesPerPlayer`, 64), stations, wards and screens placed (`agentStationsPerPlayer`, `agentWardsPerPlayer`, `agentScreensPerPlayer`, 64 each) and archived bodies kept (`agentArchivedBodiesPerPlayer`, 128; past it the oldest is forgotten, and its agent gets a fresh body). A refusal says the rule's current value. Fixed bookkeeping: 64 lost bodies and 64 deaths recorded per player, oldest forgotten first, so archiving is never refused. A schematic file unpacks to at most 256 MB, and one player's loaded plans take at most 512 MB. Body, station and screen names hold no control, formatting or invisible reordering characters, but for the joiner inside emoji. An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
+- Limits are the same for every player, the host and a solo player too, and are the world's gamerules: live bodies (`agentBodiesPerPlayer`, 64), stations and screens placed (`agentStationsPerPlayer`, `agentScreensPerPlayer`, 64 each) and archived bodies kept (`agentArchivedBodiesPerPlayer`, 128; past it the oldest is forgotten, and its agent gets a fresh body). A refusal says the rule's current value. Fixed bookkeeping: 64 lost bodies and 64 deaths recorded per player, oldest forgotten first, so archiving is never refused. A schematic file unpacks to at most 256 MB, and one player's loaded plans take at most 512 MB. Body, station and screen names hold no control, formatting or invisible reordering characters, but for the joiner inside emoji. An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
 - Fair shares: the tool queue, loaded terrain and waiting camera images are split between the players using them; a guest's calls outside a turn go through the queue as turns of their own. Each guest's requests and events are rate limited, and work that holds the server thread (finding paths, plans, a script's start, making bodies) costs fifty times as much, the camera twenty. Archiving, restoring and removing a body cost four, so a guest's every body can be archived at once.
 - A player messages another's agents at most five times at once, then once every six seconds. A whisper to a name goes to the speaker's own agent of that name first.
 - What a guest publishes is reduced to known fields before the host keeps it; messages nest at most 64 deep, and one guest can make the host hold at most 16 unfinished messages of 4 MiB. These guard against a malformed message crashing the host, not a rule for guests.
@@ -64,7 +64,7 @@ A dedicated server is only a host: it runs the world side (`TooManyAgents`, `Gam
 
 ## Ownership
 
-Bodies, stations, project blocks, wards and screens belong to whoever placed them.
+Bodies, stations, project blocks and screens belong to whoever placed them. Wards belong to no one.
 
 - The world's owner is the player who first hosted it, recorded in its `world.json`. A dedicated server's world has none, unless it was a player's world first.
 - Another player hosting the world becomes its owner when no one else owns anything in it: the same player on another account or after a name change, or a world given to them. Otherwise the owner may be a friend who hosted it before, and keeps what is theirs; what the host makes is tagged as theirs. Bodies the owner made while they didn't own the world, as on a dedicated server, carry their id and are theirs all the same. A screen's page saved on this computer stays saved while the screen is another account's.
@@ -76,7 +76,7 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 - Breaking a station, project block, ward or screen: anyone, as any block. Another mod's machine breaks and places them too, never an occupied station.
 - Project block and rod: a project reference resolves only against the BB of whoever uses it. Dipping a rod resolves the block's project in the dipper's BB.
 - World project: one per player, in that player's BB, keyed by the world's id.
-- Ward: applies to every agent, whoever owns it, and never to players. Anyone turns it on or off and resizes it.
+- Ward: no one's. It applies to every agent and never to players; anyone places, breaks, turns it on or off and resizes it.
 - Screen: its page exists only on the owner's client. Its address, who opened it and its threads are never sent to anyone; a guest's are kept under `joined/<world id>` on its own computer. Everyone else sees a blank, inert panel labelled whose it is ("alpha's screen"), and the name of the agent holding its lease.
 - Screen: only its owner places, names, navigates and powers it off, and only the owner's agents use it. The host keeps where it is, its name and its lease; a guest's agents' calls are resolved and leased on the host and carried out on the guest's client. A screen links only to a station of the same owner.
 
@@ -97,14 +97,13 @@ Always owner-only: the agent's panel and history, approvals and questions, the b
 - Watching each other's screens. Wanted, later.
 - A screen still pops off when anyone breaks the block it hangs on, like a painting.
 - Item components reach nearby players' clients as vanilla sends them: a modified client can read a station item's settings while its owner holds, drops, frames or stores it, or a machine broke it, before it changes hands.
-- Project blocks aren't capped per player: unloaded ones aren't indexed, and nothing walks them.
+- Project blocks aren't capped per player: unloaded ones aren't indexed, and nothing walks them. Wards aren't capped: they're no one's.
 - World-owned or always-on agents, and anything for public servers. A separate project.
 
 ## Testing
 
 - Manual, in test clients: two players in one world, see the `minecraft-dev` skill.
 - No evals for this push. They test models as world agents, not this.
-- Game agents for testing can run on Haiku.
 - `tools/lag` puts a delay between two test clients.
 - Each test client has its own plugin in the one BB, which stands in for a separate BB. The real two-computer, two-account check is the user's, at the end.
 - Measure scripts over a slowed link early: per-call latency and large payloads are the likeliest design risks.

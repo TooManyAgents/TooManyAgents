@@ -34,7 +34,6 @@ public final class AgentRules {
     /** The most of each of these one player may have in this world, the same for every player: 1 to 1024. */
     public static final GameRules.Key<GameRules.IntegerValue> BODIES = perPlayer("agentBodiesPerPlayer", 64);
     public static final GameRules.Key<GameRules.IntegerValue> STATIONS = perPlayer("agentStationsPerPlayer", 64);
-    public static final GameRules.Key<GameRules.IntegerValue> WARDS = perPlayer("agentWardsPerPlayer", 64);
     public static final GameRules.Key<GameRules.IntegerValue> SCREENS = perPlayer("agentScreensPerPlayer", 64);
     /** Archived agents' bodies kept per player; past this the oldest is forgotten, and its agent gets a fresh body. */
     public static final GameRules.Key<GameRules.IntegerValue> ARCHIVED_BODIES = perPlayer("agentArchivedBodiesPerPlayer", 128);

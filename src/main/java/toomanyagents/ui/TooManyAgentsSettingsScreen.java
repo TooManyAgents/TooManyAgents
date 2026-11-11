@@ -53,7 +53,6 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private static final List<Limit> LIMITS = List.of(
         new Limit("bodies", "Agent bodies per player", "Bodies in this world at once. Archived agents' don't count.", AgentRules.BODIES),
         new Limit("stations", "Stations per player", "", AgentRules.STATIONS),
-        new Limit("wards", "Wards per player", "", AgentRules.WARDS),
         new Limit("screens", "Screens per player", "", AgentRules.SCREENS),
         new Limit("archivedBodies", "Archived bodies per player", "Kept to bring back as they were. Past this, the oldest agent gets a fresh body.", AgentRules.ARCHIVED_BODIES));
 

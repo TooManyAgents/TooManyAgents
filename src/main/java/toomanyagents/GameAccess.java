@@ -552,7 +552,7 @@ final class GameAccess implements World {
                 JsonState.object("undoAgentEdits", AgentEdits.keeping(current), "agentWorkingDistance", workingRadius(current),
                     "keepInventory", rules.getBoolean(AgentRules.KEEP_INVENTORY), "respawnLikePlayers", rules.getBoolean(AgentRules.RESPAWN_LIKE_PLAYERS),
                     "hostilesHunt", rules.getBoolean(AgentRules.HOSTILES_HUNT), "bodies", AgentRules.limit(current, AgentRules.BODIES),
-                    "stations", AgentRules.limit(current, AgentRules.STATIONS), "wards", AgentRules.limit(current, AgentRules.WARDS),
+                    "stations", AgentRules.limit(current, AgentRules.STATIONS),
                     "screens", AgentRules.limit(current, AgentRules.SCREENS), "archivedBodies", AgentRules.limit(current, AgentRules.ARCHIVED_BODIES)));
         }
     }

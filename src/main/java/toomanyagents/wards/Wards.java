@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -37,7 +36,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  * Areas the user keeps world agents from changing. Inside an active ward, agents can look, walk and use doors, but can't
  * change one block into another. No agent may place or remove a ward, and the player is never affected.
  * Every placed ward, including unloaded ones, so an area stays protected while its ward's chunk is unloaded.
- * A ward applies to every agent, whoever placed it; only its placer, the host or an operator configures or breaks it.
+ * A ward applies to every agent and belongs to no one: any player places, breaks, turns on or off and resizes it.
  */
 public final class Wards extends SavedData {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
@@ -53,8 +52,8 @@ public final class Wards extends SavedData {
     public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;
     private static final String FILE = "too_many_agents_wards";
 
-    /** A ward and its area: size blocks across centered on the block, and up and down blocks from its layer. Its owner placed it; null is the host. */
-    public record Ward(String dimension, BlockPos pos, int size, int up, int down, boolean active, UUID owner) {
+    /** A ward and its area: size blocks across centered on the block, and up and down blocks from its layer. */
+    public record Ward(String dimension, BlockPos pos, int size, int up, int down, boolean active) {
         public BlockPos min() { return pos.offset(-(size - 1) / 2, -down, -(size - 1) / 2); }
         public BlockPos max() { return pos.offset((size - 1) / 2, up, (size - 1) / 2); }
 
@@ -74,7 +73,6 @@ public final class Wards extends SavedData {
             row.addProperty("up", up);
             row.addProperty("down", down);
             row.addProperty("active", active);
-            if (owner != null) row.addProperty("owner", owner.toString());
             return row;
         }
 
@@ -82,15 +80,11 @@ public final class Wards extends SavedData {
         public static Ward of(JsonObject row) {
             var xyz = row.getAsJsonArray("pos");
             return new Ward(row.get("dimension").getAsString(), new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt()),
-                row.get("size").getAsInt(), row.get("up").getAsInt(), row.get("down").getAsInt(), row.get("active").getAsBoolean(),
-                row.has("owner") ? UUID.fromString(row.get("owner").getAsString()) : null);
+                row.get("size").getAsInt(), row.get("up").getAsInt(), row.get("down").getAsInt(), row.get("active").getAsBoolean());
         }
     }
 
     private final Map<String, Ward> wards = new LinkedHashMap<>();
-    // Who is placing a ward that hasn't joined the index yet, and in which tick. Never saved.
-    private record Placing(UUID owner, long tick) {}
-    private final Map<String, Placing> placers = new java.util.HashMap<>();
 
     private record Published(MinecraftServer server, List<Ward> wards) {}
     private static volatile Published published;
@@ -116,11 +110,6 @@ public final class Wards extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Wards::new, Wards::load), FILE);
     }
 
-    /** Server thread: the players recorded as placing wards, read without publishing, as the world's owner is decided. */
-    public static List<UUID> placers(MinecraftServer server) {
-        return saved(server).wards.values().stream().map(Ward::owner).filter(java.util.Objects::nonNull).toList();
-    }
-
     /** Any thread: the wards of this integrated server, as last changed. Clients read them from the published world info. */
     public static List<Ward> all(MinecraftServer server) {
         var current = published;
@@ -139,31 +128,8 @@ public final class Wards extends SavedData {
     }
 
     void placed(ServerLevel level, BlockPos pos) {
-        // Only a placement confirmed in the tick it was made; a refused one leaves its placer behind.
-        var placing = placers.remove(key(level, pos));
-        var owner = placing != null && placing.tick() == level.getGameTime() ? placing.owner() : null;
-        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true, owner));
+        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true));
         changed(level.getServer());
-    }
-
-    /** A player placed it, after it appeared: it is theirs. The world's owner's is unmarked, as for stations. */
-    void placedBy(ServerLevel level, BlockPos pos, UUID owner) {
-        long now = level.getGameTime();
-        placers.values().removeIf(placing -> placing.tick() != now);
-        placers.remove(key(level, pos));
-        owner = toomanyagents.stations.Stations.recorded(level.getServer(), owner);
-        if (owner == null) return;
-        var ward = wards.get(key(level, pos));
-        // A player's placement reaches placed() only after this, once NeoForge confirms it.
-        if (ward == null) { placers.put(key(level, pos), new Placing(owner, now)); return; }
-        wards.put(key(level, pos), new Ward(ward.dimension(), ward.pos(), ward.size(), ward.up(), ward.down(), ward.active(), owner));
-        changed(level.getServer());
-    }
-
-    /** Who placed the ward here, as recorded: null is the world's owner (Stations.owner). */
-    public UUID owner(ServerLevel level, BlockPos pos) {
-        var ward = wards.get(key(level, pos));
-        return ward == null ? null : ward.owner();
     }
 
     void removed(ServerLevel level, BlockPos pos) {
@@ -178,7 +144,7 @@ public final class Wards extends SavedData {
             fields.has("size") ? odd(fields.get("size").getAsInt()) : ward.size(),
             fields.has("up") ? reach(fields.get("up").getAsInt()) : ward.up(),
             fields.has("down") ? reach(fields.get("down").getAsInt()) : ward.down(),
-            fields.has("active") ? fields.get("active").getAsBoolean() : ward.active(), ward.owner());
+            fields.has("active") ? fields.get("active").getAsBoolean() : ward.active());
         wards.put(key(level, pos), ward);
         var state = level.getBlockState(pos);
         if (state.getBlock() instanceof WardBlock && state.getValue(WardBlock.ACTIVE) != ward.active())
@@ -211,8 +177,7 @@ public final class Wards extends SavedData {
             // Older saves have one height, centered on the block.
             int height = Math.clamp(row.getInt("height"), 1, MAX_SIZE), down = row.contains("down") ? reach(row.getInt("down")) : (height - 1) / 2;
             int up = row.contains("up") ? reach(row.getInt("up")) : height - 1 - down;
-            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), up, down, !row.contains("active") || row.getBoolean("active"),
-                row.hasUUID("owner") ? row.getUUID("owner") : null);
+            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), up, down, !row.contains("active") || row.getBoolean("active"));
             result.wards.put(ward.dimension() + " " + pos.asLong(), ward);
         }
         return result;
@@ -229,7 +194,6 @@ public final class Wards extends SavedData {
             row.putInt("up", ward.up());
             row.putInt("down", ward.down());
             row.putBoolean("active", ward.active());
-            if (ward.owner() != null) row.putUUID("owner", ward.owner());
             list.add(row);
         }
         tag.put("wards", list);

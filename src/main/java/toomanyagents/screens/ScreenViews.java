@@ -117,10 +117,10 @@ public final class ScreenViews {
         return known;
     }
 
-    /** The name the host gives owner on their stations and wards, online or not, or blank. */
+    /** The name the host gives owner on their stations, online or not, or blank. */
     private static String namedInWorld(UUID owner) {
         var world = toomanyagents.TooManyAgentsClient.worldInfo();
-        for (var key : java.util.List.of("stations", "wards")) for (var row : world.has(key) && world.get(key).isJsonArray() ? world.getAsJsonArray(key) : new com.google.gson.JsonArray()) {
+        for (var row : world.has("stations") && world.get("stations").isJsonArray() ? world.getAsJsonArray("stations") : new com.google.gson.JsonArray()) {
             var fields = row.getAsJsonObject();
             String name = text(fields, "ownerName");
             if (owner.toString().equals(text(fields, "owner")) && !name.isBlank() && !name.equals("another player")) return name;

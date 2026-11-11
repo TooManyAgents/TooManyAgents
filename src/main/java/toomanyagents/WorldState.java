@@ -70,13 +70,12 @@ public final class WorldState {
             needsDecision = true;
         } else register();
     }
-    /** Whether a player other than this one is recorded as owning a body, station, ward or screen in the world. */
+    /** Whether a player other than this one is recorded as owning a body, station or screen in the world. */
     private static boolean othersOwn(MinecraftServer server, UUID player) {
         String self = player.toString();
         for (var location : AgentLocations.get(server).entries.values())
             if (!location.owner().isEmpty() && !location.owner().equals(self)) return true;
         var placers = new ArrayList<UUID>(toomanyagents.stations.StationIndex.placers(server));
-        placers.addAll(toomanyagents.wards.Wards.placers(server));
         placers.addAll(toomanyagents.screens.ScreenServer.placers(server));
         return placers.stream().anyMatch(placer -> !placer.equals(player));
     }

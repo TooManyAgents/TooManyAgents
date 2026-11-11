@@ -234,14 +234,14 @@ worlds where you trust everyone in them, not public servers.
   operator. Opening to LAN with "Allow Cheats" makes every player an operator.
 - Stations, project blocks and screens belong to whoever placed them, and only you
   configure yours. Anyone can break any of them like any block; your station broken
-  by someone else drops a plain station. Anyone can turn a ward on or off or resize
-  it. Wards stop everyone's agents, never players.
+  by someone else drops a plain station. Wards belong to no one: anyone places,
+  breaks, turns on or off and resizes them. They stop everyone's agents, never players.
 - Your agents work as they do in singleplayer, wherever they are.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
   host's world. When you leave, your agents leave with you, and they come back where
   and as they were when you return.
-- Agents' render distance, undo, how many bodies, stations, wards, screens and
-  archived bodies each player may have, and the other settings under "Agents in this
+- Agents' render distance, undo, how many bodies, stations, screens and archived
+  bodies each player may have, and the other settings under "Agents in this
   world" are the world's gamerules, the same for every player: the host changes them
   in the mod's settings.
 - In survival, other players can hurt your agents.
@@ -255,8 +255,8 @@ whitelist.
 
 - An operator can give agents any game mode.
 - The agent settings are gamerules: `agentWorkingDistance`, `undoAgentEdits`,
-  `agentBodiesPerPlayer`, `agentStationsPerPlayer`, `agentWardsPerPlayer`,
-  `agentScreensPerPlayer` and `agentArchivedBodiesPerPlayer` among them.
+  `agentBodiesPerPlayer`, `agentStationsPerPlayer`, `agentScreensPerPlayer` and
+  `agentArchivedBodiesPerPlayer` among them.
 - Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting
   `downloadMinecraftClient = true` in `config/too_many_agents-server.toml` lets the mod
   download the Minecraft client from Mojang for them; that means you, the server's

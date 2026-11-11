@@ -34,7 +34,6 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import toomanyagents.wards.WardBlock;
-import toomanyagents.wards.Wards;
 
 /**
  * Station and project blocks, their items, the summoning rod, and the rules for changing them: anyone breaks any of
@@ -106,7 +105,7 @@ public final class Stations {
             level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
             event.getPlayer().displayClientMessage(Component.literal("Archive this station's agent before breaking it."), true);
         });
-        // Each player places only so many stations and wards, as the world's rules say.
+        // Each player places only so many stations, as the world's rules say.
         NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> {
             if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity() == null || machine(event.getEntity())) return;
             String refusal = placeRefusal(level, event.getPos(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
@@ -140,30 +139,17 @@ public final class Stations {
 
     /**
      * Null when player may place block at pos, else why not, naming the rule's current value. The event comes after the
-     * block joined the index and the wards, so it doesn't count itself.
+     * station joined the index, so it doesn't count itself.
      */
     private static String placeRefusal(ServerLevel level, BlockPos pos, Block block, UUID player) {
-        if (player == null) return null;
+        if (player == null || !(block instanceof StationBlock)) return null;
         var server = level.getServer();
         String dimension = level.dimension().location().toString();
-        long placed;
-        int most;
-        String things, rule;
-        if (block instanceof StationBlock) {
-            var index = StationIndex.get(server);
-            placed = index.entries().stream().filter(entry -> !(entry.pos().equals(pos) && entry.dimension().equals(dimension))
-                && owns(server, player, index.owner(entry.station().id()))).count();
-            most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.STATIONS);
-            things = most == 1 ? "station" : "stations";
-            rule = "agentStationsPerPlayer";
-        } else if (block instanceof WardBlock) {
-            placed = Wards.all(server).stream().filter(ward -> !(ward.pos().equals(pos) && ward.dimension().equals(dimension))
-                && owns(server, player, ward.owner())).count();
-            most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.WARDS);
-            things = most == 1 ? "ward" : "wards";
-            rule = "agentWardsPerPlayer";
-        } else return null;
-        return placed < most ? null : limitReached(most, things, rule);
+        var index = StationIndex.get(server);
+        long placed = index.entries().stream().filter(entry -> !(entry.pos().equals(pos) && entry.dimension().equals(dimension))
+            && owns(server, player, index.owner(entry.station().id()))).count();
+        int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.STATIONS);
+        return placed < most ? null : limitReached(most, most == 1 ? "station" : "stations", "agentStationsPerPlayer");
     }
 
     /** "Each player may have only 64 stations in this world (gamerule agentStationsPerPlayer). Break one of yours first." */
