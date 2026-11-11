@@ -27,6 +27,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
   const identities = new Map<string, Identity | null>();
   // Each world's own BB project, as last reported by its game; its agents have Minecraft access.
   const worldProjects = new Map<string, string>();
+  // The worlds other players share, or have shared, as last reported by their games.
+  const sharedWorlds = new Set<string>();
 
   function session(worldId: string): Session {
     const live = sessions.get(worldId);
@@ -373,12 +375,14 @@ export function minecraftWorlds(bb: BbPluginApi) {
     seen.clear();
     identities.clear();
     worldProjects.clear();
+    sharedWorlds.clear();
   });
   return {
     session,
     connected: () => [...sessions.values()],
     activeGames,
     worldProjects,
+    sharedWorlds,
     attach,
     detach,
     identify,

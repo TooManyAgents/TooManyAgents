@@ -161,7 +161,7 @@ public final class ClientControls {
         // Hosts before this one, and worlds without the mod, have no channel for guests' agents.
         if (client.level != null && !client.hasSingleplayerServer() && !Link.connected())
             return (client.getCurrentServer() != null && !client.getCurrentServer().isLan() ? "This server" : "This world")
-                + " doesn't run this version of Too Many Agents - your agents can't join it.";
+                + " doesn't run Too Many Agents, or runs an older version - your agents can't join it.";
         return "Connecting to " + toomanyagents.ui.Players.hostsWorld() + "…";
     }
 

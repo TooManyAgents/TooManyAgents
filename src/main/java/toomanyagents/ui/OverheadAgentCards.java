@@ -64,7 +64,9 @@ public final class OverheadAgentCards {
         /** Whose another player's agent's tag says it is. */
         public static Other of(NameTag tag) { return tag.other() == null ? UNKNOWN : tag.other(); }
         /** "beta", or "its player" when the host didn't say. */
-        public String who() { return ownerName.isBlank() ? "its player" : ownerName; }
+        public String who() { return who(false); }
+        /** who(), or "Its player" when it starts a sentence. */
+        public String who(boolean startsSentence) { return !ownerName.isBlank() ? ownerName : startsSentence ? "Its player" : "its player"; }
     }
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;

@@ -1,6 +1,8 @@
 package toomanyagents.stations;
 
 import com.google.gson.JsonObject;
+import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
@@ -12,6 +14,8 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -95,22 +99,49 @@ public final class StationBlockEntity extends BlockEntity {
 
     // A placed item brings its settings; the id and occupant come from the index once the block joins the level.
     @Override protected void applyImplicitComponents(DataComponentInput input) {
+        // Whose they are, the index records as it is placed (StationBlock.setPlacedBy). Read here, so the block doesn't
+        // keep it among its leftover components, which a pick would copy.
+        input.get(Stations.STATION_OWNER.get());
         var settings = input.get(Stations.STATION_DATA.get());
         if (settings != null) station = settings.withIdentity(station.id(), station.agentId());
     }
 
-    // An otherwise default station drops blank, so it stacks with fresh ones and gets a new name when placed.
-    // Its settings are its owner's (StationItem.owned). On a player's client, picking it keeps its id, so the host can give
-    // its owner the settings their client wasn't sent.
+    // A creative pick, which the host fills in from this: what every player sees, and the station's id, so its owner's
+    // inventory can be given the rest (StationItem.owned). An otherwise default station picks blank, so it stacks with fresh ones.
     @Override protected void collectImplicitComponents(DataComponentMap.Builder components) {
-        if (level != null && level.isClientSide) {
-            if (!station.id().isEmpty()) components.set(Stations.STATION_DATA.get(), station.settings().withIdentity(station.id(), ""));
-            return;
+        if (!unchanged()) components.set(Stations.STATION_DATA.get(), station.shown().withIdentity(station.id(), ""));
+    }
+
+    private boolean unchanged() { return station.settings().withName("").equals(Station.BLANK); }
+
+    /**
+     * Server: makes stack the item this station drops when breaker breaks it. Its owner, or their agent, keeps all its
+     * settings; anyone else gets what every player sees. A machine or a command breaks it for its owner.
+     */
+    void drop(ItemStack stack, @Nullable Entity breaker) {
+        stack.remove(Stations.STATION_DATA.get());
+        stack.remove(Stations.STATION_OWNER.get());
+        if (unchanged()) return;
+        var owner = owner();
+        var actor = Stations.actor(breaker);
+        if (actor != null && !actor.equals(owner)) stack.set(Stations.STATION_DATA.get(), station.shown().settings());
+        else {
+            stack.set(Stations.STATION_DATA.get(), station.settings());
+            if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
         }
-        if (station.settings().withName("").equals(Station.BLANK)) return;
-        components.set(Stations.STATION_DATA.get(), station.settings());
-        var owner = level == null ? null : Stations.owner(server(), index().owner(station.id()));
-        if (owner != null) components.set(Stations.STATION_OWNER.get(), owner);
+    }
+
+    // Whose it was when the block went: a survival break makes its drops after the index has forgotten it.
+    private UUID removedOwner;
+
+    private UUID owner() {
+        return removedOwner != null ? removedOwner : Stations.owner(server(), index().owner(station.id()));
+    }
+
+    /** Server: the block is gone, so the index forgets it. */
+    void removed() {
+        removedOwner = owner();
+        index().removed(this);
     }
 
     @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); }

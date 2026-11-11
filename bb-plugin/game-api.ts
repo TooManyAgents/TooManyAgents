@@ -157,7 +157,7 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
-      // settings: Minecraft lowered the agent's game mode to its player's own, or brought it back; that waits for an idle agent's next message.
+      // settings: Minecraft lowered the agent's game mode to its player's own, or brought it back; that waits for an idle agent's next turn.
       case "agent.notice":
         // "queue": news that can wait behind a running turn.
         if (data.settings) return agents.quietNotice(requireAgent(), lowered(object(data.settings)));

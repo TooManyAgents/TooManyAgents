@@ -86,7 +86,15 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const world = object(await worlds.callback(live, "world_metadata", {}));
     if (typeof world.worldProjectId === "string" && world.worldProjectId)
       worlds.worldProjects.set(live.worldId, world.worldProjectId);
+    if (shared(world)) worlds.sharedWorlds.add(live.worldId);
     return world;
+  }
+
+  /** Whether other players share the world, or have: this player joined it, it's open to others, or another player placed something in it. */
+  function shared(world: ObjectValue) {
+    if (world.joined === true || world.published === true) return true;
+    const rows = ["stations", "wards", "screenLinks"].flatMap((key) => Array.isArray(world[key]) ? world[key] : []);
+    return rows.some((row) => { const owner = object(row).owner; return typeof owner === "string" && owner !== "" && owner !== world.playerId; });
   }
 
   /**

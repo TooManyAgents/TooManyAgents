@@ -37,6 +37,8 @@ export default async function tma(bb: BbPluginApi) {
   const names = namespace(bb.pluginId, tools.map((tool) => tool.name));
   registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
   const instructions = names.rewrite(await readFile(new URL("./surface/agent-instructions.md", import.meta.url), "utf8"));
+  // Only agents in a world other players share, or have, need to know how to live with them.
+  const sharedWorld = names.rewrite(await readFile(new URL("./surface/shared-world.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
   const named = (result: PluginAgentToolResult): PluginAgentToolResult =>
@@ -88,7 +90,7 @@ export default async function tma(bb: BbPluginApi) {
     return {
       tools: tools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
       skills: ["tma-cli", ...(access ? ["tma-scripting"] : [])].map(names.skill),
-      instructions,
+      instructions: worlds.sharedWorlds.has(pluginMetadata.worldId) ? `${instructions}\n${sharedWorld}` : instructions,
     };
   });
 }

@@ -93,10 +93,10 @@ public final class TooManyAgentsClient {
     }
 
     /** The player whose things carry no owner in this world, or null when it has none (Stations.owner). */
-    public static UUID worldOwner() {
-        String owner = JsonState.text(worldInfo(), "owner");
-        return owner.isBlank() ? null : UUID.fromString(owner);
-    }
+    public static UUID worldOwner() { return worldOwner; }
+
+    // Read from the world info each tick, so labels drawn every frame don't copy it.
+    private static volatile UUID worldOwner;
 
     // Read from this client's own player each tick.
     private static volatile BodySettings.Mode modeCap;
@@ -147,6 +147,8 @@ public final class TooManyAgentsClient {
         NeoForge.EVENT_BUS.addListener(this::serverSnapshot);
         NeoForge.EVENT_BUS.addListener(this::clientTick);
         NeoForge.EVENT_BUS.addListener(this::chatReceived);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
+            TooManyAgentsClientSettings.get().giveOldWorldRules(event.getServer()));
     }
 
     /**
@@ -393,6 +395,8 @@ public final class TooManyAgentsClient {
         TooManyAgents.paused = paused;
         TooManyAgents.game.clientTick();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
+        String owner = mc.level == null ? "" : JsonState.text(worldInfo(), "owner");
+        worldOwner = owner.isBlank() ? null : UUID.fromString(owner);
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);

@@ -102,23 +102,30 @@ public final class ScreenViews {
         var info = connection == null ? null : connection.getPlayerInfo(owner);
         if (info != null) { away.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
         // Someone who isn't here now: as last seen, by the name they had when this player chose how to hear them, or as
-        // the host's world remembers them. A name found is kept; labels ask every frame.
+        // the host's world remembers them. A name found is kept, since labels ask every frame.
         String known = away.get(owner);
-        if (known == null) known = toomanyagents.TooManyAgentsClientSettings.get().listenPlayers().get(owner);
-        // The host names the owners of stations and wards, online or not.
+        if (known != null) return known;
+        known = toomanyagents.TooManyAgentsClientSettings.get().listenPlayers().get(owner);
+        if (known == null || known.isBlank()) known = namedInWorld(owner);
+        if (known.isBlank()) {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
+            if (cached != null) known = cached.getName();
+        }
+        if (known.isBlank()) return "another player";
+        away.put(owner, known);
+        return known;
+    }
+
+    /** The name the host gives owner on their stations and wards, online or not, or blank. */
+    private static String namedInWorld(UUID owner) {
         var world = toomanyagents.TooManyAgentsClient.worldInfo();
         for (var key : java.util.List.of("stations", "wards")) for (var row : world.has(key) && world.get(key).isJsonArray() ? world.getAsJsonArray(key) : new com.google.gson.JsonArray()) {
             var fields = row.getAsJsonObject();
             String name = text(fields, "ownerName");
-            if ((known == null || known.isBlank()) && owner.toString().equals(text(fields, "owner"))
-                && !name.isBlank() && !name.equals("another player")) known = name;
+            if (owner.toString().equals(text(fields, "owner")) && !name.isBlank() && !name.equals("another player")) return name;
         }
-        var server = Minecraft.getInstance().getSingleplayerServer();
-        var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
-        if ((known == null || known.isBlank()) && cached != null) known = cached.getName();
-        if (known == null || known.isBlank()) return "another player";
-        away.put(owner, known);
-        return known;
+        return "";
     }
     private static final java.util.Map<UUID, String> away = new java.util.concurrent.ConcurrentHashMap<>();
 

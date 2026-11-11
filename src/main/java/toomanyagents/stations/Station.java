@@ -150,11 +150,13 @@ public record Station(String id, String name, String projectId, String projectRe
 
     /**
      * Whether a character can't be in a name others read: control characters, the game's formatting sign, and the
-     * invisible ones that reorder or hide text.
+     * invisible ones that reorder or hide text. The zero-width joiner stays: many emoji, such as
+     * the astronaut, are made with it.
      */
     public static boolean unprintable(int c) {
         int type = Character.getType(c);
-        return Character.isISOControl(c) || c == '§' || type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        return Character.isISOControl(c) || c == '§' || type == Character.FORMAT && c != 0x200D
+            || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
     }
 
     static String validName(String name) {

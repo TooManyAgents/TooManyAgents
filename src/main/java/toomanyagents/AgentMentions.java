@@ -369,7 +369,7 @@ final class AgentMentions {
     private static String refusal(Candidate candidate) {
         var other = candidate.other;
         if (Boolean.FALSE.equals(other.hearsYou()))
-            return other.who() + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
+            return other.who(true) + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
         return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears your chat but doesn't take messages from you" : " doesn't take messages from you")
             + " - " + other.who() + " can allow it in Too Many Agents settings.";
     }
@@ -379,7 +379,7 @@ final class AgentMentions {
         var tag = current.others().get(java.util.UUID.fromString(candidate.id()));
         var other = tag == null ? candidate.other : Other.of(tag);
         if (Boolean.FALSE.equals(other.hearsYou()))
-            return other.who() + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
+            return other.who(true) + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
         return candidate.name + " didn't take your message - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
