@@ -1,29 +1,11 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
-import java.util.ArrayList;
 import net.minecraft.client.Minecraft;
 import toomanyagents.TooManyAgentsClient;
 
-/** The other players in this world as this client names them: who hosts it, whose a thing is, and what your agents take from them. */
+/** The other players in this world as this client names them: who hosts it, and whose a thing is. */
 public final class Players {
-    /** What your agents take from the other players in a world, saved as none, talk or direct. */
-    public enum Listen {
-        NONE("none", "Not heard", "your agents and they don't hear each other"),
-        TALK("talk", "Heard", "your agents hear their chat, and they see your agents speak"),
-        DIRECT("direct", "Can message", "they can also @mention your agents, each message a turn on your BB");
-
-        public final String id, label, means;
-        Listen(String id, String label, String means) { this.id = id; this.label = label; this.means = means; }
-
-        /** Every level and what it does, for a setting's description. */
-        public static String summary() {
-            var parts = new ArrayList<String>();
-            for (var level : values()) parts.add(level.label + " - " + level.means + ".");
-            return String.join(" ", parts);
-        }
-    }
-
     private Players() {}
 
     /** Whether this client joined another player's world rather than hosting its own. */

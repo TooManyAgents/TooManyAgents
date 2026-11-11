@@ -103,8 +103,8 @@ final class GameAccess {
         String removeUnownedSession;
         /** Agents whose bodies were just made here for a guest, until the guest's records have them: the answer is still on its way. */
         final Set<String> making = ConcurrentHashMap.newKeySet();
-        /** What its agents take from every other player in this world, "none", "talk" or "direct", as its owner set it. */
-        volatile String others = "none";
+        /** What its agents take from every other player in this world, as its owner set it. */
+        volatile Listen others = Listen.NONE;
         /** Lost bodies this owner was told of while connected here; each is told again on the owner's next connection. */
         final Set<UUID> toldLost = ConcurrentHashMap.newKeySet();
 
@@ -115,9 +115,6 @@ final class GameAccess {
             this.lost = lost;
             this.told = told;
         }
-
-        /** A level as an owner publishes it: anything but "talk" or "direct" is "none". */
-        static String others(String published) { return published.equals("talk") || published.equals("direct") ? published : "none"; }
     }
     private volatile Owner host;
     private final Map<UUID, Owner> guests = new ConcurrentHashMap<>();
@@ -1118,10 +1115,14 @@ final class GameAccess {
 
     Owner owner(Mob mob) { return owner(ownerId(mob)); }
 
-    /** What an owner's agents take from a player: "owner" for the owner, else "none", "talk" or "direct", as the owner set it for every other player. */
-    String listens(UUID owner, UUID player) {
-        if (owner != null && owner.equals(player)) return "owner";
-        return player != null && owner(owner) instanceof Owner known ? known.others : "none";
+    /** What an owner's agents take from another player, as the owner set it for every other player. */
+    Listen listens(UUID owner, UUID player) {
+        return player != null && owner(owner) instanceof Owner known ? known.others : Listen.NONE;
+    }
+
+    /** Whether an owner's agents hear a player: their own always, any other as the owner set it. */
+    boolean hears(UUID owner, UUID player) {
+        return owner != null && owner.equals(player) || listens(owner, player) != Listen.NONE;
     }
 
     void stopped(MinecraftServer current) {
@@ -2913,7 +2914,7 @@ final class GameAccess {
         var record = chatRecord(sender.serverLevel(), formatted, "chat", sender.getUUID());
         // A player's chat reaches only the agents whose owner hears them.
         for (var controller : actions.values())
-            if (!listens(ownerId(controller.mob), sender.getUUID()).equals("none")) controller.recordMessage(record);
+            if (hears(ownerId(controller.mob), sender.getUUID())) controller.recordMessage(record);
     }
 
     /** The acting player's message to another player's agent, by body. False when its owner doesn't take their messages. */
@@ -2931,10 +2932,9 @@ final class GameAccess {
             if (owner != null) for (var state : owner.states.get().entrySet())
                 if (state.getValue().body() != null && body.equals(state.getValue().body().entityUuid())) agentId = state.getKey();
             if (agentId == null) throw error("That agent's owner isn't here.");
-            String level = listens(ownerId, actor);
-            if (level.equals("owner")) throw error("own_agent");
+            if (actor.equals(ownerId)) throw error("own_agent");
             // The speaker's client explains a refusal.
-            if (!level.equals("direct")) return false;
+            if (listens(ownerId, actor) != Listen.DIRECT) return false;
             owner.told.accept(agentId, actor, speaker.getGameProfile().getName(), text);
             return true;
         });
@@ -2944,7 +2944,7 @@ final class GameAccess {
     private void broadcastScriptChat(Mob speaker, JsonObject message) {
         var owner = ownerId(speaker);
         for (var controller : actions.values())
-            if (!listens(ownerId(controller.mob), owner).equals("none")) controller.recordMessage(message);
+            if (hears(ownerId(controller.mob), owner)) controller.recordMessage(message);
     }
 
     private CompletableFuture<Suggestions> tabComplete(Mob mob, JsonObject args) {
@@ -2988,13 +2988,13 @@ final class GameAccess {
             var recipient = current.getPlayerList().getPlayerByName(target);
             var speaker = ownerId(mob);
             var named = actions.values().stream().filter(a -> a.mob.getName().getString().equals(target) && a.mob.isAlive()
-                && !listens(ownerId(a.mob), speaker).equals("none")).toList();
+                && hears(ownerId(a.mob), speaker)).toList();
             // Names aren't unique across players: one of the speaker's own agents is meant first, so no one else's can take its whispers.
             var own = named.stream().filter(a -> Objects.equals(ownerId(a.mob), speaker)).toList();
             var matches = own.isEmpty() ? named : own;
             if (recipient == null && matches.size() != 1 || recipient != null && !matches.isEmpty()) throw error("whisper_target_missing_or_ambiguous");
             // As its chat and speech: another player gets it only if the speaker's player lets other players hear their agents.
-            if (recipient != null && listens(speaker, recipient.getUUID()).equals("none"))
+            if (recipient != null && !hears(speaker, recipient.getUUID()))
                 throw error("Your player doesn't let other players in this world hear you, so " + target + " can't get your whisper.");
             var incoming = Component.translatable("commands.message.display.incoming", agentName(mob), Component.literal(text));
             if (recipient != null) recipient.sendSystemMessage(incoming);
@@ -3014,7 +3014,7 @@ final class GameAccess {
             // Like its speech bubble, an agent's chat reaches its owner and the players its owner lets hear it.
             var speaker = ownerId(mob);
             for (var player : current.getPlayerList().getPlayers())
-                if (!listens(speaker, player.getUUID()).equals("none")) player.sendSystemMessage(formatted);
+                if (hears(speaker, player.getUUID())) player.sendSystemMessage(formatted);
             current.sendSystemMessage(formatted);
             var record = chatRecord((ServerLevel) mob.level(), formatted, "chat", mob.getUUID());
             record.addProperty("verified", false); // Native body speech has no player signature.

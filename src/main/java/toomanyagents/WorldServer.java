@@ -312,7 +312,7 @@ final class WorldServer {
                     for (var entry : JsonState.obj(data, "states").entrySet()) states.put(Link.agentId(entry.getKey()), Link.agentState(entry.getValue().getAsJsonObject()));
                     guest.records = records;
                     guest.states = Map.copyOf(states);
-                    guest.owner.others = GameAccess.Owner.others(JsonState.text(data, "others"));
+                    guest.owner.others = Listen.of(JsonState.text(data, "others"));
                 }
                 case "tags" -> {
                     // Only the known fields of rows keyed by body, each bounded: every player's client reads these.
@@ -689,8 +689,8 @@ final class WorldServer {
     }
 
     /** Server thread: how each owner listens to a player: with the merged tags, all that player's tags are made from. */
-    private Map<UUID, String> levels(java.util.Collection<UUID> owners, UUID player) {
-        var levels = new java.util.LinkedHashMap<UUID, String>();
+    private Map<UUID, Listen> levels(java.util.Collection<UUID> owners, UUID player) {
+        var levels = new java.util.LinkedHashMap<UUID, Listen>();
         for (var owner : owners) levels.put(owner, game.listens(owner, player));
         return levels;
     }
@@ -699,17 +699,17 @@ final class WorldServer {
      * The tags as one player gets them, given how each owner listens to them. Each says whether its owner takes this
      * player's messages and hears them; an agent whose owner doesn't hear them says nothing to them.
      */
-    private static JsonObject heard(JsonObject tags, Map<UUID, String> levels) {
+    private static JsonObject heard(JsonObject tags, Map<UUID, Listen> levels) {
         var result = new JsonObject();
         for (var entry : tags.entrySet()) {
             var tag = entry.getValue().getAsJsonObject().deepCopy();
-            String level = levels.get(UUID.fromString(JsonState.text(tag, "owner")));
-            if (level.equals("none")) {
+            var level = levels.get(UUID.fromString(JsonState.text(tag, "owner")));
+            if (level == Listen.NONE) {
                 tag.addProperty("speechKind", "");
                 tag.addProperty("speechText", "");
             }
-            tag.addProperty("takesMessages", level.equals("direct"));
-            tag.addProperty("hearsYou", !level.equals("none"));
+            tag.addProperty("takesMessages", level == Listen.DIRECT);
+            tag.addProperty("hearsYou", level != Listen.NONE);
             result.add(entry.getKey(), tag);
         }
         return result;

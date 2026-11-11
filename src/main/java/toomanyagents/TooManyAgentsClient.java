@@ -366,7 +366,7 @@ public final class TooManyAgentsClient {
         if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates(), others);
         if (joined != null && agents != null) remote.publishTags(agents.publicTags());
         // The host player's agents hear others as this player set it for this world, as a guest's publish theirs.
-        if (host != null) host.others = others;
+        if (host != null) host.others = Listen.of(others);
         var result = new JsonObject();
         String current = hostedSession();
         result.addProperty("protocol", 1);

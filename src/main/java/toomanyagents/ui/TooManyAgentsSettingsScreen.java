@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import toomanyagents.TooManyAgentsClientSettings;
 import toomanyagents.BbSetup;
 import toomanyagents.DevelopmentClient;
+import toomanyagents.Listen;
 import org.lwjgl.glfw.GLFW;
 
 /** Installation-wide preferences; each change saves immediately. */
@@ -229,7 +230,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         String level = access == null ? null : access.otherPlayers();
         if (level == null) return;
         dropdown(controlX, controlWidth, row("Other players in this world", "Whether your agents hear anyone who joins you, and take their messages."), level,
-            java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
+            java.util.Arrays.stream(Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
                 // The world may have closed while the form was open.
                 try { access.setOtherPlayers(v); } catch (RuntimeException closed) {}
                 rebuildForm();
