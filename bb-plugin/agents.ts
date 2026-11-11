@@ -246,12 +246,12 @@ export function minecraftAgents(
     for (const key of ["model", "reasoningLevel", "serviceTier", "permissionMode"])
       if (message[key]) send[key] = message[key];
     if (!agent.threadId) return start(live, agent, send);
-    return withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
+    return inOrder(agent, () => withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
       bb.sdk.threads.send({
         ...prepared,
         threadId: agent.threadId,
       } as Args<Sdk["threads"]["send"]>),
-    ));
+    )));
   }
 
   /**
@@ -267,20 +267,24 @@ export function minecraftAgents(
     return sent;
   }
 
-  // Each agent's notices go out one at a time, in the order given, whether or not anyone waits for them.
-  const noticing = new Map<string, Promise<unknown>>();
+  // What is sent to each agent's conversation goes out one at a time, in the order given, whether or not anyone waits for it.
+  const sending = new Map<string, Promise<unknown>>();
+
+  function inOrder<T>(agent: Agent, send: () => Promise<T>): Promise<T> {
+    const sent = (sending.get(agent.agentId) ?? Promise.resolve()).catch(() => undefined).then(send);
+    sending.set(agent.agentId, sent);
+    const forget = () => { if (sending.get(agent.agentId) === sent) sending.delete(agent.agentId); };
+    sent.then(forget, forget);
+    return sent;
+  }
 
   /** Tells an agent what happened to it in the game, as its own message; an idle agent starts a turn. */
   function notice(agent: Agent, texts: string[], mode: "steer-if-active" | "queue-if-active"): Promise<void> {
     if (!agent.threadId || !texts.length) return Promise.resolve();
-    const sent = (noticing.get(agent.agentId) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    return inOrder(agent, async () => {
       const input: ObjectValue[] = [gameText(texts)];
       await withWaiting(agent, input, () => bb.sdk.threads.send({ threadId: agent.threadId, input, mode } as Args<Sdk["threads"]["send"]>));
     });
-    noticing.set(agent.agentId, sent);
-    const forget = () => { if (noticing.get(agent.agentId) === sent) noticing.delete(agent.agentId); };
-    sent.then(forget, forget);
-    return sent;
   }
 
   /**

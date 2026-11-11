@@ -1684,11 +1684,17 @@ public final class AgentHands extends FakePlayer {
         cancelMine();
         cancelUse();
         if (containerMenu != inventoryMenu) closeContainer();
-        inventoryMenu.removed(this);
-        save();
-        closed = true;
-        if (open.get(body) == this) open.remove(body);
+        try {
+            inventoryMenu.removed(this);
+            save();
+        } finally {
+            closed = true;
+            if (open.get(body) == this) open.remove(body);
+        }
     }
+
+    /** The server stopped: nothing of it is kept, however it ended. */
+    static void stopped() { open.clear(); }
 
     private void restore() {
         var saved = body.getPersistentData().getCompound("too_many_agents_hands");

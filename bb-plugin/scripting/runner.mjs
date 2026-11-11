@@ -25,7 +25,8 @@ function startWorker(library, workerUrl) {
     worker.on('error', error => reject(sandboxed(error)));
     worker.on('exit', code => { started.exited = true; reject(sandboxed(new Error(`Script worker exited (${code})`))); });
   });
-  started.loaded.catch(() => undefined);
+  // A worker that couldn't load the library is no use to the next script either.
+  started.loaded.catch(() => { started.exited = true; });
   return started;
 }
 

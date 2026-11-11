@@ -107,6 +107,8 @@ public final class OverheadAgentCards {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::render);
     }
 
+    private String font = "";
+
     private void tick(ClientTickEvent.Post event) {
         agents = Minecraft.getInstance().level == null ? Map.of() : nameTags.get();
         // A ghost waiting to be spawned shows the card it will have.
@@ -114,6 +116,14 @@ public final class OverheadAgentCards {
         if (ghost != null) {
             agents = new HashMap<>(agents);
             agents.put(ghost.getKey(), ghost.getValue());
+        }
+        // Text measures differently after a language, font or resource pack change.
+        var mc = Minecraft.getInstance();
+        String measured = mc.getLanguageManager().getSelected() + mc.options.forceUnicodeFont().get() + mc.font.width("Agents 0123");
+        if (!measured.equals(font)) {
+            font = measured;
+            layouts = Map.of();
+            speech.forgetLayouts();
         }
         speech.update(agents);
         // As speech does with its bubbles: a card is laid out again only when its tag changes.

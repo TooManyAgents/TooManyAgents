@@ -55,6 +55,8 @@ public final class SpeechBubbles {
         layouts = nextLayouts;
     }
 
+    void forgetLayouts() { layouts = Map.of(); }
+
     private static Bubble layout(String kind, String text, boolean more) {
         var font = Minecraft.getInstance().font;
         boolean dots = kind.equals("working");

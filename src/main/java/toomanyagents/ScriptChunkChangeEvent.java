@@ -27,6 +27,9 @@ public final class ScriptChunkChangeEvent extends Event {
     /** Any thread: a section's light changed while a script runs. */
     public static void lightChanged(ServerLevel level, SectionPos section) { lightChanges.add(new Light(level, section)); }
 
+    /** The server stopped: no script runs and its light changes go nowhere. */
+    static void stopped() { watched = false; lightChanges.clear(); }
+
     /** Server thread, every tick: posts the light changes reported since the last, in order; a stopped server's are dropped. */
     static void drainLight(net.minecraft.server.MinecraftServer server) {
         var posted = new java.util.HashSet<Light>();

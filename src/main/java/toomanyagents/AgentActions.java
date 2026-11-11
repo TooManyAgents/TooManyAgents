@@ -238,7 +238,11 @@ final class AgentActions {
         if (controlsScript(id)) releaseScript();
     }
 
+    // The tick its script was last released on: a release from inside an action's own tick has already ended that action.
+    private long releasedTick = -1;
+
     void releaseScript() {
+        releasedTick = mob.getServer().getTickCount();
         scriptId = null;
         idleScript = pinned = false;
         schematics.clear();
@@ -790,7 +794,7 @@ final class AgentActions {
             }
         } catch (RuntimeException failure) {
             if (busy()) finish("failed", failure.getMessage(), null);
-            else throw failure;
+            else if (releasedTick != mob.getServer().getTickCount()) throw failure;
         } finally {
             if (drivesBody() && !travelled) {
                 if (creativeFlying) {

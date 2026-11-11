@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -21,7 +22,7 @@ import net.neoforged.neoforge.common.NeoForge;
  *
  * <p>The game's shared buffer draws whenever the render type changes, which a card does several times. Here each type
  * gathers every card and bubble and draws once: backgrounds first, so text lands on them, then the rest in the order
- * first used. Within a type, quads draw in the order given, so each card keeps its own layering.
+ * first used. A type the game sorts draws far to near, as in the game's own buffer; the rest in the order given.
  */
 public final class LateOverlays {
     private static final List<Consumer<MultiBufferSource>> pending = new ArrayList<>();
@@ -59,7 +60,10 @@ public final class LateOverlays {
 
     private static void end(RenderType type) {
         var mesh = started.remove(type).build();
-        if (mesh != null) type.draw(mesh);
+        if (mesh == null) return;
+        // Far to near, as the game's own buffer draws these types.
+        if (type.sortOnUpload()) mesh.sortQuads(memory.get(type), RenderSystem.getVertexSorting());
+        type.draw(mesh);
     }
 
     private LateOverlays() {}
