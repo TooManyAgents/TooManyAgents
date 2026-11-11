@@ -590,10 +590,7 @@ final class WorldServer implements Link.Server {
 
     /** Multiline text keeps its line breaks. */
     private static String clip(String text, int length, boolean multiline) {
-        if (text == null) return "";
-        text = text.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c) || multiline && c == '\n')
-            .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
-        return text.length() <= length ? text : text.substring(0, length);
+        return toomanyagents.stations.Station.printable(text, length, multiline);
     }
 
     /** A script stream's frames go to the guest as they come, all before the reply. */

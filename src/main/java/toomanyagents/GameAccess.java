@@ -1377,8 +1377,7 @@ final class GameAccess {
     /** A new body of owner's near the anchor, or near target when given; the anchor may be null only with a target. */
     private Mob createBody(ServerLevel level, Entity anchor, BlockPos target, String name, String entityType, String agentId, UUID owner) {
         // A body's name is made fit, not refused: an agent named before these rules still gets its body back.
-        name = name == null ? "" : name.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c))
-            .limit(80).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString().strip();
+        name = toomanyagents.stations.Station.printable(name, 80, false).strip();
         if (name.isEmpty()) name = "Agent";
         if (agentId == null || agentId.isBlank()) throw error("invalid_agent_id");
         var id = ResourceLocation.tryParse(entityType);
