@@ -749,11 +749,18 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         save();
     }
+    private final Map<String,Long> diedAt=new HashMap<>();
     private void respawn(Agent a) {
         String session=loadedSession;
         settle(a,() -> game.respawnBody(a.body,a.id,a.settings,session).thenCompose(respawned -> {
-            synchronized(this) { requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT; }
-            notice(a.id,respawned.notice());
+            boolean tell;
+            synchronized(this) {
+                requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT;
+                // Dying over and over is told once: each telling can start a turn.
+                long now=System.nanoTime(); Long before=diedAt.put(a.id,now);
+                tell=before==null || now-before>30_000_000_000L;
+            }
+            if(tell) notice(a.id,respawned.notice());
             return save();
         })).exceptionally(failure -> {
             com.mojang.logging.LogUtils.getLogger().warn("Could not respawn agent {}",a.id,failure);
@@ -1036,8 +1043,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return applyBodyState(agent,text(request,"state"),flag(request,"running"),session).thenApply(done -> new JsonObject());
                 }
                 case "world.workspace": {
-                    Path path=LocalState.root().resolve(game.joined() ? "joined-workspaces" : "workspaces").resolve(loadedWorldId);
-                    return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
+                    // A joined world's workspace is this host's alone, like its records: another host claiming the world's id gets another.
+                    boolean joined=game.joined(); String secret=joined ? game.hostSecret() : "", world=loadedWorldId;
+                    return CompletableFuture.supplyAsync(() -> { try {
+                        Path path=joined ? LocalState.root().resolve("joined-workspaces").resolve(LocalState.joined(world,secret).getFileName().toString())
+                            : LocalState.root().resolve("workspaces").resolve(world);
+                        return object("path",Files.createDirectories(path).toString()); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
                 case "world.project": {
                     synchronized(this) { if(instance.equals(connectedInstance)) worldProjectId=text(request,"projectId"); }

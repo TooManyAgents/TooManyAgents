@@ -374,7 +374,7 @@ final class GameAccess implements World {
                     var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
                     // Like a player standing there: a camera near the body, of what is around it, unless its owner may see anywhere.
                     boolean near = !controller.seesAll();
-                    if (near && view.plan() == null) controller.requireNear(view.from(), view.at());
+                    if (near && view.plan() == null) { controller.requireNear(view.from(), view.at()); controller.requireSeen(view.from()); }
                     CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view, near).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
@@ -1329,7 +1329,7 @@ final class GameAccess implements World {
     /** A new body of owner's near the anchor, or near target when given; the anchor may be null only with a target. */
     private Mob createBody(ServerLevel level, Entity anchor, BlockPos target, String name, String entityType, String agentId, UUID owner) {
         // A body's name is made fit, not refused: an agent named before these rules still gets its body back.
-        name = name == null ? "" : name.codePoints().filter(c -> !Character.isISOControl(c) && c != '§')
+        name = name == null ? "" : name.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c))
             .limit(80).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString().strip();
         if (name.isEmpty()) name = "Agent";
         if (agentId == null || agentId.isBlank()) throw error("invalid_agent_id");
@@ -1359,7 +1359,7 @@ final class GameAccess implements World {
      */
     static String bodyName(String name) {
         name = name == null ? "" : name.strip();
-        if (name.isEmpty() || name.codePointCount(0, name.length()) > 80 || name.codePoints().anyMatch(c -> Character.isISOControl(c) || c == '§'))
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > 80 || name.codePoints().anyMatch(toomanyagents.stations.Station::unprintable))
             throw error("invalid_agent_name: 1 to 80 characters, with no control characters or formatting codes");
         return name;
     }
@@ -2494,8 +2494,16 @@ final class GameAccess implements World {
         return mob;
     }
 
+    private static boolean operator(MinecraftServer server, String owner) {
+        try { return toomanyagents.stations.Stations.operates(server, UUID.fromString(owner)); }
+        catch (IllegalArgumentException invalid) { return false; }
+    }
+
     static void placeNear(ServerLevel level, Entity anchor, BlockPos target, Mob mob, BodyBox confined) {
-        if (!SpawnSpot.find(level, anchor, target, mob, confined))
+        // Another player's body appears only where its player, its parent or its rod's landing can see: never through a wall.
+        String owner = mob.getPersistentData().getString(OWNER);
+        boolean limited = confined == null && !owner.isBlank() && level.getServer().isPublished() && !operator(level.getServer(), owner);
+        if (!(limited ? SpawnSpot.find(level, anchor, target, mob, null, true) : SpawnSpot.find(level, anchor, target, mob, confined)))
             throw error(confined != null ? "no_clear_spawn_space_in_station_area" : target != null ? "no_clear_spawn_space_near_target"
                 : anchor instanceof ServerPlayer ? "no_clear_spawn_space_near_player" : "no_clear_spawn_space_near_agent");
     }

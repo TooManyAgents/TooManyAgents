@@ -102,7 +102,9 @@ final class AgentMentions {
             String token = "@" + (candidate.name.matches("[\\p{L}\\p{N}_-]+") ? candidate.name : new JsonPrimitive(candidate.name));
             var same = all.stream().filter(c -> c.name.equalsIgnoreCase(candidate.name)).toList();
             // A name several players' agents share goes by its owner's; only one player's same-named agents need ids.
-            if (same.size() > 1) token += "#" + (!candidate.owner.isBlank()
+            // Your own keeps its plain name: another player's agent taking it shouldn't change how you call yours.
+            boolean plain = candidate.other == null && same.stream().filter(c -> c.other == null).count() == 1;
+            if (same.size() > 1 && !plain) token += "#" + (!candidate.owner.isBlank()
                 && same.stream().filter(c -> c.owner.equalsIgnoreCase(candidate.owner)).count() == 1 ? candidate.owner : idPrefix(candidate.id(), all));
             result.add(new Candidate(candidate.agent, candidate.name, token, candidate.owner, candidate.other));
         }
@@ -158,7 +160,7 @@ final class AgentMentions {
         if (edit == null) return;
         refresh(edit);
         int key = event.getKeyCode();
-        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && edit.getValue().startsWith("@")) {
+        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
             // A message that can't go stays in the box, with the reason above it.
             String problem = resolve(edit.getValue().trim()).problem;
             if (problem != null) {
@@ -292,10 +294,21 @@ final class AgentMentions {
     private void send(ClientChatEvent event) {
         var client = Minecraft.getInstance();
         if (!active(client.screen) || !event.getMessage().startsWith("@")) return;
+        // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
+        if (toPlayer(event.getMessage())) return;
         event.setCanceled(true);
         var resolved = resolve(event.getMessage());
         if (resolved.problem != null) error(resolved.problem, event.getMessage());
         else deliver(openedService, resolved.candidate, resolved.body);
+    }
+
+    /** Whether a line addresses a player by name and no agent has that name. */
+    private boolean toPlayer(String message) {
+        var connection = Minecraft.getInstance().getConnection();
+        var address = address(message);
+        return address != null && address.qualifier.isEmpty() && connection != null
+            && candidates().stream().noneMatch(c -> c.name.equalsIgnoreCase(address.name))
+            && connection.getOnlinePlayers().stream().anyMatch(p -> p.getProfile().getName().equalsIgnoreCase(address.name));
     }
 
     /** Where a typed message goes, or why it can't. */
@@ -306,6 +319,11 @@ final class AgentMentions {
         if (!address.qualifier.isEmpty()) {
             var owned = found.stream().filter(c -> c.owner.equalsIgnoreCase(address.qualifier)).toList();
             found = !owned.isEmpty() ? owned : found.stream().filter(c -> c.id().startsWith(address.qualifier)).toList();
+        }
+        // A plain name means your own agent of that name before anyone else's.
+        if (address.qualifier.isEmpty() && found.size() > 1) {
+            var mine = found.stream().filter(c -> c.other == null).toList();
+            if (mine.size() == 1) found = mine;
         }
         if (found.size() != 1)
             return refused(found.isEmpty() ? "No matching agent in this world. Use Tab to choose one." : "That name matches several agents. Use Tab to choose one.");
