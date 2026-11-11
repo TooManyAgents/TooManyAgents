@@ -28,7 +28,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private long bbPathApplyAt;
     private boolean confirmInstall;
     private KeyMapping listening;
-    private boolean editingNames;
+    // The default names' editor while it is open.
+    private net.minecraft.client.gui.components.MultiLineEditBox names;
     // BB's providers and the world's bodies, once asked for.
     private com.google.gson.JsonObject catalog;
 
@@ -237,19 +238,32 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     private void defaultNames() {
         int count = settings.defaultNames().size();
-        place(Button.builder(Component.literal(editingNames ? "Close" : "Edit " + count + " names…"), b -> { editingNames = !editingNames; rebuildForm(); })
+        place(Button.builder(Component.literal(names != null ? "Close" : "Edit " + count + " names…"), b -> { names = names != null ? null : namesEditor(); rebuildForm(); })
             .bounds(controlX, 0, controlWidth, 20).build(),
             row("Default names", "New agents get one of these at random unless you name them."));
-        if (!editingNames) return;
+        if (names == null) return;
         note("One name per line. Clear the box to use the built-in names.");
+        names.setX(left);
+        names.setWidth(contentWidth);
+        place(names, rowY);
+        rowY += 104;
+    }
+
+    /** Made each time the names open, and kept while they are, so rebuilding the form leaves what is being typed as it is. */
+    private net.minecraft.client.gui.components.MultiLineEditBox namesEditor() {
         // Filling the box leaves it scrolled to its last line, so start it at the top.
-        var names = new net.minecraft.client.gui.components.MultiLineEditBox(font, left, 0, contentWidth, 100, Component.literal(""), Component.literal("Default names")) {{
+        var box = new net.minecraft.client.gui.components.MultiLineEditBox(font, left, 0, contentWidth, 100, Component.literal(""), Component.literal("Default names")) {{
             setValue(String.join("\n", settings.defaultNames()));
             setScrollAmount(0);
         }};
-        names.setValueListener(value -> settings.setDefaultNames(value.lines().toList()));
-        place(names, rowY);
-        rowY += 104;
+        box.setValueListener(value -> settings.setDefaultNames(value.lines().toList()));
+        return box;
+    }
+
+    @Override protected void rebuildWidgets() {
+        boolean typing = names != null && getFocused() == names;
+        super.rebuildWidgets();
+        if (typing) setFocused(names);
     }
 
     // The mod's own keys, set here as in Minecraft's key binds. Escape unbinds.
