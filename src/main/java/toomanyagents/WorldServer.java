@@ -305,7 +305,8 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         var current = server.get();
         // Not rate limited: most events are sent once, and dropping one (a stop, a turn's or stream's close, a publish) loses it for good.
-        if (guest == null || current == null) return;
+        // What a closed connection still had queued is dropped, never applied to the guest's next login.
+        if (guest == null || from.hasDisconnected() || current == null) return;
         try {
             switch (op) {
                 case "owner" -> {
@@ -429,7 +430,7 @@ final class WorldServer implements Link.Server {
         if (current == null || session.get() == null) return failed("This world is closing.");
         if (isHost(from)) return failed("The host reaches its world directly.");
         var guest = guests.get(uuid);
-        if (guest == null) return failed("Not joined to this world yet.");
+        if (guest == null || from.hasDisconnected()) return failed("Not joined to this world yet.");
         if (!guest.take(cost(op, args))) return failed("Too many requests from you at once. Wait a moment and try again.");
         if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid, guest, game.isPaused()));
         if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
@@ -445,13 +446,18 @@ final class WorldServer implements Link.Server {
     private CompletableFuture<JsonElement> answer(ServerPlayer from, Guest guest, MinecraftServer current, String op, JsonObject args) {
         var uuid = from.getUUID();
         var world = guest.world;
-        // Found or made here, in arrival order, so a later scope.close always finds it; never once the guest has left.
+        // Found or made here, in arrival order, so a later scope.close or stream.close always finds it; never once the guest has left.
         String scopeId = string(args, "scope");
         World.Scope scope = null;
-        if (scopeId != null) synchronized (guest) {
+        String request = string(args, "request");
+        var stream = op.equals("callInTurn") && JsonState.flag(args, "stream") ? new ScriptStream() : null;
+        if (scopeId != null || stream != null) synchronized (guest) {
             if (guest.gone) return failed("owner_disconnected");
-            if (guest.scopes.size() >= MAX_SCOPES && !guest.scopes.containsKey(scopeId)) return failed("Too many turns at once.");
-            scope = guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(string(args, "session")));
+            if (scopeId != null) {
+                if (guest.scopes.size() >= MAX_SCOPES && !guest.scopes.containsKey(scopeId)) return failed("Too many turns at once.");
+                scope = guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(string(args, "session")));
+            }
+            if (stream != null) guest.streams.put(request, stream);
         }
         var bodies = bodies(args);
         // A station is freed only for its own placer, which the host checks itself, so this works before the guest's records arrive.
@@ -462,16 +468,17 @@ final class WorldServer implements Link.Server {
             if (agentId != null) game.requireAgent(current, uuid, agentId, making);
         });
         var turn = scope;
-        return owned.thenCompose(ready -> call(from, guest, world, turn, op, args));
+        var result = owned.thenCompose(ready -> call(from, guest, world, turn, stream, op, args));
+        return stream == null ? result : result.whenComplete((done, failure) -> guest.streams.remove(request, stream));
     }
 
-    private CompletableFuture<JsonElement> call(ServerPlayer from, Guest guest, World world, World.Scope scope, String op, JsonObject a) {
+    private CompletableFuture<JsonElement> call(ServerPlayer from, Guest guest, World world, World.Scope scope, ScriptStream stream, String op, JsonObject a) {
         String session = string(a, "session");
         // The guest sends the time left; its clock isn't ours.
         long left = a.has("expiresAt") ? a.get("expiresAt").getAsLong() : Long.MAX_VALUE;
         long expiresAt = left == Long.MAX_VALUE ? Long.MAX_VALUE : GameAccess.activeNanos() + left;
         return switch (op) {
-            case "callInTurn" -> callInTurn(from, guest, world, scope, a, expiresAt);
+            case "callInTurn" -> callInTurn(from, world, scope, stream, a, expiresAt);
             // Through the world's queue as a turn of its own, in the guest's share of it.
             case "call" -> {
                 var turn = world.newToolScope(session);
@@ -590,17 +597,12 @@ final class WorldServer implements Link.Server {
     }
 
     /** A script stream's frames go to the guest as they come, all before the reply. */
-    private CompletableFuture<JsonElement> callInTurn(ServerPlayer from, Guest guest, World world, World.Scope scope, JsonObject a, long expiresAt) {
+    private CompletableFuture<JsonElement> callInTurn(ServerPlayer from, World world, World.Scope scope, ScriptStream stream, JsonObject a, long expiresAt) {
         var body = body(a.get("body"));
         var operation = operation(a);
         var args = JsonState.obj(a, "args");
-        if (!JsonState.flag(a, "stream")) return world.callInTurn(scope, body, operation, args, expiresAt).thenApply(result -> result);
+        if (stream == null) return world.callInTurn(scope, body, operation, args, expiresAt).thenApply(result -> result);
         String request = string(a, "request");
-        var stream = new ScriptStream();
-        synchronized (guest) {
-            if (guest.gone) return failed("owner_disconnected");
-            guest.streams.put(request, stream);
-        }
         var drained = new CompletableFuture<Void>();
         var forwarder = new Thread(() -> {
             try {
@@ -621,7 +623,6 @@ final class WorldServer implements Link.Server {
             } catch (RuntimeException failure) {
                 if (Link.mayLog(from.getUUID())) LOG.warn("Script stream to {} ended", from.getName().getString(), failure);
             } finally {
-                guest.streams.remove(request, stream);
                 drained.complete(null);
             }
         }, "too_many_agents-guest-stream");
