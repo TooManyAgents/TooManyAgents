@@ -79,7 +79,7 @@ final class GameAccess implements World {
      * Readers must not modify behaviors.
      */
     record AgentState(String projectId, String activity, boolean minecraftAccess, long finishedAt, Body body,
-                      String threadId, boolean active, BodySettings.Mode mode, String behavior, String follows, JsonObject behaviors) {}
+                      String threadId, boolean active, BodySettings.Mode mode, String behavior, JsonObject behaviors) {}
     private record PublishedWorld(String path, String session) {}
 
     private final Supplier<MinecraftServer> server;
@@ -1911,13 +1911,13 @@ final class GameAccess implements World {
         var owner = owner(mob);
         var states = owner == null ? null : ownerStates.get(owner);
         var state = states == null ? null : states.get(mob.getPersistentData().getString("too_many_agents_agent"));
-        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "", new JsonObject());
+        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", new JsonObject());
         // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
         var player = mob.getServer().getPlayerList().getPlayer(ownerId(mob));
         if (player == null) return state;
         var cap = BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), player.hasPermissions(2));
         return !state.mode().above(cap) ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
-            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.follows(), state.behaviors());
+            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.behaviors());
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -2198,7 +2198,6 @@ final class GameAccess implements World {
             // Following leaves the station.
             var box = worldAgent || follows ? null : box(mob);
             if (controller.ambient.returnInside(box)) return;
-            // A body follows only its owner, whoever else its settings name: following would carry it into others' places.
             var id = ownerId(mob);
             var player = id == null ? null : current.getPlayerList().getPlayer(id);
             controller.ambient.tick(box, behavior, player);

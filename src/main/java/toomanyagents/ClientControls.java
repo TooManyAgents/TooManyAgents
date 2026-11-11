@@ -92,8 +92,7 @@ public final class ClientControls {
             if (agents == null) return java.util.Map.of();
             var others = agents.others();
             if (others.isEmpty()) return agents.nameTags();
-            var tags = new java.util.HashMap<java.util.UUID, toomanyagents.ui.OverheadAgentCards.NameTag>();
-            others.forEach((body, tag) -> tags.put(body, tag.unfolded()));
+            var tags = new java.util.HashMap<>(others);
             tags.putAll(agents.nameTags());
             return tags;
         }, speech);

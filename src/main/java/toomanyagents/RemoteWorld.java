@@ -248,7 +248,6 @@ final class RemoteWorld implements World {
         if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException(toomanyagents.ui.Players.hostsWorld(true) + " didn't answer in time; the outcome is unknown.");
         if (!(failure instanceof Link.Failure link)) return failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure);
         return switch (link.kind) {
-            case "stale" -> new AgentService.StaleSessionException();
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
             case "disconnected" -> new IllegalStateException("The connection to " + toomanyagents.ui.Players.hostsWorld() + " closed; the outcome is unknown.");

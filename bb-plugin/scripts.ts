@@ -642,10 +642,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
 
   // The behavior a body keeps while nothing else moves it, chosen by its own script.
   async function setBehavior(request: ObjectValue, live: Session, agentId: string) {
-    const { type, player = '' } = request;
+    const { type } = request;
     if (type !== 'stand' && type !== 'wander' && type !== 'follow') throw new Error("The behavior is 'stand', 'wander' or 'follow'");
-    if (typeof player !== 'string' || !/^\w{0,16}$/.test(player) || player && type !== 'follow') throw new Error('Only follow takes a player name');
-    await agents.settings(live, await agents.get(live, agentId), { behavior: type, follows: player }, true);
+    await agents.settings(live, await agents.get(live, agentId), { behavior: type }, true);
   }
 
   let supervising = false;

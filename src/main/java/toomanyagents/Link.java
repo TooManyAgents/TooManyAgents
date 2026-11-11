@@ -203,11 +203,7 @@ public final class Link {
                 message.addProperty("kind", "script_rejected");
                 message.addProperty("code", rejection.code);
             } else {
-                message.addProperty("kind", switch (name) {
-                    case "StaleSessionException" -> "stale";
-                    case "SpawnRejected" -> "spawn_rejected";
-                    default -> "error";
-                });
+                message.addProperty("kind", error instanceof GameAccess.SpawnRejected ? "spawn_rejected" : "error");
                 if (!(error instanceof IllegalStateException || error instanceof IllegalArgumentException)) LOG.debug("Link request {} failed", id, error);
             }
             message.addProperty("message", error.getMessage() == null ? name : error.getMessage());

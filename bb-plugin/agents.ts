@@ -17,13 +17,13 @@ import {
 } from "./protocol.js";
 
 // The UI sends body choices alongside BB choices; keep that translation out of Java.
-const bodyFields = new Set(["name", "body", "mode", "behavior", "follows", "behaviors", "idleScript"]);
+const bodyFields = new Set(["name", "body", "mode", "behavior", "behaviors", "idleScript"]);
 const executionFields = ["providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"] as const;
 function split(request: ObjectValue) {
   const settings: ObjectValue = {},
     draft: ObjectValue = {};
   for (const [key, value] of Object.entries(request)) {
-    if (value == null || (value === "" && !["idleScript", "follows"].includes(key)) || key === "initialTask" || key === "color") continue;
+    if (value == null || (value === "" && key !== "idleScript") || key === "initialTask" || key === "color") continue;
     (bodyFields.has(key) ? settings : draft)[key] = value;
   }
   return { settings, draft };

@@ -235,11 +235,9 @@ export function createBot(initial: InitialFrame) {
     reportBug: report => request<{ id: string }>('reportBug', report),
 
     // Finished before the script ends even when it isn't awaited, as the queued calls are.
-    setBehavior(behavior, player) {
-      const name = typeof player === 'string' ? player : player?.username;
+    setBehavior(behavior) {
       if (!['stand', 'wander', 'follow'].includes(behavior)) throw new TypeError("The behavior is 'stand', 'wander' or 'follow'");
-      if (name && behavior !== 'follow') throw new TypeError('Only follow takes a player');
-      const set = request('setBehavior', { type: behavior, ...(name ? { player: name } : {}) }).then(() => {});
+      const set = request('setBehavior', { type: behavior }).then(() => {});
       behaviorSet = set.catch(() => {});
       return set;
     },
