@@ -651,8 +651,7 @@ final class GameAccess implements World {
 
     /** Server thread: whether this world made a body for this player's agent. */
     private boolean madeFor(MinecraftServer current, UUID player, String agentId) {
-        String owner = ownerKey(player);
-        return AgentLocations.get(current).entries.values().stream().anyMatch(location -> location.agent().equals(agentId) && location.owner().equals(owner));
+        return AgentLocations.get(current).entries.values().stream().anyMatch(location -> location.agent().equals(agentId) && location.ownedBy(current, player));
     }
 
     /** How a body's owner is recorded on it and in AgentLocations: a player id, or blank for the world's owner (Stations.owner). */
@@ -1093,9 +1092,8 @@ final class GameAccess implements World {
         boolean theirs = !making && (known == null || !known.known().contains(agentId));
         if (host != null && host.records.get() instanceof BodyRecords records) theirs |= records.known().contains(agentId);
         for (var other : guests.entrySet()) theirs |= other.getValue() != mine && other.getValue().making.contains(agentId);
-        String owner = ownerKey(player);
         for (var location : AgentLocations.get(current).entries.values())
-            theirs |= location.agent().equals(agentId) && !location.owner().equals(owner);
+            theirs |= location.agent().equals(agentId) && !location.ownedBy(current, player);
         var stations = StationIndex.get(current);
         var station = stations.occupiedBy(agentId);
         theirs |= station != null && !toomanyagents.stations.Stations.owns(current, player, stations.owner(station.station().id()));
@@ -1118,7 +1116,7 @@ final class GameAccess implements World {
     /** Whether the body is one this world made for an agent of some owner other than this player. */
     boolean othersBody(UUID player, Body body) {
         var location = AgentLocations.get(server.get()).entries.get(UUID.fromString(body.entityUuid()));
-        return location != null && !location.owner().equals(ownerKey(player));
+        return location != null && !location.ownedBy(server.get(), player);
     }
 
     /** A player's registered owner, or null while they are offline, or for no player. */
@@ -1309,8 +1307,8 @@ final class GameAccess implements World {
     private void requireRoom(MinecraftServer current, UUID player) {
         // The world's own player has as many as they like, as in singleplayer.
         if (isHost(player)) return;
-        if (AgentLocations.get(current).bodies(ownerKey(player), world(current)) >= MAX_BODIES)
-            throw error("This player's agents already have " + MAX_BODIES + " bodies in this world. Remove or archive one first.");
+        if (AgentLocations.get(current).bodies(player, world(current)) >= MAX_BODIES)
+            throw error("Each player's agents may have only " + MAX_BODIES + " bodies in this world. Remove or archive one first.");
     }
 
     /** Server thread: adds a body this world made, recorded first, so it counts as an agent's from the moment it joins. */
@@ -1673,10 +1671,11 @@ final class GameAccess implements World {
     private void requireReusable(MinecraftServer current, UUID player, UUID id, String agentId) {
         var location = AgentLocations.get(current).entries.get(id);
         var death = deaths.get(id);
-        if (location != null && location.agent().equals(agentId) && location.owner().equals(ownerKey(player))) return;
+        if (location != null && location.agent().equals(agentId) && location.ownedBy(current, player)) return;
         if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), player)) return;
-        // The world's owner's bodies from before these records: it is their world, and no entity has the id now (the callers check).
-        if (location == null && death == null && ownerKey(player).isEmpty()) return;
+        // The world's owner's bodies from before these records, when they host it themselves: it is their world, their
+        // game decides, and no entity has the id now (the callers check). Never for a guest, who could name any unloaded mob.
+        if (location == null && death == null && isHost(player) && ownerKey(player).isEmpty()) return;
         throw error("That body was never this agent's.");
     }
 
@@ -1989,18 +1988,17 @@ final class GameAccess implements World {
         if (hostId != null && host != null) connected.put(hostId, host);
         var records = new HashMap<Owner, BodyRecords>();
         var byOwner = new HashMap<Owner, Map<String, AgentState>>();
-        // How each owner's bodies are recorded: their player id, or blank for the world's owner.
-        var keys = new HashMap<Owner, String>();
+        var players = new HashMap<Owner, UUID>();
         for (var entry : connected.entrySet()) {
             var owner = entry.getValue();
             byOwner.put(owner, owner.states.get());
-            keys.put(owner, ownerKey(entry.getKey()));
+            players.put(owner, entry.getKey());
             var ownerRecords = owner.records.get();
             if (ownerRecords != null) records.put(owner, ownerRecords);
         }
         ownerStates = byOwner;
         var locations = AgentLocations.get(current);
-        reconcile(locations, byOwner, keys);
+        reconcile(current, locations, byOwner, players);
         // Every owner's own running threads: one guest's claims never hide another's.
         ScreenTools.activeThreads(current, byOwner.values().stream().flatMap(own -> own.values().stream()).filter(AgentState::active)
             .map(AgentState::threadId).filter(id -> !id.isBlank()).collect(java.util.stream.Collectors.toSet()));
@@ -2034,7 +2032,7 @@ final class GameAccess implements World {
             if (state.body() == null || !state.body().world().equals(world)) return;
             var id = UUID.fromString(state.body().entityUuid());
             var location = locations.entries.get(id);
-            if (location == null || !location.world().equals(world) || !location.agent().equals(agentId) || !location.owner().equals(keys.get(owner))) return;
+            if (location == null || !location.world().equals(world) || !location.agent().equals(agentId) || !location.ownedBy(current, players.get(owner))) return;
             var level = levels.computeIfAbsent(location.dimension(),
                 dimension -> current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(dimension))));
             if (level == null) return;
@@ -2192,12 +2190,12 @@ final class GameAccess implements World {
      * connection while their agents name it (see bodyLeft); a body the world last saw in another dimension is reported there,
      * so an owner who missed that while away doesn't keep the old one.
      */
-    private void reconcile(AgentLocations locations, Map<Owner, Map<String, AgentState>> byOwner, Map<Owner, String> keys) {
+    private void reconcile(MinecraftServer current, AgentLocations locations, Map<Owner, Map<String, AgentState>> byOwner, Map<Owner, UUID> players) {
         byOwner.forEach((owner, own) -> own.forEach((agentId, state) -> {
             var body = state.body();
             var id = body == null ? null : UUID.fromString(body.entityUuid());
             var location = id == null ? null : locations.entries.get(id);
-            if (location == null || !location.agent().equals(agentId) || !location.owner().equals(keys.get(owner)) || !location.world().equals(body.world())) return;
+            if (location == null || !location.agent().equals(agentId) || !location.ownedBy(current, players.get(owner)) || !location.world().equals(body.world())) return;
             if (locations.untold.contains(id)) { if (owner.toldLost.add(id)) owner.lost.accept(body, died(body)); }
             else if (!location.dimension().equals(body.dimension()) && !locations.stored.contains(id))
                 owner.observed.accept(agentId, new Body(body.entityUuid(), body.world(), location.dimension()));
@@ -2385,7 +2383,7 @@ final class GameAccess implements World {
         var actor = actor();
         return prepareBody(ref, session, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(session, current -> {
             // Refused before anything changes: the body stays as it is.
-            if (guest(actor) && AgentLocations.get(current).count(AgentLocations.get(current).stored, ownerKey(actor)) >= AgentLocations.MAX_STORED)
+            if (guest(actor) && AgentLocations.get(current).count(AgentLocations.get(current).stored, actor) >=AgentLocations.MAX_STORED)
                 throw error("This world already keeps " + AgentLocations.MAX_STORED + " of your archived agents' bodies. Delete an archived agent first.");
             var mob = body(current, ref);
             var controller = actions(ref, mob);
@@ -2454,7 +2452,7 @@ final class GameAccess implements World {
             for (var other : current.getAllLevels()) loaded |= other.getEntity(id) != null;
             var location = locations.entries.get(id);
             if (loaded || location != null && (!locations.stored.contains(id) || !location.dimension().equals(ref.dimension())
-                || !location.owner().equals(ownerKey(actor)))) throw error("body_exists_elsewhere");
+                || !location.ownedBy(current, actor))) throw error("body_exists_elsewhere");
             // A guest's stored body comes back once, as this world recorded it. The world's own player keeps bodies stored before these records.
             if (location == null && guest(actor)) throw error("This world no longer keeps that body.");
             requireRoom(current, actor);
@@ -2508,7 +2506,7 @@ final class GameAccess implements World {
             if (bodies.isEmpty() && !knownRemoved) throw error("body_missing_or_unloaded");
             for (var mob : bodies) removeBody(mob, current);
             // A body already gone, or kept on its owner's computer, is forgotten with its agent.
-            AgentLocations.get(current).forget(agentId, ownerKey(actor));
+            AgentLocations.get(current).forget(agentId, actor);
             return null;
         }));
     }
@@ -2576,24 +2574,23 @@ final class GameAccess implements World {
         String nobody = "No player called " + name + " has agents here.";
         if (id == null) throw error(nobody);
         if (toomanyagents.stations.Stations.isHost(current, id)) throw error("That is this world's host.");
-        String owner = ownerKey(id);
         var player = id;
         var locations = AgentLocations.get(current);
         var stations = StationIndex.get(current);
         var owned = stations.entries().stream().filter(entry -> player.equals(toomanyagents.stations.Stations.owner(current, stations.owner(entry.station().id())))).toList();
-        if (owned.isEmpty() && locations.entries.values().stream().noneMatch(location -> location.owner().equals(owner))) throw error(nobody);
+        if (owned.isEmpty() && locations.entries.values().stream().noneMatch(location -> location.ownedBy(current, player))) throw error(nobody);
         // Each agent whose body goes is told when its player returns, and so is the player.
         var agents = new java.util.LinkedHashSet<String>();
         int now = 0, later = 0, freed = 0;
         for (var level : current.getAllLevels()) {
             var bodies = new ArrayList<Mob>();
             for (var mob : tagged(level))
-                if (AgentRules.isAgent(mob) && owner.equals(mob.getPersistentData().getString(OWNER))) bodies.add(mob);
+                if (AgentRules.isAgent(mob) && player.equals(ownerId(mob))) bodies.add(mob);
             for (var mob : bodies) { agents.add(mob.getPersistentData().getString("too_many_agents_agent")); evict(mob, current); now++; }
         }
         // Bodies kept on the player's computer may still come back; one that turns out to be in the world goes when it loads.
         for (var entry : List.copyOf(locations.entries.entrySet()))
-            if (entry.getValue().owner().equals(owner) && !locations.untold.contains(entry.getKey())) {
+            if (entry.getValue().ownedBy(current, player) && !locations.untold.contains(entry.getKey())) {
                 locations.evicted(entry.getKey(), true);
                 if (!locations.stored.contains(entry.getKey())) { later++; agents.add(entry.getValue().agent()); }
             }
@@ -2925,8 +2922,10 @@ final class GameAccess implements World {
         deaths.put(mob.getUUID(), new Death(ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"),
             mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn, where,
             "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died")));
+        // A guest's oldest are forgotten past the limit; the world's owner and its host keep all of theirs.
         var owner = ownerId(mob);
-        if (deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)
+        if (!isHost(owner) && !Objects.equals(owner, WorldState.owner(level.getServer()))
+            && deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)
             deaths.entrySet().stream().filter(death -> Objects.equals(death.getValue().owner(), owner)).findFirst()
                 .ifPresent(oldest -> deaths.remove(oldest.getKey()));
     }

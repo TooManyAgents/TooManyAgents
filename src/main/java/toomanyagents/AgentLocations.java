@@ -15,9 +15,14 @@ import net.minecraft.world.level.saveddata.SavedData;
 
 /** Last known chunks let a dormant body wake without scanning terrain or creating a replacement. Server thread only. */
 final class AgentLocations extends SavedData {
-    /** owner: the guest whose body it is, as on the body; blank for the host's. */
+    /** owner: the player whose body it is, as on the body; blank for the world's owner's (Stations.owner). */
     record Location(String agent, String world, String dimension, ChunkPos chunk, String owner) {
         BlockPos center() { return chunk.getMiddleBlockPosition(0); }
+
+        /** Whether it is player's body. The world's owner's are blank, or carry their id when made before they owned the world. */
+        boolean ownedBy(MinecraftServer server, UUID player) {
+            return player != null && (owner.isEmpty() ? player.equals(WorldState.owner(server)) : owner.equals(player.toString()));
+        }
     }
     // Oldest first, so what a guest has too many of goes oldest first.
     final Map<UUID, Location> entries = new LinkedHashMap<>();
@@ -34,8 +39,12 @@ final class AgentLocations extends SavedData {
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
+    private MinecraftServer server;
+
     static AgentLocations get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, AgentLocations::load), "too_many_agents_locations");
+        var locations = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, AgentLocations::load), "too_many_agents_locations");
+        locations.server = server;
+        return locations;
     }
 
     void observe(Mob mob) {
@@ -63,10 +72,10 @@ final class AgentLocations extends SavedData {
      * Forgets every body recorded for an owner's agent, which is gone. A body still out in an unloaded part of the
      * world keeps its entry until it loads, so it is still known as an agent's and can be removed then.
      */
-    void forget(String agent, String owner) {
+    void forget(String agent, UUID owner) {
         for (var id : java.util.List.copyOf(entries.keySet())) {
             var location = entries.get(id);
-            if (!location.agent.equals(agent) || !location.owner.equals(owner)) continue;
+            if (!location.agent.equals(agent) || !location.ownedBy(server, owner)) continue;
             if (untold.remove(id) | stored.remove(id)) entries.remove(id);
             else gone.add(id);
             evicted.remove(id);
@@ -78,27 +87,32 @@ final class AgentLocations extends SavedData {
     void forgotten(UUID id) { if (gone.remove(id) | entries.remove(id) != null) setDirty(); }
 
     /** An owner's bodies in this world: not lost, and not kept on their computer. */
-    int bodies(String owner, String world) {
+    int bodies(UUID owner, String world) {
         int count = 0;
         for (var entry : entries.entrySet())
-            if (entry.getValue().owner.equals(owner) && entry.getValue().world.equals(world)
+            if (entry.getValue().ownedBy(server, owner) && entry.getValue().world.equals(world)
                 && !untold.contains(entry.getKey()) && !stored.contains(entry.getKey()) && !gone.contains(entry.getKey())) count++;
         return count;
     }
 
     /** An owner's bodies among ids: lost ones, or stored ones. */
-    int count(java.util.Set<UUID> ids, String owner) {
+    int count(java.util.Set<UUID> ids, UUID owner) {
         int count = 0;
-        for (var id : ids) if (entries.get(id) instanceof Location location && location.owner.equals(owner)) count++;
+        for (var id : ids) if (entries.get(id) instanceof Location location && location.ownedBy(server, owner)) count++;
         return count;
     }
 
-    /** A body was lost, or exists again. A guest's oldest lost bodies are forgotten past MAX_LOST: they can't come back. */
+    /**
+     * A body was lost, or exists again. A guest's oldest lost bodies are forgotten past MAX_LOST: they can't come back.
+     * The world's owner and its host keep all of theirs.
+     */
     void untold(UUID id, boolean waiting) {
         if (!(waiting ? untold.add(id) : untold.remove(id))) return;
         setDirty();
         var location = entries.get(id);
-        if (!waiting || location == null || location.owner.isBlank() || count(untold, location.owner) <= MAX_LOST) return;
+        if (!waiting || location == null || location.owner.isBlank()) return;
+        UUID owner = AgentHands.owner(server, location.owner);
+        if (owner.equals(WorldState.owner(server)) || toomanyagents.stations.Stations.isHost(server, owner) || count(untold, owner) <= MAX_LOST) return;
         for (var old : java.util.List.copyOf(untold))
             if (entries.get(old) instanceof Location lost && lost.owner.equals(location.owner)) {
                 untold.remove(old);

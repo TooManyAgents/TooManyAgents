@@ -128,12 +128,19 @@ public final class StationIndex extends SavedData {
     private static volatile long version;
 
     public static StationIndex get(MinecraftServer server) {
-        var index = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, StationIndex::load), FILE);
+        var index = saved(server);
         index.server = server;
         if (index.loadAttachments()) index.refreshBindings();
         if (published == null || published.server != server) index.publish(server);
         return index;
     }
+
+    private static StationIndex saved(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, StationIndex::load), FILE);
+    }
+
+    /** Server thread: the players recorded as placing stations, read without publishing, as the world's owner is decided. */
+    public static Collection<UUID> placers(MinecraftServer server) { return java.util.List.copyOf(saved(server).owners.values()); }
 
     /** The latest snapshot for this server, safe to read from any thread. */
     public static JsonObject snapshot(MinecraftServer server) {

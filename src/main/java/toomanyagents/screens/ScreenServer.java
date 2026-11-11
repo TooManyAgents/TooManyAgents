@@ -20,6 +20,9 @@ import toomanyagents.stations.Stations;
 public final class ScreenServer {
     private ScreenServer() {}
 
+    /** The players recorded as placing screens, as the world's owner is decided. */
+    public static java.util.List<UUID> placers(MinecraftServer server) { return ScreenIndex.placers(server); }
+
     /** Hangs a screen the player placed, as theirs, after checking everything again. Whether it was placed. */
     public static boolean place(MinecraftServer server, UUID playerId, ResourceKey<Level> dimension, BlockPos pos,
                                 Direction facing, Direction up, int width, int height, int slot) {

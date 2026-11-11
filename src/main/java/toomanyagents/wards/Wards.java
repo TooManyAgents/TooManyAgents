@@ -107,9 +107,18 @@ public final class Wards extends SavedData {
     }
 
     public static Wards get(MinecraftServer server) {
-        var wards = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Wards::new, Wards::load), FILE);
+        var wards = saved(server);
         if (published == null || published.server() != server) wards.publish(server);
         return wards;
+    }
+
+    private static Wards saved(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Wards::new, Wards::load), FILE);
+    }
+
+    /** Server thread: the players recorded as placing wards, read without publishing, as the world's owner is decided. */
+    public static List<UUID> placers(MinecraftServer server) {
+        return saved(server).wards.values().stream().map(Ward::owner).filter(java.util.Objects::nonNull).toList();
     }
 
     /** Any thread: the wards of this integrated server, as last changed. Clients read them from the published world info. */

@@ -742,9 +742,10 @@ final class WorldServer implements Link.Server {
      */
     private void addWaiting(MinecraftServer current, JsonObject tags) {
         AgentLocations.get(current).entries.forEach((id, location) -> {
-            if (location.owner().isBlank() || tags.has(id.toString())) return;
-            UUID owner;
-            try { owner = UUID.fromString(location.owner()); } catch (IllegalArgumentException invalid) { return; }
+            if (tags.has(id.toString())) return;
+            // The world's owner's carry no owner, and are theirs too when someone else hosts.
+            UUID owner = location.owner().isBlank() ? WorldState.owner(current) : null;
+            if (owner == null) try { owner = UUID.fromString(location.owner()); } catch (IllegalArgumentException invalid) { return; }
             if (current.getPlayerList().getPlayer(owner) != null) return;
             for (var level : current.getAllLevels()) {
                 if (!(level.getEntity(id) instanceof net.minecraft.world.entity.Mob mob) || !owner.equals(game.ownerId(mob))) continue;
@@ -789,14 +790,12 @@ final class WorldServer implements Link.Server {
     /** Only for bodies this world made for that owner, and that aren't now someone else's. */
     private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows, boolean away) {
         var locations = AgentLocations.get(current);
-        var recorded = toomanyagents.stations.Stations.recorded(current, owner);
-        String key = recorded == null ? "" : recorded.toString();
         next: for (var entry : rows.entrySet()) {
             UUID id;
             try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
             if (!(entry.getValue() instanceof JsonObject row)) continue;
             var location = locations.entries.get(id);
-            if (location == null || !location.owner().equals(key)) continue;
+            if (location == null || !location.ownedBy(current, owner)) continue;
             for (var level : current.getAllLevels()) {
                 var entity = level.getEntity(id);
                 if (entity != null && !owner.equals(game.ownerId(entity))) continue next;

@@ -141,8 +141,12 @@ public final class AgentHands extends FakePlayer {
 
     /** Whose agent a body is, as owner() says. */
     static UUID owner(net.minecraft.world.entity.Entity body) {
-        String tag = body.getPersistentData().getString("too_many_agents_owner");
-        if (tag.isBlank()) return toomanyagents.stations.Stations.owner(body.getServer(), null);
+        return owner(body.getServer(), body.getPersistentData().getString("too_many_agents_owner"));
+    }
+
+    /** Whose a body with this owner tag is: blank is the world's owner's, or no one's (null). */
+    static UUID owner(net.minecraft.server.MinecraftServer server, String tag) {
+        if (tag.isBlank()) return toomanyagents.stations.Stations.owner(server, null);
         // A tag that isn't a player id leaves the body no one's, as GameAccess.ownerId does.
         try { return UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
     }
