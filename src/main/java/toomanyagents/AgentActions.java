@@ -1191,6 +1191,15 @@ final class AgentActions {
         catch (IllegalArgumentException invalid) { return false; }
     }
 
+    /** Refuses a viewpoint the body can't see, such as one inside rock, unless its player sees all. */
+    void requireSeen(Vec3 from) {
+        if (from == null || seesAll()) return;
+        var hit = mob.level().clip(new net.minecraft.world.level.ClipContext(mob.getEyePosition(), from,
+            net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, mob));
+        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS)
+            throw error("camera_out_of_sight: put the camera where your body can see, as a player holding it would");
+    }
+
     /** Refuses points outside the working distance of the body, horizontally, unless its player sees all. */
     void requireNear(Vec3... points) {
         if (seesAll()) return;

@@ -366,7 +366,7 @@ final class GameAccess implements World {
                     var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
                     // Like a player standing there: a camera near the body, of what is around it, unless its owner may see anywhere.
                     boolean near = !controller.seesAll();
-                    if (near && view.plan() == null) controller.requireNear(view.from(), view.at());
+                    if (near && view.plan() == null) { controller.requireNear(view.from(), view.at()); controller.requireSeen(view.from()); }
                     CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view, near).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
