@@ -13,7 +13,11 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 
-/** Last known chunks let a dormant body wake without scanning terrain or creating a replacement. Server thread only. */
+/**
+ * This world's record of agent bodies: where each last was and whose, which are lost, away with their owner, archived or
+ * gone, and the bodies kept whole while they are out of the world. Last known chunks let a dormant body wake without
+ * scanning terrain or creating a replacement. Server thread only.
+ */
 final class AgentLocations extends SavedData {
     /** owner: the player whose body it is, as its tag says (Stations.owner), or null for no one's. */
     record Location(String agent, String world, String dimension, ChunkPos chunk, UUID owner) {
@@ -22,7 +26,7 @@ final class AgentLocations extends SavedData {
         /** Whether it is player's body. */
         boolean ownedBy(UUID player) { return toomanyagents.stations.Stations.owns(player, owner); }
     }
-    // Oldest first, so what a guest has too many of goes oldest first.
+    // Oldest first, so what a player has too many of goes oldest first.
     final Map<UUID, Location> entries = new LinkedHashMap<>();
     /** Bodies destroyed, until they exist again; their owners are told while their agents name them. */
     final java.util.Set<UUID> untold = new java.util.LinkedHashSet<>();

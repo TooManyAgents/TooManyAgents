@@ -57,8 +57,8 @@ final class WorldServer implements Link.Server {
     // Read on the server thread before any guest can ask, and again whenever another world opens.
     private volatile byte[] key = new byte[0];
     private volatile MinecraftServer keyServer;
-    // What one guest publishes, its agents, their records and tags and the players it lists, is bounded only by Link's
-    // message cap, as the host's own are by nothing: none of it can be cut short without losing an agent's body or work.
+    // What a guest publishes (its records, agent states and tags) is bounded only by Link's message cap, as the host's own
+    // are by nothing: none of it can be cut short without losing an agent's body or work.
     private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_SCREEN_CALLS = 64;
     // Requests a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
     private static final double BURST = 600, RATE = 200;

@@ -57,7 +57,7 @@ import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 import toomanyagents.stations.StationIndex;
 
-/** All live world access runs on the integrated server thread. */
+/** All live world access runs on the server thread. */
 final class GameAccess {
     private static final Logger LOG = LogUtils.getLogger();
     private static final long QUEUE_SECONDS = 5;
@@ -468,7 +468,7 @@ final class GameAccess {
     /** World identity published by the server thread, safe for UI and HTTP readers, as the acting player may see it. */
     JsonObject worldInfo(UUID actor) { return view(worldInfo.deepCopy(), actor); }
 
-    /** The world info as published, only to compare: it is replaced, never changed, whenever anything in it changes. */
+    /** The world info as published, not to be changed: it is replaced whenever anything in it changes. */
     JsonObject worldVersion() { return worldInfo; }
 
     /** The world info as one player gets it, with their unowned bodies, and which stations and screens are theirs (mine). */
@@ -1948,10 +1948,10 @@ final class GameAccess {
         }
     }
 
-    /** Called every ServerTick.Post. No references to live entities escape this method. */
     /** Agents with local records, and those whose bodies should still exist. */
     record BodyRecords(Set<String> retained, Set<String> known) {}
 
+    /** Called every ServerTick.Post. No references to live entities escape this method. */
     void tick(MinecraftServer current) {
         if (server.get() != current || worldSession.get() == null) return;
         ScriptChunkChangeEvent.drainLight(current);
@@ -3062,7 +3062,7 @@ final class GameAccess {
         return result;
     }
 
-    /** Tells the sender's owner. Only the host's messages follow this client's setting. */
+    /** Tells the sender's owner. */
     CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
         return schedule(session, current -> {
             var from = body(current, sender);
