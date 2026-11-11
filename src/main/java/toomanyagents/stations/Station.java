@@ -148,10 +148,19 @@ public record Station(String id, String name, String projectId, String projectRe
     private static final Set<String> SETTINGS = Set.of("name", "projectId", "machine", "worktree", "providerId", "model", "reasoningLevel",
         "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "body");
 
+    /**
+     * Whether a character can't be in a name others read: control characters, the game's formatting sign, and the
+     * invisible ones that reorder or hide text.
+     */
+    public static boolean unprintable(int c) {
+        int type = Character.getType(c);
+        return Character.isISOControl(c) || c == '§' || type == Character.FORMAT || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+    }
+
     static String validName(String name) {
         name = name.strip();
-        if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || name.codePoints().anyMatch(Character::isISOControl))
-            throw new IllegalArgumentException("A station name needs 1 to " + MAX_NAME + " characters, with no control characters.");
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || name.codePoints().anyMatch(Station::unprintable))
+            throw new IllegalArgumentException("A station name needs 1 to " + MAX_NAME + " characters, with no control or formatting characters.");
         return name;
     }
 
@@ -208,7 +217,7 @@ public record Station(String id, String name, String projectId, String projectRe
         boolean multiline = key.equals("instructions");
         if (text.codePointCount(0, text.length()) > max
             || text.codePoints().anyMatch(c -> Character.isISOControl(c) && !(multiline && (c == '\n' || c == '\t'))))
-            throw new IllegalArgumentException("Station " + key + " must be at most " + max + " characters, with no control characters.");
+            throw new IllegalArgumentException("Station " + key + " must be at most " + max + " characters, with no control or formatting characters.");
         return text;
     }
 

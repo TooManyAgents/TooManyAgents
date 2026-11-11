@@ -206,7 +206,7 @@ final class ScreenIndex extends SavedData {
     static String validName(String name) {
         name = name.strip();
         if (name.isBlank() || name.codePointCount(0, name.length()) > ScreenInput.MAX_NAME
-            || name.codePoints().anyMatch(Character::isISOControl))
+            || name.codePoints().anyMatch(toomanyagents.stations.Station::unprintable))
             throw new ScreenTools.ScreenError("invalid_request", "A screen name needs 1 to " + ScreenInput.MAX_NAME + " characters, with no control characters.");
         return name;
     }

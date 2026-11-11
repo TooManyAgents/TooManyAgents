@@ -1328,7 +1328,7 @@ final class GameAccess implements World {
     /** A new body of owner's near the anchor, or near target when given; the anchor may be null only with a target. */
     private Mob createBody(ServerLevel level, Entity anchor, BlockPos target, String name, String entityType, String agentId, UUID owner) {
         // A body's name is made fit, not refused: an agent named before these rules still gets its body back.
-        name = name == null ? "" : name.codePoints().filter(c -> !Character.isISOControl(c) && c != '§')
+        name = name == null ? "" : name.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c))
             .limit(80).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString().strip();
         if (name.isEmpty()) name = "Agent";
         if (agentId == null || agentId.isBlank()) throw error("invalid_agent_id");
@@ -1361,7 +1361,7 @@ final class GameAccess implements World {
      */
     static String bodyName(String name) {
         name = name == null ? "" : name.strip();
-        if (name.isEmpty() || name.codePointCount(0, name.length()) > 80 || name.codePoints().anyMatch(c -> Character.isISOControl(c) || c == '§'))
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > 80 || name.codePoints().anyMatch(toomanyagents.stations.Station::unprintable))
             throw error("invalid_agent_name: 1 to 80 characters, with no control characters or formatting codes");
         return name;
     }

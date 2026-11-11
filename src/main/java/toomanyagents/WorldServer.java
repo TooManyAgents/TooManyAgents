@@ -520,7 +520,7 @@ final class WorldServer implements Link.Server {
     /** Multiline text keeps its line breaks. */
     private static String clip(String text, int length, boolean multiline) {
         if (text == null) return "";
-        text = text.codePoints().filter(c -> c != '§' && (!Character.isISOControl(c) || multiline && c == '\n'))
+        text = text.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c) || multiline && c == '\n')
             .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
         return text.length() <= length ? text : text.substring(0, length);
     }
@@ -752,7 +752,8 @@ final class WorldServer implements Link.Server {
 
     static Respawn respawn(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
-        return new Respawn(body(row.get("body")), string(row, "notice"));
+        // The host words this and the agent reads it: one short line.
+        return new Respawn(body(row.get("body")), clip(string(row, "notice"), 300));
     }
 
     static JsonElement json(BodyRecords records) {

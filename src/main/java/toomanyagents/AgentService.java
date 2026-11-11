@@ -749,11 +749,18 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         save();
     }
+    private final Map<String,Long> diedAt=new HashMap<>();
     private void respawn(Agent a) {
         String session=loadedSession;
         settle(a,() -> game.respawnBody(a.body,a.id,a.settings,session).thenCompose(respawned -> {
-            synchronized(this) { requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT; }
-            notice(a.id,respawned.notice());
+            boolean tell;
+            synchronized(this) {
+                requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT;
+                // Dying over and over is told once: each telling can start a turn.
+                long now=System.nanoTime(); Long before=diedAt.put(a.id,now);
+                tell=before==null || now-before>30_000_000_000L;
+            }
+            if(tell) notice(a.id,respawned.notice());
             return save();
         })).exceptionally(failure -> {
             com.mojang.logging.LogUtils.getLogger().warn("Could not respawn agent {}",a.id,failure);
