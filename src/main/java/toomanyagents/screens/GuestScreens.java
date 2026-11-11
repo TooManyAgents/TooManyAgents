@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -161,7 +162,7 @@ public final class GuestScreens {
 
     /** Archiving an agent closes the built-in pages on this guest's screens linked to its station, as the host does its own. */
     public static void closeStationBuiltins(String stationId) {
-        java.util.List<String> ids;
+        List<String> ids;
         synchronized (GuestScreens.class) {
             ids = entries.values().stream().map(entry -> entry.screen())
                 .filter(page -> stationId.equals(stations.get(page.id())) && !page.url().isEmpty() && Screen.builtin(page.url()))

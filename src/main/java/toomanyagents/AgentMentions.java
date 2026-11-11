@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -375,7 +376,7 @@ final class AgentMentions {
 
     /** Why the host turned a message away, from what its owner lets you now, which may differ from when you sent it. */
     private static String refused(AgentService current, Candidate candidate) {
-        var tag = current.others().get(java.util.UUID.fromString(candidate.id()));
+        var tag = current.others().get(UUID.fromString(candidate.id()));
         var other = tag == null ? candidate.other : Other.of(tag);
         if (Boolean.FALSE.equals(other.hearsYou()))
             return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
@@ -438,7 +439,7 @@ final class AgentMentions {
     }
 
     /** How to address the agent in this body in chat, or null when it isn't one you can see. */
-    String mention(java.util.UUID body) {
+    String mention(UUID body) {
         var current = service.get();
         if (current == null) return null;
         return candidates(current).stream().filter(c -> c.other != null && c.id().equals(body.toString())).map(c -> c.token).findFirst().orElse(null);

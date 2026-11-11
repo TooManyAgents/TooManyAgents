@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
@@ -97,10 +98,10 @@ public final class ScreenViews {
         if (owner == null) return "no one";
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);
-        if (info != null) { away.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
+        if (info != null) { knownNames.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
         // Someone who isn't here now: as last seen, or as the host's world remembers them. A name found is kept, since
         // labels ask every frame.
-        String known = away.get(owner);
+        String known = knownNames.get(owner);
         if (known != null) return known;
         known = namedInWorld(owner);
         if (known.isBlank()) {
@@ -109,7 +110,7 @@ public final class ScreenViews {
             if (cached != null) known = cached.getName();
         }
         if (known.isBlank()) return "another player";
-        away.put(owner, known);
+        knownNames.put(owner, known);
         return known;
     }
 
@@ -123,7 +124,7 @@ public final class ScreenViews {
         }
         return "";
     }
-    private static final java.util.Map<UUID, String> away = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<UUID, String> knownNames = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static String text(com.google.gson.JsonObject row, String key) {
         return row.has(key) && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
@@ -240,7 +241,7 @@ public final class ScreenViews {
     private static void checkWorld() {
         var server = Minecraft.getInstance().getSingleplayerServer();
         Object world = server != null ? server : GuestScreens.world();
-        if (!java.util.Objects.equals(world, viewsWorld)) closeAll(world);
+        if (!Objects.equals(world, viewsWorld)) closeAll(world);
     }
 
     private static void tick() {
