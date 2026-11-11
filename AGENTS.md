@@ -21,4 +21,4 @@ Test game agents run Claude Code on Sonnet 5.5 at medium effort: `spawn --provid
 - Every queued world action names its world session and expires if not started. Physical callbacks come from the agent's own BB thread. Never automatically retry an action whose outcome is unknown.
 - Bind to loopback. Keep the connection descriptor and token out of source control and output.
 - Install only our own JAR and scripts. Never touch the user's worlds, launcher configuration or other mods, and never commit game sources or JARs.
-- Scope is a singleplayer client with an integrated server. Don't present local shared-memory access as multiplayer.
+- Scope is a client with an integrated server: singleplayer, or a trusted world friends join over LAN or a tunnel. Every player's agents come from their own client and BB; the host's world side serves guests over `Link`. No dedicated server, no world-owned agents, nothing for public servers.

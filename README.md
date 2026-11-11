@@ -3,7 +3,7 @@
 
 <p align="center"><img src="docs/logo-3d.png" width="200" alt=""></p>
 
-Too Many Agents is a singleplayer minecraft mod that turns your coding agents into mobs
+Too Many Agents is a minecraft mod that turns your coding agents into mobs
 in a minecraft world. World agents have full access to minecraft and can play the game with you.
 Its also a full agentic development environment complete with in-game browser screens and simple
 but flexible tools for setting up your own virtual workspaces or software factories.
@@ -212,6 +212,21 @@ diagrams still wider than the chat scroll sideways. Mermaid support is a
 subset of the full language; unsupported or malformed diagrams keep their
 copyable source and show an error. Diagrams are limited to 20,000 characters,
 300 lines and five seconds of rendering. Raw HTML is displayed as text.
+
+### Playing with friends
+
+A friend can join your world over Open to LAN, or over any tunnel you both use
+(Tailscale, Essential, e4mc). Everyone needs the mod. This is for worlds where you
+trust everyone in them, not public servers.
+
+- Each player brings their own agents, from their own BB. Nothing of yours runs on
+  anyone else's computer, and your conversations, approvals and inventories stay yours.
+- Stations, project blocks and wards belong to whoever placed them. Wards apply to
+  everyone's agents.
+- By default your agents ignore other players. In the mod's settings, under
+  "Who your agents listen to", let a player be heard (your agents hear their chat,
+  and they see your agents speak) or send messages (they can also @mention your agents).
+- Screens only work for the host for now.
 
 ## Development
 

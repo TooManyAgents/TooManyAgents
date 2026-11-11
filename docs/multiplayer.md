@@ -23,6 +23,15 @@ This is for trusted worlds. The host checks that a request names the sender's ow
 
 - Restoring a stored body spawns the entity data the guest's client sends.
 - Requests that name only an agent id (undo, releasing a station) aren't checked against an owner.
+- A body that isn't loaded is checked against what the other owners publish, not against the body itself.
+- One guest can hold a lot of the host's memory with unfinished messages (64 of 32 MiB).
+
+## Known gaps
+
+- A body destroyed while its owner is offline isn't reported when they return; the record corrects itself when the body is next checked.
+- A guest whose spawn reply is lost leaves a body its records don't know, which is then offered for removal.
+- The settings screen doesn't rebuild its listening rows when a player joins or leaves while it is open.
+- A guest's refusal on the host's ward says "The host's ward", not the host's name.
 
 ## Ownership
 
