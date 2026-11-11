@@ -152,11 +152,9 @@ public final class ClientControls {
             }))).then(toomanyagents.ui.Players.listenCommand()));
     }
 
-    /** Why this world has no agents yet: its host hasn't answered, runs another version, or no version with guests. Null once it has. */
+    /** Why this world has no agents yet: its host hasn't answered, or runs no version with guests. Null once it has. */
     private static String unavailable() {
         if (TooManyAgentsClient.inWorld()) return null;
-        String refusal = TooManyAgentsClient.joinRefusal();
-        if (refusal != null) return refusal;
         var client = Minecraft.getInstance();
         // Hosts before this one, and worlds without the mod, have no channel for guests' agents.
         if (client.level != null && !client.hasSingleplayerServer() && !Link.connected())

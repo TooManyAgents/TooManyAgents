@@ -80,12 +80,6 @@ public final class TooManyAgentsClient {
         return joined == null ? "" : joined.hostSecret();
     }
 
-    /** Why this client's agents can't join the world it joined, as the host answered: another version. Null otherwise. */
-    public static String joinRefusal() {
-        var joined = remote;
-        return joined == null ? null : joined.refusal();
-    }
-
     /** This client has a world session, hosted or joined. */
     public static boolean inWorld() {
         var joined = remote;

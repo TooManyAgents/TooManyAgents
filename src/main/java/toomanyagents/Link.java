@@ -110,13 +110,9 @@ public final class Link {
     private Link() {
     }
 
-    /** This mod's version. A guest brings its agents only to a host running the same one. */
-    static String version() {
-        return net.neoforged.fml.ModList.get().getModContainerById("too_many_agents").map(mod -> mod.getModInfo().getVersion().toString()).orElse("");
-    }
-
-    static void register(IEventBus modBus) {
-        modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1")
+    /** NeoForge refuses a connection whose sides run different versions of the mod, and connects one side without it, no agents. */
+    static void register(IEventBus modBus, String version) {
+        modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar(version)
                 .optional()
                 .executesOn(HandlerThread.NETWORK)
                 .playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
