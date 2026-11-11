@@ -254,14 +254,6 @@ final class GameAccess implements World {
         }
     }
 
-    public CompletableFuture<JsonObject> callInTurn(World.Scope scope, Body body, Operation operation, JsonObject args) {
-        return callInTurn(scope,body,operation,args,Long.MAX_VALUE);
-    }
-
-    public CompletableFuture<JsonObject> callInTurn(World.Scope scope, Body body, Operation operation, JsonObject args, long expiresAt) {
-        return callInTurn(scope, body, operation, args, expiresAt, null);
-    }
-
     public CompletableFuture<JsonObject> callInTurn(World.Scope turn, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream) {
         var scope = own(turn);
         var arguments = args == null ? new JsonObject() : args.deepCopy();
@@ -448,10 +440,6 @@ final class GameAccess implements World {
     }
 
     /** Stop is accepted even while paused, and applied before the next action controller tick. */
-    public void requestActionStop(Body body, String expectedSession) {
-        requestActionStop(body, expectedSession, null);
-    }
-
     public void requestActionStop(Body body, String expectedSession, String scriptId) {
         if (body != null && expectedSession != null && expectedSession.equals(worldSession.get())) {
             actionStops.add(new ActionStop(body, expectedSession, scriptId));

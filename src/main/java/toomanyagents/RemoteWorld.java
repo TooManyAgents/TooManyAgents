@@ -273,17 +273,9 @@ final class RemoteWorld implements World {
         return scope;
     }
 
-    public CompletableFuture<JsonObject> callInTurn(World.Scope scope, Body body, Operation operation, JsonObject args) {
-        return callInTurn(scope, body, operation, args, Long.MAX_VALUE);
-    }
-
     /** Deadlines are on each game's own clock, so the host is sent the time left. */
     private static long left(long expiresAt) {
         return expiresAt == Long.MAX_VALUE ? Long.MAX_VALUE : expiresAt - GameAccess.activeNanos();
-    }
-
-    public CompletableFuture<JsonObject> callInTurn(World.Scope scope, Body body, Operation operation, JsonObject args, long expiresAt) {
-        return callInTurn(scope, body, operation, args, expiresAt, null);
     }
 
     public CompletableFuture<JsonObject> callInTurn(World.Scope turn, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream) {
@@ -341,8 +333,6 @@ final class RemoteWorld implements World {
     public void releaseScreenLeases(String thread, String expectedSession) {
         Link.publish("releaseScreenLeases", args("thread", thread, "session", expectedSession));
     }
-
-    public void requestActionStop(Body body, String expectedSession) { requestActionStop(body, expectedSession, null); }
 
     public void requestActionStop(Body body, String expectedSession, String scriptId) {
         if (body == null || expectedSession == null || !expectedSession.equals(session)) return;
