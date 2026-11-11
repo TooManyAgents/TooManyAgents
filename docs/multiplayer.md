@@ -21,23 +21,35 @@ Working notes for the `multiplayer` branch. Delete when the work lands.
 
 The host's world decides what a guest may do; nothing relies on the guest's client behaving.
 
+- A body is an agent's only if this world made it: `AgentLocations` records it for the same agent and owner its tags name. Tags put on another mob count for nothing.
 - A request naming a body must name the sender's own. A loaded body carries its owner; one that isn't loaded is checked against the owner saved with its last known place.
-- A request naming an agent must name one of the sender's own, from the records it publishes. A new agent's id may not be one another owner's records or any body in the world already uses.
+- A request naming an agent must name one of the sender's own. Whose an agent is comes from what the host knows itself: the bodies it recorded, stations' occupants, bodies being made, the host's own records; never another guest's claims.
+- A body made again under an old id (recovery, respawn) reuses only an id recorded for that player's agent, or whose death names them. A stored body comes back only once, never while that id is in the world or last seen in another dimension, and its signature covers its dimension.
 - A body runs only on its owner's published state. An agent gets no higher a game mode than its owner's own, unless the owner is an operator. This holds for every owner, the host included, and needs no host player, so a dedicated server can apply it. The owner's side applies the same cap (`BodySettings.cap`): pickers grey out higher modes, spawns and changes above it are refused, and a recorded mode above it is lowered, so the panel shows what the body does.
-- One guest can make the host hold at most 16 unfinished messages of 4 MiB.
+- As for players: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns in a plan, need a creative body whose owner is an operator. Otherwise builds leave them, and never break them.
+- Guests' agents see only near their bodies: capturing or comparing a plan, and the camera, stay within the working distance, and captured blocks carry only what players' clients are shown (a sign's text, not a chest's contents). The host's agents, operators' and an unshared world's see anywhere.
+- A body follows only its owner. A spawn goes within 16 blocks of the player, or where their own rod's cast landed.
+- At most 64 bodies per player in a world, not counting lost or stored ones; 256 agents per published state. Body names: 1-80 characters, no formatting. An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
+- Fair shares: the tool queue, loaded terrain and waiting camera images are split between the players using them. Each guest's requests and events are rate limited.
+- What a guest publishes is bounded and reduced to known fields before the host keeps it; messages nest at most 64 deep. One guest can make the host hold at most 16 unfinished messages of 4 MiB.
 - A screen call's thread must be its agent's, as the guest published it, and no other owner's. A guest's call holds the screen's lease no longer than the longest call, even if its client never says it ended.
+- Undo never changes a block inside a ward placed since.
 
-Still trusted: restoring a stored body spawns the entity data the guest's client kept.
+What a guest's client checks itself: a message from another player reaches its agent only at the level it set (the host only passes it on); a rod's landing summons only for a cast it sent; its records for a world are keyed by that host's proof of the world, so another host claiming the same world id gets a separate folder.
+
+Still trusted: restoring a stored body spawns the entity data the guest's client kept, signed by this world for that player, body and dimension.
 
 ## The host's settings
 
-These are the host's, for every player's agents: how far agents see and keep terrain loaded, and whether creative turns can be undone. The world's tool queue and loaded-area limits are shared by all players.
+These are the host's, for every player's agents: how far agents see and keep terrain loaded, and whether creative turns can be undone, with the world's agent game rules. Guests see them in the world info's `hostSettings`. The world's tool queue, loaded-area and camera limits are shared fairly by all players.
+
+The host or an operator can clear an absent player's agents with `/agents remove-player <name>`: their bodies drop what they carried and go (unloaded ones as their area next loads), and their stations are freed. Their agents come back beside them when they return. The host or an operator may also break an occupied station whose owner is away; its agent is then simply without a station.
 
 ## Ownership
 
 Bodies, stations, project blocks, wards and screens belong to whoever placed them.
 
-- Body: a guest's body is tagged with its owner's player id. The host's are untagged, so they stay the host's whatever account opens the world.
+- Body: a guest's body is tagged with its owner's player id, and recorded with it. The host's are untagged, so they stay the host's whatever account opens the world.
 - A body whose owner is offline stays in the world, frozen, and comes back to life when they rejoin. It is never offered for removal as unowned.
 - Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the placer's alone, not the host's or an op's, since its project lives in the placer's BB. The index records who placed each station; none recorded means the host. While a guest is away, their stations keep the project and color they last had.
 - Project block: configured by its placer alone, like a station.
@@ -45,9 +57,9 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 - Project block and rod: a project reference resolves only against the BB of whoever uses it. Dipping a rod resolves the block's project in the dipper's BB.
 - World project: one per player, in that player's BB, keyed by the world's id.
 - Ward: applies to every agent, whoever owns it. Placer, host or op configures it.
-- Screen: its page exists only on the owner's client. Its address, who opened it and its threads are never sent to anyone; a guest's are kept under `joined/<world id>` on its own computer. Everyone else sees a blank, inert panel with its name, and the name of the agent holding its lease.
+- Screen: its page exists only on the owner's client. Its address, who opened it and its threads are never sent to anyone; a guest's are kept under `joined/<world id>` on its own computer. Everyone else sees a blank, inert panel labelled whose it is ("alpha's screen"), and the name of the agent holding its lease.
 - Screen: only its owner places, names, navigates and powers it off, and only the owner's agents use it. The host keeps where it is, its name and its lease; a guest's agents' calls are resolved and leased on the host and carried out on the guest's client. A screen links only to a station of the same owner.
-- Breaking a screen: its owner, the host or an op, as for a station.
+- Breaking a screen: its owner, the host or an op, as for a station. Anyone else's sneak-mining never cracks it.
 
 ## Who an agent listens to
 
@@ -66,7 +78,7 @@ Always owner-only: the agent's panel and history, approvals and questions, the b
 - Watching each other's screens. Wanted, later.
 - A screen still pops off when anyone breaks the block it hangs on, like a painting.
 - Packaging for a dedicated server.
-- World-owned or always-on agents, and anything for public servers. A separate project.
+- A host or op in survival can't mine an absent player's occupied station; creative, or `/agents remove-player` first.- World-owned or always-on agents, and anything for public servers. A separate project.
 
 ## Testing
 
