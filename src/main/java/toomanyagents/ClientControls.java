@@ -410,7 +410,7 @@ public final class ClientControls {
                             throw new IllegalStateException("Opening to LAN requires a development world");
                         // Test clients have no Minecraft account for the host to verify.
                         server.setUsesAuthentication(false);
-                        if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), true, request.get("port").getAsInt()))
+                        if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))
                             throw new IllegalStateException("Could not open the world to LAN");
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }

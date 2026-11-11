@@ -87,6 +87,8 @@ public final class Wards extends SavedData {
     }
 
     private final Map<String, Ward> wards = new LinkedHashMap<>();
+    // Who is placing a ward that hasn't joined the index yet. Never saved.
+    private final Map<String, UUID> placers = new java.util.HashMap<>();
 
     private record Published(MinecraftServer server, List<Ward> wards) {}
     private static volatile Published published;
@@ -124,14 +126,16 @@ public final class Wards extends SavedData {
     }
 
     void placed(ServerLevel level, BlockPos pos) {
-        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true, null));
+        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true, placers.remove(key(level, pos))));
         changed(level.getServer());
     }
 
     /** A player placed it, after it appeared: it is theirs. The host's is unmarked, as for stations. */
     void placedBy(ServerLevel level, BlockPos pos, UUID owner) {
+        if (toomanyagents.stations.Stations.isHost(level.getServer(), owner)) return;
         var ward = wards.get(key(level, pos));
-        if (ward == null || toomanyagents.stations.Stations.isHost(level.getServer(), owner)) return;
+        // A player's placement reaches placed() only after this, once NeoForge confirms it.
+        if (ward == null) { placers.put(key(level, pos), owner); return; }
         wards.put(key(level, pos), new Ward(ward.dimension(), ward.pos(), ward.size(), ward.up(), ward.down(), ward.active(), owner));
         changed(level.getServer());
     }
