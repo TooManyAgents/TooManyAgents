@@ -32,7 +32,7 @@ import toomanyagents.screens.ScreenTools;
 
 /** A guest's world: the host's, reached over Link. Its getters answer from what the host last pushed. */
 final class RemoteWorld implements World {
-    private static final long CALL_MILLIS = 330_000, REQUEST_MILLIS = 60_000;
+    private static final long CALL_MILLIS = 400_000, REQUEST_MILLIS = 60_000, SPAWN_MILLIS = 120_000;
     private final BiConsumer<String, Body> observed;
     private final BiConsumer<Body, Boolean> lost;
     private final java.util.function.Consumer<JsonObject> tags;
@@ -103,7 +103,8 @@ final class RemoteWorld implements World {
         paused = false;
         bodies = Map.of();
         streams.clear();
-        sentProjects = null;
+        // A rejoined host knows nothing of this owner, even in the same world session.
+        sentProjects = sentOwner = ownerSession = sentTags = null;
     }
 
     /** Client thread, every tick while not hosting: asks the host for its world until it answers. */
@@ -148,7 +149,7 @@ final class RemoteWorld implements World {
         Link.publish("tags", tags);
     }
 
-    // Network thread.
+    // Link's thread.
     private void event(String op, JsonObject data) {
         switch (op) {
             case "hello", "world" -> welcome(data);
@@ -200,13 +201,13 @@ final class RemoteWorld implements World {
     /** The host's failure as GameAccess would have raised it. */
     private static RuntimeException failure(Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
+        if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException("The host's world didn't answer in time; the outcome is unknown.");
         if (!(failure instanceof Link.Failure link)) return failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure);
         return switch (link.kind) {
             case "stale" -> new AgentService.StaleSessionException();
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
             case "disconnected" -> new IllegalStateException("The connection to the host's world closed; the outcome is unknown.");
-            case "timeout" -> new IllegalStateException("The host's world didn't answer in time; the outcome is unknown.");
             default -> new IllegalStateException(link.getMessage());
         };
     }
@@ -252,6 +253,10 @@ final class RemoteWorld implements World {
         streams.put(id, stream);
         var future = scope.track(() -> request("callInTurn", message, CALL_MILLIS, JsonElement::getAsJsonObject));
         future.whenComplete((done, failure) -> streams.remove(id));
+        // A reader that left or fell too far behind: the host stops the script, as it would its own.
+        stream.completion.whenComplete((done, failure) -> {
+            if (failure != null && !future.isDone()) Link.publish("stream.close", args("request", id));
+        });
         return future;
     }
 
@@ -397,7 +402,7 @@ final class RemoteWorld implements World {
 
     /** The body exists on the host before the owner records it here; if that fails, it is removed again. */
     private CompletableFuture<Body> spawned(String op, JsonObject args, Scope scope, BiConsumer<Body, SpawnPoint> remember) {
-        Supplier<CompletableFuture<Body>> send = () -> request(op, args, REQUEST_MILLIS, value -> {
+        Supplier<CompletableFuture<Body>> send = () -> request(op, args, SPAWN_MILLIS, value -> {
             var row = value.getAsJsonObject();
             var body = WorldServer.body(row.get("body"));
             try { remember.accept(body, WorldServer.spawnPoint(row.get("spawnPoint"))); }

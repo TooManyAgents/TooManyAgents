@@ -891,7 +891,20 @@ final class GameAccess implements World {
     /** The player a body belongs to. An untagged body is the host's. */
     UUID ownerId(Entity entity) {
         String tag = entity.getPersistentData().getString(OWNER);
-        return tag.isBlank() ? localPlayer.get() : UUID.fromString(tag);
+        if (tag.isBlank()) return localPlayer.get();
+        // A tag that isn't a player id leaves the body no one's: frozen, like an offline owner's.
+        try { return UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
+    }
+
+    /** Whether an agent of some owner other than this player has the body. */
+    boolean othersBody(UUID player, Body body) {
+        var owners = new ArrayList<Owner>(guests.values());
+        if (host != null) owners.add(host);
+        owners.remove(owner(player));
+        for (var owner : owners)
+            for (var state : owner.states.get().values())
+                if (state.body() != null && state.body().entityUuid().equals(body.entityUuid())) return true;
+        return false;
     }
 
     /** A player's registered owner, or null while they are offline. A null player is the host, whose player isn't known yet. */

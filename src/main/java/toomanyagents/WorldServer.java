@@ -52,7 +52,7 @@ final class WorldServer implements Link.Server {
         volatile BodyRecords records;
         volatile Map<String, AgentState> states = Map.of();
         final Map<String, World.Scope> scopes = new ConcurrentHashMap<>();
-        final Set<ScriptStream> streams = ConcurrentHashMap.newKeySet();
+        final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
         // Server thread only: what the last pushes held. The world reports every body every tick.
         String sentWorld, sentBodies, sentTags;
         final Map<String, Body> observed = new HashMap<>();
@@ -72,7 +72,7 @@ final class WorldServer implements Link.Server {
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
         toomanyagents.stations.SummoningOrb.landed = (caster, spawn, pos) -> {
-            if (caster.server.isSingleplayerOwner(caster.getGameProfile())) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
+            if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
             else Link.send(caster, "rod.landed", JsonState.object("spawn", spawn, "pos", json(pos)));
         };
     }
@@ -80,7 +80,7 @@ final class WorldServer implements Link.Server {
     private void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         var current = server.get();
         if (!(event.getEntity() instanceof ServerPlayer player) || current == null || session.get() == null
-            || player.getServer() != current || current.isSingleplayerOwner(player.getGameProfile())) return;
+            || player.getServer() != current || isHost(player)) return;
         var uuid = player.getUUID();
         var guest = new Guest();
         guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
@@ -100,8 +100,10 @@ final class WorldServer implements Link.Server {
         game.guestLeft(uuid);
         guest.scopes.values().forEach(scope -> scope.close("owner_disconnected"));
         guest.scopes.clear();
-        guest.streams.forEach(stream -> stream.fail(new IllegalStateException("owner_disconnected")));
+        guest.streams.values().forEach(stream -> stream.fail(new IllegalStateException("owner_disconnected")));
     }
+
+    private static boolean isHost(ServerPlayer player) { return toomanyagents.stations.Stations.isHost(player.server, player.getUUID()); }
 
     private JsonObject hello(UUID player) {
         var data = new JsonObject();
@@ -183,6 +185,10 @@ final class WorldServer implements Link.Server {
                 }
                 case "tags" -> guest.tags = data;
                 case "projects" -> game.as(uuid).stationProjects(JsonState.text(data, "instanceId"), JsonState.array(data, "rows"));
+                case "stream.close" -> {
+                    var stream = guest.streams.get(JsonState.text(data, "request"));
+                    if (stream != null) stream.fail(new IllegalStateException("script_state_connection_closed"));
+                }
                 case "scope.close" -> {
                     var scope = guest.scopes.remove(JsonState.text(data, "scope"));
                     if (scope != null) scope.close(string(data, "reason"));
@@ -237,7 +243,7 @@ final class WorldServer implements Link.Server {
         var uuid = from.getUUID();
         var current = server.get();
         if (current == null || session.get() == null) return failed("This world is closing.");
-        if (current.isSingleplayerOwner(from.getGameProfile())) return failed("The host reaches its world directly.");
+        if (isHost(from)) return failed("The host reaches its world directly.");
         var guest = guests.get(uuid);
         if (guest == null) return failed("Not joined to this world yet.");
         if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid));
@@ -297,11 +303,16 @@ final class WorldServer implements Link.Server {
         if (!JsonState.flag(a, "stream")) return world.callInTurn(scope, body, operation, args, expiresAt).thenApply(result -> result);
         String request = string(a, "request");
         var stream = new ScriptStream();
-        guest.streams.add(stream);
+        guest.streams.put(request, stream);
         var drained = new CompletableFuture<Void>();
         var forwarder = new Thread(() -> {
             try {
                 stream.forward(snapshot -> {
+                    // A link that can't keep up leaves frames in the stream, which merges them.
+                    var channel = from.connection.getConnection().channel();
+                    while (!channel.isWritable() && stream.open()) {
+                        try { Thread.sleep(20); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
+                    }
                     var data = new JsonObject();
                     data.addProperty("request", request);
                     data.add("snapshot", snapshot);
@@ -312,7 +323,7 @@ final class WorldServer implements Link.Server {
             } catch (RuntimeException failure) {
                 LOG.warn("Script stream to {} ended", from.getName().getString(), failure);
             } finally {
-                guest.streams.remove(stream);
+                guest.streams.remove(request, stream);
                 drained.complete(null);
             }
         }, "too_many_agents-guest-stream");
@@ -343,14 +354,18 @@ final class WorldServer implements Link.Server {
         });
     }
 
-    /** Server thread. A loaded body must be the sender's; one that isn't loaded can't be acted on anyway. */
+    /** Server thread. A loaded body must be the sender's. One that isn't loaded carries no owner to read, so no other owner's agent may have it. */
     private void requireOwned(MinecraftServer current, UUID player, List<Body> bodies) {
         for (var body : bodies) {
             var id = UUID.fromString(body.entityUuid());
+            boolean loaded = false;
             for (var level : current.getAllLevels()) {
                 var entity = level.getEntity(id);
-                if (entity != null && !player.equals(game.ownerId(entity))) throw new IllegalStateException("That agent belongs to another player.");
+                if (entity == null) continue;
+                loaded = true;
+                if (!player.equals(game.ownerId(entity))) throw new IllegalStateException("That agent belongs to another player.");
             }
+            if (!loaded && game.othersBody(player, body)) throw new IllegalStateException("That agent belongs to another player.");
         }
     }
 

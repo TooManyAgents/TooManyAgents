@@ -93,6 +93,12 @@ public final class Link {
     private static final Map<UUID, Map<Long, Partial>> serverPartials = new ConcurrentHashMap<>();
     private static final Map<Long, Partial> clientPartials = new ConcurrentHashMap<>();
     private static final Map<Long, CompletableFuture<JsonElement>> pending = new ConcurrentHashMap<>();
+    // Encodes what the host sends and runs what a guest receives, in order, off the server and network threads.
+    private static final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "too_many_agents-link");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static volatile Server server;
     private static volatile BiConsumer<String, JsonObject> listener;
 
@@ -131,7 +137,10 @@ public final class Link {
     }
 
     private static void toClient(ServerPlayer to, JsonObject message) {
-        split(message, TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part));
+        worker.execute(() -> {
+            try { split(message, TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part)); }
+            catch (RuntimeException e) { LOG.warn("Link couldn't send to {}", to.getName().getString(), e); }
+        });
     }
 
     private static void onServer(ServerPlayer from, JsonObject message) {
@@ -199,15 +208,15 @@ public final class Link {
         long id = ids.incrementAndGet();
         CompletableFuture<JsonElement> future = new CompletableFuture<>();
         pending.put(id, future);
-        CompletableFuture.delayedExecutor(timeoutMillis, TimeUnit.MILLISECONDS).execute(() -> {
-            if (pending.remove(id, future)) future.completeExceptionally(new Failure("timeout", op + " timed out"));
-        });
+        future.orTimeout(timeoutMillis, TimeUnit.MILLISECONDS).whenComplete((value, failure) -> pending.remove(id, future));
         JsonObject message = new JsonObject();
         message.addProperty("k", "req");
         message.addProperty("id", id);
         message.addProperty("op", op);
         message.add("args", args);
-        toServer(message);
+        // The connection can close between the check above and here.
+        try { toServer(message); }
+        catch (RuntimeException e) { future.completeExceptionally(new Failure("disconnected", "disconnected")); }
         return future;
     }
 
@@ -236,7 +245,7 @@ public final class Link {
         } else if ("res".equals(kind)) {
             CompletableFuture<JsonElement> future = pending.remove(message.get("id").getAsLong());
             if (future == null) return;
-            if (message.get("ok").getAsBoolean()) {
+            if (message.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
                 future.complete(message.get("result"));
             } else {
                 future.completeExceptionally(new Failure(string(message, "kind"), string(message, "code"), string(message, "message")));
@@ -266,7 +275,10 @@ public final class Link {
                 if (message != null) onServer(player, message);
             } else {
                 JsonObject message = assemble(clientPartials, part);
-                if (message != null) onClient(message);
+                if (message != null) worker.execute(() -> {
+                    try { onClient(message); }
+                    catch (RuntimeException e) { LOG.warn("Link dropped a message", e); }
+                });
             }
         } catch (RuntimeException e) {
             LOG.warn("Link dropped a message", e);
