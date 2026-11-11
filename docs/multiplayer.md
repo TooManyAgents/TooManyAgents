@@ -39,6 +39,7 @@ Accepted cost: opening your own pre-multiplayer world on a new account leaves it
 ## Players and their agents
 
 - A player's bodies are in the world only while they are. When they leave, cleanly or not, the host takes each body out whole and keeps it in the world's data: what it carries, its ender chest, experience, health, place and station. What it was doing ends as when a world closes; its conversation is untouched in its owner's BB. Each comes back where and as it was when they return. Their stations stay as blocks, without their occupants.
+- An archived body is kept the same way: what it carries drops where it stands, and the rest stays in the world's data until its agent is restored, where and as it was.
 - Anyone may break any station, project block, ward or screen, as any block.
 - A ward applies to every agent and never to players. Anyone places, breaks, switches and resizes one.
 - An agent gets no higher a game mode than its player's own, unless its player is an operator or cheats are on. This holds for every player, alone or not.

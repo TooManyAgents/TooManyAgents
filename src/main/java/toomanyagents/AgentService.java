@@ -60,7 +60,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // rather than copying every agent's BB view for each of the panels that read them every tick.
     private JsonArray listed, worldListed;
 
-    /** Where an agent's body is. Present and lost bodies belong in the world; a stored one is saved here while archived. */
+    /** Where an agent's body is. Present and lost bodies belong in the world; a stored one is kept in the world's data while archived. */
     enum BodyState { PRESENT, LOST, STORED, REMOVED }
     /** The agent's conversation, as BB last reported it or as chosen in Minecraft. Deleted is final. */
     enum Conversation { ACTIVE, ARCHIVED, DELETED }
@@ -71,15 +71,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         // Where the body first stood, however it was spawned; null for bodies spawned before this was kept.
         GameAccess.SpawnPoint spawnPoint;
         BodyState bodyState=BodyState.PRESENT;
-        // The saved entity while stored.
+        // A stored body as an older version saved it here, until it is restored; blank for one the world keeps.
         String storedBody="";
         // The game mode its player chose, while the cap holds it lower; blank otherwise.
         String chosenMode="";
         Conversation conversation=Conversation.ACTIVE;
         // The archive state was chosen in Minecraft, so BB's doesn't override it.
         boolean localArchive;
-        // A stored body's entity has left the world this session.
-        boolean despawned;
         // The latest change to the body; the next starts once it ends, from where it left the body.
         CompletableFuture<Void> settling=CompletableFuture.completedFuture(null);
         // Body settings: this record owns them, and the server thread reads them through GameAccess.AgentState.
@@ -172,19 +170,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(agent.archived()) {
             var released=game.releaseArchivedStation(agent.id,session);
             // A lost body has nothing to store; it is recovered once the agent is restored.
-            if(agent.removed() || agent.despawned || agent.bodyState==BodyState.LOST) return released;
-            var captured=agent.bodyState==BodyState.STORED ? CompletableFuture.completedFuture(agent.storedBody) : game.saveBody(agent.body,session);
-            return released.thenCompose(done -> captured).thenCompose(saved -> {
-                synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.STORED; agent.storedBody=saved; }
-                // Inventory has been dropped; persist the empty body before despawning it.
+            if(agent.removed() || agent.bodyState==BodyState.STORED || agent.bodyState==BodyState.LOST) return released;
+            return released.thenCompose(done -> game.archiveBody(agent.body,session)).thenCompose(done -> {
+                synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.STORED; }
                 return save();
-            }).thenCompose(done -> game.suspendBody(agent.body,agent.storedBody,session))
-                .thenAccept(done -> { synchronized(this) { requireCurrent(agent,session); agent.despawned=true; } });
+            });
         }
         tellLoweredModes();
         if(agent.bodyState==BodyState.STORED) {
-            return game.restoreSavedBody(agent.body,agent.storedBody,session).thenCompose(body -> {
-                synchronized(this) { requireCurrent(agent,session); returned(agent,body,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; agent.despawned=false; }
+            return game.unarchiveBody(agent.body,agent.id,agent.settings,agent.storedBody,session).thenCompose(body -> {
+                synchronized(this) { requireCurrent(agent,session); returned(agent,body,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; }
                 return save();
             });
         }
@@ -208,8 +203,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private synchronized CompletableFuture<Void> delete(Agent agent,String session) {
         requireCurrent(agent,session);
         if(agent.deleted()) return CompletableFuture.completedFuture(null);
-        var removal = agent.removed() || agent.bodyState==BodyState.STORED ? CompletableFuture.<Void>completedFuture(null)
-            : game.removeAgent(agent.body,session,agent.id,true);
+        var removal = agent.removed() ? CompletableFuture.<Void>completedFuture(null) : game.removeAgent(agent.body,session,agent.id,true);
         return removal.thenCompose(done -> game.releaseStation(agent.id,session)).thenCompose(done -> {
             synchronized(this) {
                 requireCurrent(agent,session);
@@ -262,8 +256,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(agent.settings.has("mode")) try { BodySettings.mode(text(agent.settings,"mode")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("mode"); }
         agent.projectId=text(row,"projectId"); agent.threadId=text(row,"threadId");
-        agent.bodyState=BodyState.valueOf(text(row,"bodyState").toUpperCase(Locale.ROOT)); agent.storedBody=text(row,"storedBody");
-        if((agent.bodyState==BodyState.STORED)==agent.storedBody.isBlank()) throw new IllegalArgumentException("A stored body needs its saved entity.");
+        agent.bodyState=BodyState.valueOf(text(row,"bodyState").toUpperCase(Locale.ROOT));
+        if(agent.bodyState==BodyState.STORED) agent.storedBody=text(row,"storedBody");
         agent.conversation=Conversation.valueOf(text(row,"conversation").toUpperCase(Locale.ROOT)); agent.localArchive=flag(row,"localArchive");
         agent.bbInstanceId=text(row,"bbInstanceId");
         agent.startNonce=text(row,"startNonce");
@@ -352,9 +346,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         listed=null; worldListed=null;
         if(records==null) return CompletableFuture.completedFuture(null);
         var rows=new JsonArray();
-        for(var agent:agents.values()) rows.add(object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
-            "storedBody",agent.storedBody,"conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
-            "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint,"chosenMode",agent.chosenMode));
+        for(var agent:agents.values()) {
+            var row=object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
+                "conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
+                "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint,"chosenMode",agent.chosenMode);
+            if(!agent.storedBody.isBlank()) row.addProperty("storedBody",agent.storedBody);
+            rows.add(row);
+        }
         return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"agents",rows));
     }
     @Override public synchronized String otherPlayers() { return otherPlayers; }
@@ -946,9 +944,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 requireCurrent(agent,session);
                 if(agent.removed()) return CompletableFuture.completedFuture(null);
-                if(agent.bodyState==BodyState.STORED) { agent.bodyState=BodyState.REMOVED; agent.storedBody=""; removed=save(); }
-                else removed=game.removeAgent(agent.body,session,agent.id,agent.bodyState==BodyState.LOST)
-                    .thenCompose(done -> { synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.REMOVED; } return save(); });
+                removed=game.removeAgent(agent.body,session,agent.id,agent.bodyState!=BodyState.PRESENT)
+                    .thenCompose(done -> { synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.REMOVED; agent.storedBody=""; } return save(); });
             }
             return removed.thenCompose(done -> game.releaseStation(agent.id,session));
         });

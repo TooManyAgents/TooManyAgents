@@ -1036,9 +1036,10 @@ final class GameAccess {
             }
             public CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String session) { return game.recoverBody(player, ref, agentId, settings, session); }
             public CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String session) { return game.respawnBody(player, ref, agentId, settings, session); }
-            public CompletableFuture<String> saveBody(Body ref, String session) { return game.saveBody(ref, session); }
-            public CompletableFuture<Void> suspendBody(Body ref, String saved, String session) { return game.suspendBody(player, ref, saved, session); }
-            public CompletableFuture<Body> restoreSavedBody(Body ref, String saved, String session) { return game.restoreSavedBody(player, ref, saved, session); }
+            public CompletableFuture<Void> archiveBody(Body ref, String session) { return game.archiveBody(player, ref, session); }
+            public CompletableFuture<Body> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
+                return game.unarchiveBody(player, ref, agentId, settings, saved, session);
+            }
             public CompletableFuture<Void> removeAgent(Body ref, String session, String agentId, boolean knownRemoved) {
                 return game.removeAgent(player, ref, session, agentId, knownRemoved);
             }
@@ -1651,9 +1652,7 @@ final class GameAccess {
         if (location != null && location.agent().equals(agentId) && location.ownedBy(player)) return true;
         if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), player)) return true;
         if (location != null || death != null) throw error("That body was never this agent's.");
-        // The world's owner's bodies from before these records, when they host it themselves: it is their world, their
-        // game decides, and no entity has the id now (the callers check). Never for a guest, who could name any unloaded mob.
-        return isHost(player) && player.equals(WorldState.owner(current));
+        return false;
     }
 
     static int workingRadius(MinecraftServer current) { return AgentRules.workingDistance(current); }
@@ -2045,7 +2044,7 @@ final class GameAccess {
                 // A body is in the world only while its owner is: it goes with them, and comes back with them.
                 var ownerId = ownerId(mob);
                 if (ownerId != null && !connected.containsKey(ownerId) && !isHost(ownerId) && !failedBodyCleanup.contains(mob.getUUID())) {
-                    try { putAway(mob, current); continue; }
+                    try { takeOut(mob, current, "world_closed", false); continue; }
                     catch (RuntimeException failure) {
                         failedBodyCleanup.add(mob.getUUID());
                         LOG.warn("Could not put away agent body {}; not automatically retrying", mob.getStringUUID(), failure);
@@ -2177,7 +2176,7 @@ final class GameAccess {
             var location = id == null ? null : locations.entries.get(id);
             if (location == null || !location.agent().equals(agentId) || !location.ownedBy(players.get(owner)) || !location.world().equals(body.world())) return;
             if (locations.untold.contains(id)) { if (owner.toldLost.add(id)) owner.lost.accept(body, died(body)); }
-            else if (!location.dimension().equals(body.dimension()) && !locations.stored.contains(id))
+            else if (!location.dimension().equals(body.dimension()) && !locations.archived.containsKey(id))
                 owner.observed.accept(agentId, new Body(body.entityUuid(), body.world(), location.dimension()));
         }));
     }
@@ -2357,97 +2356,68 @@ final class GameAccess {
         mob.setDeltaMovement(0, mob.getDeltaMovement().y, 0);
     }
 
-    /** Drop belongings, then save the empty body for restoration after an archive. */
-    public CompletableFuture<String> saveBody(Body ref, String session) {
+    /**
+     * Archives a body: what it carries drops where it stands, and the rest of it (its ender chest, experience, health,
+     * place) is kept in the world's data until its agent is restored. Asking again changes nothing.
+     */
+    public CompletableFuture<Void> archiveBody(UUID actor, Body ref, String session) {
         return prepareBody(ref, session, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(session, current -> {
+            if (AgentLocations.get(current).archived.containsKey(UUID.fromString(ref.entityUuid()))) return null;
             var mob = body(current, ref);
-            var controller = actions(ref, mob);
-            // Minecraft doesn't save a rider, and saves a vehicle with its riders, so the body goes alone.
-            mob.stopRiding();
-            mob.ejectPassengers();
-            // Freeze the body while its snapshot is written, including across a failed disk save.
-            mob.getPersistentData().putBoolean("too_many_agents_removing", true);
-            stopFollowingMotion(mob);
-            drop(ref);
-            controller.close("thread_archived");
-            dropInventory(mob, controller.hands);
-            var tag = new net.minecraft.nbt.CompoundTag();
-            if (!mob.save(tag)) {
-                // Nothing was stored, so the body stays in the world, unfrozen.
-                mob.getPersistentData().remove("too_many_agents_removing");
-                throw error("body_save_failed");
-            }
-            // Minecraft never upgrades this snapshot, so this lets a later port upgrade it itself.
-            tag.putInt("DataVersion", net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion());
-            return tag.toString();
+            requireBody(mob, actor);
+            dropInventory(mob, actions(ref, mob).hands);
+            takeOut(mob, current, "thread_archived", true);
+            return null;
         }));
     }
 
-    public CompletableFuture<Void> suspendBody(UUID actor, Body ref, String saved, String session) {
+    /**
+     * The body an archived agent has now: its archived one back as it was, or a fresh one beside its player when this world
+     * no longer keeps it. saved is the body as an older version kept it on its owner's computer, blank for none.
+     */
+    public CompletableFuture<Body> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String saved, String session) {
+        var id = UUID.fromString(ref.entityUuid());
+        var named = settings.deepCopy();
         return schedule(session, current -> {
-            // Nothing is loaded for this: a body that isn't loaded stays where it is, frozen by its removing mark.
-            var entity = savedBodyLevel(current, ref).getEntity(UUID.fromString(ref.entityUuid()));
-            if (entity == null) return null;
-            requireBody(entity, actor);
-            var controller = drop(ref);
-            if (controller != null) controller.close("thread_archived");
-            entity.getPersistentData().putBoolean("too_many_agents_removing", true);
-            entity.discard();
-            bodySnapshots.remove(ref);
-            // Kept on its owner's computer now: it no longer counts toward their bodies here, and may come back once.
-            AgentLocations.get(current).stored(entity.getUUID(), true);
-            return null;
-        });
-    }
-
-    /** The body the agent has now: the stored one, or a fresh one when this world no longer records it. */
-    public CompletableFuture<Body> restoreSavedBody(UUID actor, Body ref, String saved, String session) {
-        CompoundTag tag;
-        try { tag = net.minecraft.nbt.TagParser.parseTag(saved); }
-        catch (CommandSyntaxException failure) { return CompletableFuture.failedFuture(error("invalid_saved_body")); }
-        var position = tag.getList("Pos", net.minecraft.nbt.Tag.TAG_DOUBLE);
-        var at = BlockPos.containing(position.getDouble(0), position.getDouble(1), position.getDouble(2));
-        // A guest's area loads as any other their agents need, in their share, never at once on the server thread. The
-        // host's loads at once, as in singleplayer: while the game is paused too, and outside the world border.
-        return schedule(session, current -> guest(actor) ? RemoteChunks.get(current).prepare(savedBodyLevel(current, ref), at, 0, ownerKey(actor),
-            () -> live(current, session, Long.MAX_VALUE, null)) : CompletableFuture.<Void>completedFuture(null))
-            .thenCompose(Function.identity()).thenCompose(ready -> schedule(session, current -> {
+            // Its area loads first, as any other its agent needs.
+            var location = AgentLocations.get(current).entries.get(id);
+            if (location == null || !location.agent().equals(agentId) || !location.ownedBy(actor)) return CompletableFuture.<Void>completedFuture(null);
+            return RemoteChunks.get(current).prepare(savedBodyLevel(current, ref), location.center(), 0, ownerKey(actor),
+                () -> live(current, session, Long.MAX_VALUE, null));
+        }).thenCompose(Function.identity()).thenCompose(ready -> schedule(session, current -> {
             var level = savedBodyLevel(current, ref);
-            if (!guest(actor)) level.getChunk(at);
-            var id = UUID.fromString(ref.entityUuid());
             var locations = AgentLocations.get(current);
-            var existing = level.getEntity(id);
-            if (existing instanceof Mob mob) {
+            var location = locations.entries.get(id);
+            if (location != null && (!location.agent().equals(agentId) || !location.ownedBy(actor))) throw error("That body was never this agent's.");
+            if (location != null && !location.dimension().equals(ref.dimension())) throw error("body_exists_elsewhere");
+            // One still in the world, as after an archive whose save was cut short, stays as it is.
+            if (level.getEntity(id) instanceof Mob mob) {
                 requireBody(mob, actor);
                 mob.getPersistentData().remove("too_many_agents_removing");
-                locations.stored(id, false);
-                cacheBody(ref,mob);
+                locations.unarchive(id);
+                cacheBody(ref, mob);
                 return ref;
             }
-            // One body per agent: never a copy of one loaded anywhere, one still in the world, or one last seen in another dimension.
-            boolean loaded = false;
-            for (var other : current.getAllLevels()) loaded |= other.getEntity(id) != null;
-            var location = locations.entries.get(id);
-            if (loaded || location != null && (!locations.stored.contains(id) || !location.dimension().equals(ref.dimension())
-                || !location.ownedBy(actor))) throw error("body_exists_elsewhere");
-            // A guest's stored body comes back once, as this world recorded it; one forgotten since gives its agent a fresh body,
-            // named and shaped as the saved one, which this world signed. The host restores its own as saved, whether stored before
-            // these records or forgotten since: it is their world, and nothing of a guest's is trusted for it.
-            if (location == null && guest(actor)) {
-                if (!(net.minecraft.world.entity.EntityType.create(tag, level).orElse(null) instanceof Mob old) || !old.getUUID().equals(id))
-                    throw error("invalid_saved_body");
-                return freshBody(current, actor, old.getPersistentData().getString("too_many_agents_agent"), old.getName().getString(),
-                    BuiltInRegistries.ENTITY_TYPE.getKey(old.getType()).toString());
+            for (var other : current.getAllLevels()) if (other.getEntity(id) != null) throw error("body_exists_elsewhere");
+            var tag = locations.archived.get(id);
+            // Archived by an older version, which kept it on its owner's computer: it comes back while this world still records it.
+            if (tag == null && location != null && !saved.isBlank()) {
+                try { tag = net.minecraft.nbt.TagParser.parseTag(saved); }
+                catch (CommandSyntaxException failure) { throw error("invalid_saved_body"); }
+            }
+            if (tag == null) {
+                locations.remove(id);
+                return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "body", 200));
             }
             requireRoom(current, actor);
             var entity = net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, Function.identity());
             if (!(entity instanceof Mob mob) || !mob.getUUID().equals(id)) throw error("invalid_saved_body");
             mob.getPersistentData().remove("too_many_agents_removing");
-            mob.getPersistentData().putString("too_many_agents_world",world(current));
+            mob.getPersistentData().putString("too_many_agents_world", world(current));
             tag(mob, actor);
             if (!addBody(level, mob)) throw error("body_restore_rejected");
-            locations.stored(id, false);
-            restoreBody(mob); cacheBody(ref,mob);
+            locations.unarchive(id);
+            restoreBody(mob); cacheBody(ref, mob);
             return ref;
         }));
     }
@@ -2513,13 +2483,14 @@ final class GameAccess {
     }
 
     /**
-     * Server thread: takes a body out of the world while its owner is away, whole: what it carries, its ender chest,
-     * experience, health, place and station stay as they were, for giveBack. What it was doing ends, as when a world closes.
+     * Server thread: takes a body out of the world whole, into the world's data: archived until its agent is restored, or
+     * else away until its owner returns, for giveBack. What it carries, its ender chest, experience, health, place and
+     * station stay as they were. What it was doing ends, for the reason given.
      */
-    private void putAway(Mob mob, MinecraftServer current) {
+    private void takeOut(Mob mob, MinecraftServer current, String reason, boolean archived) {
         var ref = ref(mob);
         var controller = drop(ref);
-        if (controller != null) controller.close("world_closed");
+        if (controller != null) controller.close(reason);
         bodySnapshots.remove(ref);
         // Minecraft doesn't save a rider, and saves a vehicle with its riders, so the body goes alone.
         mob.stopRiding();
@@ -2528,7 +2499,8 @@ final class GameAccess {
         if (!mob.save(saved)) throw error("body_save_failed");
         var locations = AgentLocations.get(current);
         locations.observe(mob);
-        locations.putAway(mob.getUUID(), saved);
+        if (archived) locations.archive(mob.getUUID(), saved);
+        else locations.putAway(mob.getUUID(), saved);
         RemoteChunks.get(current).release("body:" + mob.getStringUUID());
         mob.getPersistentData().putBoolean("too_many_agents_removing", true);
         mob.discard();

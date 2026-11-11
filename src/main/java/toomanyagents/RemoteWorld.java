@@ -540,17 +540,14 @@ final class RemoteWorld implements World {
             REQUEST_MILLIS, WorldServer::respawn);
     }
 
-    public CompletableFuture<String> saveBody(Body ref, String session) {
-        return request("saveBody", args("body", WorldServer.json(ref), "session", session), REQUEST_MILLIS,
-            value -> value == null || value.isJsonNull() ? null : value.getAsString());
+    public CompletableFuture<Void> archiveBody(Body ref, String session) {
+        return done("archiveBody", args("body", WorldServer.json(ref), "session", session));
     }
 
-    public CompletableFuture<Void> suspendBody(Body ref, String saved, String session) {
-        return done("suspendBody", args("body", WorldServer.json(ref), "saved", saved, "session", session));
-    }
-
-    public CompletableFuture<Body> restoreSavedBody(Body ref, String saved, String session) {
-        return request("restoreSavedBody", args("body", WorldServer.json(ref), "saved", saved, "session", session), REQUEST_MILLIS, WorldServer::body);
+    /** What an older version saved on this computer stays here: the host has nothing to vouch for it. */
+    public CompletableFuture<Body> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
+        return request("unarchiveBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", session),
+            REQUEST_MILLIS, WorldServer::body);
     }
 
     public CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved) {

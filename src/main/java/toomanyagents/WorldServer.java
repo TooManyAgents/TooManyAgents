@@ -53,7 +53,7 @@ final class WorldServer implements Link.Server {
     // Server thread only: every owner's tags merged, as last pushed, and how many times they changed.
     private String mergedTags;
     private long mergedVersion;
-    // This world's key: signs the stored bodies guests keep, and proves to each guest that this is the host it joined before.
+    // This world's key: proves to each guest that this is the host it joined before.
     // Read on the server thread before any guest can ask, and again whenever another world opens.
     private volatile byte[] key = new byte[0];
     private volatile MinecraftServer keyServer;
@@ -62,15 +62,15 @@ final class WorldServer implements Link.Server {
     private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_SCREEN_CALLS = 64;
     // Requests a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
     private static final double BURST = 600, RATE = 200;
-    // Archiving costs little enough that a guest's every body can be archived at once, each a save, a suspend and its
-    // station's release, within the burst; so can they all be restored or removed.
+    // Archiving costs little enough that a guest's every body can be archived at once, each with its station's release,
+    // within the burst; so can they all be restored or removed.
     private static final int HEAVY = 50, CAMERA = 20, ARCHIVE = 4;
     // Script operations that search, scan or build much on the server thread.
     private static final Set<String> HEAVY_SCRIPT = Set.of("findPath", "begin", "schematic", "diff", "schematicFile");
     // Requests that make a body, finding it a place. Discarding a spawn that never arrived is light: it only looks among
     // the bodies, and is retried until it's done.
     private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "recoverBody", "respawnBody");
-    private static final Set<String> ARCHIVE_REQUESTS = Set.of("saveBody", "suspendBody", "restoreSavedBody", "removeAgent");
+    private static final Set<String> ARCHIVE_REQUESTS = Set.of("archiveBody", "unarchiveBody", "removeAgent");
     // The public fields of an agent's tag, with the longest text each may have; 0 for true or false.
     private static final Map<String, Integer> TAG_FIELDS = Map.of("name", 80, "provider", 64, "color", 32, "speechKind", 32,
         "speechText", 2048, "scripted", 0);
@@ -512,10 +512,8 @@ final class WorldServer implements Link.Server {
                 string(a, "agentId"), string(a, "projectId"), string(a, "stationId"), session, scope, expiresAt, remember));
             case "recoverBody" -> world.recoverBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
             case "respawnBody" -> world.respawnBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
-            case "saveBody" -> world.saveBody(body(a.get("body")), session)
-                .thenApply(saved -> saved == null ? JsonNull.INSTANCE : new JsonPrimitive(sign(from.getUUID(), body(a.get("body")), saved)));
-            case "suspendBody" -> done(world.suspendBody(body(a.get("body")), saved(from.getUUID(), a), session));
-            case "restoreSavedBody" -> world.restoreSavedBody(body(a.get("body")), saved(from.getUUID(), a), session).thenApply(WorldServer::json);
+            case "archiveBody" -> done(world.archiveBody(body(a.get("body")), session));
+            case "unarchiveBody" -> world.unarchiveBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(WorldServer::json);
             case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
             case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, string(a, "summary")));
             case "discardSpawn" -> {
@@ -644,11 +642,6 @@ final class WorldServer implements Link.Server {
         return reply;
     }
 
-    /** A stored body leaves for its owner's computer signed, and only comes back as this world saved it, for that player, body and dimension. */
-    private String sign(UUID player, Body body, String saved) {
-        return java.util.HexFormat.of().formatHex(mac(player + "\n" + body.entityUuid() + "\n" + body.dimension() + "\n" + saved)) + ":" + saved;
-    }
-
     /** This world's signature of text. Before the world's key loads it throws, so nothing is signed with another world's or none. */
     private byte[] mac(String text) {
         if (keyServer != server.get() || key.length == 0) throw new IllegalStateException("This world's key hasn't loaded yet.");
@@ -657,15 +650,6 @@ final class WorldServer implements Link.Server {
             mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
             return mac.doFinal(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (java.security.GeneralSecurityException failure) { throw new IllegalStateException(failure); }
-    }
-
-    private String saved(UUID player, JsonObject args) {
-        String signed = string(args, "saved");
-        int at = signed == null ? -1 : signed.indexOf(':');
-        var body = body(args.get("body"));
-        if (at < 0 || body == null || !java.security.MessageDigest.isEqual(sign(player, body, signed.substring(at + 1)).getBytes(java.nio.charset.StandardCharsets.UTF_8),
-            signed.getBytes(java.nio.charset.StandardCharsets.UTF_8))) throw new IllegalStateException("invalid_saved_body");
-        return signed.substring(at + 1);
     }
 
     private static CompletableFuture<JsonElement> spawned(Function<BiConsumer<Body, SpawnPoint>, CompletableFuture<Body>> spawn) {
