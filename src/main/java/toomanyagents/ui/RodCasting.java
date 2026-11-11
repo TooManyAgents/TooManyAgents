@@ -221,7 +221,7 @@ public final class RodCasting {
         castArm = arm(player, player.getUsedItemHand());
         // A rod dipped in a project this player's BB doesn't have casts nothing.
         boolean unknown = rod.hasProject() && rod.projectId().isBlank();
-        if (unknown && player.getTicksUsingItem() >= WIND) player.displayClientMessage(Component.literal("Unknown project"), true);
+        if (unknown && player.getTicksUsingItem() >= WIND) player.displayClientMessage(Component.literal("This rod's project isn't in your BB - dip it in one of your project blocks"), true);
         if (player.getTicksUsingItem() < WIND || unknown) {
             // Not wound up: the rod just comes down.
             cast = new Cast(plan, -1, color(rod), lift(player, 0), false, false);
