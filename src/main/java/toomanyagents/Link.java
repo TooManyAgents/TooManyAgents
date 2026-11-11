@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** JSON requests and events between a guest's client and the host's integrated server, split into parts. */
+/** JSON requests and events between a guest's client and the world it joined, hosted by a player or a dedicated server, split into parts. */
 public final class Link {
     private static final Logger LOG = LogUtils.getLogger();
     private static final int TO_SERVER_PART = 24_000;
@@ -119,6 +119,10 @@ public final class Link {
             serverPartials.remove(event.getEntity().getUUID());
             logged.remove(event.getEntity().getUUID());
         });
+    }
+
+    /** The client half: leaving a world fails what still waits on it. */
+    static void registerClient() {
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             clientPartials.clear();
             for (Long id : pending.keySet()) {

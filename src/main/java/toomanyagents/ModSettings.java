@@ -20,7 +20,7 @@ final class ModSettings {
     private record Setting(String key, String label, String description, String accepts, boolean readOnly,
                            Supplier<JsonElement> value, Consumer<String> set) {}
 
-    // The host's settings, for every player's agents in their world.
+    // The world's gamerules, for every player's agents in it; only a hosting player changes them here.
     private static final Set<String> HOSTS = Set.of("agentWorkingDistance", "undoAgentEdits");
     private static final List<String> BEHAVIORS =List.of("stand", "wander", "follow", "jump", "spin", "look");
     private static final List<String> MODES = java.util.stream.Stream.concat(java.util.stream.Stream.of("world"),
@@ -40,7 +40,8 @@ final class ModSettings {
         var setting = settings(providers, bodies).get(key);
         if (setting == null) throw new IllegalArgumentException("Unknown setting: " + key + ". Run bb tma settings for the list.");
         if (setting.readOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. "
-            + (HOSTS.contains(key) && toomanyagents.ui.Players.guest() ? byHost() : "Ask your player to change it in Mod settings."));
+            + (!HOSTS.contains(key) ? "Ask your player to change it in Mod settings." : toomanyagents.ui.Players.guest() ? byHost()
+                : "It is saved with each world; it can be changed while your player is in one."));
         setting.set().accept(value.strip());
         return row(setting);
     }
@@ -87,16 +88,17 @@ final class ModSettings {
         add.accept(new Setting("panelScaleStep", "Chat UI shrink", "How many steps below the game's GUI scale the chat and sidebar text draw.",
             "0-" + TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, false,
             () -> new JsonPrimitive(s.panelScaleStep()), v -> s.setPanelScaleStep(integer(v, 0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP))));
-        // On a joined world these are the host's, for every player's agents; the host's world reports them.
+        // These are the world's gamerules, as the world reports them; a hosting player's are changed on their own server.
         boolean guest = toomanyagents.ui.Players.guest();
-        var host = JsonState.obj(TooManyAgents.worldInfo(), "hostSettings");
+        var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
+        var host = JsonState.obj(TooManyAgentsClient.worldInfo(), "hostSettings");
         String hosts = guest ? " " + byHost() : "";
         add.accept(new Setting("agentWorkingDistance", "World agent render distance",
             "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act." + hosts,
-            "16-96, a multiple of 16", guest, () -> new JsonPrimitive(guest && host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : s.agentWorkingDistance()), v -> {
+            "16-96, a multiple of 16", server == null, () -> new JsonPrimitive(server != null ? AgentRules.workingDistance(server) : host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48), v -> {
                 int blocks = integer(v, 16, 96);
                 if (blocks % 16 != 0) throw new IllegalArgumentException("Use a multiple of 16 blocks.");
-                s.setAgentWorkingDistance(blocks);
+                server.submit(() -> server.getGameRules().getRule(AgentRules.WORKING_DISTANCE).set(blocks, server)).orTimeout(2, java.util.concurrent.TimeUnit.SECONDS).join();
             }));
         add.accept(choice("worldBehavior", "World agent behavior", "What new agents that play the game do between tasks.",
             BodySettings.WORLD_BEHAVIORS, false, s::worldBehavior, s::setWorldBehavior));
@@ -127,7 +129,8 @@ final class ModSettings {
             s::onlySelectedBodies, s::setOnlySelectedBodies));
         add.accept(toggle("undoAgentEdits", "Undo creative agents' turns",
             "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes." + hosts,
-            guest, () -> guest && host.has("undoAgentEdits") ? JsonState.flag(host, "undoAgentEdits") : s.undoAgentEdits(), s::setUndoAgentEdits));
+            server == null, () -> server != null ? server.getGameRules().getBoolean(AgentRules.UNDO) : !host.has("undoAgentEdits") || JsonState.flag(host, "undoAgentEdits"),
+            keep -> server.submit(() -> server.getGameRules().getRule(AgentRules.UNDO).set(keep, server)).orTimeout(2, java.util.concurrent.TimeUnit.SECONDS).join()));
         add.accept(toggle("bodiesByProvider", "Choose mobs by provider", "Draw new agents' mobs from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
         add.accept(bodies(mobs, "defaultBodies", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",

@@ -121,7 +121,7 @@ public final class StationScreen extends SettingsFormScreen {
             if (AgentModels.text(item.getAsJsonObject(), "stationId").equals(id)) links.add(item.getAsJsonObject());
         group("Screens", links.isEmpty() ? "None yet. Screens placed inside the area link to this station." : "Screens inside the area, and what they show.");
         // A page is known only on its owner's client: this one's own screens show theirs.
-        for (var link : links) value(AgentModels.text(link, "screenName"), address(toomanyagents.screens.Screens.url(AgentModels.text(link, "screenId"))));
+        for (var link : links) value(AgentModels.text(link, "screenName"), address(toomanyagents.screens.ScreenViews.url(AgentModels.text(link, "screenId"))));
     }
     /** Built-in pages read as what they show; web pages drop their scheme. */
     private String address(String url) {
@@ -219,7 +219,7 @@ public final class StationScreen extends SettingsFormScreen {
         var live = new StringBuilder(occupant());
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "screenLinks"))
             if (AgentModels.text(item.getAsJsonObject(), "stationId").equals(id))
-                live.append('\n').append(item).append(toomanyagents.screens.Screens.url(AgentModels.text(item.getAsJsonObject(), "screenId")));
+                live.append('\n').append(item).append(toomanyagents.screens.ScreenViews.url(AgentModels.text(item.getAsJsonObject(), "screenId")));
         return live.toString();
     }
 }

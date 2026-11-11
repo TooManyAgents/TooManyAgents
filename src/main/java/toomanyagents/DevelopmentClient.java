@@ -14,7 +14,15 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -123,7 +131,7 @@ public final class DevelopmentClient {
         result.addProperty("pid", ProcessHandle.current().pid());
         var mc = Minecraft.getInstance();
         result.addProperty("ready", enabled() && live(status) && BbSetup.get().view().ready()
-            && (!DevelopmentWorld.ENABLED || TooManyAgents.inWorld() && mc.level != null));
+            && (!DevelopmentWorld.ENABLED || TooManyAgentsClient.inWorld() && mc.level != null));
         return result;
     }
 
@@ -247,4 +255,37 @@ public final class DevelopmentClient {
     }
 
     private DevelopmentClient() {}
+
+    private static boolean opened;
+
+    static void openWorld() {
+        if (!DevelopmentWorld.ENABLED || opened || hasStartupWorld()) return;
+        var mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null) return;
+        opened = true;
+        mc.options.pauseOnLostFocus = false;
+        mc.options.renderDistance().set(6);
+        mc.options.simulationDistance().set(5);
+        open(DevelopmentWorld.NAME, null);
+    }
+
+    /** Opens a guarded world, creating it if missing; only the eval world takes a seed. */
+    static void open(String name, Long seed) {
+        if (!DevelopmentWorld.ENABLED || !DevelopmentWorld.guarded(name))
+            throw new IllegalStateException("Only the development and eval worlds may be opened");
+        boolean eval = DevelopmentWorld.EVAL_NAME.equals(name);
+        var mc = Minecraft.getInstance();
+        var flows = mc.createWorldOpenFlows();
+        if (Files.exists(mc.gameDirectory.toPath().resolve("saves").resolve(name).resolve("level.dat"))) {
+            flows.openWorld(name, () -> mc.setScreen(new TitleScreen()));
+        } else {
+            if (eval == (seed == null)) throw new IllegalArgumentException("Only a new eval world takes a seed, and it needs one");
+            var rules = new GameRules();
+            var settings = new LevelSettings("Too Many Agents development", GameType.CREATIVE, false,
+                Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
+            flows.createFreshLevel(name, settings, new WorldOptions(eval ? seed : 17L, false, false),
+                registries -> registries.registryOrThrow(Registries.WORLD_PRESET)
+                    .getHolderOrThrow(eval ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions(), new TitleScreen());
+        }
+    }
 }

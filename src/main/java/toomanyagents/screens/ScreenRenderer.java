@@ -45,7 +45,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     @Override public ResourceLocation getTextureLocation(ScreenEntity screen) { return null; }
 
     @Override public void render(ScreenEntity screen, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
-        var view = Screens.view(screen);
+        var view = ScreenViews.view(screen);
         view.prepare();
         pose.pushPose();
         // Page space: x right and y down across the page in blocks from its top-left corner; -z comes toward the viewer.
@@ -197,7 +197,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         boolean shown = editing != null || looking || TooManyAgentsClientSettings.get().screenNames();
         // Another player's screen says whose it is, never its name, the same for every player.
         String text = view.owned ? ScreenView.label(view.screen.record().name(), view.screen.holder())
-            : ScreenView.label(Screens.ownerName(view.screen.owner()) + "'s screen", view.screen.holder());
+            : ScreenView.label(ScreenViews.ownerName(view.screen.owner()) + "'s screen", view.screen.holder());
         view.placeLabel(!shown || mc.options.hideGui ? null : editing != null ? editing : text);
         if (view.labelText == null) return;
         var matrix = pose.last().pose();

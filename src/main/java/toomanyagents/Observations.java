@@ -91,12 +91,14 @@ final class Observations {
         return result;
     }
 
-    /** The name of the player whose agent a body is: a player id, or blank for the world host's. Null when unknown. */
+    /** The name of the player whose agent a body is: a player id, or blank for the world's owner. Null when unknown. */
     private static String ownerName(MinecraftServer server, String tag) {
         if (server == null) return null;
-        if (tag.isBlank()) return server.getSingleplayerProfile() == null ? null : server.getSingleplayerProfile().getName();
         UUID id;
-        try { id = UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return null; }
+        try { id = toomanyagents.stations.Stations.owner(server, tag.isBlank() ? null : UUID.fromString(tag)); }
+        catch (IllegalArgumentException invalid) { return null; }
+        if (id == null) return null;
+        if (toomanyagents.stations.Stations.isHost(server, id)) return toomanyagents.stations.Stations.hostName(server);
         var online = server.getPlayerList().getPlayer(id);
         if (online != null) return online.getGameProfile().getName();
         var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(id).orElse(null);

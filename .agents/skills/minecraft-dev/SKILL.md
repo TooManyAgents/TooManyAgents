@@ -48,7 +48,9 @@ Each test client is its own player, named after the client. To put `beta` in `al
 
 - First start writes an offline, flat test world with command blocks, no spawn protection and RCON on `127.0.0.1:25597`. Its password stays in `run/server/server.properties`; never print it. Later starts keep edits there; delete `run/server/` for a fresh world.
 - `tools/dev server command "op alpha"` runs any Minecraft command over RCON and prints the reply. Use it for `op`, `gamemode`, `tp`, `kill`, `execute if ...`; `tools/game command` only reaches a client's own hosted world.
-- Clients join from the title screen: `tools/game --client alpha ui dev_leave`, then `ui dev_join --json '{"port":25598}'`.
+- Clients join from the title screen: `tools/game --client alpha ui dev_leave`, then `ui dev_join --json '{"port":25598}'`. A joined client's `tools/game state` has `guest`, the `address` it joined and the `host` player, blank on a dedicated server.
+- The server's world is named as the development world, so joined clients keep the `ui dev_*` controls (keys, mouse, look, press). Server-side work like `item replace` and `tp` goes through `tools/dev server command`.
+- The camera is off until `downloadMinecraftClient = true` in `run/server/config/too_many_agents-server.toml`; the mod then downloads the Minecraft client into `run/server/too-many-agents/`. The setting reloads live.
 - `tools/dev server reload` builds, and restarts the server only if the build changed. Reload clients separately.
 - Only one checkout can run the server at a time, since the ports are fixed.
 

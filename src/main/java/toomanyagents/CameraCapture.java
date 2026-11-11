@@ -243,17 +243,15 @@ final class CameraCapture {
             // Local: around the body, out to its working distance. Otherwise around what it looks at, out to the view distance.
             var center = local ? body.blockPosition() : BlockPos.containing(view.at() != null ? view.at() : eye);
             int radius = level.getServer().getPlayerList().getViewDistance(), cx = center.getX() >> 4, cz = center.getZ() >> 4;
-            if (local) radius = Math.min(radius, (GameAccess.workingRadius() + 15) / 16);
+            if (local) radius = Math.min(radius, (AgentRules.workingDistance(level.getServer()) + 15) / 16);
             var range = new AABB((cx - radius) * 16, level.getMinBuildHeight(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));
             var frustum = new FrustumIntersection(projection(view, near, (float) corner.length() + 1).mul(camera));
             world = WorldCopy.of(level, cx - radius, cz - radius, cx + radius, cz + radius, frustum, eye);
             far = world.reach(eye) + 1;
-            // Whose agent looks: a guest's tags its body, the host's doesn't.
-            String tag = body == null ? "" : body.getPersistentData().getString("too_many_agents_owner");
-            UUID viewer;
-            try { viewer = tag.isBlank() ? null : UUID.fromString(tag); } catch (IllegalArgumentException invalid) { viewer = new UUID(0, 0); }
+            // Whose agent looks.
+            UUID viewer = body == null ? null : AgentHands.owner(body);
             if (view.entities()) for (var entity : level.getEntities((Entity) null, range, e -> !e.isInvisible() && !e.isSpectator())) {
                 if (entity == body && view.from() == null) continue;
                 var box = entity.getBoundingBox().move(-eye.x, -eye.y, -eye.z);
@@ -290,7 +288,7 @@ final class CameraCapture {
         }
     }
 
-    /** viewer is the player whose agent looks, or null for the host. */
+    /** viewer is the player whose agent looks, or null for no one's. */
     private static String label(Entity entity, UUID viewer) {
         String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath().replace('_', ' ');
         if (entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living) || entity instanceof Player) return entity.getName().getString();
@@ -579,7 +577,10 @@ final class CameraCapture {
         return new Sight.Cube(faces);
     }
 
-    /** Loads other mods' resources, the camera's own models, this mod's, then Minecraft's; the first of each wins. */
+    /**
+     * Loads other mods' resources, the camera's own models, this mod's, then Minecraft's; the first of each wins. A
+     * dedicated server's Minecraft has no client assets: they come from the client file (ClientAssets), if allowed.
+     */
     private static Resources load() {
         try {
             // Models for blocks the game draws in code: BlueMap's for block entities and ours for the ward.
@@ -592,7 +593,8 @@ final class CameraCapture {
                 if (root.equals(own)) continue;
                 (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).add(root);
             }
-            if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block"))))
+            if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) vanilla.add(0, ClientAssets.root());
+            else if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block"))))
                 throw new IllegalStateException("camera images need Minecraft's client assets, which this game does not have");
             roots.add(own.resolve("too_many_agents/camera"));
             roots.add(own);
@@ -636,6 +638,8 @@ final class CameraCapture {
             LOG.info("Camera resources loaded: {} textures, {} plain cubes", atlas.length, cubes.size());
             return new Resources(pack, data, settings, atlas, ThreadLocal.withInitial(() -> new BlockStateModelRenderer(pack, gallery, settings)), cubes::get);
         } catch (Exception | LinkageError failure) {
+            // Off is the operator's choice, said once as the server starts.
+            if (ClientAssets.OFF.equals(failure.getMessage())) throw (IllegalStateException) failure;
             LOG.warn("Camera resources could not load", failure);
             throw new IllegalStateException("Camera resources could not load: " + failure, failure);
         }

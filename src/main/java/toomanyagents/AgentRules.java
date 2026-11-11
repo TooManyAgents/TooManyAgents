@@ -2,12 +2,16 @@ package toomanyagents;
 
 import java.util.Optional;
 import java.util.function.Predicate;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.sensing.Sensor;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.InteractionResult;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /** Per-world rules for agents' survival, kept with the world's own game rules. */
 public final class AgentRules {
@@ -18,6 +22,17 @@ public final class AgentRules {
         GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
+    /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
+    public static final GameRules.Key<GameRules.IntegerValue> WORKING_DISTANCE =
+        GameRules.register("agentWorkingDistance", GameRules.Category.MISC, GameRules.IntegerValue.create(48));
+    /** Whether the blocks creative agents change are kept in memory, so a turn can be undone. */
+    public static final GameRules.Key<GameRules.BooleanValue> UNDO =
+        GameRules.register("undoAgentEdits", GameRules.Category.MISC, GameRules.BooleanValue.create(true));
+
+    /** The working distance in blocks, whatever the rule was set to. */
+    public static int workingDistance(MinecraftServer server) {
+        return Math.clamp(server.getGameRules().getInt(WORKING_DISTANCE) / 16 * 16, 16, 96);
+    }
 
     /**
      * Whether an entity is an agent's body. On the server, only one this world made counts: its record names the same agent
@@ -42,8 +57,34 @@ public final class AgentRules {
         return agent;
     }
 
-    /** Registers the rules; call once while the mod loads. */
-    static void register() {}
+    /** Whether an entity, or the dragon it is a part of, is any player's agent. */
+    public static boolean agentBody(net.minecraft.world.entity.Entity entity) {
+        if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
+        return entity instanceof LivingEntity living && isAgent(living);
+    }
+
+    /**
+     * Registers the rules; call once while the mod loads. On the server, no player's click on any agent's body does what it
+     * would to a mob: no trading, riding, leashing, naming or opening it, and a summoning rod never hurts one. Each
+     * player's client does its own part, such as opening the agent's chat.
+     */
+    static void register() {
+        var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
+        bus.addListener((PlayerInteractEvent.EntityInteractSpecific event) -> {
+            if (event.getLevel().isClientSide || !agentBody(event.getTarget())) return;
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            event.setCanceled(true);
+        });
+        bus.addListener((PlayerInteractEvent.EntityInteract event) -> {
+            if (event.getLevel().isClientSide || !agentBody(event.getTarget())) return;
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            event.setCanceled(true);
+        });
+        bus.addListener((AttackEntityEvent event) -> {
+            if (!event.getEntity().level().isClientSide && event.getEntity().getMainHandItem().getItem() instanceof toomanyagents.stations.SummoningRod
+                && agentBody(event.getTarget())) event.setCanceled(true);
+        });
+    }
 
     private AgentRules() {}
 }

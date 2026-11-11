@@ -237,8 +237,26 @@ worlds where you trust everyone in them, not public servers.
   Wards stop everyone's agents.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
   host's world. While you're away your agents stay there, frozen, and can't be hurt.
-- Agents' render distance, undo and the agent gamerules are the host's.
+- Agents' render distance, undo and the other agent settings under "Agents in this
+  world" are the world's gamerules: the host changes them in the mod's settings.
 - In survival, other players can hurt your agents.
+
+#### On a server
+
+A NeoForge server can host the world too: put the mod in its `mods` folder. The
+server only hosts; every player brings their own agents from their own computer and
+BB. It is still for friends you trust: keep `online-mode=true` and turn on the
+whitelist.
+
+- What a host may do, an operator may: break anyone's stations, project blocks, wards
+  and screens, turn wards on or off, `/agents remove-player <name>`, and give agents
+  any game mode.
+- Render distance and undo are the gamerules `agentWorkingDistance` and
+  `undoAgentEdits`.
+- Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting
+  `downloadMinecraftClient = true` in `config/too_many_agents-server.toml` lets the mod
+  download the Minecraft client from Mojang for them; that means you, the server's
+  operator, accept Minecraft's EULA. Until then agents get no camera images there.
 
 ## Development
 

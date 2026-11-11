@@ -29,8 +29,9 @@ import toomanyagents.LocalState;
  */
 final class ScreenIndex extends SavedData {
     private static final String FILE = "too_many_agents_screens";
+    static final int MAX_NAME = 32;
 
-    /** Where a placed screen is, as last seen on the server, and who placed it: null for the host. */
+    /** Where a placed screen is, as last seen on the server, and who placed it: null for the world's owner (Stations.owner). */
     record Entry(UUID entity, Screen screen, String dimension, BlockPos pos, String facing, String up, int width, int height, UUID owner) {
         Entry with(Screen record) { return new Entry(entity, record, dimension, pos, facing, up, width, height, owner); }
 
@@ -182,8 +183,10 @@ final class ScreenIndex extends SavedData {
         changed(server);
     }
 
-    /** Whether the screen is the host's, whose page this computer keeps. */
-    static boolean hosts(MinecraftServer server, Entry entry) { return toomanyagents.stations.Stations.isHost(server, entry.owner); }
+    /** Whether the screen is the host player's, whose page this computer keeps. */
+    static boolean hosts(MinecraftServer server, Entry entry) {
+        return toomanyagents.stations.Stations.isHost(server, toomanyagents.stations.Stations.owner(server, entry.owner));
+    }
 
     Entry entry(String id) { return entries.get(id); }
 
@@ -205,9 +208,9 @@ final class ScreenIndex extends SavedData {
 
     static String validName(String name) {
         name = name.strip();
-        if (name.isBlank() || name.codePointCount(0, name.length()) > ScreenInput.MAX_NAME
+        if (name.isBlank() || name.codePointCount(0, name.length()) > MAX_NAME
             || name.codePoints().anyMatch(toomanyagents.stations.Station::unprintable))
-            throw new ScreenTools.ScreenError("invalid_request", "A screen name needs 1 to " + ScreenInput.MAX_NAME + " characters, with no control characters.");
+            throw new ScreenTools.ScreenError("invalid_request", "A screen name needs 1 to " + MAX_NAME + " characters, with no control characters.");
         return name;
     }
 
@@ -232,7 +235,7 @@ final class ScreenIndex extends SavedData {
         String name = base;
         for (int suffix = 2; nameTaken(name, entity.toString()); suffix++) {
             String tail = "-" + suffix;
-            int length = Math.min(base.codePointCount(0, base.length()), ScreenInput.MAX_NAME - tail.length());
+            int length = Math.min(base.codePointCount(0, base.length()), MAX_NAME - tail.length());
             name = base.substring(0, base.offsetByCodePoints(0, length)) + tail;
         }
         return name;

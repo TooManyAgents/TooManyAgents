@@ -96,7 +96,7 @@ public final class RodPicker {
         var slot = screen.getSlotUnderMouse();
         var client = Minecraft.getInstance();
         if (slot == null || !(slot.container instanceof Inventory) || !(slot.getItem().getItem() instanceof SummoningRod)
-            || !screen.getMenu().getCarried().isEmpty() || !toomanyagents.TooManyAgents.inWorld() || client.player == null) return;
+            || !screen.getMenu().getCarried().isEmpty() || !toomanyagents.TooManyAgentsClient.inWorld() || client.player == null) return;
         event.setCanceled(true);
         var stack = slot.getItem();
         var rod = SummoningRod.settings(stack);

@@ -34,7 +34,10 @@ import toomanyagents.GameAccess.Operation;
 import toomanyagents.GameAccess.Respawn;
 import toomanyagents.GameAccess.SpawnPoint;
 
-/** The host's world as guests reach it: each guest's RemoteWorld calls arrive here and run as that player. */
+/**
+ * The world as guests reach it: each guest's RemoteWorld calls arrive here and run as that player. On a dedicated server
+ * every player is a guest; a world hosted from a client also has its host player, whose agents reach it directly.
+ */
 final class WorldServer implements Link.Server {
     private static final Logger LOG = LogUtils.getLogger();
     private static final List<String> BODY_KEYS = List.of("body", "parent", "sender", "recipient");
@@ -42,8 +45,9 @@ final class WorldServer implements Link.Server {
     private final Supplier<MinecraftServer> server;
     private final Supplier<String> session;
     private final Map<UUID, Guest> guests = new ConcurrentHashMap<>();
-    private final Supplier<JsonObject> hostTags;
-    private final java.util.function.Consumer<JsonObject> hostClient;
+    // The host player's own agents, when a client hosts the world: what others may see of them, and where every player's go.
+    private volatile Supplier<JsonObject> hostTags;
+    private volatile java.util.function.Consumer<JsonObject> hostClient;
     // Server thread only: what the host's own client was last given.
     private String sentTags;
     // This world's key: signs the stored bodies guests keep, and proves to each guest that this is the host it joined before.
@@ -90,13 +94,10 @@ final class WorldServer implements Link.Server {
         }
     }
 
-    /** hostTags: what other players may see of the host's agents. hostClient: takes every player's, as each guest gets them. */
-    WorldServer(GameAccess game, Supplier<MinecraftServer> server, Supplier<String> session, Supplier<JsonObject> hostTags, java.util.function.Consumer<JsonObject> hostClient) {
+    WorldServer(GameAccess game, Supplier<MinecraftServer> server, Supplier<String> session) {
         this.game = game;
         this.server = server;
         this.session = session;
-        this.hostTags = hostTags;
-        this.hostClient = hostClient;
         NeoForge.EVENT_BUS.addListener(this::loggedIn);
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
@@ -106,6 +107,12 @@ final class WorldServer implements Link.Server {
             if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
             else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", json(pos)));
         };
+    }
+
+    /** The hosting client's: tags, what other players may see of its agents; client, takes every player's, as each guest gets them. */
+    void host(Supplier<JsonObject> tags, java.util.function.Consumer<JsonObject> client) {
+        hostTags = tags;
+        hostClient = client;
     }
 
     // Server thread: the last tags of guests who left, whose bodies wait frozen, so others see whose they are and that
@@ -192,11 +199,14 @@ final class WorldServer implements Link.Server {
 
     private void push(MinecraftServer current) {
         var tags = tags(current);
-        var host = current.getSingleplayerProfile();
-        var forHost = host == null ? tags : heard(tags, host.getId());
-        if (!(session.get() + "\n" + forHost).equals(sentTags)) {
-            sentTags = session.get() + "\n" + forHost;
-            hostClient.accept(forHost);
+        var host = toomanyagents.stations.Stations.host(current);
+        var client = hostClient;
+        if (host != null && client != null) {
+            var forHost = heard(tags, host);
+            if (!(session.get() + "\n" + forHost).equals(sentTags)) {
+                sentTags = session.get() + "\n" + forHost;
+                client.accept(forHost);
+            }
         }
         guests.forEach((uuid, guest) -> {
             var player = current.getPlayerList().getPlayer(uuid);
@@ -260,14 +270,10 @@ final class WorldServer implements Link.Server {
                     if (rows.size() > MAX_AGENTS || listed.size() > MAX_PLAYERS) throw new IllegalArgumentException("too many agents or players");
                     var states = new HashMap<String, AgentState>();
                     for (var entry : rows.entrySet()) states.put(agentId(entry.getKey()), agentState(entry.getValue().getAsJsonObject()));
-                    var levels = new HashMap<UUID, String>();
-                    for (var entry : listed.entrySet()) {
-                        String level = entry.getValue().getAsString();
-                        if (level.equals("talk") || level.equals("direct")) levels.put(UUID.fromString(entry.getKey()), level);
-                    }
+                    var levels = GameAccess.Owner.levels(listed);
                     guest.records = records;
                     guest.states = Map.copyOf(states);
-                    guest.owner.listens = Map.copyOf(levels);
+                    guest.owner.listens = levels;
                 }
                 case "tags" -> {
                     // Only the known fields of rows keyed by body, each bounded: every player's client reads these.
@@ -629,14 +635,14 @@ final class WorldServer implements Link.Server {
 
     /**
      * Server thread: every owner's public tags by body, with their owner, and the last of players who left, marked away.
-     * None while no other player is or was here: the host's are no one else's.
+     * None while no guest is or was here: the host's are no one else's.
      */
     private JsonObject tags(MinecraftServer current) {
         var tags = new JsonObject();
-        var host = current.getSingleplayerProfile();
-        if (host == null) return tags;
+        var host = toomanyagents.stations.Stations.host(current);
+        var hosted = hostTags;
         if (!guests.isEmpty() || !departed.isEmpty()) {
-            addTags(current, tags, host.getId(), host.getName(), hostTags.get(), false);
+            if (host != null && hosted != null) addTags(current, tags, host, toomanyagents.stations.Stations.hostName(current), hosted.get(), false);
             guests.forEach((uuid, guest) -> {
                 var player = current.getPlayerList().getPlayer(uuid);
                 if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags, false);

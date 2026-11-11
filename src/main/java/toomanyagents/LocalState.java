@@ -35,8 +35,9 @@ public final class LocalState {
 
     private LocalState() {}
 
+    /** A person's own folder; a dedicated server's account isn't a person's, so it keeps its records with the server. */
     public static Path root() {
-        return !Boolean.getBoolean("too_many_agents.devWorld")
+        return !Boolean.getBoolean("too_many_agents.devWorld") && !net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()
             ? Path.of(System.getProperty("user.home"), ".too-many-agents")
             : FMLPaths.GAMEDIR.get().resolve("too-many-agents/local").toAbsolutePath();
     }

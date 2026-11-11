@@ -137,7 +137,7 @@ final class ScreenView implements ScreenBrowser.View {
     long lastSeen;
 
     ScreenView(ScreenEntity screen) {
-        this(Screens.entry(screen));
+        this(ScreenViews.entry(screen));
         this.screen = screen;
     }
 
@@ -181,7 +181,7 @@ final class ScreenView implements ScreenBrowser.View {
     }
 
     boolean matches(ScreenEntity other) {
-        return matches(Screens.entry(other));
+        return matches(ScreenViews.entry(other));
     }
 
     boolean matches(ScreenIndex.Entry other) {
@@ -349,7 +349,7 @@ final class ScreenView implements ScreenBrowser.View {
     /** Keeps the browser in step with the screen's record. An idle screen has no browser. */
     void sync(Screen record, boolean trusted) {
         // A saved address no browser may load, such as an old file: page, leaves the screen idle.
-        String value = Chromium.place(record.url()) == Chromium.Place.NOWHERE ? "" : record.url();
+        String value = Screen.place(record.url()) == Screen.Place.NOWHERE ? "" : record.url();
         if (record.revision() > revision) {
             revision = record.revision();
             // Our own edits come back after any later ones we've made; only the latest says where the page should be.
@@ -373,7 +373,7 @@ final class ScreenView implements ScreenBrowser.View {
         }
         // The picker needs no browser; its location shows only once granted.
         if (browser == null && departing == null && granting == null && !grantDue && trusted && !url.isBlank() && !FilePages.picker(url)
-                && Chromium.phase() == Chromium.Phase.READY && Screens.canOpen()) {
+                && Chromium.phase() == Chromium.Phase.READY && ScreenViews.canOpen()) {
             start(url);
         }
     }
@@ -386,7 +386,7 @@ final class ScreenView implements ScreenBrowser.View {
             if (browser != null && !browser.builtin) browser.getMainFrame().executeJavaScript(target.substring(11), "", 0);
             return;
         }
-        if (Chromium.place(target) == Chromium.Place.NOWHERE) return;
+        if (Screen.place(target) == Screen.Place.NOWHERE) return;
         leavePicker();
         cancelGrant();
         fileGrant = null;
@@ -395,7 +395,7 @@ final class ScreenView implements ScreenBrowser.View {
         crashed = false;
         if (browser == null) Chromium.start();
         load(target);
-        Screens.saveUrl(this, target, true);
+        ScreenViews.saveUrl(this, target, true);
     }
 
     /** Native human controls are the only live source of broader file grants. */
@@ -431,7 +431,7 @@ final class ScreenView implements ScreenBrowser.View {
         url = grantAttempt = fileGrant.remote() != null
             ? RemoteFiles.address(fileGrant.remote().machine(), fileGrant.remote().path()) + (hidden ? "&pick&hidden" : "&pick")
             : Builtin.files(java.nio.file.Path.of(fileGrant.root().path())) + (hidden ? "?pick&hidden" : "?pick");
-        Screens.saveUrl(this, url, true);
+        ScreenViews.saveUrl(this, url, true);
     }
 
     boolean awake() { return browser != null || picker != null; }
@@ -571,7 +571,7 @@ final class ScreenView implements ScreenBrowser.View {
             drop(ahead);
             leave(behind, false);
         } else showLocation();
-        Screens.saveUrl(this, url, takeover);
+        ScreenViews.saveUrl(this, url, takeover);
     }
 
     /** The native picker's Terminal action starts a BB shell at the folder the player chose, on the picker's machine. */
@@ -579,7 +579,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     void terminal(java.nio.file.Path folder, String hostId) {
         if (granting != null) return;
-        if (!Screens.canOpen()) { fileError = "All screen browsers are in use."; return; }
+        if (!ScreenViews.canOpen()) { fileError = "All screen browsers are in use."; return; }
         fileError = "";
         var request = TerminalPages.create(folder, hostId);
         granting = request;
@@ -639,7 +639,7 @@ final class ScreenView implements ScreenBrowser.View {
     /** Loads a page in this browser, or in a new one when it moves between web and built-in content. */
     private void load(String target) {
         if (browser == null) return;
-        if (Chromium.builtin(target) == browser.builtin && (!browser.builtin || access == null || access.root() == (fileGrant == null ? null : fileGrant.root()) && access.remote() == (fileGrant == null ? null : fileGrant.remote()) && access.terminal().equals(fileGrant == null ? "" : fileGrant.terminal()))) {
+        if (Screen.builtin(target) == browser.builtin && (!browser.builtin || access == null || access.root() == (fileGrant == null ? null : fileGrant.root()) && access.remote() == (fileGrant == null ? null : fileGrant.remote()) && access.terminal().equals(fileGrant == null ? "" : fileGrant.terminal()))) {
             authorize();
             browser.loadURL(target);
             return;
@@ -717,14 +717,14 @@ final class ScreenView implements ScreenBrowser.View {
                         for (int i = first; back ? i >= current : i <= current; i += step) {
                             var item = nativeEntries.get(i).getAsJsonObject();
                             String address = item.get("url").getAsString();
-                            if (Chromium.place(address) != Chromium.Place.NOWHERE)
+                            if (Screen.place(address) != Screen.Place.NOWHERE)
                                 entries.push(new Entry(address, item.get("title").getAsString(), oldGrant));
                         }
                     }
                 } catch (RuntimeException ignored) {
                     entries.clear();
                 }
-                if (entries.isEmpty() && Chromium.place(old.getURL()) != Chromium.Place.NOWHERE)
+                if (entries.isEmpty() && Screen.place(old.getURL()) != Screen.Place.NOWHERE)
                     entries.push(new Entry(old.getURL(), oldTitle, oldGrant));
                 stack.addAll(0, entries);
                 while (stack.size() > HISTORY) stack.removeLast();
@@ -748,7 +748,7 @@ final class ScreenView implements ScreenBrowser.View {
         playerNavigating = false;
         String owner = fileGrant == null ? "" : fileGrant.owner();
         String restoredUrl = url;
-        Screens.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), restoredUrl, owner));
+        ScreenViews.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), restoredUrl, owner));
         if (current == null) {
             leave(back ? ahead : behind, back);
             return;
@@ -802,7 +802,7 @@ final class ScreenView implements ScreenBrowser.View {
         }
         authorize();
         if (browser != null) browser.reload();
-        if (browser == null || !browser.builtin) Screens.edit(this, "", record -> new Screen(record.id(), record.name(), record.url(), ""));
+        if (browser == null || !browser.builtin) ScreenViews.edit(this, "", record -> new Screen(record.id(), record.name(), record.url(), ""));
     }
 
     void back() {
@@ -822,7 +822,7 @@ final class ScreenView implements ScreenBrowser.View {
     /** Closes the browser and leaves the screen idle, keeping its id and name. */
     void powerOff() {
         shutDown();
-        Screens.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), "", ""));
+        ScreenViews.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), "", ""));
     }
 
     /** powerOff without the record change, for callers that make it themselves. */
@@ -834,7 +834,7 @@ final class ScreenView implements ScreenBrowser.View {
     }
 
     void rename(String name) {
-        Screens.edit(this, "", record -> new Screen(record.id(), name, record.url(), record.openedBy()));
+        ScreenViews.edit(this, "", record -> new Screen(record.id(), name, record.url(), record.openedBy()));
     }
 
     /** The player clicked or typed on the page. */
@@ -1106,10 +1106,10 @@ final class ScreenView implements ScreenBrowser.View {
         onRender(() -> {
             if (source != browser) return;
             readHistory(source);
-            if (address.equals(url) || Chromium.place(address) == Chromium.Place.NOWHERE) return;
+            if (address.equals(url) || Screen.place(address) == Screen.Place.NOWHERE) return;
             url = address;
             // Following a link the player clicked takes the page over; redirects and scripted changes don't.
-            Screens.saveUrl(this, address, !source.builtin && (playerNavigating || recentInput()));
+            ScreenViews.saveUrl(this, address, !source.builtin && (playerNavigating || recentInput()));
             playerNavigating = false;
         });
     }

@@ -43,7 +43,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     /** In a world, the mod settings open beside the agent sidebar instead of on their own. */
     public static Screen open(Screen parent) {
         var client = Minecraft.getInstance();
-        return client.level != null && toomanyagents.TooManyAgents.inWorld() ? AgentWorkspaceScreen.modSettings() : new TooManyAgentsSettingsScreen(parent);
+        return client.level != null && toomanyagents.TooManyAgentsClient.inWorld() ? AgentWorkspaceScreen.modSettings() : new TooManyAgentsSettingsScreen(parent);
     }
 
     @Override protected int controlColumn() { return 140; }
@@ -94,16 +94,14 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (smallest > 0) segments("Chat UI shrink", "How many steps below Minecraft's GUI scale the chat and sidebar text draw.",
             java.util.stream.IntStream.rangeClosed(0, smallest).mapToObj(Integer::toString).toList(), Math.min(settings.panelScaleStep(), smallest),
             steps -> { settings.setPanelScaleStep(steps); rebuildForm(); });
-        // On a joined world, how far agents see, undo and the agent gamerules are the host's, shown below.
+        // On a joined world the agent gamerules are the host's, shown below.
         boolean guest = Players.guest();
-        if (!guest) place(distance(settings.agentWorkingDistance(), true),
-            row("World agent render distance", "Agents that can play Minecraft render their surroundings so they can see and take actions."));
         gap();
         group("World agent defaults", "Agents under the special project \"This world\" can play the game. Choose the default behavior and game mode for new ones.");
         dropdown(controlX, controlWidth, row("Behavior"), settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
             v -> { settings.setWorldBehavior(v); rebuildForm(); }, true);
         // Modes above the player's own are greyed out; Match world gives way to their cap.
-        var cap = toomanyagents.TooManyAgents.modeCap();
+        var cap = toomanyagents.TooManyAgentsClient.modeCap();
         dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
             java.util.stream.Stream.concat(java.util.stream.Stream.of(new Choice("world", "Match world")),
                 java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values())
@@ -111,13 +109,15 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
         toggle("Send API bug reports", "Let agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);
-        if (!guest) toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
-            settings.undoAgentEdits(), v -> { settings.setUndoAgentEdits(v); rebuildForm(); }, true);
         // Gamerules are the host's.
         var server = minecraft.getSingleplayerServer();
         if (server != null) {
             gap();
             group("Agents in this world", "Saved with this world as gamerules, which /gamerule also changes.");
+            place(distance(AgentRules.workingDistance(server), blocks -> server.submit(() -> server.getGameRules().getRule(AgentRules.WORKING_DISTANCE).set(blocks, server))),
+                row("World agent render distance", "Agents that can play Minecraft render their surroundings so they can see and take actions."));
+            toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
+                rule(server, AgentRules.UNDO), v -> setRule(server, AgentRules.UNDO, v), true);
             toggle("Keep inventory", "Agents keep what they carry when they die.", rule(server, AgentRules.KEEP_INVENTORY),
                 v -> setRule(server, AgentRules.KEEP_INVENTORY, v), true);
             dropdown(controlX, controlWidth, row("Respawn", "Where an agent comes back after it dies."),
@@ -151,8 +151,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         done();
     }
 
-    /** How far agents see, in blocks, as a slider of whole chunks. */
-    private AbstractSliderButton distance(int blocks, boolean enabled) {
+    /** How far agents see, in blocks, as a slider of whole chunks; read-only without set. */
+    private AbstractSliderButton distance(int blocks, java.util.function.IntConsumer set) {
         var slider = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(), (blocks / 16.0 - 1) / 5) {
             { updateMessage(); }
             private int chunks() { return 1 + (int) Math.round(value * 5); }
@@ -160,11 +160,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 setMessage(Component.literal(chunks() + (chunks() == 1 ? " chunk" : " chunks")));
             }
             @Override protected void applyValue() {
-                int blocks = chunks() * 16;
-                if (blocks != settings.agentWorkingDistance()) settings.setAgentWorkingDistance(blocks);
+                if (set != null) set.accept(chunks() * 16);
             }
         };
-        slider.active = enabled;
+        slider.active = set != null;
         return slider;
     }
 
@@ -179,7 +178,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             return;
         }
         toggle("Undo creative agents' turns", setBy, AgentModels.flag(host, "undoAgentEdits"), v -> {}, false);
-        place(distance(host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48, false), row("World agent render distance", setBy));
+        place(distance(host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48, null), row("World agent render distance", setBy));
         toggle("Keep inventory", setBy, AgentModels.flag(host, "keepInventory"), v -> {}, false);
         dropdown(controlX, controlWidth, row("Respawn", setBy), AgentModels.flag(host, "respawnLikePlayers") ? "spawn" : "beside_me",
             options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> {}, false);

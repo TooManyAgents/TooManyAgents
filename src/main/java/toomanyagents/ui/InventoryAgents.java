@@ -165,7 +165,7 @@ public final class InventoryAgents {
         boolean inventory = screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen;
         return (inventory && TooManyAgentsClientSettings.get().inventoryAgents()
             || screen instanceof AgentInventoryScreen || screen instanceof AgentWorkspaceScreen || screen instanceof AgentComposerScreen)
-            && client.level != null && toomanyagents.TooManyAgents.inWorld() && access.get() != null;
+            && client.level != null && toomanyagents.TooManyAgentsClient.inWorld() && access.get() != null;
     }
 
     private boolean prepare(Screen screen) {

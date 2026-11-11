@@ -134,12 +134,13 @@ public final class Wards extends SavedData {
         changed(level.getServer());
     }
 
-    /** A player placed it, after it appeared: it is theirs. The host's is unmarked, as for stations. */
+    /** A player placed it, after it appeared: it is theirs. The world's owner's is unmarked, as for stations. */
     void placedBy(ServerLevel level, BlockPos pos, UUID owner) {
         long now = level.getGameTime();
         placers.values().removeIf(placing -> placing.tick() != now);
         placers.remove(key(level, pos));
-        if (toomanyagents.stations.Stations.isHost(level.getServer(), owner)) return;
+        owner = toomanyagents.stations.Stations.recorded(level.getServer(), owner);
+        if (owner == null) return;
         var ward = wards.get(key(level, pos));
         // A player's placement reaches placed() only after this, once NeoForge confirms it.
         if (ward == null) { placers.put(key(level, pos), new Placing(owner, now)); return; }
@@ -147,7 +148,7 @@ public final class Wards extends SavedData {
         changed(level.getServer());
     }
 
-    /** Who placed the ward here, or null for the host. */
+    /** Who placed the ward here, as recorded: null is the world's owner (Stations.owner). */
     public UUID owner(ServerLevel level, BlockPos pos) {
         var ward = wards.get(key(level, pos));
         return ward == null ? null : ward.owner();

@@ -4,8 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.EntityHitResult;
 
 /**
@@ -14,8 +12,6 @@ import net.minecraft.world.phys.EntityHitResult;
  * may not break never cracks: they're told whose it is at once. Client only; the host checks again.
  */
 final class ScreenMining {
-    /** Screens break like this block. */
-    static final BlockState LIKE = Blocks.DEEPSLATE.defaultBlockState();
     private static ScreenEntity target;
     private static float progress;
     private static int ticks;
@@ -45,9 +41,9 @@ final class ScreenMining {
             var at = mc.hitResult.getLocation();
             mc.level.playLocalSound(at.x, at.y, at.z, SoundEvents.COPPER_HIT, SoundSource.BLOCKS, 0.25F, 0.5F, false);
         }
-        progress += player.getAbilities().instabuild ? 1 : LIKE.getDestroyProgress(player, mc.level, screen.getPos());
+        progress += player.getAbilities().instabuild ? 1 : ScreenEntity.MINED_LIKE.getDestroyProgress(player, mc.level, screen.getPos());
         if (progress >= 1) {
-            Screens.mined(screen);
+            ScreenViews.mined(screen);
             target = null;
             progress = 0;
         }
@@ -62,10 +58,11 @@ final class ScreenMining {
     /** As the host rules: its owner, the host or an operator breaks a screen. Null when this player may, else why not. */
     private static String refusal(ScreenEntity screen) {
         var mc = Minecraft.getInstance();
-        if (Screens.owned(screen) || mc.getSingleplayerServer() != null || mc.player.hasPermissions(2)) return null;
-        String owner = Screens.ownerName(screen.owner()), host = toomanyagents.ui.Players.host("the host");
-        String who = screen.owner() == null ? owner : owner + ", " + host;
-        return "This screen is " + owner + "'s - only " + who + " or an operator can break it.";
+        if (ScreenViews.owned(screen) || mc.getSingleplayerServer() != null || mc.player.hasPermissions(2)) return null;
+        // A dedicated server has no host, only operators.
+        String owner = ScreenViews.ownerName(screen.owner()), host = toomanyagents.ui.Players.host("");
+        String who = (host.isBlank() || host.equals(owner) ? owner : owner + ", " + host) + " or an operator";
+        return "This screen is " + owner + "'s - only " + who + " can break it.";
     }
 
     /** The crack stage to draw on a screen, 0 to 9, or -1 while it isn't being mined. */

@@ -70,11 +70,11 @@ public final class StationIndex extends SavedData {
     }
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
-    /** Station id -> the player who placed it. A station without one, from before owners, is the host's. */
+    /** Station id -> the player who placed it. A station without one is the world's owner's (Stations.owner). */
     private final Map<String, UUID> owners = new java.util.HashMap<>();
     /**
      * Portable project references resolve only through this computer's BB attachments. Each binding is its owner's, blank
-     * for the host's: no player's reference resolves, or is removed, through another's.
+     * for the world's owner's: no player's reference resolves, or is removed, through another's.
      */
     private JsonObject attachments = new JsonObject();
     private static final int MAX_BINDINGS = 256;
@@ -85,9 +85,8 @@ public final class StationIndex extends SavedData {
         public static final Catalog NONE = new Catalog("", Map.of());
     }
     /** Each connected owner's BB. A station or project block resolves through its owner's; a change checks the acting player's. */
-    private Catalog hostCatalog = Catalog.NONE;
-    private Map<UUID, Catalog> guestCatalogs = Map.of();
-    /** The last BB of each guest who left this world session, so their stations and project blocks look as they did. */
+    private Map<UUID, Catalog> catalogs = Map.of();
+    /** The last BB of each player who left this world session, so their stations and project blocks look as they did. */
     private final Map<UUID, Catalog> departed = new java.util.HashMap<>();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
@@ -118,12 +117,12 @@ public final class StationIndex extends SavedData {
     /** A station by UUID, or by name ignoring capitalization. */
     public Entry find(String idOrName) { return find(idOrName, null); }
 
-    /** By id, else by name: that owner's station first (null: the host's), since two players may use one name. */
-    public Entry find(String idOrName, UUID owner) {
+    /** By id, else by name: that player's station first, since two players may use one name. */
+    public Entry find(String idOrName, UUID player) {
         var entry = entries.get(idOrName);
         if (entry != null) return entry;
         var named = entries.values().stream().filter(row -> row.station.name().equalsIgnoreCase(idOrName.strip())).toList();
-        return named.stream().filter(row -> java.util.Objects.equals(owners.get(row.station.id()), owner)).findFirst().orElse(named.isEmpty() ? null : named.get(0));
+        return named.stream().filter(row -> server != null && Stations.owns(server, player, owners.get(row.station.id()))).findFirst().orElse(named.isEmpty() ? null : named.get(0));
     }
 
     /**
@@ -151,16 +150,17 @@ public final class StationIndex extends SavedData {
         changed(block.server());
     }
 
-    /** A player placed the block: it joins the index, as theirs. Like a body, the host's is unmarked, so it stays the host's whatever account opens the world. */
+    /** A player placed the block: it joins the index, as theirs. Like a body, the world's owner's is unmarked, so it stays theirs wherever the world goes. */
     void placed(StationBlockEntity block, UUID owner) {
         added(block);
-        if (!Stations.isHost(block.server(), owner)) owners.put(block.station().id(), owner);
+        var recorded = Stations.recorded(block.server(), owner);
+        if (recorded != null) owners.put(block.station().id(), recorded);
         // Its project resolves through its owner's BB, now that it has one.
         block.adopt(resolve(block.station()));
         update(block);
     }
 
-    /** The player who placed a station, or null for the host's. */
+    /** The player who placed a station, as recorded: null is the world's owner (Stations.owner). */
     public UUID owner(String stationId) { return owners.get(stationId); }
 
     /** The block's record changed. */
@@ -253,18 +253,18 @@ public final class StationIndex extends SavedData {
      * Once per owner and world session, after that owner's agent records load: frees the owner's stations whose occupant
      * has no body, e.g. a spawn interrupted before its body was saved. Later occupants are only ever set with a body.
      */
-    public void releaseOrphans(MinecraftServer server, UUID owner, UUID host, Set<String> bodies) {
+    public void releaseOrphans(MinecraftServer server, UUID owner, Set<String> bodies) {
         if (!orphansReleased.add(owner)) return;
         for (var entry : java.util.List.copyOf(entries.values()))
-            if (owner.equals(owners.getOrDefault(entry.station.id(), host)) && entry.station.occupied()
+            if (Stations.owns(server, owner, owners.get(entry.station.id())) && entry.station.occupied()
                 && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
-    /** A player's BB, or none while it isn't connected. A guest who left keeps their last until they return. A null player is the host. */
+    /** A player's BB, or none while it isn't connected. A player who left keeps their last until they return. owner is as recorded. */
     private Catalog catalog(UUID owner) {
-        if (server == null || Stations.isHost(server, owner)) return hostCatalog;
-        var guest = guestCatalogs.get(owner);
-        return guest != null ? guest : departed.getOrDefault(owner, Catalog.NONE);
+        if (server == null || (owner = Stations.owner(server, owner)) == null) return Catalog.NONE;
+        var connected = catalogs.get(owner);
+        return connected != null ? connected : departed.getOrDefault(owner, Catalog.NONE);
     }
 
     /** Blank, or a project from the player's connected BB. Never a world project. Bindings only change while BB is connected. */
@@ -310,12 +310,15 @@ public final class StationIndex extends SavedData {
         return binding instanceof JsonObject row && catalog.instanceId().equals(text(row, "instanceId")) && projectId.equals(text(row, "projectId"));
     }
 
-    /** Whose a binding is: a guest's id, or blank for the host's. */
+    /** Whose a binding is: a player's id, or blank for the world's owner's. */
     private static String bindingOwner(com.google.gson.JsonElement binding) {
         return binding instanceof JsonObject row ? text(row, "owner") : "";
     }
 
-    private String ownerKey(UUID player) { return server == null || Stations.isHost(server, player) ? "" : player.toString(); }
+    private String ownerKey(UUID player) {
+        var recorded = server == null ? null : Stations.recorded(server, Stations.owner(server, player));
+        return recorded == null ? "" : recorded.toString();
+    }
 
     Station resolve(Station station) { return station.withProject(project(owner(station.id()), station.projectRef())); }
 
@@ -385,24 +388,20 @@ public final class StationIndex extends SavedData {
         var allowed = new java.util.HashMap<>(catalog.colors());
         allowed.remove(projectId);
         var remaining = new Catalog(catalog.instanceId(), Map.copyOf(allowed));
-        if (Stations.isHost(server, player)) hostCatalog = remaining;
-        else {
-            var guests = new java.util.HashMap<>(guestCatalogs);
-            guests.put(player, remaining);
-            guestCatalogs = Map.copyOf(guests);
-        }
+        var connected = new java.util.HashMap<>(catalogs);
+        connected.put(player, remaining);
+        catalogs = Map.copyOf(connected);
         refreshBindings();
     }
 
     /** Publish each owner's BB identity and projects together, so IDs never resolve against another BB's listing. */
-    public void catalogs(MinecraftServer server, Catalog host, Map<UUID, Catalog> guests) {
+    public void catalogs(MinecraftServer server, Map<UUID, Catalog> players) {
         boolean reloaded = loadAttachments();
-        if (!reloaded && hostCatalog.equals(host) && guestCatalogs.equals(guests)) return;
-        for (var guest : guestCatalogs.entrySet()) if (!guests.containsKey(guest.getKey())) departed.put(guest.getKey(), guest.getValue());
-        guests.keySet().forEach(departed::remove);
+        if (!reloaded && catalogs.equals(players)) return;
+        for (var player : catalogs.entrySet()) if (!players.containsKey(player.getKey())) departed.put(player.getKey(), player.getValue());
+        players.keySet().forEach(departed::remove);
         setDirty();
-        hostCatalog = host;
-        guestCatalogs = Map.copyOf(guests);
+        catalogs = Map.copyOf(players);
         refreshBindings();
     }
 

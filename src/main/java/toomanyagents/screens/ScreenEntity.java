@@ -153,6 +153,9 @@ public final class ScreenEntity extends HangingEntity {
             axis == Direction.Axis.Y ? DEPTH : cells.getYsize(), axis == Direction.Axis.Z ? DEPTH : cells.getZsize());
     }
 
+    /** Screens break like this block. */
+    static final net.minecraft.world.level.block.state.BlockState MINED_LIKE = net.minecraft.world.level.block.Blocks.DEEPSLATE.defaultBlockState();
+
     /** Players mine a screen like a block (see ScreenMining); a hit alone never breaks it. */
     @Override public boolean skipAttackInteraction(Entity attacker) {
         return attacker instanceof Player || super.skipAttackInteraction(attacker);
@@ -165,7 +168,7 @@ public final class ScreenEntity extends HangingEntity {
 
     /** Server: mined like deepslate, so it drops only for a pickaxe. Removing it closes its page, fails waiting calls and ends its lease. */
     void mined(Player player) {
-        if (player.hasCorrectToolForDrops(ScreenMining.LIKE)) dropItem(player);
+        if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(player);
         else playSound(SoundEvents.COPPER_BREAK, 1, 1);
         kill();
     }

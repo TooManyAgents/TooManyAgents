@@ -44,4 +44,25 @@ public record Screen(String id, String name, String url, String openedBy, long r
         Codec.STRING.optionalFieldOf("id", "").forGetter(Screen::id),
         Codec.STRING.optionalFieldOf("name", "").forGetter(Screen::name)
     ).apply(instance, (id, name) -> new Screen(id, name, "", ""))));
+
+    /** Where a page may load: in a web page, in one of the mod's own pages, either, or nowhere. */
+    enum Place { WEB, BUILTIN, EITHER, NOWHERE }
+
+    static Place place(String url) {
+        int colon = url == null ? -1 : url.indexOf(':');
+        if (colon < 0) return Place.NOWHERE;
+        String rest = url.substring(colon + 1);
+        return switch (url.substring(0, colon).toLowerCase(java.util.Locale.ROOT)) {
+            case "http", "https", "ws", "wss", "data" -> Place.WEB;
+            case Builtin.SCHEME -> Place.BUILTIN;
+            case "about" -> Place.EITHER;
+            // These carry the origin they belong to.
+            case "blob", "filesystem" -> place(rest);
+            case "view-source" -> place(rest) == Place.WEB ? Place.WEB : Place.NOWHERE;
+            default -> Place.NOWHERE;
+        };
+    }
+
+    /** Whether the address is one of the mod's own pages. */
+    static boolean builtin(String url) { return place(url) == Place.BUILTIN; }
 }

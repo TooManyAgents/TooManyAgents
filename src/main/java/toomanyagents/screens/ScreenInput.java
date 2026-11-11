@@ -63,7 +63,7 @@ public final class ScreenInput {
     private static ScreenView.Part field;
     private static boolean fieldSelected;
     private static final StringBuilder fieldText = new StringBuilder();
-    static final int MAX_NAME = 32;
+    static final int MAX_NAME = ScreenIndex.MAX_NAME;
 
     /** The bar key last clicked, drawn pressed while the button is held and briefly after. */
     private static ScreenView keyView;
@@ -205,7 +205,7 @@ public final class ScreenInput {
     private static Aim find(Vec3 eye, Vec3 look) {
         Aim best = null;
         double bestDistance = REACH;
-        for (var view : Screens.views()) {
+        for (var view : ScreenViews.views()) {
             // Another player's screen is inert here; it can still be mined, which goes through the game's own aim.
             if (!view.owned || view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
             double[] at = view.hit(eye, look, 0);
@@ -322,7 +322,7 @@ public final class ScreenInput {
         lastClickAt = now;
         lastClickButton = button;
         clicked = view;
-        for (var other : Screens.views()) if (other != view && other.browser != null) other.browser.setFocus(false);
+        for (var other : ScreenViews.views()) if (other != view && other.browser != null) other.browser.setFocus(false);
         view.browser.setFocus(true);
         if (typing != null && typing != view) stopTyping(false);
         pressed = view;
@@ -356,7 +356,7 @@ public final class ScreenInput {
     private static boolean openValid() {
         var mc = Minecraft.getInstance();
         return mc.level != null && mc.player != null
-            && opened.screen != null && !opened.screen.isRemoved() && Screens.existing(opened.screen.getUUID()) == opened
+            && opened.screen != null && !opened.screen.isRemoved() && ScreenViews.existing(opened.screen.getUUID()) == opened
             && opened.screen.getBoundingBox().distanceToSqr(mc.player.getEyePosition()) <= REACH * REACH;
     }
 
@@ -365,7 +365,7 @@ public final class ScreenInput {
         opened = typing = view;
         field = null;
         aim = null;
-        for (var other : Screens.views()) if (other.browser != null) other.browser.setFocus(other == view);
+        for (var other : ScreenViews.views()) if (other.browser != null) other.browser.setFocus(other == view);
         captureScript(view, "window.__screenCapture?.enable(true)");
         Minecraft.getInstance().setScreen(new ScreenGui(view));
     }

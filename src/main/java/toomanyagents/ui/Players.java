@@ -22,7 +22,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import toomanyagents.TooManyAgents;
+import toomanyagents.TooManyAgentsClient;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /** The other players in this world as this client names them: who hosts it, whose a thing is, and what your agents take from each. */
@@ -68,13 +68,13 @@ public final class Players {
 
     /** The name of the player whose world this is, or unknown when the world doesn't say. */
     public static String host(String unknown) {
-        String name = TooManyAgents.hostName();
+        String name = TooManyAgentsClient.hostName();
         return name.isBlank() ? unknown : name;
     }
 
     /** "alpha's world", or "this world" when the host is unknown. */
     public static String hostsWorld() {
-        String name = TooManyAgents.hostName();
+        String name = TooManyAgentsClient.hostName();
         return name.isBlank() ? "this world" : name + "'s world";
     }
 
@@ -83,15 +83,17 @@ public final class Players {
 
     /**
      * Whose a published station or ward row is: null when it's this player's, otherwise its owner's name. A row with no owner
-     * is the host's. Compared with this player's in-world id, which an offline-mode server makes differ from their account's.
+     * is the world's owner's (Stations.owner). Compared with this player's in-world id, which an offline-mode server makes
+     * differ from their account's.
      */
     public static String owner(JsonObject row) {
-        String owner = AgentModels.text(row, "owner");
+        String recorded = AgentModels.text(row, "owner");
+        var owner = recorded.isBlank() ? TooManyAgentsClient.worldOwner() : java.util.UUID.fromString(recorded);
         var player = Minecraft.getInstance().player;
-        if (owner.isBlank() ? !guest() : player != null && owner.equals(player.getUUID().toString())) return null;
+        if (player != null && player.getUUID().equals(owner)) return null;
         String name = AgentModels.text(row, "ownerName");
         if (!name.isBlank()) return name;
-        return owner.isBlank() ? host("the host") : "another player";
+        return owner == null ? "no one" : "another player";
     }
 
     /** Other players in this world now, then those you set a level for before, by name. */
@@ -144,7 +146,7 @@ public final class Players {
     private static void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         if (client.level == null || client.getConnection() == null) { seen.clear(); began = false; return; }
-        if (client.player == null || !TooManyAgents.inWorld()) return;
+        if (client.player == null || !TooManyAgentsClient.inWorld()) return;
         var settings = TooManyAgentsClientSettings.get().listenPlayers();
         for (var info : client.getConnection().getOnlinePlayers()) {
             var profile = info.getProfile();
