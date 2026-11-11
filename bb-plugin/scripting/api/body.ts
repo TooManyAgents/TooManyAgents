@@ -12,6 +12,8 @@ export interface BodyAPI {
   entity: Entity;
   /** In-game player name. */
   username: string;
+  /** your player's username: the one you work for; others in players are not your user @core */
+  owner: string;
   /** entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id @core */
   entities: Record<number, Entity>;
   /** Whether the body is currently using its held item. */
@@ -55,7 +57,7 @@ export interface BodyAPI {
   waitForChunksToLoad(): Promise<void>;
   /** @core */
   waitForTicks(ticks: number): Promise<void>;
-  /** how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow' the player or the one named @core */
+  /** how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow' your player or the one named @core */
   setBehavior(behavior: 'stand' | 'wander' | 'follow', player?: string | { username?: string }): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;

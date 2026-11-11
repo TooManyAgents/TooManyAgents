@@ -2,6 +2,7 @@ import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginCli
 import { isAbsolutePath, pathStyle } from "./paths.js";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftWorlds } from "./minecraft.js";
+import { stationOwner } from "./projects.js";
 import { ApiError, object, type Agent, type Json, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
 const text = (description: string) => ({
@@ -100,7 +101,12 @@ export function registerTmaCli(
   async function metadata(live: Session) {
     const world = object(await worlds.callback(live, "world_metadata", {}));
     const rows = (key: string) => (Array.isArray(world[key]) ? world[key] : []).map((row) => object(row));
-    return { name: String(world.name ?? ""), stations: rows("stations"), screenLinks: rows("screenLinks") };
+    // Each station says whether it's this player's, or whose it is.
+    const stations = rows("stations").map((row): ObjectValue => {
+      const owner = stationOwner(world, row);
+      return { ...row, yours: !owner, ...(owner ? { ownerName: owner } : {}) };
+    });
+    return { name: String(world.name ?? ""), stations, screenLinks: rows("screenLinks") };
   }
   async function projectNames() {
     const byId = new Map<string, string>();
@@ -129,8 +135,8 @@ export function registerTmaCli(
     return { live, agent: self ? caller! : findAgent(await worlds.agents(live), ref!) };
   }
   function findStation(stations: ObjectValue[], ref: string) {
-    const found = stations.find((row) => row.id === ref)
-      ?? stations.find((row) => String(row.name).toLowerCase() === ref.trim().toLowerCase());
+    const named = (row: ObjectValue) => String(row.name).toLowerCase() === ref.trim().toLowerCase();
+    const found = stations.find((row) => row.id === ref) ?? stations.find((row) => named(row) && row.yours) ?? stations.find(named);
     if (!found) throw new PluginCliError(`Unknown station: ${ref}.`, { code: "station_not_found", hint: "Run `bb tma stations` for the list." });
     return found;
   }
@@ -163,11 +169,19 @@ export function registerTmaCli(
   async function stationText(live: Session, station: ObjectValue, links: ObjectValue[]) {
     const [project, all] = await Promise.all([projectNames(), worlds.agents(live)]);
     const occupant = all.find((agent) => agent.agentId === station.agentId);
-    const pinned = (value: unknown) => (value ? String(value) : "project default");
     const screens = links.filter((link) => link.stationId === station.id).map((link) => `${String(link.screenName)} (${String(link.screenId)})`);
+    if (station.yours === false) return [
+      `Station: ${String(station.id)}`,
+      `  Name: ${String(station.name)}`,
+      `  Owner: ${String(station.ownerName)}; only they can change it or spawn here`,
+      `  Occupant: ${station.agentId ? `${String(station.ownerName)}'s agent` : "free"}`,
+      `  Area: radius ${String(station.radius)}, up ${String(station.up)}, down ${String(station.down)}`,
+    ].join("\n");
+    const pinned = (value: unknown) => (value ? String(value) : "project default");
     return [
       `Station: ${String(station.id)}`,
       `  Name: ${String(station.name)}`,
+      `  Owner: you`,
       `  Project: ${project(station.projectId)}`,
       `  Occupant: ${occupant ? `${occupant.name} (${occupant.agentId})` : station.agentId ? String(station.agentId) : "free"}`,
       `  Machine: ${pinned(station.machine)}`,
@@ -562,7 +576,7 @@ export function registerTmaCli(
           summary: "List stations: places with their own project, execution defaults and screens.",
           aliases: ["stations"],
           unexpectedPositionalHint: names.rewrite("For one station, use `bb tma stations show <station>`."),
-          description: shape("[{id, name, projectId, agentId, providerId, model, instructions, behaviors, radius, up, down, body, ...}]"),
+          description: shape("[{id, name, yours, ownerName?, projectId, agentId, providerId, model, instructions, behaviors, radius, up, down, body, ...}]"),
           options: { json: json() },
           async run({ options: o }, ctx) {
             return attempt(async () => {
@@ -571,10 +585,11 @@ export function registerTmaCli(
               return output(o.json, stations, async () => {
                 if (!stations.length) return "No stations yet.";
                 const [project, all] = await Promise.all([projectNames(), worlds.agents(live)]);
-                return table(["ID", "Name", "Project", "Model", "Occupant"], stations.map((row) => [
-                  String(row.id), String(row.name), project(row.projectId), row.model ? String(row.model) : "project default",
+                // Other players' stations show only what every player sees.
+                return table(["ID", "Name", "Owner", "Project", "Model", "Occupant"], stations.map((row) => row.yours ? [
+                  String(row.id), String(row.name), "you", project(row.projectId), row.model ? String(row.model) : "project default",
                   all.find((agent) => agent.agentId === row.agentId)?.name ?? (row.agentId ? String(row.agentId) : "free"),
-                ]));
+                ] : [String(row.id), String(row.name), String(row.ownerName), "-", "-", row.agentId ? `${String(row.ownerName)}'s agent` : "free"]));
               });
             });
           },

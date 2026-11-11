@@ -14,9 +14,9 @@ function body(settings: ObjectValue) {
   return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name}`;
 }
 
-/** What a world agent is told on its first message. */
-export function intro(agent: Agent) {
-  return `Your name is ${agent.name} and you are playing minecraft as ${body(agent.settings)} mob. Your game mode is ${mode(agent.settings)}.`;
+/** What a world agent is told on its first message. player is whose agent it is. */
+export function intro(agent: Agent, player: string) {
+  return `Your name is ${agent.name} and you are playing minecraft as ${body(agent.settings)} mob${player ? ` for ${player}` : ""}. Your game mode is ${mode(agent.settings)}.`;
 }
 
 /** What someone else changed about a world agent: its name, body or game mode, or that they turned its idle script off. */
@@ -28,4 +28,23 @@ export function changes(before: ObjectValue, after: ObjectValue) {
     ...(changed("mode") ? [`Your game mode was changed to ${mode(after)}.`] : []),
     ...(before.idleScript && !after.idleScript ? [`The player turned off your idle script ${before.idleScript}. You have none until you set one again.`] : []),
   ];
+}
+
+/** Minecraft lowered a world agent's game mode to its player's own, the most an agent may have. */
+export function lowered(settings: ObjectValue) {
+  const [label, what] = mode(settings).split(" - ");
+  return `Your game mode was lowered to ${label} because your player is playing in ${label}${what ? `: ${what}` : ""}.`;
+}
+
+/** A refusal from the world, with what an agent can do about it. */
+export function explain(message: string) {
+  if (/^block_is_warded\b/.test(message))
+    return `${message === "block_is_warded" ? "block_is_warded: inside a ward" : message} - ask its owner or an operator to turn it off, or work elsewhere.`;
+  if (message === "body_world_mismatch")
+    return "body_world_mismatch: your body belongs to another world than the one open now, so it can't act here.";
+  if (message === "entity_is_not_your_agent_body")
+    return "entity_is_not_your_agent_body: that body isn't yours; it may be another player's agent. Act only through your own body.";
+  if (message === "That agent belongs to another player.") return `${message} You can only act on your player's own agents.`;
+  if (message.endsWith("the outcome is unknown.")) return `${message} Check the world before acting again; never just repeat it.`;
+  return message;
 }

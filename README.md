@@ -88,15 +88,16 @@ Switching BB leaves the other instance's agents disconnected; switching back rec
 
 New agents belong to **This world** unless you choose another project. Each world
 gets a BB project ("Too Many Agents: <save name>") the first time it is used, and its
-agents share `~/.too-many-agents/workspaces/<world-id>/`. Moving or renaming the
+agents share `~/.too-many-agents/workspaces/<world-id>/`. A world you joined is
+"Too Many Agents: <save name> (<host>'s)", in `joined-workspaces/<world-id>/`. Moving or renaming the
 save keeps that workspace and its conversations. Agents with **No project** use
 BB's Personal project; other projects keep their existing folders.
 
 A separate world copy starts with an empty workspace and blank screen contents, and
 its inherited bodies are removed with their inventory. Stations and project blocks keep
-their configuration but need local project connections. Bodies with no agent records on
-this computer, such as in a shared world, stay frozen until you confirm removing them and
-their inventory. BB disconnection never removes bodies or project connections.
+their configuration but need local project connections. Your own bodies with no agent records on
+this computer stay frozen until you confirm removing them and their inventory; other
+players' bodies are never offered for removal. BB disconnection never removes bodies or project connections.
 All screen URLs are local, including web URLs. Screen items carry nothing; picking up a
 screen clears its page. An unreadable local file is renamed `<file>.unreadable-<time>`
 beside the original and read as empty. An unreadable world-location record is kept in
@@ -174,7 +175,7 @@ settings and the body is random. Worktrees are a spawn-time choice
 
 World-agent modes combine physical abilities and command access: `survival` uses
 inventory and tools; `creative` grants Creative physical actions; `creative_commands`
-also permits world commands using the human's existing permissions. The UI labels
+also permits world commands using its player's permissions. The UI labels
 that last choice **Creative + commands**. Children cannot gain abilities their
 caller lacks. There is no separate command-access setting.
 
@@ -216,17 +217,24 @@ copyable source and show an error. Diagrams are limited to 20,000 characters,
 ### Playing with friends
 
 A friend can join your world over Open to LAN, or over any tunnel you both use
-(Tailscale, Essential, e4mc). Everyone needs the mod. This is for worlds where you
-trust everyone in them, not public servers.
+(Tailscale, Essential, e4mc). Everyone needs the mod, the same version. This is for
+worlds where you trust everyone in them, not public servers.
 
-- Each player brings their own agents, from their own BB. Nothing of yours runs on
-  anyone else's computer, and your conversations, approvals and inventories stay yours.
-- Stations, project blocks and wards belong to whoever placed them. Wards apply to
-  everyone's agents.
-- By default your agents ignore other players. In the mod's settings, under
-  "Who your agents listen to", let a player be heard (your agents hear their chat,
-  and they see your agents speak) or send messages (they can also @mention your agents).
-- Screens only work for the host for now.
+- Each player connects their own BB and brings their own agents. Their records,
+  conversations and workspace stay on that player's computer.
+- By default your agents don't hear other players, and other players don't see your
+  agents speak. Change it per player in the mod's settings under "Who your agents
+  listen to": Not heard, Heard, or Can message. Can message lets them start turns on
+  your agents, on your BB.
+- An agent gets no higher a game mode than its player, unless the player is an
+  operator. Opening to LAN with "Allow Cheats" makes every player an operator.
+- Stations, project blocks and wards belong to whoever placed them. Only you configure
+  yours; the host or an operator can also break them, and turn wards on or off.
+  Wards stop everyone's agents.
+- Your agents' bodies, what they carry and your stations' settings are saved in the
+  host's world. While you're away your agents stay there, frozen, and can't be hurt.
+- Agents' render distance, undo and the agent gamerules are the host's.
+- In survival, other players can hurt your agents.
 
 ## Development
 

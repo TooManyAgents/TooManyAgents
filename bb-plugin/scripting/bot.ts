@@ -20,7 +20,7 @@ import { createEntityClass } from './entities.js';
 import { installInventory } from './inventory.js';
 import { installWorldQueries } from './world-queries.js';
 import { installState } from './state.js';
-import { installActions, reason, type NativeReply } from './actions.js';
+import { explain, installActions, reason, type NativeReply } from './actions.js';
 import { installEntityQueries } from './entity-queries.js';
 import { installChatPatterns } from './chat-patterns.js';
 import { installBlockEvents } from './block-events.js';
@@ -263,7 +263,7 @@ export function createBot(initial: InitialFrame) {
     const result = await request('action', args);
     await waitForActionState(result);
     if (result.status !== 'completed') throw Object.assign(
-      new NativeActionError(`Action ${result.status}: ${result.detail ?? ''}`),
+      new NativeActionError(`Action ${result.status}: ${explain(result.detail)}`),
       { code: terminalCodes[result.status] ?? 'ActionFailed', reason: reason(result.detail), actionId: result.id,
         phase: 'terminal', status: result.status, detail: result.detail });
     return result;
@@ -383,6 +383,7 @@ export function createBot(initial: InitialFrame) {
       if (source.fireworkAttachedTo === next.body.id && source.fireworkTicksRemaining! > 0)
         bot.fireworkRocketDuration = Math.max(bot.fireworkRocketDuration, source.fireworkTicksRemaining!);
     }
+    bot.owner = next.localPlayer.name;
     const presentPlayers = new Set();
     const joined: Bot['players'][string][] = [], left: Bot['players'][string][] = [];
     for (const source of next.players ?? []) {
@@ -561,7 +562,7 @@ export function createBot(initial: InitialFrame) {
     & { creative: typeof inventory.methods.creative & typeof actions.creativeMethods;
         settings: typeof settings; heldItem: ReturnType<typeof heldItem>; tablist: typeof tablist }
     // Observed state, assigned by update() and installState.
-    & Pick<Bot, 'entity' | 'username' | 'vehicle' | 'fireworkRocketDuration' | 'usingHeldItem' | 'game' | 'health' | 'food' | 'foodSaturation'
+    & Pick<Bot, 'entity' | 'username' | 'owner' | 'vehicle' | 'fireworkRocketDuration' | 'usingHeldItem' | 'game' | 'health' | 'food' | 'foodSaturation'
       | 'time' | 'isRaining' | 'rainState' | 'thunderState'>;
   const published: Bot = bot satisfies Bot;
   // A subset of Node's fs/promises; the host confines paths to the agent's working folder.

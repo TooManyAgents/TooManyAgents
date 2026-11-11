@@ -1,11 +1,28 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { MinecraftWorlds } from "./minecraft.js";
-import { ApiError, describe, object, string, type Session, type SpawnOptions } from "./protocol.js";
+import { ApiError, describe, object, string, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
 /** BB project/workspace choices; the game stores computer-local world project bindings. */
 // Minecraft dye names. "No project" is always white and the world's own project black.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
+
+/**
+ * Whose a station row from world metadata is: null for this player's own, else the placer's name if known.
+ * A row without an owner is the world host's.
+ */
+export function stationOwner(world: ObjectValue, row: ObjectValue): string | null {
+  const owner = typeof row.owner === "string" ? row.owner : "";
+  if (owner ? owner === world.playerId : !world.joined) return null;
+  if (typeof row.ownerName === "string" && row.ownerName) return row.ownerName;
+  return !owner && typeof world.host === "string" && world.host ? world.host : "another player";
+}
+
+/** The world project's name. A joined world is named for its host, so it can't be mistaken for one of this player's worlds. */
+function worldProjectName(world: ObjectValue) {
+  if (!world.joined) return `Too Many Agents: ${world.name}`;
+  return `Too Many Agents: ${world.name} (${typeof world.host === "string" && world.host ? `${world.host}'s` : "server"})`;
+}
 
 export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const creating = new Map<string, Promise<string>>();
@@ -88,7 +105,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
           project.sources.some((source) => source.path === path && source.hostId === primaryHostId));
       if (!project) {
         project = await bb.sdk.projects.create({
-          name: `Too Many Agents: ${world.name}`,
+          name: worldProjectName(world),
           source: { type: "local_path", hostId: primaryHostId, path },
         });
         await hideInSidebar(project.id);

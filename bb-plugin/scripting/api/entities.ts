@@ -70,8 +70,8 @@ export interface Entity {
   equipment: (Item | null)[];
   /** Active status effects indexed by effect ID. */
   effects: Record<number, { id: number; amplifier: number; duration: number }>;
-  /** another too-many-agents NPC */
-  agent?: { id: string };
+  /** a too-many-agents agent's body; owner is its player's username, when known */
+  agent?: { id: string; owner?: string };
   /** Read the custom name component, or null. */
   getCustomName(): ChatMessage | null;
   /** for dropped item entities */

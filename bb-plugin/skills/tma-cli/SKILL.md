@@ -24,7 +24,7 @@ ordinary `bb thread` commands for messaging, waiting, stopping and archiving.
 - Use `--json` when output controls later work. A failure prints BB's error
   envelope on stdout.
 - Most commands need the world to be open; the error says so.
-- Change settings when the user asks. `bb tma settings show <key>` explains a
+- Change settings when your user asks. `bb tma settings show <key>` explains a
   setting and the values it accepts.
 
 ## Delegating
@@ -50,10 +50,14 @@ approvals and questions stay with the user.
 
 ## Stations
 
-A station is a place the user set up with a project, execution defaults,
+A station is a place a player set up with a project, execution defaults,
 instructions and screens. `bb tma spawn --station <name>` starts an agent there
 in the station's project. A station holds one agent, from spawn until it is
 archived or deleted.
+
+Other players have stations too. `bb tma stations` shows whose each one is;
+only your player's can be changed or spawned at, and others' show only their
+name, area and whether they're occupied.
 
 ## Screens
 

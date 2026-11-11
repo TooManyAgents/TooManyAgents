@@ -36,7 +36,7 @@ export default async function tma(bb: BbPluginApi) {
   // Java always receives canonical tool names; agents see this instance's names.
   const names = namespace(bb.pluginId, tools.map((tool) => tool.name));
   registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
-  const instructions = names.rewrite(await readFile(new URL("./surface/agents.md", import.meta.url), "utf8"));
+  const instructions = names.rewrite(await readFile(new URL("./surface/agent-instructions.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
   const named = (result: PluginAgentToolResult): PluginAgentToolResult =>

@@ -2,7 +2,9 @@ package toomanyagents;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -82,9 +84,23 @@ final class Observations {
             if (entity instanceof Mob mob) {
                 agent.addProperty("navigationDone", mob.getNavigation().isDone());
             }
+            String owner = ownerName(entity.getServer(), saved.getString("too_many_agents_owner"));
+            if (owner != null) agent.addProperty("owner", owner);
             result.add("agent", agent);
         }
         return result;
+    }
+
+    /** The name of the player whose agent a body is: a player id, or blank for the world host's. Null when unknown. */
+    private static String ownerName(MinecraftServer server, String tag) {
+        if (server == null) return null;
+        if (tag.isBlank()) return server.getSingleplayerProfile() == null ? null : server.getSingleplayerProfile().getName();
+        UUID id;
+        try { id = UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return null; }
+        var online = server.getPlayerList().getPlayer(id);
+        if (online != null) return online.getGameProfile().getName();
+        var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(id).orElse(null);
+        return cached == null ? null : cached.getName();
     }
 
     static JsonArray coordinates(int x, int y, int z) {

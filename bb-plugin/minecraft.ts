@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { ApiError, PROTOCOL, describe, notFound, object, type Session, type Identity, type Agent } from "./protocol.js";
 import { bbInstanceId } from "./discovery.js";
+import { explain } from "./notices.js";
 
 const START_EXPIRY_MS = 10_000;
 // Keep saved conversation ownership compatible with earlier plugin IDs.
@@ -105,7 +106,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
             if (!line) continue;
             const frame = object(JSON.parse(line), 'Minecraft state frame');
             if (frame.type === 'state') await onState(frame.snapshot);
-            else if (frame.type === 'error') throw new Error(String(frame.message));
+            else if (frame.type === 'error') throw new Error(explain(String(frame.message)));
             else if (frame.type === 'end') { ended = true; break; }
             else throw new Error('Unknown Minecraft state frame');
           }
@@ -120,7 +121,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
       throw new ApiError(
         "minecraft_action_failed",
         error && typeof error.message === "string"
-          ? error.message
+          ? explain(error.message)
           : `Minecraft returned HTTP ${response.status}`,
         typeof error?.code === "string" ? error.code : undefined,
         response.status,

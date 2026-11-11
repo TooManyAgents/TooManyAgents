@@ -12,7 +12,7 @@ for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.di
   if (await bot.fight(foe, { untilHealth: 8 }) !== 'killed') break;
 }
 ```
-- What you tame belongs to the player you work for: it follows, sits for and defends them, not you.
+- What you tame belongs to your player: it follows, sits for and defends them, not you.
 - `sleep(bed)` and `wake()`; sleeping needs night or a storm. `fish()` casts the held rod and resolves when the catch is reeled in.
 - `entityAtCursor()` is the nearest entity in your line of sight, blocked by solid blocks.
 - Entity fields are observations: `velocity` in blocks per tick, `yaw` and `pitch` in radians, `equipment` as [mainHand, offHand, feet, legs, chest, head], `effects` by effect id.
@@ -45,7 +45,7 @@ interface Entity {
   maxAirSupply?: number;   // Maximum air supply in ticks.
   equipment: (Item | null)[];   // [mainHand, offHand, feet, legs, chest, head]
   effects: Record<number, { id: number; amplifier: number; duration: number }>;   // Active status effects indexed by effect ID.
-  agent?: { id: string };   // another too-many-agents NPC
+  agent?: { id: string; owner?: string };   // a too-many-agents agent's body; owner is its player's username, when known
   getCustomName(): ChatMessage | null;   // Read the custom name component, or null.
   getDroppedItem(): Item | null;   // for dropped item entities
   velocity: Vec3;   // Velocity in blocks per tick.

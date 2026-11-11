@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { heldBy, type MinecraftThreads } from "./threads.js";
-import type { MinecraftProjects } from "./projects.js";
+import { stationOwner, type MinecraftProjects } from "./projects.js";
 import { changes, intro } from "./notices.js";
 import {
   ApiError,
@@ -94,8 +94,12 @@ export function minecraftAgents(
   async function station(live: Session, idOrName: string) {
     const world = await projects.metadata(live);
     const rows = (Array.isArray(world.stations) ? world.stations : []).map((row) => object(row));
-    const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => typeof row.name === "string" && row.name.toLowerCase() === idOrName.trim().toLowerCase());
+    const named = (row: ObjectValue) => typeof row.name === "string" && row.name.toLowerCase() === idOrName.trim().toLowerCase();
+    // Other players' stations may share a name with this player's own.
+    const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => named(row) && !stationOwner(world, row)) ?? rows.find(named);
     if (!found) throw new ApiError("station_missing", `No station is named ${idOrName}.`);
+    if (stationOwner(world, found))
+      throw new ApiError("station_not_yours", `Station ${found.name} is another player's; you can only spawn at your player's stations.`);
     if (!found.projectId)
       throw new ApiError("station_without_project", `Station ${found.name} has no project yet.`);
     return found;
@@ -108,7 +112,8 @@ export function minecraftAgents(
     try {
       const { mode: _mode, ...request } = message;
       const instructions = await bb.storage.kv.get<string>(`instructions:${agent.agentId}`);
-      const told = [...(agent.minecraftAccess ? [intro(agent)] : []), ...(instructions ? [instructions] : [])];
+      const player = agent.minecraftAccess ? (await projects.metadata(live)).player : "";
+      const told = [...(agent.minecraftAccess ? [intro(agent, typeof player === "string" ? player : "")] : []), ...(instructions ? [instructions] : [])];
       if (told.length && Array.isArray(request.input)) request.input = [gameText(told), ...request.input];
       const selection = await projects.selection(live, {
         ...agent.draft,

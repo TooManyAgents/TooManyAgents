@@ -34,6 +34,7 @@ export interface Frame {
   revision: number; completedActionSequence: number; session: string; tick: number;
   minY: number; height: number; dimension: string;
   body: EntityObservation & { mainHand: 'left' | 'right' };
+  localPlayer: { name: string };   // the body's owner
   entities: EntityObservation[];
   players: { username: string; uuid: string; displayName: string }[];
   stationBlocks: { stations: Located<ReturnType<Bot['stations']>[number]>[]; projectBlocks: Located<ProjectBlock>[] };
