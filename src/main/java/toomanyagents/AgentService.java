@@ -253,28 +253,31 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      * Client thread, each tick: the cap from this player's own game mode and operator level. A player who just joined
      * or respawned briefly lacks their operator level, so records follow a cap only once it has held for two seconds.
      */
-    void ownerCap(BodySettings.Mode cap) {
+    List<String> ownerCap(BodySettings.Mode cap) {
         if(cap!=seenCap) { seenCap=cap; seenTicks=0; }
-        if(cap==null) { modeCap=null; return; }
-        if(seenTicks<40) { seenTicks++; return; }
+        if(cap==null) { modeCap=null; return List.of(); }
+        if(seenTicks<40) { seenTicks++; return List.of(); }
         synchronized(this) {
-            if(cap==modeCap && Objects.equals(cappedSession,loadedSession)) return;
+            if(cap==modeCap && Objects.equals(cappedSession,loadedSession)) return List.of();
             modeCap=cap; cappedSession=loadedSession;
-            lowerModes(cap);
+            return lowerModes(cap);
         }
     }
-    /** Lowers recorded game modes above the cap to it, so the panel shows what the body does. */
-    private synchronized void lowerModes(BodySettings.Mode cap) {
-        if(!currentSession(loadedSession)) return;
-        boolean lowered=false;
+    /** Lowers recorded game modes above the cap to it, so the panel shows what the body does. Returns the names of the agents here it lowered. */
+    private synchronized List<String> lowerModes(BodySettings.Mode cap) {
+        if(!currentSession(loadedSession)) return List.of();
+        var lowered=new ArrayList<String>();
+        boolean changed=false;
         for(var agent:agents.values()) {
             if(agent.deleted() || !agent.settings.has("mode") || !BodySettings.mode(agent.settings).above(cap)) continue;
             agent.settings.addProperty("mode",cap.id);
-            loweredModes.add(agent.id); lowered=true;
+            loweredModes.add(agent.id); changed=true;
+            if(!agent.archived()) lowered.add(agent.name);
         }
-        if(!lowered) return;
+        if(!changed) return lowered;
         save();
         tellLoweredModes();
+        return lowered;
     }
     /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected. */
     private synchronized void tellLoweredModes() {

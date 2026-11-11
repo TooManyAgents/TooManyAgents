@@ -363,7 +363,12 @@ public final class TooManyAgentsClient {
         TooManyAgents.paused = paused;
         TooManyAgents.game.clientTick();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
-        if (agents != null) agents.ownerCap(modeCap);
+        if (agents != null) {
+            var lowered = agents.ownerCap(modeCap);
+            if (!lowered.isEmpty()) mc.gui.getChat().addMessage(net.minecraft.network.chat.Component.literal(
+                (lowered.size() == 1 ? lowered.get(0) + " is" : lowered.size() + " of your agents are") + " now in " + modeCap.label
+                    + " - no higher than your own game mode.").withStyle(net.minecraft.ChatFormatting.GRAY));
+        }
         if (!mc.isLocalServer()) remote.tick();
         String joined = hostedSession() == null ? remote.session() : null;
         if (!java.util.Objects.equals(joined, joinedSession)) {
