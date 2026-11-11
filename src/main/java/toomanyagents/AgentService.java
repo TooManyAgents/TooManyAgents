@@ -44,6 +44,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
     private boolean connected, closed;
     private String connectionId = UUID.randomUUID().toString();
+    /** The highest game mode this player's agents may have, once it has held steady; null while unknown. */
+    private volatile BodySettings.Mode modeCap;
+    // The cap as last seen on the client thread, and for how many ticks.
+    private BodySettings.Mode seenCap;
+    private int seenTicks;
+    // The session whose records were last lowered to the cap.
+    private String cappedSession;
+    // Agents whose game mode was lowered to the cap and who haven't been told yet.
+    private final Set<String> loweredModes = new HashSet<>();
 
     /** Where an agent's body is. Present and lost bodies belong in the world; a stored one is saved here while archived. */
     enum BodyState { PRESENT, LOST, STORED, REMOVED }
@@ -109,6 +118,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 if(!currentSession(session) || !attachment.equals(connectionId) || !BbSetup.get().isCurrent(instance)) return;
                 projectRows(array(state,"projects")); connected=true; error="";
+                tellLoweredModes();
             }
         } catch(Exception failure) {
             synchronized(this) { if(currentSession(session)) { connected=false; projectRows(new JsonArray()); error=message(failure); } }
@@ -237,6 +247,46 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.spawn=obj(row,"spawn").deepCopy();
         agent.spawnPoint=JSON.fromJson(row.get("spawnPoint"),GameAccess.SpawnPoint.class);
         agents.put(agent.id,agent);
+    }
+    /**
+     * Client thread, each tick: the cap from this player's own game mode and operator level. A player who just joined
+     * or respawned briefly lacks their operator level, so records follow a cap only once it has held for two seconds.
+     */
+    void ownerCap(BodySettings.Mode cap) {
+        if(cap!=seenCap) { seenCap=cap; seenTicks=0; }
+        if(cap==null) { modeCap=null; return; }
+        if(seenTicks<40) { seenTicks++; return; }
+        synchronized(this) {
+            if(cap==modeCap && Objects.equals(cappedSession,loadedSession)) return;
+            modeCap=cap; cappedSession=loadedSession;
+            lowerModes(cap);
+        }
+    }
+    /** Lowers recorded game modes above the cap to it, so the panel shows what the body does. */
+    private synchronized void lowerModes(BodySettings.Mode cap) {
+        if(!currentSession(loadedSession)) return;
+        boolean lowered=false;
+        for(var agent:agents.values()) {
+            if(agent.deleted() || !agent.settings.has("mode") || !BodySettings.mode(agent.settings).above(cap)) continue;
+            agent.settings.addProperty("mode",cap.id);
+            loweredModes.add(agent.id); lowered=true;
+        }
+        if(!lowered) return;
+        save();
+        tellLoweredModes();
+    }
+    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected. */
+    private synchronized void tellLoweredModes() {
+        for(var it=loweredModes.iterator(); it.hasNext();) {
+            var agent=agents.get(it.next());
+            // An agent without a conversation is told its mode when it starts.
+            if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
+            if(!connected || !ownsConnection(agent)) continue;
+            it.remove();
+            String id=agent.id;
+            agentRpc("agent.notice",id,object("settings",object("mode",text(agent.settings,"mode"))))
+                .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} its game mode changed",id,failure); return null; });
+        }
     }
     private synchronized CompletableFuture<Void> save() {
         if(records==null) return CompletableFuture.completedFuture(null);
@@ -584,10 +634,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         BodySettings.forProject(settings,world);
         if(world && !settings.has("mode")) settings.addProperty("mode","survival");
         if(world && !settings.has("behavior")) settings.addProperty("behavior","stand");
-        if(world && caller!=null) {
+        if(world) {
             var mode=BodySettings.mode(text(settings,"mode"));
-            var callerMode=BodySettings.mode(text(caller.settings,"mode"));
-            if(mode.ordinal()>callerMode.ordinal()) return failed("A body cannot get a game mode above its caller's ("+callerMode.label+").");
+            var cap=modeCap;
+            // A mode asked for above the player's cap is refused; a default or a parent's gives way to it.
+            if(mode.above(cap) && obj(request,"settings").has("mode")) return failed(BodySettings.aboveCap(cap));
+            if(mode.above(cap)) { mode=cap; settings.addProperty("mode",cap.id); }
+            var callerMode=caller==null ? null : BodySettings.mode(text(caller.settings,"mode"));
+            if(mode.above(callerMode)) return failed("A body cannot get a game mode above its caller's ("+callerMode.label+").");
         }
         synchronized(this) {
             if(!currentSession(session)) return failed("world_session_changed");
@@ -658,6 +712,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         // A behavior chosen without a player to follow means the agent's own player.
         if(physical.has("behavior") && !physical.has("follows")) physical.addProperty("follows","");
         validateBody(physical);
+        // Only a change is refused: the record may still hold an old mode that is about to be lowered.
+        var cap=modeCap;
+        if(physical.has("mode") && !physical.get("mode").equals(agent.settings.get("mode"))
+            && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
         return game.updateSettings(agent.body,session,physical).thenCompose(body -> {
             synchronized(this) {
                 requireCurrent(agent,session); agent.body=body;

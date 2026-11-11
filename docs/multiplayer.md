@@ -23,7 +23,7 @@ The host's world decides what a guest may do; nothing relies on the guest's clie
 
 - A request naming a body must name the sender's own. A loaded body carries its owner; one that isn't loaded is checked against the owner saved with its last known place.
 - A request naming an agent must name one of the sender's own, from the records it publishes. A new agent's id may not be one another owner's records or any body in the world already uses.
-- A body runs only on its owner's published state. An agent gets no higher a game mode than its owner's own, unless the owner is an operator. This holds for every owner, the host included, and needs no host player, so a dedicated server can apply it.
+- A body runs only on its owner's published state. An agent gets no higher a game mode than its owner's own, unless the owner is an operator. This holds for every owner, the host included, and needs no host player, so a dedicated server can apply it. The owner's side applies the same cap (`BodySettings.cap`): pickers grey out higher modes, spawns and changes above it are refused, and a recorded mode above it is lowered, so the panel shows what the body does.
 - One guest can make the host hold at most 16 unfinished messages of 4 MiB.
 
 Still trusted: restoring a stored body spawns the entity data the guest's client kept.

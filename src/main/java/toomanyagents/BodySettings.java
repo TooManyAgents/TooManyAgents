@@ -50,6 +50,27 @@ public final class BodySettings {
         Mode(String id, String label, boolean creative, boolean commands, boolean mortal) {
             this.id = id; this.label = label; this.creative = creative; this.commands = commands; this.mortal = mortal;
         }
+
+        /** Whether this is more than cap allows; a null cap is not yet known and limits nothing. */
+        public boolean above(Mode cap) { return cap != null && ordinal() > cap.ordinal(); }
+    }
+
+    /** The most an owner's agents get: no more than the owner's own game mode, unless the owner is an operator. */
+    public static Mode cap(net.minecraft.world.level.GameType own, boolean operator) {
+        if (operator) return Mode.CREATIVE_COMMANDS;
+        return switch (own) {
+            case ADVENTURE, SPECTATOR -> Mode.ADVENTURE;
+            case SURVIVAL -> Mode.SURVIVAL;
+            case CREATIVE -> Mode.CREATIVE;
+        };
+    }
+
+    /** Why a picker can't offer a mode above the player's cap. */
+    public static final String ABOVE_OWN_MODE = "Higher than your own game mode";
+
+    /** Why a mode above cap is refused, naming the highest allowed. */
+    public static String aboveCap(Mode cap) {
+        return "A body can have at most " + cap.label + ": no higher than its player's own game mode, unless the player is an operator.";
     }
 
     /** A record's game mode; project agents have none and act in Survival. */

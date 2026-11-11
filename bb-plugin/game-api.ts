@@ -10,6 +10,7 @@ import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
 import { MOD_VERSION, type Development } from "./discovery.js";
+import { changes } from "./notices.js";
 import {
   ApiError,
   PROTOCOL,
@@ -156,8 +157,9 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
+      // Settings Minecraft changed itself, such as a game mode lowered to what the player allows, are told as any change is.
       case "agent.notice":
-        return agents.notice(requireAgent(), [string(data.text, "text")], "steer-if-active");
+        return agents.notice(requireAgent(), data.settings ? changes({}, object(data.settings)) : [string(data.text, "text")], "steer-if-active");
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

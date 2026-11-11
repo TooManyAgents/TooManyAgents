@@ -120,6 +120,12 @@ public final class TooManyAgents {
         return Minecraft.getInstance().hasSingleplayerServer() || joined != null && joined.session() != null;
     }
 
+    // Read from this client's own player each tick.
+    private static volatile BodySettings.Mode modeCap;
+
+    /** The highest game mode this player's agents may have, from their own game mode and operator level; null outside a world. */
+    public static BodySettings.Mode modeCap() { return modeCap; }
+
     /** The world this client's agents live in, hosted or joined. */
     private static volatile World world;
 
@@ -462,6 +468,8 @@ public final class TooManyAgents {
         paused = mc.isPaused();
         if (game != null) game.clientTick();
         localPlayer = mc.player == null ? null : mc.player.getUUID();
+        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.player.hasPermissions(2));
+        if (agents != null) agents.ownerCap(modeCap);
         if (!mc.isLocalServer()) remote.tick();
         String joined = session.get() == null ? remote.session() : null;
         if (!java.util.Objects.equals(joined, joinedSession)) {

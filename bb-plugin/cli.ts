@@ -297,7 +297,7 @@ export function registerTmaCli(
             "environment-provider": text("BB environment provider ID."),
             "environment-inputs": text("JSON inputs for the environment provider."),
             name: text("Body display name; generated when omitted."),
-            mode: { type: "enum", values: ["adventure", "survival", "survival_invulnerable", "creative", "creative_commands"], description: "Game mode for a world agent; it cannot exceed your own." },
+            mode: { type: "enum", values: ["adventure", "survival", "survival_invulnerable", "creative", "creative_commands"], description: "Game mode for a world agent; it cannot exceed your own, nor your player's unless they are an operator." },
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "Ambient behavior for a world agent." },
             behaviors: text(names.rewrite("JSON behaviors per status for a project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see bb tma agents set --help.")),
             body: text("Minecraft entity type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),

@@ -16,9 +16,10 @@ import org.lwjgl.glfw.GLFW;
 
 /** Shared row layout and dropdowns for the two native settings screens. */
 public abstract class SettingsFormScreen extends Screen {
-    /** A dropdown option; disabled options are shown but cannot be chosen. */
-    protected record Choice(String id, String label, boolean enabled) {
-        Choice(String id, String label) { this(id, label, true); }
+    /** A dropdown option; disabled options are shown but cannot be chosen, and hovering one gives its reason if it has one. */
+    protected record Choice(String id, String label, boolean enabled, String reason) {
+        Choice(String id, String label) { this(id, label, true, ""); }
+        Choice(String id, String label, boolean enabled) { this(id, label, enabled, ""); }
     }
     private record Placed(AbstractWidget widget, int offset) {}
     // x and width are set only for labels above controls; others start at the form's left edge.
@@ -533,6 +534,10 @@ public abstract class SettingsFormScreen extends Screen {
             for(var button:popupButtons)button.render(g,x,y,delta);
             if(choices.size()>popupRows)g.fill(popupX+popupWidth-3,popupY+2+choiceOffset*popupRows*22/choices.size(),popupX+popupWidth-1,popupY+2+(choiceOffset+popupRows)*popupRows*22/choices.size(),0xFFB0B0B0);
             g.pose().popPose();
+            for(int i=0;i<popupButtons.size();i++) {
+                var option=choices.get(choiceOffset+i);
+                if(!option.enabled()&&!option.reason().isEmpty()&&popupButtons.get(i).isMouseOver(x,y))g.renderTooltip(font,Component.literal(option.reason()),x,y);
+            }
         }
         if(bodyPicker!=null)bodyPicker.render(g,x,y);
     }

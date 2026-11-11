@@ -109,9 +109,12 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         group("World agent defaults", "Agents under the special project \"This world\" can play the game. Choose the default behavior and game mode for new ones.");
         dropdown(controlX, controlWidth, row("Behavior"), settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
             v -> { settings.setWorldBehavior(v); rebuildForm(); }, true);
+        // Modes above the player's own are greyed out; Match world gives way to their cap.
+        var cap = toomanyagents.TooManyAgents.modeCap();
         dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
             java.util.stream.Stream.concat(java.util.stream.Stream.of(new Choice("world", "Match world")),
-                java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values()).map(m -> new Choice(m.id, m.label))).toList(),
+                java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values())
+                    .map(m -> new Choice(m.id, m.label, !m.above(cap), toomanyagents.BodySettings.ABOVE_OWN_MODE))).toList(),
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
         toggle("Send API bug reports", "Let agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);

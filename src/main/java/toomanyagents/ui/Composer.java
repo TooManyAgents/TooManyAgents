@@ -35,9 +35,11 @@ final class Composer {
         /** A heading's color is its status dot; 0 draws it hollow. */
         static Option heading(String label, int dot, String note) { return new Option("", label, dot, false, false, Row.HEADING, note); }
         static Option note(String label) { return new Option("", label, 0, false, false, Row.NOTE, ""); }
+        /** Shown greyed out and never chosen; hovering it gives the reason. */
+        static Option disabled(String value, String label, boolean current, String reason) { return new Option(value, label, 0, false, current, Row.DISABLED, reason); }
         boolean choice() { return row == Row.CHOICE; }
     }
-    enum Row { CHOICE, HEADING, NOTE }
+    enum Row { CHOICE, HEADING, NOTE, DISABLED }
     enum Mark { NONE, PROJECT, PROVIDER, BODY }
 
     /** One lettered setting: a list to pick from, a switch, or an action. Locked ones show without a key. */
@@ -210,8 +212,13 @@ final class Composer {
         behavior = new Control("V", GLFW.GLFW_KEY_V, "Behaviors").action(this::toggleBehaviors);
         mode = new Control("C", GLFW.GLFW_KEY_C, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
             .label(() -> BodySettings.mode(behaviors.get().mode).label)
-            .options(() -> java.util.Arrays.stream(BodySettings.Mode.values())
-                .map(m -> new Option(m.id, m.label, 0, false, m.id.equals(behaviors.get().mode))).toList(),
+            .options(() -> {
+                var cap = toomanyagents.TooManyAgents.modeCap();
+                return java.util.Arrays.stream(BodySettings.Mode.values()).map(m -> {
+                    boolean current = m.id.equals(behaviors.get().mode);
+                    return m.above(cap) ? Option.disabled(m.id, m.label, current, BodySettings.ABOVE_OWN_MODE) : new Option(m.id, m.label, 0, false, current);
+                }).toList();
+            },
                 id -> { behaviors.get().mode = id; behaviorsChanged.run(); });
     }
 
@@ -323,7 +330,7 @@ final class Composer {
 
     /** The current choice, else the first. */
     private static int currentChoice(List<Option> options) {
-        int current = options.stream().map(Option::current).toList().indexOf(true);
+        int current = options.stream().map(option -> option.current() && option.choice()).toList().indexOf(true);
         return current >= 0 ? current : Math.max(0, nextChoice(options, -1, 1));
     }
 
@@ -874,7 +881,8 @@ final class Composer {
         boolean header = searchable(control);
         int rows = Math.max(1, Math.min(options.size(), visibleRows(control)));
         int labelWidth = font.width("No matches");
-        for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()) + (option.note().isEmpty() ? 0 : font.width(option.note()) + 10));
+        for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()) + (option.row() != Row.HEADING || option.note().isEmpty() ? 0 : font.width(option.note()) + 10));
+        String reason = null;
         boolean icons = control.mark != Mark.NONE;
         var drop = dropsFrom(control);
         int minX = popupX0, maxX = drop.isPresent() ? Math.max(popupX1, Math.min(widest, detailsX1 + 3)) : popupX1;
@@ -907,6 +915,12 @@ final class Composer {
             int rowY = y + i * ROW;
             if (!option.choice()) {
                 hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, NOTHING, null));
+                if (option.row() == Row.DISABLED) {
+                    graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 24), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
+                    if (option.current()) graphics.drawString(font, "✔", x1 - 6 - font.width("✔"), rowY + 2, DIM, false);
+                    if (within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) reason = option.note();
+                    continue;
+                }
                 if (option.row() == Row.NOTE) {
                     graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 12), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
                     continue;
@@ -945,6 +959,7 @@ final class Composer {
             graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
         graphics.pose().popPose();
+        if (reason != null && !reason.isEmpty()) graphics.renderTooltip(font, Component.literal(reason), mouseX, mouseY);
     }
 
     private void behaviorPanel(GuiGraphics graphics, int widest, int mouseX, int mouseY) {
