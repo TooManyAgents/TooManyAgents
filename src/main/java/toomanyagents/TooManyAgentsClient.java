@@ -144,8 +144,7 @@ public final class TooManyAgentsClient {
                 });
                 agents = new AgentService(world, TooManyAgentsClient::currentSession);
                 host = new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
-                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost);
-                host.told = agents::told;
+                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost, agents::told);
                 game.host(host);
                 TooManyAgents.worldServer.host(agents::publicTags, agents::otherAgents);
                 TooManyAgents.worldClosed = session -> {

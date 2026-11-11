@@ -146,9 +146,9 @@ final class WorldServer {
         var guest = new Guest(game.as(uuid));
         guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
             (agentId, body) -> { if (!body.equals(guest.observed.put(agentId, body))) send(uuid, "body.observed", JsonState.object("agentId", agentId, "body", Link.json(body))); },
-            (body, died) -> send(uuid, "body.lost", JsonState.object("body", Link.json(body), "died", died)));
-        // Who said what: the guest checks it takes their messages, and writes who said it itself.
-        guest.owner.told = (agentId, from, name, text) -> send(uuid, "told", JsonState.object("agentId", agentId, "from", from.toString(), "name", name, "text", text));
+            (body, died) -> send(uuid, "body.lost", JsonState.object("body", Link.json(body), "died", died)),
+            // Who said what: the guest checks it takes their messages, and writes who said it itself.
+            (agentId, from, name, text) -> send(uuid, "told", JsonState.object("agentId", agentId, "from", from.toString(), "name", name, "text", text)));
         guests.put(uuid, guest);
         game.guest(uuid, guest.owner);
         // The guest also asks, in case its channel isn't open yet.

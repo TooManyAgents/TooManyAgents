@@ -96,6 +96,8 @@ final class GameAccess {
         final Supplier<Map<String, AgentState>> states;
         final BiConsumer<String, Body> observed;
         final BiConsumer<Body, Boolean> lost;
+        /** Gives one of this owner's agents a message another player addressed to it. Server thread. */
+        final Told told;
         /** Loaded bodies of this owner without records, and the world session in which the owner chose to remove them. */
         volatile int unowned;
         String removeUnownedSession;
@@ -103,16 +105,15 @@ final class GameAccess {
         final Set<String> making = ConcurrentHashMap.newKeySet();
         /** What its agents take from every other player in this world, "none", "talk" or "direct", as its owner set it. */
         volatile String others = "none";
-        /** Gives one of this owner's agents a message another player addressed to it. Server thread. */
-        volatile Told told = (agentId, from, name, text) -> {};
         /** Lost bodies this owner was told of while connected here; each is told again on the owner's next connection. */
         final Set<UUID> toldLost = ConcurrentHashMap.newKeySet();
 
-        Owner(Supplier<BodyRecords> records, Supplier<Map<String, AgentState>> states, BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost) {
+        Owner(Supplier<BodyRecords> records, Supplier<Map<String, AgentState>> states, BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, Told told) {
             this.records = records;
             this.states = states;
             this.observed = observed;
             this.lost = lost;
+            this.told = told;
         }
 
         /** A level as an owner publishes it: anything but "talk" or "direct" is "none". */
