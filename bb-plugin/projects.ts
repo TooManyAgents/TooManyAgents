@@ -318,7 +318,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
           project.kind !== "personal" &&
           // Other worlds' projects own a world workspace: today's beside this one, or an older one inside its save.
           !project.sources.some((source) =>
-            /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/](?:joined-)?workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(source.path)
+            /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/](?:joined-)?workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:~[0-9a-f]{12})?[\\/]?$/i.test(source.path)
             || /[\\/]too-many-agents[\\/]workspace[\\/]?$/i.test(source.path),
           ),
       ),

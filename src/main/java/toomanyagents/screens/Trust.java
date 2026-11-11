@@ -34,7 +34,7 @@ final class Trust {
     /** This client's world: the integrated server's when hosting, else the joined one's, which the host can't name for you. */
     private static String world(MinecraftServer server) {
         if (server != null) return LocalState.openWorldId(server);
-        String joined = GuestScreens.world();
+        String joined = GuestScreens.hostedWorld();
         return joined == null ? null : "joined:" + joined;
     }
 

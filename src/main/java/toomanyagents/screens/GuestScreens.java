@@ -94,6 +94,9 @@ public final class GuestScreens {
     /** The joined world's id, or null. */
     static synchronized String world() { return world; }
 
+    /** The joined world as this host's: another host claiming the same world id is another world to trust. */
+    static synchronized String hostedWorld() { return world == null || file == null ? null : file.getParent().getFileName().toString(); }
+
     /** Every screen of this guest's, with its page, by entity. */
     static Map<UUID, ScreenIndex.Entry> records() { return published; }
 
