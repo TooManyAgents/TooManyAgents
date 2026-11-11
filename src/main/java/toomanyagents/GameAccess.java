@@ -282,7 +282,7 @@ final class GameAccess {
     }
 
     /** Only serialized session/pause metadata is read here; the client never touches world objects. */
-    void clientTick() {
+    void expireQueued() {
         var rejected = new ArrayList<PendingCall>();
         var reasons = new ArrayList<String>();
         var waiting = new ArrayList<CompletableFuture<JsonObject>>();
@@ -322,7 +322,7 @@ final class GameAccess {
     }
 
     private void drainTools(MinecraftServer current) {
-        clientTick();
+        expireQueued();
         int queued;
         synchronized (queueLock) { queued = toolQueue.size(); }
         for (int i = 0; i < queued; i++) {
@@ -1080,21 +1080,21 @@ final class GameAccess {
     /**
      * Server thread: stops a guest naming an agent that isn't theirs. The host decides from what it knows itself: a body this
      * world made for another player's agent, another player's station it occupies, a body being made for another player,
-     * or the host's own records; never from another guest's claims. Unless the agent is only now being made, the guest's
-     * own records must have it.
+     * or the host's own records; never from another guest's claims. Unless the guest's records needn't have it yet
+     * (unrecorded: it is being made or removed), they must.
      */
-    void requireAgent(MinecraftServer current, UUID player, String agentId, boolean making) {
-        var mine = guestOwner(player);
+    void requireAgent(MinecraftServer current, UUID actor, String agentId, boolean unrecorded) {
+        var mine = guestOwner(actor);
         var known = mine == null ? null : mine.records.get();
-        boolean theirs = !making && (known == null || !known.known().contains(agentId));
-        if (host != null && host.records.get() instanceof BodyRecords records) theirs |= records.known().contains(agentId);
-        for (var other : guests.entrySet()) theirs |= other.getValue() != mine && other.getValue().making.contains(agentId);
+        boolean foreign = !unrecorded && (known == null || !known.known().contains(agentId));
+        if (host != null && host.records.get() instanceof BodyRecords records) foreign |= records.known().contains(agentId);
+        for (var other : guests.entrySet()) foreign |= other.getValue() != mine && other.getValue().making.contains(agentId);
         for (var location : AgentLocations.get(current).entries.values())
-            theirs |= location.agent().equals(agentId) && !location.ownedBy(player);
+            foreign |= location.agent().equals(agentId) && !location.ownedBy(actor);
         var stations = StationIndex.get(current);
         var station = stations.occupiedBy(agentId);
-        theirs |= station != null && !toomanyagents.stations.Stations.owns(player, station.owner());
-        if (theirs) throw error("That agent belongs to another player.");
+        foreign |= station != null && !toomanyagents.stations.Stations.owns(actor, station.owner());
+        if (foreign) throw error("That agent belongs to another player.");
     }
 
     /** Whether an agent of some owner other than this player runs in the thread. */
@@ -1538,7 +1538,7 @@ final class GameAccess {
      * while their agents still name it, since a message to a player whose connection just died is lost too.
      */
     void bodyLeft(Entity entity) {
-        if (destroyedBody(entity) != null) AgentLocations.get(entity.getServer()).untold(entity.getUUID(), true);
+        if (destroyedBody(entity) != null) AgentLocations.get(entity.getServer()).lost(entity.getUUID(), true);
     }
 
     /** Only destructive removal proves loss; chunk unloading and dimension changes do not. */
@@ -1641,15 +1641,15 @@ final class GameAccess {
     }
 
     /**
-     * Server thread: a body made again under an old UUID may reuse only one this world recorded for this player's agent, or
+     * Server thread: a body made again under an old UUID may reuse only one this world recorded for the actor's agent, or
      * one whose death names them: any other entity's UUID would delete that entity, or lock a player out. False for an id
      * this world has no record of, whose agent gets a fresh body instead.
      */
-    private boolean reusable(MinecraftServer current, UUID player, UUID id, String agentId) {
+    private boolean reusable(MinecraftServer current, UUID actor, UUID id, String agentId) {
         var location = AgentLocations.get(current).entries.get(id);
         var death = deaths.get(id);
-        if (location != null && location.agent().equals(agentId) && location.ownedBy(player)) return true;
-        if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), player)) return true;
+        if (location != null && location.agent().equals(agentId) && location.ownedBy(actor)) return true;
+        if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), actor)) return true;
         if (location != null || death != null) throw error("That body was never this agent's.");
         return false;
     }
@@ -1941,8 +1941,8 @@ final class GameAccess {
         var locations = AgentLocations.get(level.getServer());
         locations.observe(mob);
         // It exists again, so it is no longer lost, and a later loss is told anew.
-        if (locations.untold.contains(mob.getUUID())) {
-            locations.untold(mob.getUUID(), false);
+        if (locations.lost.contains(mob.getUUID())) {
+            locations.lost(mob.getUUID(), false);
             if (host != null) host.toldLost.remove(mob.getUUID());
             guests.values().forEach(guest -> guest.toldLost.remove(mob.getUUID()));
         }
@@ -2174,7 +2174,7 @@ final class GameAccess {
             var id = body == null ? null : UUID.fromString(body.entityUuid());
             var location = id == null ? null : locations.entries.get(id);
             if (location == null || !location.agent().equals(agentId) || !location.ownedBy(players.get(owner)) || !location.world().equals(body.world())) return;
-            if (locations.untold.contains(id)) { if (owner.toldLost.add(id)) owner.lost.accept(body, died(body)); }
+            if (locations.lost.contains(id)) { if (owner.toldLost.add(id)) owner.lost.accept(body, died(body)); }
             else if (!location.dimension().equals(body.dimension()) && !locations.archived.containsKey(id))
                 owner.observed.accept(agentId, new Body(body.entityUuid(), body.world(), location.dimension()));
         }));
@@ -2519,13 +2519,13 @@ final class GameAccess {
         var location = locations.entries.get(id);
         var level = location == null ? null : current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(location.dimension())));
         if (level != null && !level.areEntitiesLoaded(location.chunk().toLong())) return;
-        var saved = locations.takeBack(id);
+        var saved = locations.giveBack(id);
         if (location == null) return;
         for (var other : current.getAllLevels()) if (other.getEntity(id) != null) return;
         if (level != null && net.minecraft.world.entity.EntityType.loadEntityRecursive(saved, level, Function.identity()) instanceof Mob mob
             && mob.getUUID().equals(id) && addBody(level, mob)) return;
         LOG.warn("Could not bring back agent body {}", id);
-        locations.untold(id, true);
+        locations.lost(id, true);
     }
 
     private void dropInventory(Mob mob, AgentHands hands) {

@@ -29,7 +29,7 @@ final class AgentLocations extends SavedData {
     // Oldest first, so what a player has too many of goes oldest first.
     final Map<UUID, Location> entries = new LinkedHashMap<>();
     /** Bodies destroyed, until they exist again; their owners are told while their agents name them. */
-    final java.util.Set<UUID> untold = new java.util.LinkedHashSet<>();
+    final java.util.Set<UUID> lost = new java.util.LinkedHashSet<>();
     /** The most lost bodies one player's agents keep recorded here; past this, and the archived bodies rule, the oldest are forgotten. */
     static final int MAX_LOST = 64;
     /** Bodies taken out of the world while their owner is away, saved whole, to come back into it as they were. */
@@ -76,7 +76,7 @@ final class AgentLocations extends SavedData {
         for (var id : java.util.List.copyOf(entries.keySet())) {
             var location = entries.get(id);
             if (!location.agent.equals(agent) || !location.ownedBy(owner)) continue;
-            if (untold.remove(id) | archived.remove(id) != null) entries.remove(id);
+            if (lost.remove(id) | archived.remove(id) != null) entries.remove(id);
             else gone.add(id);
             setDirty();
         }
@@ -90,7 +90,7 @@ final class AgentLocations extends SavedData {
         int count = 0;
         for (var entry : entries.entrySet())
             if (entry.getValue().ownedBy(owner) && entry.getValue().world.equals(world)
-                && !untold.contains(entry.getKey()) && !archived.containsKey(entry.getKey()) && !gone.contains(entry.getKey())) count++;
+                && !lost.contains(entry.getKey()) && !archived.containsKey(entry.getKey()) && !gone.contains(entry.getKey())) count++;
         return count;
     }
 
@@ -98,15 +98,15 @@ final class AgentLocations extends SavedData {
     UUID body(String agent, UUID owner) {
         for (var entry : entries.entrySet())
             if (entry.getValue().agent.equals(agent) && entry.getValue().ownedBy(owner)
-                && !untold.contains(entry.getKey()) && !archived.containsKey(entry.getKey()) && !gone.contains(entry.getKey())) return entry.getKey();
+                && !lost.contains(entry.getKey()) && !archived.containsKey(entry.getKey()) && !gone.contains(entry.getKey())) return entry.getKey();
         return null;
     }
 
     /** A body was lost, or exists again. */
-    void untold(UUID id, boolean waiting) {
-        if (!(waiting ? untold.add(id) : untold.remove(id))) return;
+    void lost(UUID id, boolean waiting) {
+        if (!(waiting ? lost.add(id) : lost.remove(id))) return;
         setDirty();
-        if (waiting) limit(untold, id, MAX_LOST);
+        if (waiting) limit(lost, id, MAX_LOST);
     }
 
     /** A body was archived, whole. Past the archived bodies rule, its owner's oldest is forgotten. */
@@ -138,7 +138,7 @@ final class AgentLocations extends SavedData {
     void putAway(UUID id, CompoundTag body) { away.put(id, body); setDirty(); }
 
     /** A body put away, which goes back into the world now. */
-    CompoundTag takeBack(UUID id) {
+    CompoundTag giveBack(UUID id) {
         var body = away.remove(id);
         if (body != null) setDirty();
         return body;
@@ -158,7 +158,7 @@ final class AgentLocations extends SavedData {
             rows.add(row);
         });
         tag.put("bodies", rows);
-        tag.put("untold", ids(untold));
+        tag.put("lost", ids(lost));
         tag.put("away", bodies(away));
         tag.put("archived", bodies(archived));
         tag.put("gone", ids(gone));
@@ -176,7 +176,7 @@ final class AgentLocations extends SavedData {
                 row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), toomanyagents.stations.Stations.owner(server, row.getString("owner"))));
         }
         result.key = tag.getByteArray("key");
-        for (var value : tag.getList("untold", Tag.TAG_INT_ARRAY)) result.untold.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        for (var value : tag.getList("lost", Tag.TAG_INT_ARRAY)) result.lost.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
         loadBodies(tag.getList("away", Tag.TAG_COMPOUND), result.away);
         loadBodies(tag.getList("archived", Tag.TAG_COMPOUND), result.archived);
         for (var value : tag.getList("gone", Tag.TAG_INT_ARRAY)) result.gone.add(net.minecraft.nbt.NbtUtils.loadUUID(value));

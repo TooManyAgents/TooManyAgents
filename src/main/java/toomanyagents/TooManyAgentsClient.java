@@ -350,7 +350,7 @@ public final class TooManyAgentsClient {
         var mc = Minecraft.getInstance();
         paused = mc.isPaused();
         TooManyAgents.paused = paused;
-        TooManyAgents.game.clientTick();
+        TooManyAgents.game.expireQueued();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
         if (agents != null) {
             agents.tick();

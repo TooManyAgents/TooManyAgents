@@ -462,10 +462,10 @@ final class WorldServer implements Link.Server {
         var bodies = bodies(args);
         // A station is freed only for its own placer, which the host checks itself, so this works before the guest's records arrive.
         String agentId = Set.of("discardSpawn", "releaseStation", "releaseArchivedStation").contains(op) ? null : string(args, "agentId");
-        boolean making = op.startsWith("spawn") || op.equals("removeAgent");
+        boolean unrecorded = op.startsWith("spawn") || op.equals("removeAgent");
         var owned = bodies.isEmpty() && agentId == null ? CompletableFuture.<Void>completedFuture(null) : current.submit(() -> {
             requireOwned(current, uuid, bodies);
-            if (agentId != null) game.requireAgent(current, uuid, agentId, making);
+            if (agentId != null) game.requireAgent(current, uuid, agentId, unrecorded);
         });
         var turn = scope;
         var result = owned.thenCompose(ready -> call(from, guest, world, turn, stream, op, args));
