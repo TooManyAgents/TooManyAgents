@@ -313,9 +313,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // What agents are to be told once BB is connected, behind a running turn, by agent id.
     private final Map<String,List<String>> notices=new HashMap<>();
 
-    /** Whether the agent is one of this player's. Any thread. */
-    synchronized boolean owns(String id) { return agents.containsKey(id); }
-
     /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each. */
     private synchronized void tellLoweredModes() {
         for(var it=loweredModes.iterator(); it.hasNext();) {

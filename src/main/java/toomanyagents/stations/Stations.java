@@ -37,7 +37,7 @@ import toomanyagents.wards.WardBlock;
 
 /**
  * Station and project blocks, their items, the summoning rod, and the rules for changing them: anyone breaks any of
- * them, but its owner archives an occupied station's agent first; only its placer configures a station or project block.
+ * them, an occupied station leaving its agent without one; only its placer configures a station or project block.
  */
 public final class Stations {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
@@ -97,14 +97,6 @@ public final class Stations {
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         });
-        // Players and agents alike break blocks through this event, in every game mode.
-        NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
-            if (!(event.getLevel() instanceof ServerLevel level) || !keepsOccupant(level, event.getPos(), actor(event.getPlayer()))) return;
-            event.setCanceled(true);
-            // A creative client already predicted the break; resend the block and its occupant.
-            level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
-            event.getPlayer().displayClientMessage(Component.literal("Archive this station's agent before breaking it."), true);
-        });
         // Each player places only so many stations, as the world's rules say.
         NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> {
             if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity() == null || machine(event.getEntity())) return;
@@ -156,18 +148,6 @@ public final class Stations {
     public static String limitReached(int most, String things, String rule) {
         return "Each player may have only " + most + " " + things + " in this world (gamerule " + rule + "). Break one of yours first.";
     }
-
-    /**
-     * Whether the station at pos keeps its occupant from breaker: its owner, or their agent, archives it first, as a
-     * machine can't. Anyone else breaks it like any block, and its agent is left without a station.
-     */
-    static boolean keepsOccupant(ServerLevel level, BlockPos pos, UUID breaker) {
-        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block) || !block.station().occupied()) return false;
-        return breaker == null || breaker.equals(block.owner());
-    }
-
-    /** On a player's own client: whether an agent is one of theirs. Set by the client; the host decides. */
-    public static volatile java.util.function.Predicate<String> ownAgent = id -> false;
 
     // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.
     private static volatile GameProfile hostPlayer;

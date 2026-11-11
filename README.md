@@ -121,9 +121,9 @@ occupied. World projects cannot be assigned to station or project blocks.
 Stationed agents stay in a square area around the block, except while following.
 Radius is 0–49 (width `2r+1`), and the area reaches 0–99 blocks up and down from
 the block's layer; defaults are 3×3, 2 up and 0 down. Press **B** to view named station-area outlines. Survey is
-view-only. Break a free station to carry its settings to another location;
-archive its occupant before breaking your own occupied station. Archiving or
-deleting the occupant frees it; unarchiving restores the agent without a station.
+view-only. Break a station to carry its settings to another location. Breaking an
+occupied station leaves its agent without one, as archiving or deleting the agent
+does; unarchiving restores the agent without a station.
 
 A **project block** opens project settings and stamps its project onto a station
 item through its slot, preserving the item's other settings. It is only a marker:
