@@ -40,9 +40,9 @@ The host's world decides what a guest may do; nothing relies on the guest's clie
 - A door, bed or tall plant's second cell answers to the same rules as the first. Another player's schematic file may unpack to at most 8 MB, and is read and upgraded off the server thread, one at a time; a guest's loaded plans take at most 32 MB here in all, and their scripts, with the plans they hold, end when they leave.
 - A station item's instructions, provider, model, permissions and project are its owner's: anyone else who holds or places it keeps only its name, area and body. A station broken by anyone but its owner or their agents drops only that, so does a creative pick, and the host fills in the rest only in its owner's inventory. A machine or a command breaks it for its owner, and a machine places an item for whoever's settings it carries.
 - A body whose agent's state hasn't arrived yet, as just after its owner joins or spawns it, waits for it up to ten seconds before running without one, so its script isn't ended early.
-- A guest's agents join only a host running the same version of the mod; otherwise their client says which version the host runs.
+- A guest whose client's hello names another version of the mod, or none as older ones did, is told which version the world runs, and nothing else from it is taken. A client that never says hello, or lies, isn't stopped by this: it keeps honest clients of different versions apart, and isn't a safeguard.
 
-What a guest's client checks itself: a message from another player reaches its agent only at the level it set (the host only passes it on); a rod's landing summons only for a cast it sent; its records for a world are keyed by that host's proof of the world, so another host claiming the same world id gets a separate folder.
+What a guest's client checks itself: its agents join only a host running the same version of the mod, and otherwise it says which version the host runs; a message from another player reaches its agent only at the level it set (the host only passes it on); a rod's landing summons only for a cast it sent; its records for a world are keyed by that host's proof of the world, so another host claiming the same world id gets a separate folder.
 
 Still trusted: restoring a stored body spawns the entity data the guest's client kept, signed by this world for that player, body and dimension.
 
@@ -74,7 +74,7 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 - Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the placer's alone, not the host's or an op's, since its project lives in the placer's BB. The index records who placed each station; none recorded means the world's owner, or no one. While a guest is away, their stations keep the project and color they last had.
 - Project block: configured by its placer alone, like a station.
 - Breaking a station, project block or ward: its placer, the host (it's their world, and a guest may never return), or an op. Anyone else sees no cracks, and is told whose it is at the first hit. Another mod's machine breaks and places them as before they had owners, never an occupied station.
-- A guest who was away is told on return, in chat, when someone broke their station or removed their agents, and so is each agent concerned: queued behind a running turn, or starting one, since BB has no message that waits for the next turn.
+- A player who was away is told on return, in chat, when someone broke their station or removed their agents, as a guest or when they next host the world themselves, and so is each agent concerned: queued behind a running turn, or starting one, since BB has no message that waits for the next turn.
 - Project block and rod: a project reference resolves only against the BB of whoever uses it. Dipping a rod resolves the block's project in the dipper's BB.
 - World project: one per player, in that player's BB, keyed by the world's id.
 - Ward: applies to every agent, whoever owns it. Placer, host or op configures it.

@@ -108,6 +108,8 @@ final class GameAccess implements World {
         volatile Map<UUID, String> listens = Map.of();
         /** Gives one of this owner's agents a message another player addressed to it. Server thread. */
         volatile Told told = (agentId, from, name, text) -> {};
+        /** Gives the hosting player what happened to their things while they were away, as StationIndex.takeNews words it. */
+        volatile java.util.function.Consumer<JsonArray> news = rows -> {};
         /** Lost bodies this owner was told of while connected here; each is told again on the owner's next connection. */
         final Set<UUID> toldLost = ConcurrentHashMap.newKeySet();
 
@@ -129,6 +131,8 @@ final class GameAccess implements World {
         }
     }
     private volatile Owner host;
+    // Server thread: the world session in which the host was told their news.
+    private String hostToldNews;
     private final Map<UUID, Owner> guests = new ConcurrentHashMap<>();
     /** The player a World call acts for, while a call made through as() runs on its calling thread. */
     private final ThreadLocal<UUID> acting = new ThreadLocal<>();
@@ -1147,6 +1151,9 @@ final class GameAccess implements World {
         scriptScoreboard = null;
         scriptRegistries = null;
         worldSources = null;
+        // Counted in this server's ticks, which start again at zero with the next.
+        told.clear();
+        landings.clear();
     }
 
     CompletableFuture<JsonObject> development(JsonObject request) {
@@ -1912,7 +1919,7 @@ final class GameAccess implements World {
         controller.requireSchematicRoom();
         var owner = ownerId(mob);
         boolean limited = !controller.seesAll();
-        if (limited && owner != null && !reading.add(owner)) throw error("schematic_loading: another of your plans is still loading; await it first");
+        if (limited && owner != null && !reading.add(owner)) throw error("schematic_loading: a plan for one of your player's agents, maybe another agent's, is still loading here; try again in a few seconds");
         var blocks = ((ServerLevel) mob.level()).registryAccess().lookupOrThrow(Registries.BLOCK);
         var fixer = current.getFixerUpper();
         long limit = controller.planLimit();
@@ -1997,6 +2004,13 @@ final class GameAccess implements World {
             if (ownerRecords != null) records.put(owner, ownerRecords);
         }
         ownerStates = byOwner;
+        // What happened to the host's things while someone else hosted the world, told once their records are here, as a
+        // returning guest is.
+        if (hostId != null && host != null && records.containsKey(host) && !Objects.equals(hostToldNews, worldSession.get())) {
+            hostToldNews = worldSession.get();
+            var news = StationIndex.get(current).takeNews(hostId);
+            if (!news.isEmpty()) host.news.accept(news);
+        }
         var locations = AgentLocations.get(current);
         reconcile(current, locations, byOwner, players);
         // Every owner's own running threads: one guest's claims never hide another's.
@@ -2433,10 +2447,13 @@ final class GameAccess implements World {
         catch (CommandSyntaxException failure) { return CompletableFuture.failedFuture(error("invalid_saved_body")); }
         var position = tag.getList("Pos", net.minecraft.nbt.Tag.TAG_DOUBLE);
         var at = BlockPos.containing(position.getDouble(0), position.getDouble(1), position.getDouble(2));
-        // Its area loads as any other a player's agents need, in their share, never at once on the server thread.
-        return schedule(session, current -> RemoteChunks.get(current).prepare(savedBodyLevel(current, ref), at, 0, ownerKey(actor),
-            () -> server.get() == current && session.equals(worldSession.get()))).thenCompose(Function.identity()).thenCompose(ready -> schedule(session, current -> {
+        // A guest's area loads as any other their agents need, in their share, never at once on the server thread. The
+        // host's loads at once, as in singleplayer: while the game is paused too, and outside the world border.
+        return schedule(session, current -> guest(actor) ? RemoteChunks.get(current).prepare(savedBodyLevel(current, ref), at, 0, ownerKey(actor),
+            () -> server.get() == current && session.equals(worldSession.get())) : CompletableFuture.<Void>completedFuture(null))
+            .thenCompose(Function.identity()).thenCompose(ready -> schedule(session, current -> {
             var level = savedBodyLevel(current, ref);
+            if (!guest(actor)) level.getChunk(at);
             var id = UUID.fromString(ref.entityUuid());
             var locations = AgentLocations.get(current);
             var existing = level.getEntity(id);
@@ -2601,7 +2618,7 @@ final class GameAccess implements World {
             }
         String who = profile != null ? profile.getName() : name;
         if (now + later + freed > 0) {
-            stations.tell(player, new StationIndex.News("", toomanyagents.stations.Stations.capitalized(by) + " removed your agents from this world while you were away"
+            stations.tell(player, new StationIndex.News("", toomanyagents.stations.Stations.atStart(by) + " removed your agents from this world while you were away"
                 + (freed > 0 ? ", and freed their stations" : "") + ". Each comes back beside you when you open its chat.", ""));
             var stationed = owned.stream().map(entry -> entry.station().agentId()).collect(java.util.stream.Collectors.toSet());
             for (var agent : agents) stations.tell(player, new StationIndex.News(agent, "", "While your player was away, " + by
@@ -3137,7 +3154,7 @@ final class GameAccess implements World {
 
     /** An agent's name in chat: in italics, which no player's name has, and whose agent it is on hover, so it can't pass for a player's line. */
     private static Component agentName(Mob mob) {
-        var whose = Component.literal(toomanyagents.stations.Stations.ownerName(mob.getServer(), AgentHands.owner(mob)) + "'s agent");
+        var whose = Component.literal(toomanyagents.stations.Stations.atStart(toomanyagents.stations.Stations.ownerName(mob.getServer(), AgentHands.owner(mob))) + "'s agent");
         return mob.getName().copy().withStyle(style -> style.withItalic(true)
             .withHoverEvent(new net.minecraft.network.chat.HoverEvent(net.minecraft.network.chat.HoverEvent.Action.SHOW_TEXT, whose)));
     }

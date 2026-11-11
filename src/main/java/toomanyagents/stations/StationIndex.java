@@ -98,19 +98,30 @@ public final class StationIndex extends SavedData {
     private final Map<UUID, java.util.List<News>> news = new java.util.HashMap<>();
     private static final int MAX_NEWS = 16;
 
+    /** Keeps the newest MAX_NEWS lines for the player, and as many notices for agents, so many notices never push out a line. */
     public void tell(UUID player, News item) {
         var told = news.computeIfAbsent(player, id -> new java.util.ArrayList<>());
         told.add(item);
-        while (told.size() > MAX_NEWS) told.removeFirst();
+        boolean line = !item.line().isEmpty();
+        if (told.stream().filter(old -> !old.line().isEmpty() == line).count() > MAX_NEWS)
+            told.remove(told.stream().filter(old -> !old.line().isEmpty() == line).findFirst().orElseThrow());
         setDirty();
     }
 
-    /** What a returning player is told, once. */
-    public java.util.List<News> takeNews(UUID player) {
+    /** What a returning player is told, once, as their client takes it: agentId, line and notice in each row. */
+    public JsonArray takeNews(UUID player) {
+        var rows = new JsonArray();
         var told = news.remove(player);
-        if (told == null) return java.util.List.of();
+        if (told == null) return rows;
         setDirty();
-        return told;
+        for (var item : told) {
+            var row = new JsonObject();
+            row.addProperty("agentId", item.agentId());
+            row.addProperty("line", item.line());
+            row.addProperty("notice", item.notice());
+            rows.add(row);
+        }
+        return rows;
     }
 
     /** Owners whose orphaned stations were freed this world session. */
@@ -348,7 +359,8 @@ public final class StationIndex extends SavedData {
             if (bound(entry.getValue(), catalog, projectId)) return entry.getKey();
             owned++;
         }
-        if (owned >= MAX_BINDINGS) throw new IllegalArgumentException("Too many projects are linked to stations here. Remove some projects in BB first.");
+        // A guest's grow the host's file, so they're bounded; the host's own aren't, as in singleplayer.
+        if (owned >= MAX_BINDINGS && !Stations.isHost(server, player)) throw new IllegalArgumentException("Too many projects are linked to stations here. Remove some projects in BB first.");
         String reference = UUID.randomUUID().toString();
         var binding = new JsonObject();
         binding.addProperty("instanceId", catalog.instanceId());

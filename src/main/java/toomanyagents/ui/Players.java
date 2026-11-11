@@ -73,14 +73,14 @@ public final class Players {
     }
 
     /** "alpha's world", or "this server" on one no player hosts, or "the host's world" before the world says. */
-    public static String hostsWorld() {
+    public static String hostsWorld() { return hostsWorld(false); }
+
+    /** hostsWorld, to start a sentence when start: the host's name keeps its case. */
+    public static String hostsWorld(boolean start) {
         String name = TooManyAgentsClient.hostName();
         if (!name.isBlank()) return name + "'s world";
-        return TooManyAgentsClient.worldInfo().has("id") ? "this server" : "the host's world";
+        return TooManyAgentsClient.worldInfo().has("id") ? (start ? "This server" : "this server") : (start ? "The host's world" : "the host's world");
     }
-
-    /** hostsWorld, to start a sentence. */
-    public static String capitalizedHostsWorld() { return toomanyagents.stations.Stations.capitalized(hostsWorld()); }
 
     /** "Set by alpha", or "Set by the server" when no player hosts it: the caption for a setting only the host changes. */
     public static String setByHost() { return "Set by " + host("the server"); }
