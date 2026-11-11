@@ -1,16 +1,17 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 
-// One body's script context, for one script.
-const { bootstrap, cpuSliceMs } = workerData;
+// One body's script context, for one script. It loads the library as soon as it starts, then waits to be set up for
+// its script, so it can be started before the script needs it.
+const { library } = workerData;
+// The agent's CPU slice, from the set-up message.
+let cpuSliceMs = 1000;
+let initialized = false;
 const quickjs = await getQuickJS();
 const runtime = quickjs.newRuntime();
 runtime.setMemoryLimit(64 * 1024 * 1024);
 runtime.setMaxStackSize(512 * 1024);
 const vm = runtime.newContext();
-const initial = vm.newString(workerData.initial);
-vm.setProp(vm.global, '__mcInitial', initial);
-initial.dispose();
 // Each slice is measured in this thread's CPU time, so a busy machine doesn't cut
 // a script short. CPU time never exceeds wall time, so the clock is only read
 // once the slice has passed on the wall clock.
@@ -279,6 +280,11 @@ fault.dispose();
 
 parentPort.on('message', message => {
   if (ended) return;
+  if (message.type === 'init') {
+    try { init(message); }
+    catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
+    return;
+  }
   if (message.type === 'pause') {
     if (message.paused === paused) return;
     paused = message.paused;
@@ -338,13 +344,41 @@ parentPort.on('message', message => {
   schedulePump();
 });
 
-// Registry/class initialization and the first chunks are trusted setup, not agent
-// execution. Give them their own bounded slice before applying the agent's CPU
-// limit; keep both under the same memory and wall-time limits.
-loadingState = true;
-startSlice(stateSliceMs);
+// Loading the library, registry/class initialization and the first chunks are trusted
+// setup, not agent execution. Give each its own bounded slice before applying the
+// agent's CPU limit; keep both under the same memory and wall-time limits.
+function evalSetup(source, file) {
+  loadingState = true;
+  startSlice(stateSliceMs);
+  const setup = vm.evalCode(source, file);
+  if (setup.error) {
+    const message = guestError(setup.error);
+    setup.error.dispose();
+    throw new Error(message);
+  }
+  setup.value.dispose();
+  loadingState = false;
+}
+
+// Sets this context up for its script: its initial state, then the bootstrap that builds the bot from it.
+function init({ bootstrap, cpuSliceMs: slice, initial }) {
+  if (initialized) throw new Error('Script worker set up twice');
+  initialized = true;
+  cpuSliceMs = slice;
+  const handle = vm.newString(initial);
+  vm.setProp(vm.global, '__mcInitial', handle);
+  handle.dispose();
+  evalSetup(bootstrap, 'minecraft-bootstrap.js');
+  for (const [name, assign] of [['__mcUpdate', h => { updateHandler = h; }], ['__mcCadence', h => { cadenceHandle = h; }]]) {
+    const handle = vm.getProp(vm.global, name);
+    if (vm.typeof(handle) !== 'function') throw new Error(`Script bootstrap has no ${name}`);
+    assign(handle);
+  }
+  parentPort.postMessage({ type: 'ready' });
+}
+
 try {
-  const setup = vm.evalCode(`
+  evalSetup(`
     // Captured before agent code can replace the globals. BigInts, such as
     // bot.time.bigTime, become numbers, or strings when too large.
     const __mcJson = (({ parse, stringify }) => Object.freeze({ parse, stringify: value => stringify(value,
@@ -352,19 +386,7 @@ try {
     const console = Object.freeze({
       log: (...values) => __mcLog(values.map(v => typeof v === 'string' ? v : __mcJson.stringify(v)).join(' ')),
     });
-    ${bootstrap}
-  `, 'minecraft-bootstrap.js');
-  if (setup.error) {
-    const message = guestError(setup.error);
-    setup.error.dispose();
-    throw new Error(message);
-  }
-  setup.value.dispose();
-  for (const [name, assign] of [['__mcUpdate', h => { updateHandler = h; }], ['__mcCadence', h => { cadenceHandle = h; }]]) {
-    const handle = vm.getProp(vm.global, name);
-    if (vm.typeof(handle) !== 'function') throw new Error(`Script bootstrap has no ${name}`);
-    assign(handle);
-  }
-  loadingState = false;
-  parentPort.postMessage({ type: 'ready' });
+    ${library}
+  `, 'minecraft-library.js');
+  parentPort.postMessage({ type: 'loaded' });
 } catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }

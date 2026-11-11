@@ -18,6 +18,9 @@ export type ScriptContext = {
 };
 
 export function openContext(options: {
+  /** Trusted code every context loads first, ahead of its script when a spare worker has it ready. */
+  library?: string;
+  /** Sets the context up from initial, once the library has loaded. */
   bootstrap?: string;
   initial?: unknown;
   workerUrl?: URL;
@@ -29,3 +32,6 @@ export function openContext(options: {
   pause?: { set?: (paused: boolean) => void };
   cpuSliceMs?: number;
 }): Promise<ScriptContext>;
+
+/** Ends the spare worker, when the plugin stops. */
+export function closeSpare(): void;
