@@ -66,12 +66,6 @@ public final class Link {
         }
     }
 
-    interface Server {
-        CompletableFuture<JsonElement> request(ServerPlayer from, String op, JsonObject args);
-
-        void event(ServerPlayer from, String op, JsonObject data);
-    }
-
     static final class Failure extends IllegalStateException {
         final String kind;
         /** ScriptRequestRejection's code when kind is "script_rejected", otherwise null. */
@@ -106,7 +100,6 @@ public final class Link {
     private static final AtomicLong ids = new AtomicLong();
     private static final Map<UUID, Map<Long, Partial>> serverPartials = new ConcurrentHashMap<>();
     private static final Map<UUID, Queues> queues = new ConcurrentHashMap<>();
-    private static volatile Server server;
     /** Takes each part the host sends, on a guest's client (GuestLink). */
     static volatile Consumer<Part> fromHost = part -> {};
     // Problems logged per peer this minute: when it started, and how many.
@@ -126,10 +119,6 @@ public final class Link {
             queues.remove(event.getEntity().getUUID());
             logged.remove(event.getEntity().getUUID());
         });
-    }
-
-    static void serve(Server handler) {
-        server = handler;
     }
 
     /** Completes once the message has been handed to the connection. */
@@ -164,20 +153,15 @@ public final class Link {
 
     private static void onServer(ServerPlayer from, JsonObject message) {
         String kind = JsonState.string(message, "k");
-        Server handler = server;
         if ("evt".equals(kind)) {
-            if (handler != null) handler.event(from, JsonState.string(message, "op"), JsonState.obj(message, "data"));
+            TooManyAgents.worldServer.event(from, JsonState.string(message, "op"), JsonState.obj(message, "data"));
             return;
         }
         if (!"req".equals(kind)) return;
         long id = message.get("id").getAsLong();
-        if (handler == null) {
-            reply(from, id, null, new Failure("unavailable", "no handler on this server"));
-            return;
-        }
         CompletableFuture<JsonElement> result;
         try {
-            result = handler.request(from, JsonState.string(message, "op"), JsonState.obj(message, "args"));
+            result = TooManyAgents.worldServer.request(from, JsonState.string(message, "op"), JsonState.obj(message, "args"));
         } catch (RuntimeException e) {
             result = CompletableFuture.failedFuture(e);
         }

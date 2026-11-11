@@ -38,7 +38,7 @@ import toomanyagents.GameAccess.SpawnPoint;
  * The world as guests reach it: each guest's RemoteWorld calls arrive here and run as that player. On a dedicated server
  * every player is a guest; a world hosted from a client also has its host player, whose agents reach it directly.
  */
-final class WorldServer implements Link.Server {
+final class WorldServer {
     private static final Logger LOG = LogUtils.getLogger();
     private static final List<String> BODY_KEYS = List.of("body", "parent", "sender", "recipient");
     private final GameAccess game;
@@ -299,8 +299,7 @@ final class WorldServer implements Link.Server {
 
     // The guest's inbound link queue from here on, unless noted (Link).
 
-    @Override
-    public void event(ServerPlayer from, String op, JsonObject data) {
+    void event(ServerPlayer from, String op, JsonObject data) {
         var uuid = from.getUUID();
         var guest = guests.get(uuid);
         var current = server.get();
@@ -423,8 +422,7 @@ final class WorldServer implements Link.Server {
         });
     }
 
-    @Override
-    public CompletableFuture<JsonElement> request(ServerPlayer from, String op, JsonObject args) {
+    CompletableFuture<JsonElement> request(ServerPlayer from, String op, JsonObject args) {
         var uuid = from.getUUID();
         var current = server.get();
         if (current == null || session.get() == null) return failed("This world is closing.");
