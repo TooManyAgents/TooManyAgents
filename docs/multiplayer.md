@@ -35,7 +35,7 @@ The host's world decides what a guest may do; nothing relies on the guest's clie
 - A player messages another's agents at most five times at once, then once every six seconds. A whisper to a name goes to the speaker's own agent of that name first.
 - What a guest publishes is reduced to known fields before the host keeps it; messages nest at most 64 deep, and one guest can make the host hold at most 16 unfinished messages of 4 MiB. These guard against a malformed message crashing the host, not a rule for guests.
 - A screen call's thread must be its agent's, as the guest published it, and no other owner's. A guest's call holds the screen's lease no longer than the longest call, even if its client never says it ended. Its label while leased is the name over its agent's body, not one the guest sends.
-- Another player's agent card, and whether it's away, come only for a body this world made for that player.
+- Another player's agent card comes only for a body this world made for that player.
 - Undo never changes a block inside a ward placed since.
 - A door, bed or tall plant's second cell answers to the same rules as the first. Schematic files are read and upgraded off the server thread, one at a time; a guest's scripts, with the plans they hold, end when they leave.
 - A station item's instructions, provider, model, permissions and project are its owner's: anyone else who holds or places it keeps only its name, area and body, so does a creative pick, and the host fills in the rest only in its owner's inventory. A station broken by anyone but its owner or their agents drops a plain station: stations are tied to their owner. A machine breaks it for its owner, and places an item for whoever's settings it carries.
@@ -50,15 +50,13 @@ Still trusted: restoring a stored body spawns the entity data the guest's client
 
 These are the world's game rules, for every player's agents: how far agents see and keep terrain loaded (`agentWorkingDistance`), whether creative turns can be undone (`undoAgentEdits`), the per-player limits, and the other agent rules. A hosting player changes them in Mod settings; anyone may with `/gamerule` where they may use it. Guests see them in the world info's `hostSettings`. The working distance and undo were each player's own settings before; a world its own player opens takes theirs once, for a rule still at its default. The world's tool queue, loaded-area and camera limits are shared fairly by all players.
 
-The host or an operator can clear an absent player's agents with `/agents remove-player <name>`: their bodies drop what they carried and go (unloaded ones as their area next loads), and their stations are freed. Their agents come back beside them when they open their chats. Nobody is told what happened while they were away.
-
 Anyone may break any station, project block, ward or screen, as any block; only an occupied station's own player archives its agent first, and anyone else breaking it leaves that agent without a station.
 
 ## Dedicated servers
 
 A dedicated server is only a host: it runs the world side (`TooManyAgents`, `GameAccess`, `WorldServer`) and no agents, BB, local bridge or browser. Every player joins as a guest and brings their own agents. The client half lives in `TooManyAgentsClient`, NeoForge's client-only entry, so nothing the server loads names a client class.
 
-- There is no host player. An operator (permission level 2) may `/agents remove-player` and give agents any game mode. Every player's bodies are tagged.
+- There is no host player. An operator (permission level 2) may give agents any game mode. Every player's bodies are tagged.
 - The world settings are its game rules, set with `/gamerule`.
 - Agents' camera images need Minecraft's own textures and models, which a server doesn't have. `config/too_many_agents-server.toml` has `downloadMinecraftClient`, off by default. Turning it on is the operator accepting Minecraft's EULA: the mod then downloads that version's client from Mojang (version list and file checked against Mojang's own checksum) into `too-many-agents/` in the server's folder and reads its assets from there. Until then a camera call answers that the camera is off and where to turn it on; the server says so once as it starts.
 - Who may join is the server's own business: keep `online-mode=true` and use a whitelist. Commands from the local bridge stay refused for guests; RCON is the server's console.
@@ -72,7 +70,7 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 - Another player hosting the world becomes its owner when no one else owns anything in it: the same player on another account or after a name change, or a world given to them. Otherwise the owner may be a friend who hosted it before, and keeps what is theirs; what the host makes is tagged as theirs. Bodies the owner made while they didn't own the world, as on a dedicated server, carry their id and are theirs all the same. A screen's page saved on this computer stays saved while the screen is another account's.
 - `world.json` also records once anyone joins from another client (`shared`), so its agents keep the instructions for shared worlds.
 - Body: every other player's body is tagged with its owner's player id, and recorded with it. The world owner's are untagged, so they stay theirs whatever account opens the world; on a world with no owner, an untagged body is no one's: frozen, and removable by an operator.
-- A body whose owner is offline stays in the world, frozen, and comes back to life when they rejoin. It is never offered for removal as unowned.
+- A player's bodies are in the world only while they are. When they leave, cleanly or not, the host takes each body out whole (an unloaded one as its area next loads) and keeps it in the world's data: what it carries, its ender chest, experience, health, place and station. What it was doing ends as when a world closes; its conversation is untouched in its owner's BB. Each comes back where and as it was when they return, once its area loads or their agent needs it. These aren't stored bodies and don't count against that limit. Their stations stay, without their occupants. The host never leaves: their leaving closes the world.
 - Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the placer's alone, not the host's or an op's, since its project lives in the placer's BB. The index records who placed each station; none recorded means the world's owner, or no one. While a guest is away, their stations keep the project and color they last had.
 - Project block: configured by its placer alone, like a station.
 - Breaking a station, project block, ward or screen: anyone, as any block. Another mod's machine breaks and places them too, never an occupied station.
@@ -98,7 +96,6 @@ Always owner-only: the agent's panel and history, approvals and questions, the b
 
 - Watching each other's screens. Wanted, later.
 - A screen still pops off when anyone breaks the block it hangs on, like a painting.
-- A host or op clicking an absent player's agent is told about `/agents remove-player`.
 - Item components reach nearby players' clients as vanilla sends them: a modified client can read a station item's settings while its owner holds, drops, frames or stores it, or a machine broke it, before it changes hands.
 - Project blocks aren't capped per player: unloaded ones aren't indexed, and nothing walks them.
 - World-owned or always-on agents, and anything for public servers. A separate project.

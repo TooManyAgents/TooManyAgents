@@ -21,7 +21,13 @@ final class AgentLocations extends SavedData {
 
         /** Whether it is player's body. The world's owner's are blank, or carry their id when made before they owned the world. */
         boolean ownedBy(MinecraftServer server, UUID player) {
-            return player != null && (owner.isEmpty() ? player.equals(WorldState.owner(server)) : owner.equals(player.toString()));
+            return player != null && player.equals(player(server));
+        }
+
+        /** The player whose body it is, or null for no one's. */
+        UUID player(MinecraftServer server) {
+            if (owner.isEmpty()) return WorldState.owner(server);
+            try { return UUID.fromString(owner); } catch (IllegalArgumentException invalid) { return null; }
         }
     }
     // Oldest first, so what a guest has too many of goes oldest first.
@@ -32,8 +38,8 @@ final class AgentLocations extends SavedData {
     final java.util.Set<UUID> stored = new java.util.LinkedHashSet<>();
     /** The most lost bodies one player's agents keep recorded here; past this, and the archived bodies rule, the oldest are forgotten. */
     static final int MAX_LOST = 64;
-    /** Bodies the host or an operator removed while unloaded, removed when they next load. */
-    final java.util.Set<UUID> evicted = new java.util.HashSet<>();
+    /** Bodies taken out of the world while their owner is away, saved whole, to come back into it as they were. */
+    final Map<UUID, CompoundTag> away = new LinkedHashMap<>();
     /** Bodies whose agents were removed while they were unloaded; they go, entry and all, when they next load. */
     final java.util.Set<UUID> gone = new java.util.HashSet<>();
     // Set when a newer version saved this, which is then written back unchanged.
@@ -78,7 +84,6 @@ final class AgentLocations extends SavedData {
             if (!location.agent.equals(agent) || !location.ownedBy(server, owner)) continue;
             if (untold.remove(id) | stored.remove(id)) entries.remove(id);
             else gone.add(id);
-            evicted.remove(id);
             setDirty();
         }
     }
@@ -130,11 +135,18 @@ final class AgentLocations extends SavedData {
         for (var old : owned.subList(0, Math.max(0, owned.size() - max))) {
             ids.remove(old);
             entries.remove(old);
-            evicted.remove(old);
         }
     }
 
-    void evicted(UUID id, boolean waiting) { if (waiting ? evicted.add(id) : evicted.remove(id)) setDirty(); }
+    /** A body was taken out of the world while its owner is away. */
+    void putAway(UUID id, CompoundTag body) { away.put(id, body); setDirty(); }
+
+    /** A body put away, which goes back into the world now. */
+    CompoundTag takeBack(UUID id) {
+        var body = away.remove(id);
+        if (body != null) setDirty();
+        return body;
+    }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (newer != null) return newer.copy();
@@ -152,7 +164,14 @@ final class AgentLocations extends SavedData {
         tag.put("bodies", rows);
         tag.put("untold", ids(untold));
         tag.put("stored", ids(stored));
-        tag.put("evicted", ids(evicted));
+        var bodies = new ListTag();
+        away.forEach((id, body) -> {
+            var row = new CompoundTag();
+            row.putUUID("id", id);
+            row.put("body", body);
+            bodies.add(row);
+        });
+        tag.put("away", bodies);
         tag.put("gone", ids(gone));
         if (key.length != 0) tag.putByteArray("key", key);
         tag.putInt("format", TooManyAgents.SAVE_FORMAT);
@@ -172,7 +191,10 @@ final class AgentLocations extends SavedData {
         for (var value : tag.getList("stored", Tag.TAG_INT_ARRAY)) result.stored.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
         // Saved before stored bodies were kept: any body may be stored until it is seen in the world.
         if (tag.getInt("format") < 2) result.stored.addAll(result.entries.keySet());
-        for (var value : tag.getList("evicted", Tag.TAG_INT_ARRAY)) result.evicted.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        for (var value : tag.getList("away", Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag) value;
+            if (row.hasUUID("id")) result.away.put(row.getUUID("id"), row.getCompound("body"));
+        }
         for (var value : tag.getList("gone", Tag.TAG_INT_ARRAY)) result.gone.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
         return result;
     }

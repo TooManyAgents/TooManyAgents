@@ -1725,11 +1725,14 @@ final class GameAccess implements World {
         if (level == null) throw error("body_dimension_unavailable");
         var id = UUID.fromString(ref.entityUuid());
         var entity = level.getEntity(id);
-        var location = AgentLocations.get(current).entries.get(id);
+        var locations = AgentLocations.get(current);
+        var location = locations.entries.get(id);
         if (entity == null && (location == null || !worldMatches(location.world(), world(current))
             || !location.dimension().equals(ref.dimension()))) throw ScriptRequestRejection.bodyUnavailable();
         String owner = entity == null ? location.owner() : entity.getPersistentData().getString(OWNER);
-        return RemoteChunks.get(current).prepare(level, entity == null ? location.center() : entity.blockPosition(), radius, owner, valid);
+        var ready = RemoteChunks.get(current).prepare(level, entity == null ? location.center() : entity.blockPosition(), radius, owner, valid);
+        // A body put away while its owner was away is back as soon as its area is loaded.
+        return entity == null && locations.away.containsKey(id) ? ready.thenRun(() -> giveBack(current, id)) : ready;
     }
 
     private static boolean scriptWait(Operation operation, JsonObject args) {
@@ -1973,6 +1976,10 @@ final class GameAccess implements World {
         }
         ownerStates = byOwner;
         var locations = AgentLocations.get(current);
+        // Bodies put away while their owner was away come back once their owner is here, as each one's area loads.
+        for (var id : List.copyOf(locations.away.keySet()))
+            if (!(locations.entries.get(id) instanceof AgentLocations.Location location) || connected.containsKey(location.player(current)))
+                giveBack(current, id);
         reconcile(current, locations, byOwner, players);
         // Every owner's own running threads: one guest's claims never hide another's.
         ScreenTools.activeThreads(current, byOwner.values().stream().flatMap(own -> own.values().stream()).filter(AgentState::active)
@@ -2038,15 +2045,17 @@ final class GameAccess implements World {
                     catch (RuntimeException failure) { LOG.warn("Could not remove agent body {}", mob.getStringUUID(), failure); }
                     continue;
                 }
-                // The host or an operator removed its player's agents while it was unloaded.
-                if (locations.evicted.contains(mob.getUUID())) {
-                    try { evict(mob, current); }
-                    catch (RuntimeException failure) { LOG.warn("Could not remove agent body {}", mob.getStringUUID(), failure); }
-                    continue;
+                // A body is in the world only while its owner is: it goes with them, and comes back with them.
+                var ownerId = ownerId(mob);
+                if (ownerId != null && !connected.containsKey(ownerId) && !isHost(ownerId) && !failedBodyCleanup.contains(mob.getUUID())) {
+                    try { putAway(mob, current); continue; }
+                    catch (RuntimeException failure) {
+                        failedBodyCleanup.add(mob.getUUID());
+                        LOG.warn("Could not put away agent body {}; not automatically retrying", mob.getStringUUID(), failure);
+                    }
                 }
                 if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) DragonBody.pose(dragon);
-                // A body whose owner is offline, or whose records haven't loaded, waits frozen.
-                var ownerId = ownerId(mob);
+                // A body whose records haven't loaded, or that is no one's, waits frozen.
                 var owner = ownerId == null ? null : connected.get(ownerId);
                 var ownerRecords = owner == null ? null : records.get(owner);
                 if (world.startsWith("unresolved:") || ownerRecords == null) { mob.setNoAi(true); mob.setInvulnerable(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
@@ -2445,7 +2454,6 @@ final class GameAccess implements World {
             tag(mob, actor);
             if (!addBody(level, mob)) throw error("body_restore_rejected");
             locations.stored(id, false);
-            locations.evicted(id, false);
             restoreBody(mob); cacheBody(ref,mob);
             return ref;
         }));
@@ -2513,74 +2521,43 @@ final class GameAccess implements World {
     }
 
     /**
-     * Removes a body for the host or an operator while its owner is away: it drops what it carried and frees its station,
-     * and its owner is told it is lost, so its agent comes back beside them when they next open its chat.
+     * Server thread: takes a body out of the world while its owner is away, whole: what it carries, its ender chest,
+     * experience, health, place and station stay as they were, for giveBack. What it was doing ends, as when a world closes.
      */
-    private void evict(Mob mob, MinecraftServer current) {
+    private void putAway(Mob mob, MinecraftServer current) {
+        var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+        var controller = drop(ref);
+        if (controller != null) controller.close("world_closed");
+        bodySnapshots.remove(ref);
+        // Minecraft doesn't save a rider, and saves a vehicle with its riders, so the body goes alone.
+        mob.stopRiding();
+        mob.ejectPassengers();
+        var saved = new CompoundTag();
+        if (!mob.save(saved)) throw error("body_save_failed");
         var locations = AgentLocations.get(current);
-        var location = locations.entries.get(mob.getUUID());
-        locations.evicted(mob.getUUID(), false);
-        removeBody(mob, current, true);
-        if (location != null) locations.keep(mob.getUUID(), location);
-        locations.untold(mob.getUUID(), true);
+        locations.observe(mob);
+        locations.putAway(mob.getUUID(), saved);
+        RemoteChunks.get(current).release("body:" + mob.getStringUUID());
+        mob.getPersistentData().putBoolean("too_many_agents_removing", true);
+        mob.discard();
     }
 
-    /** /agents remove-player: the host or an operator clears an absent player's agents from the world. */
-    void registerCommands(net.neoforged.neoforge.event.RegisterCommandsEvent event) {
-        event.getDispatcher().register(net.minecraft.commands.Commands.literal("agents")
-            .requires(source -> source.hasPermission(2)
-                || source.getPlayer() != null && toomanyagents.stations.Stations.isHost(source.getServer(), source.getPlayer().getUUID()))
-            .then(net.minecraft.commands.Commands.literal("remove-player")
-                .then(net.minecraft.commands.Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(context -> {
-                    var source = context.getSource();
-                    try {
-                        String done = removePlayer(source.getServer(), com.mojang.brigadier.arguments.StringArgumentType.getString(context, "name"));
-                        source.sendSuccess(() -> Component.literal(done), true);
-                        return 1;
-                    } catch (IllegalStateException refused) {
-                        source.sendFailure(Component.literal(refused.getMessage()));
-                        return 0;
-                    }
-                }))));
-    }
-
-    /** Server thread: removes an absent player's agents' bodies, now or as each loads, and frees their stations. */
-    private String removePlayer(MinecraftServer current, String name) {
-        if (current.getPlayerList().getPlayerByName(name) != null) throw error(name + " is here, and can remove their own agents.");
-        // An offline-mode server makes up an id for any name, so a player is known here only by what their agents left.
-        var profile = current.getProfileCache() == null ? null : current.getProfileCache().get(name).orElse(null);
-        UUID id = profile != null ? profile.getId() : null;
-        if (id == null) try { id = UUID.fromString(name); } catch (IllegalArgumentException unknown) { /* No such player. */ }
-        String nobody = "No player called " + name + " has agents here.";
-        if (id == null) throw error(nobody);
-        if (toomanyagents.stations.Stations.isHost(current, id)) throw error("That is this world's host.");
-        var player = id;
+    /**
+     * Server thread: a body put away comes back into the world as it was, once its area is loaded. One in the world already,
+     * as after a save cut short, stays as it is; one that can't come back is lost, so its agent gets it again beside its player.
+     */
+    private void giveBack(MinecraftServer current, UUID id) {
         var locations = AgentLocations.get(current);
-        var stations = StationIndex.get(current);
-        var owned = stations.entries().stream().filter(entry -> player.equals(toomanyagents.stations.Stations.owner(current, stations.owner(entry.station().id())))).toList();
-        if (owned.isEmpty() && locations.entries.values().stream().noneMatch(location -> location.ownedBy(current, player))) throw error(nobody);
-        int now = 0, later = 0, freed = 0;
-        for (var level : current.getAllLevels()) {
-            var bodies = new ArrayList<Mob>();
-            for (var mob : tagged(level))
-                if (AgentRules.isAgent(mob) && player.equals(ownerId(mob))) bodies.add(mob);
-            for (var mob : bodies) { evict(mob, current); now++; }
-        }
-        // Bodies kept on the player's computer may still come back; one that turns out to be in the world goes when it loads.
-        for (var entry : List.copyOf(locations.entries.entrySet()))
-            if (entry.getValue().ownedBy(current, player) && !locations.untold.contains(entry.getKey())) {
-                locations.evicted(entry.getKey(), true);
-                if (!locations.stored.contains(entry.getKey())) later++;
-            }
-        for (var entry : owned)
-            if (entry.station().occupied()) {
-                stations.setOccupant(current, entry.station().id(), "");
-                freed++;
-            }
-        String who = profile != null ? profile.getName() : name;
-        return "Removed " + now + " of " + who + "'s agent bodies" + (later > 0 ? ", and " + later + " more as their areas next load" : "")
-            + (freed > 0 ? ". Freed " + freed + (freed == 1 ? " station" : " stations") : "")
-            + ". Their agents come back beside them when they return and open their chats.";
+        var location = locations.entries.get(id);
+        var level = location == null ? null : current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(location.dimension())));
+        if (level != null && !level.areEntitiesLoaded(location.chunk().toLong())) return;
+        var saved = locations.takeBack(id);
+        if (location == null) return;
+        for (var other : current.getAllLevels()) if (other.getEntity(id) != null) return;
+        if (level != null && net.minecraft.world.entity.EntityType.loadEntityRecursive(saved, level, Function.identity()) instanceof Mob mob
+            && mob.getUUID().equals(id) && addBody(level, mob)) return;
+        LOG.warn("Could not bring back agent body {}", id);
+        locations.untold(id, true);
     }
 
     private void dropInventory(Mob mob, AgentHands hands) {

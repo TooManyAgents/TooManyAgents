@@ -238,7 +238,8 @@ worlds where you trust everyone in them, not public servers.
   it. Wards stop everyone's agents, never players.
 - Your agents work as they do in singleplayer, wherever they are.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
-  host's world. While you're away your agents stay there, frozen, and can't be hurt.
+  host's world. When you leave, your agents leave with you, and they come back where
+  and as they were when you return.
 - Agents' render distance, undo, how many bodies, stations, wards, screens and
   archived bodies each player may have, and the other settings under "Agents in this
   world" are the world's gamerules, the same for every player: the host changes them
@@ -252,7 +253,7 @@ server only hosts; every player brings their own agents from their own computer 
 BB. It is still for friends you trust: keep `online-mode=true` and turn on the
 whitelist.
 
-- An operator can `/agents remove-player <name>`, and give agents any game mode.
+- An operator can give agents any game mode.
 - The agent settings are gamerules: `agentWorkingDistance`, `undoAgentEdits`,
   `agentBodiesPerPlayer`, `agentStationsPerPlayer`, `agentWardsPerPlayer`,
   `agentScreensPerPlayer` and `agentArchivedBodiesPerPlayer` among them.
