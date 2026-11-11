@@ -869,7 +869,7 @@ final class AgentActions {
         if (flightRoute == null) {
             // Hover while the route is searched a slice per tick.
             if (flightSearch == null) flightSearch = planner.get();
-            var plan = flightSearch.search(4_000_000);   // 4 ms
+            var plan = flightSearch.slice();
             action.addProperty("phase", "planning");
             if (plan == null) return false;
             var destination = flightSearch.goal();
