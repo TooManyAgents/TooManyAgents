@@ -97,6 +97,8 @@ public final class Players {
     /** Other players in this world now, then those you set a level for before, by name. */
     public static List<Known> known() {
         var client = Minecraft.getInstance();
+        // The player list is the client thread's; settings are also read for agents, from another thread.
+        if (!client.isSameThread()) return client.submit(Players::known).join();
         var self = client.player == null ? null : client.player.getUUID();
         var result = new LinkedHashMap<UUID, Known>();
         var connection = client.getConnection();
