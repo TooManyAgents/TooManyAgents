@@ -240,12 +240,8 @@ public final class RodCasting {
         String spawn = request.toString();
         var server = client.getSingleplayerServer();
         // A guest asks the host to cast as it.
-        if (server == null) {
-            var message = new JsonObject();
-            message.addProperty("hand", hand.name());
-            message.addProperty("spawn", spawn);
-            toomanyagents.Link.publish("castRod", message);
-        } else server.execute(() -> {
+        if (server == null) SummoningRod.castFromGuest(hand, spawn);
+        else server.execute(() -> {
             var caster = server.getPlayerList().getPlayer(id);
             if (caster != null) SummoningRod.cast(caster, hand, spawn);
         });
