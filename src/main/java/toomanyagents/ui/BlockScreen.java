@@ -63,9 +63,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             var row = item.getAsJsonObject();
             String owner = block.station() && AgentModels.text(row, "id").equals(stationId) ? Players.owner(row) : null;
             if (owner == null) continue;
-            // As the host says it: no one's station is only for an operator to break.
+            // As the host says it.
             client.player.displayClientMessage(Component.literal(AgentModels.text(row, "name") + " is " + owner + "'s station - "
-                + (Players.ownerless(row) ? "an operator can break it." : "only " + owner + " can change it.")), true);
+                + (Players.ownerless(row) ? "break it and place your own." : "only " + owner + " can change it.")), true);
             return;
         }
         opening = block;

@@ -87,10 +87,6 @@ final class GameAccess implements World {
     private volatile PublishedWorld publishedWorld;
     private volatile JsonObject worldInfo = new JsonObject();
     private static final String OWNER = "too_many_agents_owner";
-    /** The most bodies one player's agents may have in a world at once; stored bodies of archived agents don't count. */
-    static final int MAX_BODIES = 64;
-    /** How far from a guest a body of theirs may be put when it isn't where their summoning rod's cast landed; as far as the spawn ghost shows. */
-    private static final int SPAWN_REACH = 16;
     /** Gives one of an owner's agents what another player said to it: by agent id, from whom, their name, and what they said. */
     interface Told { void accept(String agentId, UUID from, String name, String text); }
     /** A player's agent service, as the world reaches it: their records and agent states, and where to report their bodies. */
@@ -108,8 +104,6 @@ final class GameAccess implements World {
         volatile Map<UUID, String> listens = Map.of();
         /** Gives one of this owner's agents a message another player addressed to it. Server thread. */
         volatile Told told = (agentId, from, name, text) -> {};
-        /** Gives the hosting player what happened to their things while they were away, as StationIndex.takeNews words it. */
-        volatile java.util.function.Consumer<JsonArray> news = rows -> {};
         /** Lost bodies this owner was told of while connected here; each is told again on the owner's next connection. */
         final Set<UUID> toldLost = ConcurrentHashMap.newKeySet();
 
@@ -131,8 +125,6 @@ final class GameAccess implements World {
         }
     }
     private volatile Owner host;
-    // Server thread: the world session in which the host was told their news.
-    private String hostToldNews;
     private final Map<UUID, Owner> guests = new ConcurrentHashMap<>();
     /** The player a World call acts for, while a call made through as() runs on its calling thread. */
     private final ThreadLocal<UUID> acting = new ThreadLocal<>();
@@ -386,10 +378,7 @@ final class GameAccess implements World {
                     var controller = actions(call.body, mob);
                     controller.requireScript(string(call.args, "scriptId", 80));
                     var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
-                    // Like a player standing there: a camera near the body, of what is around it, unless its owner may see anywhere.
-                    boolean near = !controller.seesAll();
-                    if (near && view.plan() == null) { controller.requireNear(view.from(), view.at()); controller.requireSeen(view.from()); }
-                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view, near).whenComplete((result, failure) -> {
+                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
                     });
@@ -562,7 +551,9 @@ final class GameAccess implements World {
                 // What the host or operators decide for every player's agents here, for guests to see.
                 JsonState.object("undoAgentEdits", AgentEdits.keeping(current), "agentWorkingDistance", workingRadius(current),
                     "keepInventory", rules.getBoolean(AgentRules.KEEP_INVENTORY), "respawnLikePlayers", rules.getBoolean(AgentRules.RESPAWN_LIKE_PLAYERS),
-                    "hostilesHunt", rules.getBoolean(AgentRules.HOSTILES_HUNT)));
+                    "hostilesHunt", rules.getBoolean(AgentRules.HOSTILES_HUNT), "bodies", AgentRules.limit(current, AgentRules.BODIES),
+                    "stations", AgentRules.limit(current, AgentRules.STATIONS), "wards", AgentRules.limit(current, AgentRules.WARDS),
+                    "screens", AgentRules.limit(current, AgentRules.SCREENS), "archivedBodies", AgentRules.limit(current, AgentRules.ARCHIVED_BODIES)));
         }
     }
     // Server thread: what the tick last built worldInfo from.
@@ -594,12 +585,7 @@ final class GameAccess implements World {
         }
         snapshot.add("screenLinks", links);
         var wards = new JsonArray();
-        for (var ward : sources.wards()) {
-            var row = ward.json();
-            // For a refusal that names its owner, online or not.
-            row.addProperty("ownerName", toomanyagents.stations.Stations.ownerName(current, ward.owner()));
-            wards.add(row);
-        }
+        for (var ward : sources.wards()) wards.add(ward.json());
         snapshot.add("wards", wards);
         snapshot.addProperty("defaultMode", sources.defaultMode());
         // Blank on a dedicated server, which no player hosts.
@@ -612,8 +598,8 @@ final class GameAccess implements World {
     public void stationProjects(String instanceId, JsonArray rows) {
         var actor = actor();
         boolean guest = guest(actor);
-        // A guest's BB that isn't connected yet says nothing: their stations keep the projects they last had. And it is bounded.
-        if (guest && (instanceId.isBlank() || instanceId.length() > 200 || rows.size() > 1024)) return;
+        // A guest's BB that isn't connected yet says nothing: their stations keep the projects they last had.
+        if (guest && (instanceId.isBlank() || instanceId.length() > 200)) return;
         var colors = new HashMap<String, String>();
         for (var value : rows) {
             var row = value.getAsJsonObject();
@@ -1037,7 +1023,7 @@ final class GameAccess implements World {
 
     /** Server thread: a guest left. Their scripts end with them, and so do the plans those held. */
     void guestLeft(UUID player) {
-        guests.remove(player); catalogs.remove(player); landings.remove(player);
+        guests.remove(player); catalogs.remove(player);
         for (var controller : actions.values()) if (player.equals(ownerId(controller.mob)) && controller.scripted()) controller.releaseScript();
     }
 
@@ -1153,7 +1139,6 @@ final class GameAccess implements World {
         worldSources = null;
         // Counted in this server's ticks, which start again at zero with the next.
         told.clear();
-        landings.clear();
     }
 
     CompletableFuture<JsonObject> development(JsonObject request) {
@@ -1202,7 +1187,7 @@ final class GameAccess implements World {
             if (!snapshot.has("bodyUuid")) throw error("run_native_checks_first");
             var fixture = level.getEntity(UUID.fromString(snapshot.get("bodyUuid").getAsString()));
             if (fixture == null || !fixture.getPersistentData().getBoolean("too_many_agents_development_fixture")) throw error("development_fixture_missing");
-            return CameraCapture.capture(level, fixture.getUUID(), CameraCapture.View.EYES, false);
+            return CameraCapture.capture(level, fixture.getUUID(), CameraCapture.View.EYES);
         }).thenCompose(image -> image);
     }
 
@@ -1220,7 +1205,7 @@ final class GameAccess implements World {
                 plan = new CameraCapture.Plan(schematic, new Schematic.Placement(BlockPos.ZERO,
                     net.minecraft.world.level.block.Rotation.NONE, net.minecraft.world.level.block.Mirror.NONE));
             }
-            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan), false);
+            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan));
         }).thenCompose(image -> image);
     }
 
@@ -1262,19 +1247,12 @@ final class GameAccess implements World {
         SpawnRejected() { super("spawn_rejected"); }
     }
 
-    /**
-     * Spawns beside the player: at target when given, otherwise where they look. A target is near the player, or where
-     * their own summoning rod's cast landed.
-     */
+    /** Spawns beside the player: at target when given, such as where their rod's cast landed, otherwise where they look. */
     public CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                          BiConsumer<Body, SpawnPoint> remember) {
         var actor = actor();
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current, actor);
-            // A guest's agent goes where the guest is, or where their rod's cast landed: never into someone else's place from afar.
-            if (target != null && guest(actor) && player.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > SPAWN_REACH * SPAWN_REACH
-                && !landedNear(player, target))
-                throw error("Spawn within " + SPAWN_REACH + " blocks of yourself, or where your summoning rod's cast landed.");
             requireRoom(current, actor);
             // A chosen spot, such as where its ghost stood, is used as is; otherwise it appears where the player looks, clear of them.
             var mob = target != null ? createBody(player.serverLevel(), null, target, name, entityType, agentId, actor)
@@ -1291,31 +1269,12 @@ final class GameAccess implements World {
         });
     }
 
-    // Where each player's summoning rod casts landed lately, newest last. Server thread only.
-    private record Landing(BlockPos pos, String dimension, long tick) {}
-    private final Map<UUID, ArrayDeque<Landing>> landings = new HashMap<>();
-
-    /** Server thread: a player's summoning rod cast landed here, so an agent may be spawned there for them. */
-    void landed(ServerPlayer caster, BlockPos pos) {
-        var recent = landings.computeIfAbsent(caster.getUUID(), id -> new ArrayDeque<>());
-        recent.addLast(new Landing(pos.immutable(), caster.level().dimension().location().toString(), caster.server.getTickCount()));
-        while (recent.size() > 8) recent.removeFirst();
-    }
-
-    /** Whether one of the player's casts landed near target in the last ten minutes. Its ghost stands within a few blocks of it. */
-    private boolean landedNear(ServerPlayer player, BlockPos target) {
-        var recent = landings.get(player.getUUID());
-        String dimension = player.level().dimension().location().toString();
-        return recent != null && recent.stream().anyMatch(landing -> landing.dimension().equals(dimension)
-            && player.server.getTickCount() - landing.tick() < 20 * 60 * 10 && landing.pos().distSqr(target) <= 8 * 8);
-    }
-
-    /** Server thread: refuses a new body once the player's agents have MAX_BODIES in this world. */
+    /** Server thread: refuses a new body once the player's agents have as many in this world as its rule allows. */
     private void requireRoom(MinecraftServer current, UUID player) {
-        // The world's own player has as many as they like, as in singleplayer.
-        if (isHost(player)) return;
-        if (AgentLocations.get(current).bodies(player, world(current)) >= MAX_BODIES)
-            throw error("Each player's agents may have only " + MAX_BODIES + " bodies in this world. Remove or archive one first.");
+        int most = AgentRules.limit(current, AgentRules.BODIES);
+        if (AgentLocations.get(current).bodies(player, world(current)) >= most)
+            throw error("Each player's agents may have only " + most + (most == 1 ? " body" : " bodies")
+                + " in this world (gamerule agentBodiesPerPlayer). Remove or archive one first.");
     }
 
     /** Server thread: adds a body this world made, recorded first, so it counts as an agent's from the moment it joins. */
@@ -1439,12 +1398,8 @@ final class GameAccess implements World {
         mob.getPersistentData().putString("too_many_agents_agent", agentId);
         mob.getPersistentData().putString("too_many_agents_world",WorldState.get(level.getServer()).id());
         tag(mob, owner);
-        if (guestOwner(owner) instanceof Owner guest) {
-            // Each waits for the guest's records to name it, which a guest that never publishes them leaves waiting.
-            if (guest.making.size() >= MAX_BODIES && !guest.making.contains(agentId))
-                throw error("Too many of your new agents are still waiting for your client to record them. Try again in a moment.");
-            guest.making.add(agentId);
-        }
+        // Each waits for the guest's records to name it.
+        if (guestOwner(owner) instanceof Owner guest) guest.making.add(agentId);
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().location().toString()));
         return mob;
@@ -1882,7 +1837,7 @@ final class GameAccess implements World {
             case "resumeBehavior" -> { controller.resumeBehavior(); yield new JsonObject(); }
             case "schematic" -> {
                 var plan = controller.plan(args);
-                requirePlanRoom(mob, controller, plan);
+                requirePlanRoom(mob, plan);
                 yield controller.keep(plan);
             }
             case "diff" -> controller.diff(args);
@@ -1910,20 +1865,17 @@ final class GameAccess implements World {
         return scriptRegistries;
     }
 
-    /** The most memory one guest's agents' loaded plans may take here, across all their bodies. */
-    private static final long MAX_PLAN_BYTES = 32L * 1024 * 1024;
+    /** The most memory one player's agents' loaded plans may take here, across all their bodies: two of the largest. */
+    private static final long MAX_PLAN_BYTES = 2 * AgentActions.PLAN_LIMIT;
     // Schematic files are unpacked and upgraded here, one at a time, never on the server thread.
     private static final java.util.concurrent.ExecutorService PLANS = java.util.concurrent.Executors.newSingleThreadExecutor(work -> {
         var thread = new Thread(work, "too_many_agents-plans");
         thread.setDaemon(true);
         return thread;
     });
-    // Players with a schematic file being read: each guest waits for one before the next.
-    private final Set<UUID> reading = ConcurrentHashMap.newKeySet();
 
-    /** Server thread: a guest's plans, across all their bodies, stay within MAX_PLAN_BYTES. The host's and operators' are their own. */
-    private void requirePlanRoom(Mob mob, AgentActions controller, Schematic plan) {
-        if (controller.seesAll()) return;
+    /** Server thread: a player's plans, across all their bodies, stay within MAX_PLAN_BYTES. */
+    private void requirePlanRoom(Mob mob, Schematic plan) {
         var owner = ownerId(mob);
         long held = plan.bytes();
         for (var other : actions.values()) if (Objects.equals(owner, ownerId(other.mob))) held += other.planBytes();
@@ -1938,21 +1890,16 @@ final class GameAccess implements World {
         String scriptId = string(call.args, "scriptId", 80), base64 = string(call.args, "base64", Integer.MAX_VALUE);
         controller.requireScript(scriptId);
         controller.requireSchematicRoom();
-        var owner = ownerId(mob);
-        boolean limited = !controller.seesAll();
-        if (limited && owner != null && !reading.add(owner)) throw error("schematic_loading: a plan for one of your player's agents, maybe another agent's, is still loading here; try again in a few seconds");
         var blocks = ((ServerLevel) mob.level()).registryAccess().lookupOrThrow(Registries.BLOCK);
         var fixer = current.getFixerUpper();
-        long limit = controller.planLimit();
         CompletableFuture<Schematic> read;
-        try { read = CompletableFuture.supplyAsync(() -> Schematic.read(java.util.Base64.getDecoder().decode(base64), blocks, fixer, limit), PLANS); }
+        try { read = CompletableFuture.supplyAsync(() -> Schematic.read(java.util.Base64.getDecoder().decode(base64), blocks, fixer, AgentActions.PLAN_LIMIT), PLANS); }
         catch (RuntimeException rejected) { read = CompletableFuture.failedFuture(rejected); }
-        return read.whenComplete((plan, failure) -> { if (limited && owner != null) reading.remove(owner); })
-            .thenCompose(plan -> schedule(call.scope.session, Long.MAX_VALUE, true, now -> {
+        return read.thenCompose(plan -> schedule(call.scope.session, Long.MAX_VALUE, true, now -> {
                 var body = body(now, call.body);
                 var held = actions(call.body, body);
                 held.requireScript(scriptId);
-                requirePlanRoom(body, held, plan);
+                requirePlanRoom(body, plan);
                 return held.keep(plan);
             }));
     }
@@ -2025,13 +1972,6 @@ final class GameAccess implements World {
             if (ownerRecords != null) records.put(owner, ownerRecords);
         }
         ownerStates = byOwner;
-        // What happened to the host's things while someone else hosted the world, told once their records are here, as a
-        // returning guest is.
-        if (hostId != null && host != null && records.containsKey(host) && !Objects.equals(hostToldNews, worldSession.get())) {
-            hostToldNews = worldSession.get();
-            var news = StationIndex.get(current).takeNews(hostId);
-            if (!news.isEmpty()) host.news.accept(news);
-        }
         var locations = AgentLocations.get(current);
         reconcile(current, locations, byOwner, players);
         // Every owner's own running threads: one guest's claims never hide another's.
@@ -2594,9 +2534,7 @@ final class GameAccess implements World {
                 .then(net.minecraft.commands.Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(context -> {
                     var source = context.getSource();
                     try {
-                        // Who did it, as its player is told on return: a player by name, else the server's console.
-                        String by = source.getPlayer() != null ? source.getPlayer().getGameProfile().getName() : "an operator";
-                        String done = removePlayer(source.getServer(), com.mojang.brigadier.arguments.StringArgumentType.getString(context, "name"), by);
+                        String done = removePlayer(source.getServer(), com.mojang.brigadier.arguments.StringArgumentType.getString(context, "name"));
                         source.sendSuccess(() -> Component.literal(done), true);
                         return 1;
                     } catch (IllegalStateException refused) {
@@ -2607,7 +2545,7 @@ final class GameAccess implements World {
     }
 
     /** Server thread: removes an absent player's agents' bodies, now or as each loads, and frees their stations. */
-    private String removePlayer(MinecraftServer current, String name, String by) {
+    private String removePlayer(MinecraftServer current, String name) {
         if (current.getPlayerList().getPlayerByName(name) != null) throw error(name + " is here, and can remove their own agents.");
         // An offline-mode server makes up an id for any name, so a player is known here only by what their agents left.
         var profile = current.getProfileCache() == null ? null : current.getProfileCache().get(name).orElse(null);
@@ -2621,20 +2559,18 @@ final class GameAccess implements World {
         var stations = StationIndex.get(current);
         var owned = stations.entries().stream().filter(entry -> player.equals(toomanyagents.stations.Stations.owner(current, stations.owner(entry.station().id())))).toList();
         if (owned.isEmpty() && locations.entries.values().stream().noneMatch(location -> location.ownedBy(current, player))) throw error(nobody);
-        // Each agent whose body goes is told when its player returns, and so is the player.
-        var agents = new java.util.LinkedHashSet<String>();
         int now = 0, later = 0, freed = 0;
         for (var level : current.getAllLevels()) {
             var bodies = new ArrayList<Mob>();
             for (var mob : tagged(level))
                 if (AgentRules.isAgent(mob) && player.equals(ownerId(mob))) bodies.add(mob);
-            for (var mob : bodies) { agents.add(mob.getPersistentData().getString("too_many_agents_agent")); evict(mob, current); now++; }
+            for (var mob : bodies) { evict(mob, current); now++; }
         }
         // Bodies kept on the player's computer may still come back; one that turns out to be in the world goes when it loads.
         for (var entry : List.copyOf(locations.entries.entrySet()))
             if (entry.getValue().ownedBy(current, player) && !locations.untold.contains(entry.getKey())) {
                 locations.evicted(entry.getKey(), true);
-                if (!locations.stored.contains(entry.getKey())) { later++; agents.add(entry.getValue().agent()); }
+                if (!locations.stored.contains(entry.getKey())) later++;
             }
         for (var entry : owned)
             if (entry.station().occupied()) {
@@ -2642,14 +2578,6 @@ final class GameAccess implements World {
                 freed++;
             }
         String who = profile != null ? profile.getName() : name;
-        if (now + later + freed > 0) {
-            stations.tell(player, new StationIndex.News("", toomanyagents.stations.Stations.atStart(by) + " removed your agents from this world while you were away"
-                + (freed > 0 ? ", and freed their stations" : "") + ". Each comes back beside you when you open its chat.", ""));
-            var stationed = owned.stream().map(entry -> entry.station().agentId()).collect(java.util.stream.Collectors.toSet());
-            for (var agent : agents) stations.tell(player, new StationIndex.News(agent, "", "While your player was away, " + by
-                + " removed your body from this world" + (stationed.contains(agent) ? " and freed your station" : "")
-                + ". You come back beside your player when they next open your chat."));
-        }
         return "Removed " + now + " of " + who + "'s agent bodies" + (later > 0 ? ", and " + later + " more as their areas next load" : "")
             + (freed > 0 ? ". Freed " + freed + (freed == 1 ? " station" : " stations") : "")
             + ". Their agents come back beside them when they return and open their chats.";
@@ -2754,19 +2682,10 @@ final class GameAccess implements World {
         return mob;
     }
 
-    private static boolean operator(MinecraftServer server, String owner) {
-        try { return toomanyagents.stations.Stations.operates(server, UUID.fromString(owner)); }
-        catch (IllegalArgumentException invalid) { return false; }
-    }
-
     static void placeNear(ServerLevel level, Entity anchor, BlockPos target, Mob mob, BodyBox confined) {
-        // Another player's body appears only where its player, its parent or its rod's landing can see: never through a wall.
-        String owner = mob.getPersistentData().getString(OWNER);
-        boolean limited = confined == null && !owner.isBlank() && level.getServer().isPublished() && !operator(level.getServer(), owner);
-        if (!(limited ? SpawnSpot.find(level, anchor, target, mob, null, true) : SpawnSpot.find(level, anchor, target, mob, confined)))
-            throw error((confined != null ? "no_clear_spawn_space_in_station_area" : target != null ? "no_clear_spawn_space_near_target"
-                : anchor instanceof ServerPlayer ? "no_clear_spawn_space_near_player" : "no_clear_spawn_space_near_agent")
-                + (limited ? ": in a world your player joined, a body appears only where it can be seen from, never behind a wall" : ""));
+        if (!SpawnSpot.find(level, anchor, target, mob, confined))
+            throw error(confined != null ? "no_clear_spawn_space_in_station_area" : target != null ? "no_clear_spawn_space_near_target"
+                : anchor instanceof ServerPlayer ? "no_clear_spawn_space_near_player" : "no_clear_spawn_space_near_agent");
     }
 
     private static boolean loaded(ServerLevel level, AABB box) {

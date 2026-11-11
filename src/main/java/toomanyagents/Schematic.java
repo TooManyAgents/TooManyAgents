@@ -315,11 +315,8 @@ final class Schematic {
 
     // Capturing and saving
 
-    /** The blocks in a box of the world, with their block entities, corner to corner. */
-    static Schematic capture(net.minecraft.server.level.ServerLevel level, BlockPos a, BlockPos b) { return capture(level, a, b, true); }
-
-    /** full: block entities as saved, contents and all; otherwise only what players' clients are sent of them, as a sign's text. */
-    static Schematic capture(net.minecraft.server.level.ServerLevel level, BlockPos a, BlockPos b, boolean full) {
+    /** The blocks in a box of the world, with their block entities as saved, corner to corner. */
+    static Schematic capture(net.minecraft.server.level.ServerLevel level, BlockPos a, BlockPos b) {
         var min = BlockPos.min(a, b);
         var max = BlockPos.max(a, b);
         var box = new Builder((long) max.getX() - min.getX() + 1, (long) max.getY() - min.getY() + 1, (long) max.getZ() - min.getZ() + 1);
@@ -328,7 +325,7 @@ final class Schematic {
             int index = box.index(pos.getX() - min.getX(), pos.getY() - min.getY(), pos.getZ() - min.getZ());
             box.cells[index] = box.add(level.getBlockState(pos));
             var entity = level.getBlockEntity(pos);
-            if (entity != null) box.blockEntities.put(index, full ? entity.saveWithoutMetadata(level.registryAccess()) : entity.getUpdateTag(level.registryAccess()));
+            if (entity != null) box.blockEntities.put(index, entity.saveWithoutMetadata(level.registryAccess()));
         }
         return box.build();
     }

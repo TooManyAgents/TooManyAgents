@@ -37,9 +37,8 @@ import toomanyagents.wards.WardBlock;
 import toomanyagents.wards.Wards;
 
 /**
- * Station and project blocks, their items, the summoning rod, and the rules for changing them: an occupied station
- * can't be broken, unless its owner is away and the host or an operator breaks it. Whoever placed a station, project
- * block or ward, the host or an operator may break it; only its placer configures a station or project block.
+ * Station and project blocks, their items, the summoning rod, and the rules for changing them: anyone breaks any of
+ * them, but its owner archives an occupied station's agent first; only its placer configures a station or project block.
  */
 public final class Stations {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
@@ -101,38 +100,13 @@ public final class Stations {
         });
         // Players and agents alike break blocks through this event, in every game mode.
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
-            String refusal = null;
-            if (event.getLevel() instanceof ServerLevel level) {
-                var actor = actor(event.getPlayer());
-                // Another mod's machine breaks what anyone may, as before stations had owners; never an occupied station.
-                if (!machine(event.getPlayer())) refusal = breakRefusal(level, event.getPos(), actor);
-                if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), actor);
-            }
-            if (refusal == null) return;
+            if (!(event.getLevel() instanceof ServerLevel level) || !keepsOccupant(level, event.getPos(), actor(event.getPlayer()))) return;
             event.setCanceled(true);
             // A creative client already predicted the break; resend the block and its occupant.
-            if (event.getLevel() instanceof Level level) level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
-            event.getPlayer().displayClientMessage(Component.literal(refusal), true);
+            level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
+            event.getPlayer().displayClientMessage(Component.literal("Archive this station's agent before breaking it."), true);
         });
-        // Last, so a break any listener refuses is never news.
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, (BlockEvent.BreakEvent event) -> {
-            if (event.getLevel() instanceof ServerLevel level) brokenWhileAway(level, event.getPos(), actor(event.getPlayer()));
-        });
-        // A player who may not break one is told at the first hit, and it never cracks (mayMine).
-        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.LeftClickBlock event) -> {
-            if (!(event.getLevel() instanceof ServerLevel level) || event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START
-                || !(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) || machine(player) || player.isCreative()) return;
-            String refusal = breakRefusal(level, event.getPos(), player.getUUID());
-            if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), player.getUUID());
-            if (refusal == null) return;
-            long now = System.nanoTime();
-            Long before = told.get(player.getUUID());
-            if (before != null && now - before < TELL_AGAIN_NANOS) return;
-            told.values().removeIf(at -> now - at >= TELL_AGAIN_NANOS);
-            told.put(player.getUUID(), now);
-            player.displayClientMessage(Component.literal(refusal), true);
-        });
-        // A guest places only so many stations and wards: every player's are walked for the world's info.
+        // Each player places only so many stations and wards, as the world's rules say.
         NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> {
             if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity() == null || machine(event.getEntity())) return;
             String refusal = placeRefusal(level.getServer(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
@@ -164,59 +138,44 @@ public final class Stations {
         return entity instanceof net.neoforged.neoforge.common.util.FakePlayer && !(entity instanceof toomanyagents.AgentHands);
     }
 
-    // When each player was last told they may not break something, so holding attack doesn't repeat it. In real time,
-    // which goes on from one world to the next as game time doesn't. Server thread.
-    private static final java.util.Map<UUID, Long> told = new java.util.HashMap<>();
-    private static final long TELL_AGAIN_NANOS = 3_000_000_000L;
-
-    /** The most stations and wards each a player who isn't the host or an operator may have placed in a world. */
-    public static final int MAX_PLACED = 64;
-
-    /** Null when player may place another of block, else why not. */
+    /** Null when player may place another of block, else why not, naming the rule's current value. */
     private static String placeRefusal(MinecraftServer server, Block block, UUID player) {
-        if (player == null || operates(server, player)) return null;
+        if (player == null) return null;
         long placed;
-        String things;
+        int most;
+        String things, rule;
         if (block instanceof StationBlock) {
             var index = StationIndex.get(server);
             placed = index.entries().stream().filter(entry -> owns(server, player, index.owner(entry.station().id()))).count();
-            things = "stations";
+            most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.STATIONS);
+            things = most == 1 ? "station" : "stations";
+            rule = "agentStationsPerPlayer";
         } else if (block instanceof WardBlock) {
             placed = Wards.all(server).stream().filter(ward -> owns(server, player, ward.owner())).count();
-            things = "wards";
+            most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.WARDS);
+            things = most == 1 ? "ward" : "wards";
+            rule = "agentWardsPerPlayer";
         } else return null;
-        return placed < MAX_PLACED ? null : "You have " + MAX_PLACED + " " + things + " in this world already. Break one of yours first.";
+        return placed < most ? null : limitReached(most, things, rule);
+    }
+
+    /** "Each player may have only 64 stations in this world (gamerule agentStationsPerPlayer). Break one of yours first." */
+    public static String limitReached(int most, String things, String rule) {
+        return "Each player may have only " + most + " " + things + " in this world (gamerule " + rule + "). Break one of yours first.";
     }
 
     /**
-     * Whether the player may mine the station, project block or ward at pos, as the host rules: when not, it doesn't crack.
-     * Another mod's machine and an agent's hands mine as before; the host still refuses the break itself (BreakEvent).
+     * Whether the station at pos keeps its occupant from breaker: its owner, or their agent, archives it first, as a
+     * machine can't. Anyone else breaks it like any block, and its agent is left without a station.
      */
-    public static boolean mayMine(Player player, net.minecraft.world.level.BlockGetter level, BlockPos pos) {
-        if (player instanceof net.neoforged.neoforge.common.util.FakePlayer) return true;
-        if (level instanceof ServerLevel server) return breakRefusal(server, pos, player.getUUID()) == null;
-        return !player.level().isClientSide || clientMayMine.test(player, pos);
-    }
-
-    /** On a player's own client: what it knows of who may break the block at pos. Set by the client; the host decides. */
-    public static volatile java.util.function.BiPredicate<Player, BlockPos> clientMayMine = (player, pos) -> true;
-
-    /** Server thread: a guest's station broken by someone else while they were away is told to them, and its agent, when they return. */
-    private static void brokenWhileAway(ServerLevel level, BlockPos pos, UUID by) {
-        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block)) return;
+    static boolean keepsOccupant(ServerLevel level, BlockPos pos, UUID breaker) {
+        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block) || !block.station().occupied()) return false;
         var server = level.getServer();
-        var index = StationIndex.get(server);
-        UUID owner = owner(server, index.owner(block.station().id()));
-        if (owner == null || owner.equals(by) || server.getPlayerList().getPlayer(owner) != null) return;
-        var station = block.station();
-        // No one acts for a machine: another mod's block breaker.
-        String who = by == null ? "a machine" : ownerName(server, by), occupant = occupantName(level, block);
-        String name = station.name().isBlank() ? "your station" : "your station " + station.name();
-        index.tell(owner, new StationIndex.News("", atStart(who) + " broke " + name + " while you were away"
-            + (station.occupied() ? " - " + (occupant.isEmpty() ? "its agent" : occupant) + " no longer has a station." : "."), ""));
-        if (station.occupied()) index.tell(owner, new StationIndex.News(station.agentId(), "",
-            "While your player was away, " + who + " broke " + name + ". You no longer have a station."));
+        return breaker == null || owns(server, breaker, StationIndex.get(server).owner(block.station().id()));
     }
+
+    /** On a player's own client: whether an agent is one of theirs. Set by the client; the host decides. */
+    public static volatile java.util.function.Predicate<String> ownAgent = id -> false;
 
     // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.
     private static volatile GameProfile hostPlayer;
@@ -254,8 +213,9 @@ public final class Stations {
      */
     public static String refusal(MinecraftServer server, UUID player, UUID placer, String thing, String name) {
         if (owns(server, player, placer)) return null;
-        if (owner(server, placer) == null) return whose(server, placer, thing, name) + " - an operator can break it.";
-        return whose(server, placer, thing, name) + " - only " + ownerName(server, placer) + " can change it.";
+        String owner = owner(server, placer) == null ? "no one" : ownerName(server, placer);
+        String whose = name.isBlank() ? "This " + thing + " is " + owner + "'s" : name + " is " + owner + "'s " + thing;
+        return whose + (owner(server, placer) == null ? " - break it and place your own." : " - only " + owner + " can change it.");
     }
 
     /** Whether player placed it. placer is as recorded: null is the world's owner. */
@@ -263,89 +223,14 @@ public final class Stations {
         return player != null && player.equals(owner(server, placer));
     }
 
-    /**
-     * Breaking something placer placed: its placer, the host or an operator. Null when player may, else why not,
-     * "desk is beta's station - only beta, alpha or an operator can break it.".
-     */
-    public static String breakRefusal(MinecraftServer server, UUID player, UUID placer, String thing, String name) {
-        return operates(server, player) || owns(server, player, placer) ? null : operatorsOnly(server, placer, thing, name, "break");
-    }
-
-    /** "... - only beta, alpha or an operator can <verb> it.", naming the host once, when there is one. */
-    private static String operatorsOnly(MinecraftServer server, UUID placer, String thing, String name, String verb) {
-        var owner = owner(server, placer);
-        var host = host(server);
-        var who = new java.util.ArrayList<String>();
-        if (owner != null) who.add(ownerName(server, owner));
-        if (host != null && !host.equals(owner)) who.add(ownerName(server, host));
-        String names = who.isEmpty() ? "an operator" : String.join(", ", who) + " or an operator";
-        return whose(server, placer, thing, name) + " - only " + names + " can " + verb + " it.";
-    }
-
-    /** "desk is beta's station", or "This ward is beta's" for something without a name; no one's without an owner. */
-    private static String whose(MinecraftServer server, UUID placer, String thing, String name) {
-        String owner = owner(server, placer) == null ? "no one" : ownerName(server, placer);
-        return name.isBlank() ? "This " + thing + " is " + owner + "'s" : name + " is " + owner + "'s " + thing;
-    }
-
-    /** The host, whose world it is, or an operator. A dedicated server has only operators. */
-    public static boolean operates(MinecraftServer server, UUID player) {
-        if (player == null) return false;
-        if (isHost(server, player)) return true;
-        var online = server.getPlayerList().getPlayer(player);
-        return online != null && online.hasPermissions(2);
-    }
-
-    /**
-     * Configuring the station, project block or ward at pos, or null for any other block. A ward has no project, so the
-     * host or an operator may configure it too, as when breaking.
-     */
+    /** Configuring the station or project block at pos: only its placer, as above. Null for any other block, a ward too. */
     public static String refusal(ServerLevel level, BlockPos pos, UUID player) {
-        return placerRefusal(level, pos, player, false);
-    }
-
-    /** Breaking the station, project block or ward at pos: its placer, the host (it is their world) or an operator. Null for any other block. */
-    public static String breakRefusal(ServerLevel level, BlockPos pos, UUID player) {
-        return placerRefusal(level, pos, player, true);
-    }
-
-    /** Null when player may change or break the station, project block or ward at pos, or it is any other block; else why not. */
-    private static String placerRefusal(ServerLevel level, BlockPos pos, UUID player, boolean breaking) {
         var server = level.getServer();
         var block = level.getBlockEntity(pos);
-        UUID placer;
-        String thing, name = "";
-        if (block instanceof StationBlockEntity station) { placer = StationIndex.get(server).owner(station.station().id()); thing = "station"; name = station.station().name(); }
-        else if (block instanceof ProjectBlockEntity project) { placer = project.owner(); thing = "project block"; }
-        else if (level.getBlockState(pos).getBlock() instanceof WardBlock) { placer = Wards.get(server).owner(level, pos); thing = "ward"; }
-        else return null;
-        if (owns(server, player, placer)) return null;
-        if (!breaking && !thing.equals("ward")) return refusal(server, player, placer, thing, name);
-        if (operates(server, player)) return null;
-        return operatorsOnly(server, placer, thing, name, breaking ? "break" : "change");
-    }
-    /**
-     * Breaking an occupied station: its agent must be archived first. The host or an operator may break one whose owner is
-     * away, which releases its agent; that agent is simply without a station when its owner returns.
-     */
-    static String occupiedRefusal(ServerLevel level, BlockPos pos, UUID player) {
-        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block) || !block.station().occupied()) return null;
-        var server = level.getServer();
-        UUID owner = owner(server, StationIndex.get(server).owner(block.station().id()));
-        if (owns(server, player, owner)) return "Archive this station's agent before breaking it.";
-        if (operates(server, player) && !isHost(server, owner) && (owner == null || server.getPlayerList().getPlayer(owner) == null)) return null;
-        String name = ownerName(server, owner), occupant = occupantName(level, block);
-        return atStart(name) + "'s agent" + (occupant.isEmpty() ? "" : " " + occupant) + " works here; " + name + " must archive it first.";
-    }
-
-    /** The occupant's name from its body when it is loaded nearby, else blank. */
-    private static String occupantName(ServerLevel level, StationBlockEntity block) {
-        String agent = block.station().agentId();
-        var area = new net.minecraft.world.phys.AABB(block.getBlockPos()).inflate(64);
-        for (var mob : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, area,
-                mob -> toomanyagents.AgentRules.isAgent(mob) && agent.equals(mob.getPersistentData().getString("too_many_agents_agent"))))
-            return mob.getName().getString();
-        return "";
+        if (block instanceof StationBlockEntity station)
+            return refusal(server, player, StationIndex.get(server).owner(station.station().id()), "station", station.station().name());
+        if (block instanceof ProjectBlockEntity project) return refusal(server, player, project.owner(), "project block", "");
+        return null;
     }
 
     /**

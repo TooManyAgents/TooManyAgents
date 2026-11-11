@@ -39,7 +39,7 @@ export function lowered(settings: ObjectValue) {
 /** A refusal from the world, with what an agent can do about it. */
 export function explain(message: string) {
   if (/^block_is_warded\b/.test(message))
-    return `${message === "block_is_warded" ? "block_is_warded: inside a ward" : message} - ask its owner, the host or an operator to turn it off, or work elsewhere.`;
+    return `${message === "block_is_warded" ? "block_is_warded: inside a ward" : message} - ask a player to turn it off, or work elsewhere.`;
   if (message === "body_world_mismatch")
     return "body_world_mismatch: your body belongs to another world than the one open now, so it can't act here.";
   if (message === "entity_is_not_your_agent_body")

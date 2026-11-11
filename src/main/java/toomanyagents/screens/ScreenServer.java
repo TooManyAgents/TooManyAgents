@@ -38,33 +38,14 @@ public final class ScreenServer {
         var stack = player.getMainHandItem();
         if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return false;
         var level = player.serverLevel();
-        // As for a block: not inside spawn protection.
+        // As vanilla does for a painting: not inside a dedicated server's spawn protection, unless an operator.
         if (!level.mayInteract(player, pos)) {
             player.displayClientMessage(Component.literal("You can't place a screen here."), true);
             return false;
         }
-        // A guest places only near where they are, where they can see; they may step back to see a large preview whole.
-        // The host and operators place anywhere, as in singleplayer.
-        if (!Stations.operates(server, playerId)) {
-            var bounds = ScreenEntity.bounds(pos, facing, up, width, height);
-            var eye = player.getEyePosition();
-            if (bounds.distanceToSqr(eye) > ScreenEntity.MAX_SIZE * ScreenEntity.MAX_SIZE) {
-                player.displayClientMessage(Component.literal("Too far away - a screen goes within " + ScreenEntity.MAX_SIZE + " blocks of you."), true);
-                return false;
-            }
-            var nearest = new net.minecraft.world.phys.Vec3(Math.clamp(eye.x, bounds.minX, bounds.maxX), Math.clamp(eye.y, bounds.minY, bounds.maxY),
-                Math.clamp(eye.z, bounds.minZ, bounds.maxZ));
-            var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, nearest, net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                net.minecraft.world.level.ClipContext.Fluid.NONE, player));
-            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getLocation().distanceToSqr(nearest) >= 0.25) {
-                player.displayClientMessage(Component.literal("You can't see that spot - a screen goes where you can see it."), true);
-                return false;
-            }
-        }
-        // Every player's screens are walked for the world's info, so a guest hangs only so many.
-        if (!Stations.operates(server, playerId) && ScreenIndex.get(server).entries().stream()
-            .filter(entry -> Stations.owns(server, playerId, entry.owner())).count() >= Stations.MAX_PLACED) {
-            player.displayClientMessage(Component.literal("You have " + Stations.MAX_PLACED + " screens in this world already. Break one of yours first."), true);
+        int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
+        if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(server, playerId, entry.owner())).count() >= most) {
+            player.displayClientMessage(Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
             return false;
         }
         var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
@@ -78,18 +59,13 @@ public final class ScreenServer {
         return true;
     }
 
-    /** Breaks a screen the player finished mining, if they can still reach it and may break it: its owner, the host or an operator. */
+    /** Breaks a screen the player finished mining, if they can still reach it. Anyone may, as any block. */
     public static void mine(MinecraftServer server, UUID playerId, UUID screenId) {
         var player = server.getPlayerList().getPlayer(playerId);
         if (player == null || !player.isAlive() || player.isSpectator()) return;
         if (!(player.serverLevel().getEntity(screenId) instanceof ScreenEntity screen) || screen.isRemoved()) return;
         double reach = player.entityInteractionRange() + 1;
         if (screen.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
-        String refusal = Stations.breakRefusal(server, playerId, screen.owner(), "screen", "");
-        if (refusal != null) {
-            player.displayClientMessage(Component.literal(refusal), true);
-            return;
-        }
         screen.mined(player);
     }
 

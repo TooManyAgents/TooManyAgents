@@ -30,8 +30,8 @@ final class AgentLocations extends SavedData {
     final java.util.Set<UUID> untold = new java.util.LinkedHashSet<>();
     /** Bodies a player keeps on their computer, which may come back into this world once. */
     final java.util.Set<UUID> stored = new java.util.LinkedHashSet<>();
-    /** The most lost and stored bodies one player's agents keep recorded here; past these the oldest are forgotten. */
-    static final int MAX_LOST = 64, MAX_STORED = 128;
+    /** The most lost bodies one player's agents keep recorded here; past this, and the archived bodies rule, the oldest are forgotten. */
+    static final int MAX_LOST = 64;
     /** Bodies the host or an operator removed while unloaded, removed when they next load. */
     final java.util.Set<UUID> evicted = new java.util.HashSet<>();
     /** Bodies whose agents were removed while they were unloaded; they go, entry and all, when they next load. */
@@ -114,7 +114,7 @@ final class AgentLocations extends SavedData {
     void stored(UUID id, boolean away) {
         if (!(away ? stored.add(id) : stored.remove(id))) return;
         setDirty();
-        if (away) limit(stored, id, MAX_STORED);
+        if (away) limit(stored, id, AgentRules.limit(server, AgentRules.ARCHIVED_BODIES));
     }
 
     /**
@@ -125,16 +125,13 @@ final class AgentLocations extends SavedData {
     private void limit(java.util.Set<UUID> ids, UUID id, int max) {
         var location = entries.get(id);
         if (location == null) return;
-        int count = 0;
-        for (var other : ids) if (entries.get(other) instanceof Location kept && kept.owner.equals(location.owner)) count++;
-        if (count <= max) return;
-        for (var old : java.util.List.copyOf(ids))
-            if (entries.get(old) instanceof Location kept && kept.owner.equals(location.owner)) {
-                ids.remove(old);
-                entries.remove(old);
-                evicted.remove(old);
-                return;
-            }
+        var owned = ids.stream().filter(other -> entries.get(other) instanceof Location kept && kept.owner.equals(location.owner)).toList();
+        // Oldest first; a rule lowered since forgets as many as it must.
+        for (var old : owned.subList(0, Math.max(0, owned.size() - max))) {
+            ids.remove(old);
+            entries.remove(old);
+            evicted.remove(old);
+        }
     }
 
     void evicted(UUID id, boolean waiting) { if (waiting ? evicted.add(id) : evicted.remove(id)) setDirty(); }

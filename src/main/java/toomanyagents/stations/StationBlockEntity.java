@@ -116,19 +116,16 @@ public final class StationBlockEntity extends BlockEntity {
 
     /**
      * Server: makes stack the item this station drops when breaker breaks it. Its owner, or their agent, keeps all its
-     * settings; anyone else gets what every player sees. A machine or a command breaks it for its owner.
+     * settings, and a machine breaks it for its owner; anyone else gets a plain station, since stations are tied to their owner.
      */
     void drop(ItemStack stack, @Nullable Entity breaker) {
         stack.remove(Stations.STATION_DATA.get());
         stack.remove(Stations.STATION_OWNER.get());
-        if (unchanged()) return;
         var owner = owner();
         var actor = Stations.actor(breaker);
-        if (actor != null && !actor.equals(owner)) stack.set(Stations.STATION_DATA.get(), station.shown().settings());
-        else {
-            stack.set(Stations.STATION_DATA.get(), station.settings());
-            if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
-        }
+        if (unchanged() || actor != null && !actor.equals(owner)) return;
+        stack.set(Stations.STATION_DATA.get(), station.settings());
+        if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
     }
 
     // Whose it was when the block went: a survival break makes its drops after the index has forgotten it.

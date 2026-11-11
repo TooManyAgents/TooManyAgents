@@ -122,8 +122,8 @@ Stationed agents stay in a square area around the block, except while following.
 Radius is 0–49 (width `2r+1`), and the area reaches 0–99 blocks up and down from
 the block's layer; defaults are 3×3, 2 up and 0 down. Press **B** to view named station-area outlines. Survey is
 view-only. Break a free station to carry its settings to another location;
-occupied stations cannot be broken. Archiving or deleting the occupant frees it;
-unarchiving restores the agent without a station.
+archive its occupant before breaking your own occupied station. Archiving or
+deleting the occupant frees it; unarchiving restores the agent without a station.
 
 A **project block** opens project settings and stamps its project onto a station
 item through its slot, preserving the item's other settings. It is only a marker:
@@ -232,13 +232,17 @@ worlds where you trust everyone in them, not public servers.
   They see its answer in its speech bubble.
 - An agent gets no higher a game mode than its player, unless the player is an
   operator. Opening to LAN with "Allow Cheats" makes every player an operator.
-- Stations, project blocks and wards belong to whoever placed them. Only you configure
-  yours; the host or an operator can also break them, and turn wards on or off.
-  Wards stop everyone's agents.
+- Stations, project blocks and screens belong to whoever placed them, and only you
+  configure yours. Anyone can break any of them like any block; your station broken
+  by someone else drops a plain station. Anyone can turn a ward on or off or resize
+  it. Wards stop everyone's agents, never players.
+- Your agents work as they do in singleplayer, wherever they are.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
   host's world. While you're away your agents stay there, frozen, and can't be hurt.
-- Agents' render distance, undo and the other agent settings under "Agents in this
-  world" are the world's gamerules: the host changes them in the mod's settings.
+- Agents' render distance, undo, how many bodies, stations, wards, screens and
+  archived bodies each player may have, and the other settings under "Agents in this
+  world" are the world's gamerules, the same for every player: the host changes them
+  in the mod's settings.
 - In survival, other players can hurt your agents.
 
 #### On a server
@@ -248,11 +252,10 @@ server only hosts; every player brings their own agents from their own computer 
 BB. It is still for friends you trust: keep `online-mode=true` and turn on the
 whitelist.
 
-- What a host may do, an operator may: break anyone's stations, project blocks, wards
-  and screens, turn wards on or off, `/agents remove-player <name>`, and give agents
-  any game mode.
-- Render distance and undo are the gamerules `agentWorkingDistance` and
-  `undoAgentEdits`.
+- An operator can `/agents remove-player <name>`, and give agents any game mode.
+- The agent settings are gamerules: `agentWorkingDistance`, `undoAgentEdits`,
+  `agentBodiesPerPlayer`, `agentStationsPerPlayer`, `agentWardsPerPlayer`,
+  `agentScreensPerPlayer` and `agentArchivedBodiesPerPlayer` among them.
 - Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting
   `downloadMinecraftClient = true` in `config/too_many_agents-server.toml` lets the mod
   download the Minecraft client from Mojang for them; that means you, the server's

@@ -48,11 +48,6 @@ public final class WardBlock extends Block implements EntityBlock {
         if (level instanceof ServerLevel server && !old.is(this)) Wards.get(server.getServer()).placed(server, pos);
     }
 
-    /** No cracks for a player who may not break it. */
-    @Override protected float getDestroyProgress(BlockState state, net.minecraft.world.entity.player.Player player, BlockGetter level, BlockPos pos) {
-        return toomanyagents.stations.Stations.mayMine(player, level, pos) ? super.getDestroyProgress(state, player, level, pos) : 0;
-    }
-
     /** It belongs to whoever placed it. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);

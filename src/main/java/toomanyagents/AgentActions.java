@@ -1194,39 +1194,12 @@ final class AgentActions {
     }
 
     /**
-     * Whether the body's player hosts the world or is an operator online, as vanilla requires for game master blocks and
-     * operator-only block data. The host counts with cheats off too, as GameAccess.operator does: it is their world.
+     * Whether the body's player is online with operator permissions, as vanilla requires of a player for game master
+     * blocks and operator-only block data. In singleplayer that is with cheats on.
      */
     private boolean operator() {
-        return toomanyagents.stations.Stations.operates(mob.getServer(), hands.owner());
-    }
-
-    /**
-     * Whether the body's player may read the world anywhere, as the host and operators can by hand. Others' agents read
-     * blocks, block contents and pictures only within the working distance of the body, like a player standing there.
-     */
-    boolean seesAll() {
-        var server = mob.getServer();
-        if (!server.isPublished()) return true;
-        return toomanyagents.stations.Stations.operates(server, hands.owner());
-    }
-
-    /** Refuses a viewpoint the body can't see, such as one inside rock, unless its player sees all. */
-    void requireSeen(Vec3 from) {
-        if (from == null || seesAll()) return;
-        var hit = mob.level().clip(new net.minecraft.world.level.ClipContext(mob.getEyePosition(), from,
-            net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, mob));
-        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS)
-            throw error("camera_out_of_sight: put the camera where your body can see, as a player holding it would");
-    }
-
-    /** Refuses points outside the working distance of the body, horizontally, unless its player sees all. */
-    void requireNear(Vec3... points) {
-        if (seesAll()) return;
-        int radius = AgentRules.workingDistance(mob.getServer());
-        for (var point : points)
-            if (point != null && (Math.abs(point.x - mob.getX()) > radius || Math.abs(point.z - mob.getZ()) > radius))
-                throw error("outside_working_distance: keep within " + radius + " blocks of the body, as a player standing there");
+        var owner = hands.owner() == null ? null : mob.getServer().getPlayerList().getPlayer(hands.owner());
+        return owner != null && owner.hasPermissions(2);
     }
 
     /** A plan from a schematic file's bytes, a capture or a block list. GameAccess reads a queued call's file off the server thread. */
@@ -1235,12 +1208,8 @@ final class AgentActions {
         var level = (ServerLevel) mob.level();
         var blocks = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
         if (args.has("base64")) return Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks,
-            level.getServer().getFixerUpper(), planLimit());
-        if (args.has("from")) {
-            BlockPos from = corner(args.getAsJsonObject("from")), to = corner(args.getAsJsonObject("to"));
-            requireNear(Vec3.atCenterOf(from), Vec3.atCenterOf(to));
-            return Schematic.capture(level, from, to, seesAll());
-        }
+            level.getServer().getFixerUpper(), PLAN_LIMIT);
+        if (args.has("from")) return Schematic.capture(level, corner(args.getAsJsonObject("from")), corner(args.getAsJsonObject("to")));
         var cells = new ArrayList<Schematic.Cell>();
         for (var value : args.getAsJsonArray("blocks")) {
             var row = value.getAsJsonArray();
@@ -1249,8 +1218,8 @@ final class AgentActions {
         return Schematic.of(cells, blocks);
     }
 
-    /** The most a schematic file may unpack to: another player's is unpacked in the host's memory, so it is kept small. */
-    long planLimit() { return (seesAll() ? 256L : 8L) * 1024 * 1024; }
+    /** The most a schematic file may unpack to, for every player. A guest's file itself comes within Link's message cap. */
+    static final long PLAN_LIMIT = 256L * 1024 * 1024;
 
     void requireSchematicRoom() { if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8"); }
 
@@ -1294,10 +1263,7 @@ final class AgentActions {
     JsonObject diff(JsonObject args) {
         var plan = schematics.get(text(args, "schematic"));
         if (plan == null) throw error("schematic_not_loaded");
-        var placement = placement(args);
-        var size = placement.size(plan);
-        requireNear(Vec3.atCenterOf(placement.origin()), Vec3.atCenterOf(placement.origin().offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1)));
-        return Building.diff((ServerLevel) mob.level(), plan, placement, booleanOption(args, "ignoreAir"), hands.getInventory());
+        return Building.diff((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), hands.getInventory());
     }
 
     private static Schematic.Placement placement(JsonObject args) {

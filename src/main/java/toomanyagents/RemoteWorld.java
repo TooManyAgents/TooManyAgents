@@ -95,12 +95,7 @@ final class RemoteWorld implements World {
     }
 
     /** told: a message another player addressed to one of this owner's agents, by agent id, with who said it. */
-    // What happened to this player's things while they were away, as the host tells it once they're back.
-    private final java.util.function.Consumer<com.google.gson.JsonArray> news;
-
-    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, GameAccess.Told told,
-                java.util.function.Consumer<com.google.gson.JsonArray> news) {
-        this.news = news;
+    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, GameAccess.Told told) {
         this.observed = observed;
         this.lost = lost;
         this.tags = tags;
@@ -204,7 +199,6 @@ final class RemoteWorld implements World {
                 told.accept(JsonState.text(data, "agentId"), from, JsonState.text(data, "name"), JsonState.text(data, "text"));
             }
             case "screens" -> GuestScreens.pushed(data);
-            case "news" -> news.accept(JsonState.array(data, "news"));
             case "stream" -> {
                 var stream = streams.get(JsonState.text(data, "request"));
                 if (stream != null) stream.offer(JsonState.obj(data, "snapshot"));

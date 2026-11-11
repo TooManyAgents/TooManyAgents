@@ -77,7 +77,7 @@ public final class StationIndex extends SavedData {
      * for the world's owner's: no player's reference resolves, or is removed, through another's.
      */
     private JsonObject attachments = new JsonObject();
-    private static final int MAX_BINDINGS = 256;
+    private static final int MAX_BINDINGS = 1024;
     private Path attachmentFile;
     private MinecraftServer server;
     /** A BB's identity and the projects stations may name there, with their colors. */
@@ -90,40 +90,6 @@ public final class StationIndex extends SavedData {
     private final Map<UUID, Catalog> departed = new java.util.HashMap<>();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
-    /**
-     * What happened to a player's stations and agents while they were away, told when they return: line for them, notice
-     * for the agent agentId, either may be blank. A few at most, newest last.
-     */
-    public record News(String agentId, String line, String notice) {}
-    private final Map<UUID, java.util.List<News>> news = new java.util.HashMap<>();
-    private static final int MAX_NEWS = 16;
-
-    /** Keeps the newest MAX_NEWS lines for the player, and as many notices for agents, so many notices never push out a line. */
-    public void tell(UUID player, News item) {
-        var told = news.computeIfAbsent(player, id -> new java.util.ArrayList<>());
-        told.add(item);
-        boolean line = !item.line().isEmpty();
-        if (told.stream().filter(old -> !old.line().isEmpty() == line).count() > MAX_NEWS)
-            told.remove(told.stream().filter(old -> !old.line().isEmpty() == line).findFirst().orElseThrow());
-        setDirty();
-    }
-
-    /** What a returning player is told, once, as their client takes it: agentId, line and notice in each row. */
-    public JsonArray takeNews(UUID player) {
-        var rows = new JsonArray();
-        var told = news.remove(player);
-        if (told == null) return rows;
-        setDirty();
-        for (var item : told) {
-            var row = new JsonObject();
-            row.addProperty("agentId", item.agentId());
-            row.addProperty("line", item.line());
-            row.addProperty("notice", item.notice());
-            rows.add(row);
-        }
-        return rows;
-    }
-
     /** Owners whose orphaned stations were freed this world session. */
     private final Set<UUID> orphansReleased = new java.util.HashSet<>();
     // Set when a newer version saved this, which is then written back unchanged.
@@ -359,8 +325,8 @@ public final class StationIndex extends SavedData {
             if (bound(entry.getValue(), catalog, projectId)) return entry.getKey();
             owned++;
         }
-        // A guest's grow the host's file, so they're bounded; the host's own aren't, as in singleplayer.
-        if (owned >= MAX_BINDINGS && !Stations.isHost(server, player)) throw new IllegalArgumentException("Too many projects are linked to stations here. Remove some projects in BB first.");
+        // Every player's grow this computer's file, so they're bounded, far past the projects one BB has.
+        if (owned >= MAX_BINDINGS) throw new IllegalArgumentException("Too many projects are linked to stations here. Remove some projects in BB first.");
         String reference = UUID.randomUUID().toString();
         var binding = new JsonObject();
         binding.addProperty("instanceId", catalog.instanceId());
@@ -563,16 +529,6 @@ public final class StationIndex extends SavedData {
             away.add(row);
         });
         tag.put("departed", away);
-        var told = new ListTag();
-        news.forEach((player, items) -> items.forEach(item -> {
-            var row = new CompoundTag();
-            row.putUUID("player", player);
-            row.putString("agentId", item.agentId());
-            row.putString("line", item.line());
-            row.putString("notice", item.notice());
-            told.add(row);
-        }));
-        tag.put("news", told);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         return tag;
     }
@@ -595,11 +551,6 @@ public final class StationIndex extends SavedData {
             var saved = row.getCompound("colors");
             for (var key : saved.getAllKeys()) colors.put(key, saved.getString(key));
             index.departed.put(row.getUUID("owner"), new Catalog(row.getString("instanceId"), Map.copyOf(colors)));
-        }
-        for (var item : tag.getList("news", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) item;
-            if (row.hasUUID("player")) index.news.computeIfAbsent(row.getUUID("player"), id -> new java.util.ArrayList<>())
-                .add(new News(row.getString("agentId"), row.getString("line"), row.getString("notice")));
         }
         return index;
     }

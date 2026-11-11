@@ -249,9 +249,6 @@ public final class AgentModels {
         var code = java.util.regex.Pattern.compile("([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::\\s*(.*))?", java.util.regex.Pattern.DOTALL).matcher(message.strip());
         if (!code.matches()) return message;
         String known = SENTENCES.get(code.group(1));
-        // The world's detail on a spawn is written for an agent; it comes only in a world the player joined.
-        if (known != null && code.group(1).startsWith("no_clear_spawn_space") && code.group(2) != null)
-            return known + " In a world you joined, a body appears only in sight, never behind a wall.";
         if (known != null) return known;
         String words = code.group(1).replace('_', ' ');
         String detail = code.group(2) == null ? "" : code.group(2).strip();

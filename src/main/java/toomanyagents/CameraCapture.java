@@ -162,7 +162,7 @@ final class CameraCapture {
             new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
         try {
             for (var view : views) {
-                var scene = copy(level, null, view, false);
+                var scene = copy(level, null, view);
                 WORKER.execute(() -> {
                     try { draw(resources().join(), scene, view); }
                     catch (Exception failure) { LOG.warn("Camera warm-up failed", failure); }
@@ -171,11 +171,8 @@ final class CameraCapture {
         } catch (RuntimeException failure) { LOG.warn("Camera warm-up failed", failure); }
     }
 
-    /**
-     * One body's camera image, copied now on the server thread and drawn in request order. near: only what is within the
-     * agent working distance of the body, as a player standing there could see.
-     */
-    static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view, boolean near) {
+    /** One body's camera image, copied now on the server thread and drawn in request order. */
+    static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Camera images are copied on the server thread");
         var entity = level.getEntity(body);
         if (entity == null || entity.isRemoved() || !entity.isAlive()) return CompletableFuture.failedFuture(new IllegalStateException("The NPC body is not loaded."));
@@ -183,7 +180,7 @@ final class CameraCapture {
         if (!waiting(owner, 1)) return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Scene scene;
-        try { scene = copy(level, entity, view, near); }
+        try { scene = copy(level, entity, view); }
         catch (RuntimeException failure) { waiting(owner, -1); return CompletableFuture.failedFuture(failure); }
         return CompletableFuture.supplyAsync(() -> {
             var resources = await(resources(), deadline);
@@ -217,7 +214,7 @@ final class CameraCapture {
     }
 
     /** The camera and everything loaded in its view, out to the server's view distance from what it looks at. */
-    private static Scene copy(ServerLevel level, Entity body, View view, boolean local) {
+    private static Scene copy(ServerLevel level, Entity body, View view) {
         var eye = view.from() != null ? view.from() : body.getEyePosition();
         float yaw, pitch;
         if (view.at() == null) { yaw = body.getYHeadRot(); pitch = body.getXRot(); }
@@ -240,10 +237,9 @@ final class CameraCapture {
             world = WorldCopy.of(level, view.plan(), body.blockPosition());
             far = view.plan().size().scale(0.5).distanceTo(eye) + view.plan().size().length() / 2 + 2;
         } else {
-            // Local: around the body, out to its working distance. Otherwise around what it looks at, out to the view distance.
-            var center = local ? body.blockPosition() : BlockPos.containing(view.at() != null ? view.at() : eye);
+            // Around what it looks at, out to the view distance.
+            var center = BlockPos.containing(view.at() != null ? view.at() : eye);
             int radius = level.getServer().getPlayerList().getViewDistance(), cx = center.getX() >> 4, cz = center.getZ() >> 4;
-            if (local) radius = Math.min(radius, (AgentRules.workingDistance(level.getServer()) + 15) / 16);
             var range = new AABB((cx - radius) * 16, level.getMinBuildHeight(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));

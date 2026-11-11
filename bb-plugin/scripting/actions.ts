@@ -38,7 +38,7 @@ const normals = [new Vec3(0,-1,0), new Vec3(0,1,0), new Vec3(0,0,-1), new Vec3(0
 export const reason = (detail = '') => /^[a-z0-9_]+/.exec(detail)?.[0] ?? '';
 // A ward may be another player's, so a refusal says who can lift it.
 export const explain = (detail = '') => reason(detail) !== 'block_is_warded' ? detail
-  : `${detail === 'block_is_warded' ? 'block_is_warded: inside a ward' : detail} - ask its owner, the host or an operator to turn it off, or work elsewhere.`;
+  : `${detail === 'block_is_warded' ? 'block_is_warded: inside a ward' : detail} - ask a player to turn it off, or work elsewhere.`;
 const failure = (code: string, message: string, detail?: string) =>
   Object.assign(new Error(detail ? message.replace(detail, () => explain(detail)) : message), { name: 'ActionError', code, ...(detail != null ? { reason: reason(detail), detail } : {}) });
 function need(valid: unknown, code: string, message: string, detail?: string): asserts valid { if (!valid) throw failure(code, message, detail); }

@@ -23,17 +23,6 @@ public final class SpawnSpot {
      * given, otherwise from a few blocks in front of the anchor, never touching it.
      */
     static boolean find(Level level, Entity anchor, BlockPos target, Mob mob, BodyBox confined) {
-        // A spot in sight first, then any. Without a point to see from, as in a station's area, the first search is the only one.
-        boolean sighted = confined == null && (anchor != null && anchor != mob || target != null);
-        return find(level, anchor, target, mob, confined, true) || sighted && find(level, anchor, target, mob, confined, false);
-    }
-
-    /**
-     * In sight only: a spot seen from the anchor's eyes, or from the target when there is no anchor, so a body never
-     * appears behind a wall. A station's own area needs no sight.
-     */
-    static boolean find(Level level, Entity anchor, BlockPos target, Mob mob, BodyBox confined, boolean inSight) {
-        var eyes = confined != null || !inSight ? null : anchor != null && anchor != mob ? anchor.getEyePosition() : target != null ? Vec3.atCenterOf(target) : null;
         // Inside a box, search outward from the box point nearest the start; a 1x1 station has one spot.
         var start = target != null ? target : BlockPos.containing(anchor.position().add(Vec3.directionFromRotation(0, anchor.getYRot()).scale(3)));
         var origin = confined == null ? start : confined.clamp(start);
@@ -55,9 +44,6 @@ public final class SpawnSpot {
                         if (!level.getBlockState(pos.below()).isCollisionShapeFullBlock(level, pos.below())) continue;
                         if (!level.noCollision(mob) || level.containsAnyLiquid(box)) continue;
                         if (!level.getEntities(mob, box, Entity::isAlive).isEmpty()) continue;
-                        if (eyes != null && level.clip(new net.minecraft.world.level.ClipContext(eyes, box.getCenter(),
-                            net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, mob))
-                            .getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
                         return true;
                     }
                 }

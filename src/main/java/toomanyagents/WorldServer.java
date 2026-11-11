@@ -57,9 +57,9 @@ final class WorldServer implements Link.Server {
     // Read on the server thread before any guest can ask, and again whenever another world opens.
     private volatile byte[] key = new byte[0];
     private volatile MinecraftServer keyServer;
-    private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_TAGS = 512, MAX_SCREEN_CALLS = 64;
-    // What one guest may publish: its agents, their records, and the players it lists.
-    private static final int MAX_AGENTS = 256, MAX_RECORDS = 4096, MAX_PLAYERS = 256;
+    // What one guest publishes, its agents, their records and tags and the players it lists, is bounded only by Link's
+    // message cap, as the host's own are by nothing: none of it can be cut short without losing an agent's body or work.
+    private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_SCREEN_CALLS = 64;
     // Requests and events a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
     private static final double BURST = 600, RATE = 200;
     // Archiving costs little enough that a guest's every body can be archived at once, each a save, a suspend and its
@@ -101,8 +101,6 @@ final class WorldServer implements Link.Server {
         volatile GameAccess.Owner owner;
         // Set once the guest leaves. Under this guest's lock, nothing of theirs opens after.
         boolean gone;
-        // Whether what happened while they were away was sent, once their client said what its agents are.
-        volatile boolean toldNews;
         private double tokens = BURST;
         private long refilled = System.nanoTime();
 
@@ -128,7 +126,6 @@ final class WorldServer implements Link.Server {
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
         // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
         toomanyagents.stations.SummoningOrb.landed = (caster, spawn, pos) -> {
-            game.landed(caster, pos);
             if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
             else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", json(pos)));
         };
@@ -321,27 +318,20 @@ final class WorldServer implements Link.Server {
         try {
             switch (op) {
                 case "owner" -> {
-                    // Checked whole before any of it is used, and bounded: the host's tick walks these every tick.
+                    // Checked whole before any of it is used.
                     var records = bodyRecords(data.get("records"));
-                    var rows = JsonState.obj(data, "states");
-                    var listed = JsonState.obj(data, "levels");
-                    if (rows.size() > MAX_AGENTS || listed.size() > MAX_PLAYERS) throw new IllegalArgumentException("too many agents or players");
                     var states = new HashMap<String, AgentState>();
-                    for (var entry : rows.entrySet()) states.put(agentId(entry.getKey()), agentState(entry.getValue().getAsJsonObject()));
-                    var levels = GameAccess.Owner.levels(listed);
+                    for (var entry : JsonState.obj(data, "states").entrySet()) states.put(agentId(entry.getKey()), agentState(entry.getValue().getAsJsonObject()));
+                    var levels = GameAccess.Owner.levels(JsonState.obj(data, "levels"));
                     guest.records = records;
                     guest.states = Map.copyOf(states);
                     guest.owner.listens = levels;
-                    if (!guest.toldNews) {
-                        guest.toldNews = true;
-                        serverEvent(current, uuid, () -> tellNews(current, uuid));
-                    }
                 }
                 case "tags" -> {
                     // Only the known fields of rows keyed by body, each bounded: every player's client reads these.
                     var rows = new JsonObject();
                     for (var entry : data.entrySet()) {
-                        if (rows.size() >= MAX_TAGS || !(entry.getValue() instanceof JsonObject row)) continue;
+                        if (!(entry.getValue() instanceof JsonObject row)) continue;
                         UUID.fromString(entry.getKey());
                         var flat = new JsonObject();
                         for (var field : row.entrySet()) {
@@ -608,12 +598,6 @@ final class WorldServer implements Link.Server {
         String operation = JsonState.text(JsonState.obj(args, "args"), "operation");
         if (HEAVY_SCRIPT.contains(operation)) return HEAVY;
         return operation.equals("camera") ? CAMERA : 1;
-    }
-
-    /** Server thread: tells a returning guest, and their agents, what happened to their stations and agents while they were away. */
-    private void tellNews(MinecraftServer current, UUID player) {
-        var news = toomanyagents.stations.StationIndex.get(current).takeNews(player);
-        if (!news.isEmpty()) send(player, "news", JsonState.object("news", news));
     }
 
     /** Text a guest sent, without control characters or formatting codes, and at most length long. */
@@ -906,12 +890,11 @@ final class WorldServer implements Link.Server {
         return row;
     }
 
-    /** A guest's records, as agent ids. Throws when malformed or too many, so they are used whole or not at all. */
+    /** A guest's records, as agent ids. Throws when malformed, so they are used whole or not at all. */
     static BodyRecords bodyRecords(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
         var retainedRows = JsonState.array(row, "retained");
         var knownRows = JsonState.array(row, "known");
-        if (retainedRows.size() > MAX_RECORDS || knownRows.size() > MAX_RECORDS) throw new IllegalArgumentException("too many agent records");
         var retained = new HashSet<String>();
         for (var id : retainedRows) retained.add(agentId(id.getAsString()));
         var known = new HashSet<String>();

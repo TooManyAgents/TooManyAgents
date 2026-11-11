@@ -48,6 +48,15 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     @Override protected int controlColumn() { return 140; }
 
+    /** The most of each thing every player may have in a world, by its key in the world's hostSettings. */
+    private record Limit(String key, String label, String description, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue> rule) {}
+    private static final List<Limit> LIMITS = List.of(
+        new Limit("bodies", "Agent bodies per player", "Bodies in this world at once. Archived agents' don't count.", AgentRules.BODIES),
+        new Limit("stations", "Stations per player", "", AgentRules.STATIONS),
+        new Limit("wards", "Wards per player", "", AgentRules.WARDS),
+        new Limit("screens", "Screens per player", "", AgentRules.SCREENS),
+        new Limit("archivedBodies", "Archived bodies per player", "Kept to bring back as they were. Past this, the oldest agent gets a fresh body.", AgentRules.ARCHIVED_BODIES));
+
     private static boolean rule(net.minecraft.server.MinecraftServer server, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.BooleanValue> key) {
         return server.getGameRules().getBoolean(key);
     }
@@ -125,6 +134,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> setRule(server, AgentRules.RESPAWN_LIKE_PLAYERS, v.equals("spawn")), true);
             toggle("Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", rule(server, AgentRules.HOSTILES_HUNT),
                 v -> setRule(server, AgentRules.HOSTILES_HUNT, v), true);
+            for (var limit : LIMITS) stepper(controlX + controlWidth - 68, row(limit.label(), limit.description()), AgentRules.limit(server, limit.rule()), 1, 1024, 1,
+                v -> server.submit(() -> server.getGameRules().getRule(limit.rule()).set(v, server)), true);
         } else if (guest && toomanyagents.TooManyAgentsClient.inWorld()) hostSettings();
         gap();
         group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
@@ -174,7 +185,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         group("Agents in this world", setBy + ", for every player's agents.");
         var world = access == null ? new com.google.gson.JsonObject() : AgentModels.object(access.projects(), "world");
         if (!(world.get("hostSettings") instanceof com.google.gson.JsonObject host)) {
-            note("Undoing creative agents' turns, world agent render distance, keep inventory, respawn and hostile mobs are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
+            note("Undoing creative agents' turns, world agent render distance, keep inventory, respawn, hostile mobs and how many of each thing a player may have are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
             return;
         }
         toggle("Undo creative agents' turns", setBy, AgentModels.flag(host, "undoAgentEdits"), v -> {}, false);
@@ -183,6 +194,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Respawn", setBy), AgentModels.flag(host, "respawnLikePlayers") ? "spawn" : "beside_me",
             options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> {}, false);
         toggle("Hostile mobs hunt agents", setBy, AgentModels.flag(host, "hostilesHunt"), v -> {}, false);
+        for (var limit : LIMITS) if (host.has(limit.key()))
+            stepper(controlX + controlWidth - 68, row(limit.label(), setBy), host.get(limit.key()).getAsInt(), 1, 1024, 1, v -> {}, false);
     }
 
     private void defaultBodies() {

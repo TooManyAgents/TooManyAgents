@@ -197,7 +197,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=body;
         if(!fresh) return;
         AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" body, so "+agent.name+" has a new one beside you - its ender chest, experience and health start over.");
-        news.computeIfAbsent(agent.id,key -> new ArrayList<>()).add("This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
+        notices.computeIfAbsent(agent.id,key -> new ArrayList<>()).add("This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
         tellLoweredModes();
     }
 
@@ -312,31 +312,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         save();
         tellLoweredModes();
     }
-    // What agents are to be told of their time while their player was away, once BB is connected, by agent id.
-    private final Map<String,List<String>> news=new HashMap<>();
+    // What agents are to be told once BB is connected, behind a running turn, by agent id.
+    private final Map<String,List<String>> notices=new HashMap<>();
 
-    /**
-     * What happened to this player's stations and agents in a joined world while they were away: a line for them now, and
-     * a notice for each agent once BB is connected, which waits behind a running turn. Any thread.
-     */
-    void news(JsonArray rows) {
-        for(var value:rows) {
-            var row=value.getAsJsonObject();
-            // The host words these; they are kept short.
-            String line=clipped(text(row,"line")), notice=clipped(text(row,"notice")), id=text(row,"agentId");
-            if(!line.isBlank()) AgentReplies.line(line);
-            if(!notice.isBlank() && !id.isBlank()) synchronized(this) { news.computeIfAbsent(id,key -> new ArrayList<>()).add(notice); }
-        }
-        synchronized(this) { tellLoweredModes(); }
-    }
+    /** Whether the agent is one of this player's. Any thread. */
+    synchronized boolean owns(String id) { return agents.containsKey(id); }
 
-    private static String clipped(String text) {
-        text=text.codePoints().filter(c -> !toomanyagents.stations.Station.unprintable(c))
-            .collect(StringBuilder::new,StringBuilder::appendCodePoint,StringBuilder::append).toString();
-        return text.length()<=300 ? text : text.substring(0,300);
-    }
-
-    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the news for each. */
+    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each. */
     private synchronized void tellLoweredModes() {
         for(var it=loweredModes.iterator(); it.hasNext();) {
             var agent=agents.get(it.next());
@@ -350,7 +332,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} its game mode changed",id,failure); return null; });
         }
         if(!connected) return;
-        for(var it=news.entrySet().iterator(); it.hasNext();) {
+        for(var it=notices.entrySet().iterator(); it.hasNext();) {
             var entry=it.next();
             var agent=agents.get(entry.getKey());
             if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
@@ -358,7 +340,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             it.remove();
             String id=agent.id;
             agentRpc("agent.notice",id,object("text",String.join("\n",entry.getValue()),"delivery","queue"))
-                .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} what happened while its player was away",id,failure); return null; });
+                .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not give agent {} its notice",id,failure); return null; });
         }
     }
     private synchronized CompletableFuture<Void> save() {

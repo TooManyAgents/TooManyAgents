@@ -55,11 +55,6 @@ public final class ProjectBlock extends BaseEntityBlock {
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new ProjectBlockEntity(pos, state); }
 
-    /** No cracks for a player who may not break it. */
-    @Override protected float getDestroyProgress(BlockState state, net.minecraft.world.entity.player.Player player, BlockGetter level, BlockPos pos) {
-        return Stations.mayMine(player, level, pos) ? super.getDestroyProgress(state, player, level, pos) : 0;
-    }
-
     /** It belongs to whoever placed it; an agent places it for its owner. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
