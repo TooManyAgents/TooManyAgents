@@ -49,6 +49,8 @@ PROPERTIES = {
                                       'biome': 'minecraft:plains'}, separators=(',', ':')),
     'generate-structures': 'false',
     'spawn-protection': '0',
+    # A flat world fills with slimes, which push bodies about and break tests; summon what a test needs.
+    'spawn-monsters': 'false',
     'enable-command-block': 'true',
     'enable-rcon': 'true',
     'rcon.port': str(RCON_PORT),
