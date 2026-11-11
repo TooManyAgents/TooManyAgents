@@ -1,19 +1,34 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Translucent overlays above entities, drawn once every entity and block entity has been. Drawn among entities, one
  * would hide whatever happened to render after it, such as a screen behind a speech bubble.
+ *
+ * <p>The game's shared buffer draws whenever the render type changes, which a card does several times. Here each type
+ * gathers every card and bubble and draws once: backgrounds first, so text lands on them, then the rest in the order
+ * first used. Within a type, quads draw in the order given, so each card keeps its own layering.
  */
 public final class LateOverlays {
     private static final List<Consumer<MultiBufferSource>> pending = new ArrayList<>();
+    private static final List<RenderType> BACKGROUNDS = List.of(RenderType.textBackground(), RenderType.textBackgroundSeeThrough());
+    // Each type's memory, kept between frames.
+    private static final Map<RenderType, ByteBufferBuilder> memory = new HashMap<>();
+    private static final Map<RenderType, BufferBuilder> started = new LinkedHashMap<>();
     private static boolean inLevel;
 
     public static void register() {
@@ -30,10 +45,21 @@ public final class LateOverlays {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) inLevel = true;
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
         inLevel = false;
-        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        for (var draw : pending) draw.accept(buffers);
+        // Whatever the level left in the shared buffer draws first, as it would have had these drawn into it.
+        Minecraft.getInstance().renderBuffers().bufferSource().endLastBatch();
+        for (var draw : pending) draw.accept(LateOverlays::buffer);
         pending.clear();
-        buffers.endLastBatch();
+        for (var type : List.copyOf(started.keySet())) if (BACKGROUNDS.contains(type)) end(type);
+        for (var type : List.copyOf(started.keySet())) end(type);
+    }
+
+    private static VertexConsumer buffer(RenderType type) {
+        return started.computeIfAbsent(type, key -> new BufferBuilder(memory.computeIfAbsent(key, k -> new ByteBufferBuilder(k.bufferSize())), key.mode(), key.format()));
+    }
+
+    private static void end(RenderType type) {
+        var mesh = started.remove(type).build();
+        if (mesh != null) type.draw(mesh);
     }
 
     private LateOverlays() {}

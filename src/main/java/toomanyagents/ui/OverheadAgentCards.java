@@ -2,6 +2,7 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -25,6 +26,7 @@ public final class OverheadAgentCards {
     static final float SCALE = 2F / 3F;
     private static final int TITLE_Y = 11, MAX_WIDTH = 110;
     private static final float TITLE_SCALE = 0.65F;
+    private static final int BARS = 4;
     /**
      * interaction: the id of the approval or question the speech asks, otherwise empty. scripted: its idle script is running.
      * other: whose it is when it's another player's agent, otherwise null.
@@ -67,6 +69,8 @@ public final class OverheadAgentCards {
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
     private Map<UUID, NameTag> agents = Map.of();
+    private Map<UUID, Card> cards = Map.of();
+    private Map<NameTag, Card> layouts = Map.of();
     // Set by voice input: the agent hearing you and its body, and your voice's latest levels, oldest first; null levels while it transcribes.
     private static UUID listening;
     private static String listeningAgent;
@@ -106,10 +110,21 @@ public final class OverheadAgentCards {
         // A ghost waiting to be spawned shows the card it will have.
         var ghost = SpawnGhost.card();
         if (ghost != null) {
-            agents = new java.util.HashMap<>(agents);
+            agents = new HashMap<>(agents);
             agents.put(ghost.getKey(), ghost.getValue());
         }
         speech.update(agents);
+        // As speech does with its bubbles: a card is laid out again only when its tag changes.
+        var nextCards = new HashMap<UUID, Card>();
+        var nextLayouts = new HashMap<NameTag, Card>();
+        for (var entry : agents.entrySet()) {
+            var tag = entry.getValue();
+            var card = layouts.containsKey(tag) ? layouts.get(tag) : Card.of(tag, false);
+            nextLayouts.put(tag, card);
+            nextCards.put(entry.getKey(), card);
+        }
+        cards = nextCards;
+        layouts = nextLayouts;
     }
 
     private void render(RenderNameTagEvent event) {
@@ -138,7 +153,9 @@ public final class OverheadAgentCards {
         boolean hearing = entity.getUUID().equals(listening);
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
         float[] levels = hearing ? voice : talking ? chatter() : null;
-        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(agent, hearing || talking, levels, matrix, buffers, light, seeThrough));
+        // A voice takes the provider icon's place, so it is laid out afresh; it is only ever one card.
+        var card = hearing || talking ? Card.of(agent, true) : cards.get(entity.getUUID());
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(card, hearing || talking, levels, matrix, buffers, light, seeThrough));
     }
 
     /** A voice-like flicker for an agent reading aloud, since the narrator reports no levels of its own. */
@@ -150,54 +167,58 @@ public final class OverheadAgentCards {
         return levels;
     }
 
-    private static void draw(NameTag agent, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
-        var client = Minecraft.getInstance();
-        var header = new Header(agent.name().replace('\n', ' '), ProviderIcon.textureFor(agent.providerId()), ProjectColor.rgb(agent.projectColor()), hearing, levels, agent.scripted());
-        String title = agent.title().replace('\n', ' ');
-        int width = Math.min(MAX_WIDTH, Math.max(header.width(), (int)Math.ceil(client.font.width(title) * TITLE_SCALE)));
-        // The card's bottom edge stays where the vanilla badge sits.
-        int top = title.isBlank() ? 0 : -TITLE_Y, left = -width / 2;
-        quad(matrix, buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground()),
-            left - 3, top - 3, left + width + 3, title.isBlank() ? 11 : top + TITLE_Y + 9, -0.01F, AgentCard.background(), light);
-        header.draw(matrix, buffers, left, top, width, light, seeThrough);
-        if (!title.isBlank()) {
-            String shown = AgentCard.ellipsis(title, (int)(width / TITLE_SCALE));
-            text(shown, -client.font.width(shown) * TITLE_SCALE / 2, top + TITLE_Y, 0xFF000000 | header.color(), TITLE_SCALE,
-                matrix, buffers, light, seeThrough);
+    private static void draw(Card card, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
+        int left = card.left(), top = card.top();
+        quad(matrix, background(buffers, seeThrough), left - 3, top - 3, left + card.width() + 3, card.titled() ? top + TITLE_Y + 9 : 11,
+            -0.01F, AgentCard.background(), light);
+        text(card.name(), card.nameX(), top, 0xFFFFFFFF, 1, matrix, buffers, light, seeThrough);
+        if (hearing) waveform(levels, matrix, background(buffers, seeThrough), card.iconX() + 1, top + 3, light);
+        else if (card.provider() != null) icon(matrix, buffers, card.provider(), card.iconX(), top - 1, light);
+        if (card.scripted()) {
+            var out = background(buffers, seeThrough);
+            int markX = card.iconX() + card.icon(), rgb = 0xFF000000 | card.color();
+            AgentAvatars.scriptMark(System.currentTimeMillis(), (px, py) -> quad(matrix, out, markX + px, top + py, markX + px + 1, top + py + 1, 0, rgb, light));
+        }
+        if (card.titled())
+            text(card.title(), card.titleX(), top + TITLE_Y, 0xFF000000 | card.color(), TITLE_SCALE, matrix, buffers, light, seeThrough);
+    }
+
+    private static VertexConsumer background(MultiBufferSource buffers, boolean seeThrough) {
+        return buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
+    }
+
+    /**
+     * A card's text measured and shortened once rather than every frame. Its top row is the agent's name and provider icon,
+     * centered together, then the idle script's mark while it runs; while it hears you or talks, a voice takes the icon's place.
+     */
+    record Card(String name, float nameX, ResourceLocation provider, int icon, int iconX, boolean scripted, int color,
+                boolean titled, String title, float titleX, int left, int top, int width) {
+        private static final int ICON = 13, SCRIPT = 11;
+
+        static Card of(NameTag agent, boolean hearing) {
+            var font = Minecraft.getInstance().font;
+            String name = agent.name().replace('\n', ' '), title = agent.title().replace('\n', ' ');
+            var provider = ProviderIcon.textureFor(agent.providerId());
+            int icon = provider == null && !hearing ? 0 : ICON, script = agent.scripted() ? SCRIPT : 0;
+            int width = Math.min(MAX_WIDTH, Math.max(font.width(name) + icon + script, (int)Math.ceil(font.width(title) * TITLE_SCALE)));
+            // The card's bottom edge stays where the vanilla badge sits.
+            boolean titled = !title.isBlank();
+            int top = titled ? -TITLE_Y : 0, left = -width / 2;
+            String shown = AgentCard.ellipsis(name, width - icon - script);
+            float nameX = left + (width - font.width(shown) - icon - script) / 2F;
+            String shownTitle = titled ? AgentCard.ellipsis(title, (int)(width / TITLE_SCALE)) : "";
+            return new Card(shown, nameX, provider, icon, (int)(nameX + font.width(shown) + 4), agent.scripted(), ProjectColor.rgb(agent.projectColor()),
+                titled, shownTitle, -font.width(shownTitle) * TITLE_SCALE / 2, left, top, width);
         }
     }
 
-    /** One row: the agent's name and provider icon, centered together, then the idle script's mark while it runs. While it hears you or talks, a voice takes the icon's place. */
-    record Header(String name, ResourceLocation provider, int color, boolean hearing, float[] voice, boolean scripted) {
-        private static final int ICON = 13, BARS = 4, SCRIPT = 11;
-
-        int width() { return Minecraft.getInstance().font.width(name) + (provider == null && !hearing ? 0 : ICON) + (scripted ? SCRIPT : 0); }
-
-        void draw(Matrix4f matrix, MultiBufferSource buffers, int x, int y, int width, int light, boolean seeThrough) {
-            var font = Minecraft.getInstance().font;
-            int icon = provider == null && !hearing ? 0 : ICON, script = scripted ? SCRIPT : 0;
-            String shown = AgentCard.ellipsis(name, width - icon - script);
-            float nameX = x + (width - font.width(shown) - icon - script) / 2F;
-            text(shown, nameX, y, 0xFFFFFFFF, 1, matrix, buffers, light, seeThrough);
-            int iconX = (int)(nameX + font.width(shown) + 4);
-            if (hearing) waveform(matrix, buffers, iconX + 1, y + 3, light, seeThrough);
-            else if (provider != null) icon(matrix, buffers, provider, iconX, y - 1, light);
-            if (scripted) {
-                var out = buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
-                int markX = iconX + icon, rgb = 0xFF000000 | color;
-                AgentAvatars.scriptMark(System.currentTimeMillis(), (px, py) -> quad(matrix, out, markX + px, y + py, markX + px + 1, y + py + 1, 0, rgb, light));
-            }
-        }
-
-        /** The crosshair's waveform in miniature; while transcribing, a light running along the flat line. */
-        private void waveform(Matrix4f matrix, MultiBufferSource buffers, int x, int middle, int light, boolean seeThrough) {
-            var out = buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
-            int running = (int)(System.currentTimeMillis() / 80 % BARS);
-            for (int i = 0; i < BARS; i++) {
-                int height = voice == null ? 1 : 1 + Math.round(voice[voice.length - BARS + i] * 6);
-                int color = voice != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
-                quad(matrix, out, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, 0, color, light);
-            }
+    /** The crosshair's waveform in miniature; while transcribing, a light running along the flat line. */
+    private static void waveform(float[] voice, Matrix4f matrix, VertexConsumer out, int x, int middle, int light) {
+        int running = (int)(System.currentTimeMillis() / 80 % BARS);
+        for (int i = 0; i < BARS; i++) {
+            int height = voice == null ? 1 : 1 + Math.round(voice[voice.length - BARS + i] * 6);
+            int color = voice != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
+            quad(matrix, out, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, 0, color, light);
         }
     }
 

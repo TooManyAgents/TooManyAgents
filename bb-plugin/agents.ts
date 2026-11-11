@@ -91,8 +91,9 @@ export function minecraftAgents(
       throw new ApiError("invalid_permission_mode", "The provider does not support this permission mode.");
   }
 
-  async function station(live: Session, idOrName: string) {
-    const world = await projects.metadata(live);
+  /** known: the world's metadata, when the caller has just read it. */
+  async function station(live: Session, idOrName: string, known?: ObjectValue) {
+    const world = known ?? await projects.metadata(live);
     const rows = (Array.isArray(world.stations) ? world.stations : []).map((row) => object(row));
     const named = (row: ObjectValue) => typeof row.name === "string" && row.name.toLowerCase() === idOrName.trim().toLowerCase();
     // Other players' stations may share a name with this player's own.
@@ -105,7 +106,8 @@ export function minecraftAgents(
     return found;
   }
 
-  async function start(live: Session, agent: Agent, message: ObjectValue) {
+  /** world: the world's metadata, when the caller has just read it. */
+  async function start(live: Session, agent: Agent, message: ObjectValue, world?: ObjectValue) {
     if (starting.has(agent.agentId))
       throw new ApiError("already_starting", "This agent's conversation is already starting");
     starting.add(agent.agentId);
@@ -113,13 +115,14 @@ export function minecraftAgents(
       const { mode: _mode, ...request } = message;
       const instructions = await bb.storage.kv.get<string>(`instructions:${agent.agentId}`);
       // The intro names the player when the world says who it is; a world that doesn't answer leaves it out.
-      const player = agent.minecraftAccess ? await projects.metadata(live).then((world) => world.player, () => "") : "";
+      world ??= agent.minecraftAccess ? await projects.metadata(live).catch(() => undefined) : undefined;
+      const player = world?.player ?? "";
       const told = [...(agent.minecraftAccess ? [intro(agent, typeof player === "string" ? player : "")] : []), ...(instructions ? [instructions] : [])];
       if (told.length && Array.isArray(request.input)) request.input = [gameText(told), ...request.input];
       const selection = await projects.selection(live, {
         ...agent.draft,
         ...request,
-      } as Partial<SpawnOptions>);
+      } as Partial<SpawnOptions>, undefined, undefined, world);
       await validateExecution(selection, (await projects.hostOf(selection.projectId!, selection.environment!)).id);
       const thread = await threads.start(live, agent.agentId, selection as SpawnOptions);
       await bb.storage.kv.delete(`instructions:${agent.agentId}`);
@@ -144,7 +147,9 @@ export function minecraftAgents(
         throw new ApiError("invalid_request", `${key} is no longer a spawn choice. Minecraft access follows the project.`);
     // spawnAt is where a summoning rod's cast landed.
     const { worktree, machine, stationId, spawnAt, ...choicesRequest } = request;
-    const atStation = typeof stationId === "string" && stationId ? await station(live, stationId) : undefined;
+    // Read once for the whole spawn.
+    const world = await projects.metadata(live);
+    const atStation = typeof stationId === "string" && stationId ? await station(live, stationId, world) : undefined;
     if (atStation) {
       if (choicesRequest.projectId && choicesRequest.projectId !== atStation.projectId)
         throw new ApiError("station_project", `Station ${atStation.name} belongs to another project.`);
@@ -161,6 +166,7 @@ export function minecraftAgents(
       // A station's checkout or worktree is the draft's default.
       typeof worktree === "boolean" ? worktree : typeof atStation?.worktree === "boolean" && !choicesRequest.environment ? atStation.worktree : undefined,
       typeof machine === "string" && machine ? machine : pinned,
+      world,
     );
     const { input, prompt, ...choices } = selected as SpawnOptions & ObjectValue;
     // BB resolves a loose child's blank choices from its parent, as for any child thread.
@@ -208,7 +214,7 @@ export function minecraftAgents(
     caller?.signal.throwIfAborted();
     const task = typeof request.initialTask === "string" ? request.initialTask : prompt;
     const first = input ?? (task ? [inputText(task)] : []);
-    const thread = first.length ? await start(live, agent, { input: first }) : undefined;
+    const thread = first.length ? await start(live, agent, { input: first }, world) : undefined;
     // A spawn BB can't start yet, most often at a concurrency limit, must not pass for one that's working.
     const held = thread ? heldBy(thread, await bb.sdk.threads.queuedMessages.list({ threadId: thread.id }).catch(() => [])) : "";
     return {
@@ -253,10 +259,19 @@ export function minecraftAgents(
     );
   }
 
+  // Each agent's notices go out one at a time, in the order given, whether or not anyone waits for them.
+  const noticing = new Map<string, Promise<unknown>>();
+
   /** Tells an agent what happened to it in the game, as its own message; an idle agent starts a turn. */
-  async function notice(agent: Agent, texts: string[], mode: "steer-if-active" | "queue-if-active") {
-    if (!agent.threadId || !texts.length) return;
-    await bb.sdk.threads.send({ threadId: agent.threadId, input: [gameText(texts)], mode } as Args<Sdk["threads"]["send"]>);
+  function notice(agent: Agent, texts: string[], mode: "steer-if-active" | "queue-if-active"): Promise<void> {
+    if (!agent.threadId || !texts.length) return Promise.resolve();
+    const sent = (noticing.get(agent.agentId) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      await bb.sdk.threads.send({ threadId: agent.threadId, input: [gameText(texts)], mode } as Args<Sdk["threads"]["send"]>);
+    });
+    noticing.set(agent.agentId, sent);
+    const forget = () => { if (noticing.get(agent.agentId) === sent) noticing.delete(agent.agentId); };
+    sent.then(forget, forget);
+    return sent;
   }
 
   /** A change not worth a turn of its own: a working agent hears it now, an idle one with its next message. Only the latest waits. */
@@ -281,9 +296,9 @@ export function minecraftAgents(
       // What waited to be said about its game mode is out of date now.
       if (settings.mode != null) await bb.storage.kv.delete(`notice:${agent.agentId}`);
       // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
-      // It reaches a working agent mid-turn: its body has already changed.
+      // It reaches a working agent mid-turn: its body has already changed. The change is done without waiting for BB to deliver it.
       if (agent.minecraftAccess && !self)
-        await notice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings), "steer-if-active")
+        void notice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings), "steer-if-active")
           .catch((error) => bb.log.warn(`Could not tell agent ${agent.agentId} about its changes: ${describe(error)}`));
     }
     if (Object.keys(patch).length) {
@@ -313,13 +328,25 @@ export function minecraftAgents(
       });
   }
 
+  // BB's events keep each conversation current, so the game's five-second sync rereads every one only on its sixth pass
+  // and whenever the game attaches anew, to catch what the events missed.
+  const passes = new Map<string, { attachment: string; count: number }>();
+
   async function sync(live: Session) {
     const rows = await projects.list(live);
+    const attachment = `${live.worldSessionId}:${live.connectionId}`;
+    const previous = passes.get(live.worldId);
+    const count = previous?.attachment === attachment ? previous.count + 1 : 0;
+    passes.set(live.worldId, { attachment, count });
+    if (count % 6) return { projects: rows };
     const bodies = (await worlds.agents(live)).filter((agent) => agent.threadId);
     await Promise.all(bodies.map(async (agent) => {
       try {
-        await worlds.adopt(agent.threadId).catch((error) => bb.log.warn(`Could not move conversation ${agent.threadId}: ${describe(error)}`));
-        const ownership = await worlds.ownership(live, agent);
+        const identity = await worlds.adopt(agent.threadId).catch((error) => {
+          bb.log.warn(`Could not move conversation ${agent.threadId}: ${describe(error)}`);
+          return undefined;
+        });
+        const ownership = await worlds.ownership(live, agent, identity);
         if (ownership !== "foreign") await threads.sync(live, agent.agentId, agent.threadId);
       } catch (error) {
         // One unavailable conversation must not disconnect the entire world's healthy agents.

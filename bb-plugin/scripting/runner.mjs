@@ -2,14 +2,60 @@ import { Worker } from 'node:worker_threads';
 
 const clock = ms => `${Math.floor(ms / 3_600_000)}:${String(Math.floor(ms / 60_000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
+// The script's own doing (its CPU or memory limit, a broken sandbox), as opposed to something outside ending it.
+const sandboxed = error => Object.assign(error instanceof Error ? error : new Error(String(error)), { sandbox: true });
+
+// A worker with the library already loaded, waiting for the next context. Each context still takes a worker of its
+// own that nothing ran in before; the spare only moves loading the library ahead of the script that needs it.
+let spare;
+
+function startWorker(library, workerUrl) {
+  const worker = new Worker(workerUrl, {
+    workerData: { library },
+    resourceLimits: { maxOldGenerationSizeMb: 128, stackSizeMb: 4 },
+  });
+  const started = { worker, library, workerUrl: String(workerUrl), exited: false };
+  started.loaded = new Promise((resolve, reject) => {
+    const loading = message => {
+      worker.off('message', loading);
+      if (message.type === 'loaded') resolve();
+      else reject(sandboxed(new Error(String(message.message ?? 'Invalid script worker message').slice(0, 4096))));
+    };
+    worker.on('message', loading);
+    worker.on('error', error => reject(sandboxed(error)));
+    worker.on('exit', code => { started.exited = true; reject(sandboxed(new Error(`Script worker exited (${code})`))); });
+  });
+  started.loaded.catch(() => undefined);
+  return started;
+}
+
+function takeWorker(library, workerUrl) {
+  let taken = spare;
+  if (!taken || taken.exited || taken.library !== library || taken.workerUrl !== String(workerUrl)) {
+    if (taken) void taken.worker.terminate();
+    taken = startWorker(library, workerUrl);
+  }
+  taken.worker.ref();
+  // An idle spare doesn't keep the process alive.
+  spare = startWorker(library, workerUrl);
+  spare.worker.unref();
+  return taken;
+}
+
+/** Ends the spare worker, when the plugin stops. */
+export function closeSpare() {
+  void spare?.worker.terminate();
+  spare = undefined;
+}
+
 // This boundary accepts only JSON. The worker has no bridge credentials, and
 // the caller must validate every operation against the current body/session.
-// A context runs one script.
+// A context runs one script. library is trusted code every context loads first; bootstrap then sets this one up from initial.
 export async function openContext({
-  bootstrap = '', onRequest, onUpdates, onCadence, pause, cpuSliceMs = 1000, initial = null,
+  library = '', bootstrap = '', onRequest, onUpdates, onCadence, pause, cpuSliceMs = 1000, initial = null,
   workerUrl = new URL('./worker.mjs', import.meta.url),
 }) {
-  if (typeof bootstrap !== 'string' || typeof onRequest !== 'function' ||
+  if (typeof library !== 'string' || typeof bootstrap !== 'string' || typeof onRequest !== 'function' ||
       (onUpdates !== undefined && typeof onUpdates !== 'function'))
     throw new Error('Invalid script runner configuration');
   if (!Number.isSafeInteger(cpuSliceMs) || cpuSliceMs < 1 || cpuSliceMs > 1000) throw new Error('Invalid cpuSliceMs');
@@ -25,10 +71,9 @@ export async function openContext({
   const opened = new Promise((resolve, reject) => { settleReady = error => error ? reject(error) : resolve(); });
   let settleClosed;
   const ended = new Promise(resolve => { settleClosed = resolve; });
-  const worker = new Worker(workerUrl, {
-    workerData: { bootstrap, cpuSliceMs, initial: JSON.stringify(initial) },
-    resourceLimits: { maxOldGenerationSizeMb: 128, stackSizeMb: 4 },
-  });
+  const { worker, loaded } = takeWorker(library, workerUrl);
+  try { await loaded; }
+  catch (error) { void worker.terminate(); throw error; }
 
   function close(error) {
     if (closed) return;
@@ -52,8 +97,7 @@ export async function openContext({
       elapsedMs: Math.round(performance.now() - run.started), logs: run.logs };
   }
 
-  // The script's own doing (its CPU or memory limit, a broken sandbox), as opposed to something outside ending it.
-  const broke = error => close(Object.assign(error instanceof Error ? error : new Error(String(error)), { sandbox: true }));
+  const broke = error => close(sandboxed(error));
 
   // The caller says when the game pauses, to freeze or restart guest timers.
   if (pause) pause.set = paused => { if (!closed) worker.postMessage({ type: 'pause', paused }); };
@@ -136,6 +180,7 @@ export async function openContext({
       } else throw new Error('Invalid script worker message');
     } catch (error) { broke(error); }
   });
+  worker.postMessage({ type: 'init', bootstrap, cpuSliceMs, initial: JSON.stringify(initial) });
   await opened;
 
   return {

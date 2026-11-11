@@ -170,7 +170,12 @@ export function minecraftWorlds(bb: BbPluginApi) {
 
   /** Screen tools need no body, so they may allow a removed one. */
   async function caller(threadId: string, allowRemoved = false) {
-    // Conversations can move between plugin instances, so tool calls reread ownership.
+    // Conversations can move between plugin instances, so tool calls reread ownership. Meanwhile the bodies are read
+    // from the world the thread was last in, used if the reread finds it still there.
+    const last = identities.get(threadId);
+    const early = last ? sessions.get(last.worldId) : undefined;
+    const listed = early && agents(early);
+    listed?.catch(() => undefined);
     const identity = await identify(threadId, true);
     if (!identity) {
       const owner = await ownerOf(threadId);
@@ -179,7 +184,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
         : "This thread has no Minecraft body.");
     }
     const live = session(identity.worldId);
-    const all = await agents(live);
+    const all = await (listed && live === early ? listed : agents(live));
     const agent = all.find((row) => row.agentId === identity.agentId && row.threadId === threadId);
     if (!agent || (agent.bodyState === "removed" && !allowRemoved) || agent.conversation === "archived")
       throw new ApiError("access_denied", "This thread is not the body's conversation.");
@@ -214,9 +219,10 @@ export function minecraftWorlds(bb: BbPluginApi) {
     catch (error) { if (notFound(error)) return true; throw error; }
   }
 
-  async function ownership(live: Session, agent: Agent): Promise<"owned" | "foreign" | "missing"> {
-    let identity;
-    try { identity = await identify(agent.threadId, true); }
+  /** known: the thread's identity as just read, which spares reading it again. */
+  async function ownership(live: Session, agent: Agent, known?: Identity | null): Promise<"owned" | "foreign" | "missing"> {
+    let identity = known;
+    if (identity === undefined) try { identity = await identify(agent.threadId, true); }
     catch (error) {
       if (notFound(error) && await threadMissing(agent.threadId)) return "missing";
       throw error;
@@ -251,17 +257,23 @@ export function minecraftWorlds(bb: BbPluginApi) {
    * client: Java's record must name the thread and the owner must not have the
    * world open. `adoptedFrom` marks an unfinished move; a retry completes it.
    * Release a moved conversation's session so its tools use the new namespace.
+   * Returns the thread's identity as it reads it now, or undefined when a move already under way reads it instead.
    */
-  async function adopt(threadId: string) {
+  async function adopt(threadId: string): Promise<Identity | null | undefined> {
     // World sync and the stop's own idle event can arrive together.
-    if (adopting.has(threadId)) return;
+    if (adopting.has(threadId)) return undefined;
     adopting.add(threadId);
-    try { await adoptIdle(threadId); }
+    try {
+      await adoptIdle(threadId);
+      return identities.get(threadId);
+    }
     finally { adopting.delete(threadId); }
   }
 
   async function adoptIdle(threadId: string) {
     const own = await bb.sdk.threads.getPluginMetadata({ threadId });
+    // As identify reads it; a repair or move below records what it changes.
+    identities.set(threadId, typeof own.worldId === "string" && typeof own.agentId === "string" ? { worldId: own.worldId, agentId: own.agentId } : null);
     const owner = await ownerOf(threadId);
     let owned = typeof own.worldId === "string" && typeof own.agentId === "string";
     // Removing and reinstalling this same instance can clear its namespace while

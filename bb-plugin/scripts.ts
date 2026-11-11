@@ -8,7 +8,7 @@ import type { MinecraftWorlds } from './minecraft.js';
 import type { MinecraftAgents } from './agents.js';
 import { ApiError, object, describe, type Agent, type ObjectValue, type Session } from './protocol.js';
 import { MOD_VERSION, type Development } from './discovery.js';
-import { openContext, type ScriptContext } from './scripting/runner.mjs';
+import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';
 import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
@@ -78,7 +78,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   const contexts = new Map<string, Context>();
   // Bodies with a script running, and when its deadline passes; a provider can give up on a tool call before then.
   const deadlines = new Map<string, number>();
-  bb.onDispose(() => { for (const context of contexts.values()) context.close(handover('Too Many Agents plugin stopped')); });
+  bb.onDispose(() => { for (const context of contexts.values()) context.close(handover('Too Many Agents plugin stopped')); closeSpare(); });
   // Each thread's sent reports, by what it attempted and what happened, so repeats aren't sent twice.
   const bugReports = new Map<string, Map<string, string>>();
 
@@ -131,11 +131,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   type Context = Awaited<ReturnType<typeof open>>;
 
   // The sandbox's code, read once per plugin load.
-  let sandbox: Promise<{ rootDir: string; bootstrap: string }> | undefined;
+  let sandbox: Promise<{ rootDir: string; library: string }> | undefined;
   async function loadSandbox() {
     const plugin = (await bb.sdk.plugins.list()).plugins.find(item => item.id === bb.pluginId);
     if (!plugin) throw new Error('Too Many Agents plugin directory is unavailable');
-    return { rootDir: plugin.rootDir, bootstrap: await readFile(join(plugin.rootDir, 'dist/scripting/bot.js'), 'utf8') };
+    return { rootDir: plugin.rootDir, library: await readFile(join(plugin.rootDir, 'dist/scripting/bot.js'), 'utf8') };
   }
 
   // Claims the body and starts its script's context. A turn's script has a deadline; an idle script has none.
@@ -194,7 +194,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       })();
     }, { once: true }));
     try {
-      const { rootDir, bootstrap } = await (sandbox ??= loadSandbox());
+      const { rootDir, library } = await (sandbox ??= loadSandbox());
       // If begin loses its reply, release is still attempted once for this ID.
       began = true;
       // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn.
@@ -452,7 +452,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       };
       runner = await openContext({
         initial,
-        bootstrap: `${bootstrap}\nconst { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls, cadence } = MinecraftBot.createBot(JSON.parse(__mcInitial));
+        library,
+        bootstrap: `const { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls, cadence } = MinecraftBot.createBot(JSON.parse(__mcInitial));
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
           function __mcCadence() { return __mcJson.stringify(cadence()); }
           const __mcFinish = async () => { await drainControls?.(); };`,

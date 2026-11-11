@@ -38,7 +38,9 @@ public interface AgentUiAccess {
     /** A local terminal's starting folder, {@code cwd}. */
     CompletableFuture<JsonObject> terminalFolder(String terminalId);
     CompletableFuture<String> spawn(JsonObject settings);
+    /** Every agent, as of this client tick. Every caller shares the rows: read them, never change them. */
     JsonArray list();
+    /** This world's embodied agents, as of this client tick, shared like {@link #list()}. */
     JsonArray worldAgents();
     CompletableFuture<JsonObject> inventory(String agentId);
     CompletableFuture<Void> openInventory(String agentId);

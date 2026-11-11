@@ -89,12 +89,15 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return world;
   }
 
-  /** This world's BB project: its saved mapping, else the project that owns its workspace folder, else a new one. */
-  async function ensureWorldProject(live: Session): Promise<string> {
+  /**
+   * This world's BB project: its saved mapping, else the project that owns its workspace folder, else a new one.
+   * known: the world's metadata, when the caller has just read it.
+   */
+  async function ensureWorldProject(live: Session, known?: ObjectValue): Promise<string> {
     const previous = creating.get(live.worldId);
     if (previous) return previous;
     const work = (async () => {
-      const world = await metadata(live);
+      const world = known ?? await metadata(live);
       const folder = object(await worlds.callback(live, "world.workspace", {}));
       const path = string(folder.path, "workspace path");
       const { primaryHostId } = await bb.sdk.system.config();
@@ -236,7 +239,8 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       throw new ApiError("machine_disconnected", `${host.name} is disconnected. Reconnect it in BB, or choose another machine.`);
   }
 
-  async function selection(live: Session, selection: Partial<SpawnOptions>, worktree?: boolean, machine?: string) {
+  /** world: the world's metadata, when the caller has it; it then reflects this world's project once it is set up. */
+  async function selection(live: Session, selection: Partial<SpawnOptions>, worktree?: boolean, machine?: string, world?: ObjectValue) {
     // Drafts arrive as JSON. Reject malformed native selectors before body.begin
     // records a start nonce; after spawn is dispatched its outcome may be unknown.
     if (selection.environment != null) {
@@ -246,12 +250,14 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       if (environment.type === "reuse") string(environment.environmentId, "environment.environmentId");
       if (environment.type === "provider") string(environment.environmentProviderId, "environment.environmentProviderId");
     }
-    const world = await metadata(live);
+    world ??= await metadata(live);
     const own =
       !selection.projectId ||
       selection.projectId === "world" ||
       selection.projectId === world.worldProjectId;
-    const projectId = own ? await ensureWorldProject(live) : selection.projectId!;
+    const projectId = own ? await ensureWorldProject(live, world) : selection.projectId!;
+    // The game now maps this world to it, as a fresh read would show.
+    if (own) world.worldProjectId = projectId;
     let environment = selection.environment ?? { type: "project-default" as const };
     if (machine && environment.type !== "project-default")
       throw new ApiError("invalid_environment", "Choose either an environment or a machine.");
@@ -327,8 +333,9 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         .map((project) => ({ ...project, name: "No project" })),
     ];
     const colors = new Map<string, string>();
-    for (const project of rows) {
-      const stored = await bb.storage.kv.get<string>(`project-color:${project.id}`);
+    const saved = await Promise.all(rows.map((project) => bb.storage.kv.get<string>(`project-color:${project.id}`)));
+    for (const [index, project] of rows.entries()) {
+      const stored = saved[index];
       if (project.kind === "world") colors.set(project.id, "light_gray");
       else if (project.kind === "personal") colors.set(project.id, "white");
       else if (stored && DYES.includes(stored)) colors.set(project.id, stored);
