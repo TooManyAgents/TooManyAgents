@@ -159,7 +159,7 @@ export function registerTmaCli(
       `  Body: ${String(settings.body ?? "")} (${state(agent)})`,
       ...(station ? [`  Station: ${String(station.name)} (${String(station.id)})`] : []),
       ...(agent.minecraftAccess
-        ? [`  Behavior: ${[settings.behavior ?? "stand", settings.follows].filter(Boolean).join(" ")}`,
+        ? [`  Behavior: ${String(settings.behavior ?? "stand")}`,
           ...(settings.idleScript ? [`  Idle script: ${String(settings.idleScript)}${idle ? ` (${idle.status})` : ""}`,
             ...(idle?.logs.length ? ["  Its last logs:", ...idle.logs.map((line) => `    ${line}`)] : [])] : []),
           `  Game mode: ${String(settings.mode ?? "survival")}`]

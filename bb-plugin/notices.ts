@@ -30,16 +30,16 @@ export function changes(before: ObjectValue, after: ObjectValue) {
   ];
 }
 
-/** Minecraft lowered a world agent's game mode to its player's own, the most an agent may have. */
+/** Minecraft lowered a world agent's game mode to what its player may give it, or brought back what they chose. */
 export function lowered(settings: ObjectValue) {
   const [label, what] = mode(settings).split(" - ");
-  return `Your game mode was lowered to ${label} because your player is playing in ${label}${what ? `: ${what}` : ""}.`;
+  return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than its player's own game mode unless they're an operator, and gets back what they chose once theirs allows it.`;
 }
 
 /** A refusal from the world, with what an agent can do about it. */
 export function explain(message: string) {
   if (/^block_is_warded\b/.test(message))
-    return `${message === "block_is_warded" ? "block_is_warded: inside a ward" : message} - ask its owner or an operator to turn it off, or work elsewhere.`;
+    return `${message === "block_is_warded" ? "block_is_warded: inside a ward" : message} - ask its owner, the host or an operator to turn it off, or work elsewhere.`;
   if (message === "body_world_mismatch")
     return "body_world_mismatch: your body belongs to another world than the one open now, so it can't act here.";
   if (message === "entity_is_not_your_agent_body")
