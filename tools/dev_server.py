@@ -40,6 +40,8 @@ PROPERTIES = {
     'enforce-secure-profile': 'false',
     'server-ip': '127.0.0.1',
     'server-port': str(PORT),
+    # Named as the development world, so joined test clients get development controls here too.
+    'level-name': 'too-many-agents-development',
     'level-type': 'minecraft\\:flat',
     'generator-settings': json.dumps({'layers': [{'block': 'minecraft:bedrock', 'height': 1},
                                                  {'block': 'minecraft:dirt', 'height': 2},
