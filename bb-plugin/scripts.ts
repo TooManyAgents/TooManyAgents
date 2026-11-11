@@ -78,7 +78,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   const contexts = new Map<string, Context>();
   // Bodies with a script running, and when its deadline passes; a provider can give up on a tool call before then.
   const deadlines = new Map<string, number>();
-  bb.onDispose(() => { for (const context of contexts.values()) context.close(handover('Too Many Agents plugin stopped')); closeSpare(); });
+  // Stopping the plugin ends every script context, also one still starting.
+  const stopping = new AbortController();
+  bb.onDispose(() => { stopping.abort(handover('Too Many Agents plugin stopped')); closeSpare(); });
   // Each thread's sent reports, by what it attempted and what happened, so repeats aren't sent twice.
   const bugReports = new Map<string, Map<string, string>>();
 
@@ -141,8 +143,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   // Claims the body and starts its script's context. A turn's script has a deadline; an idle script has none.
   async function open(key: string, live: Session, agentId: string, threadId: string, timeoutMs: number, toolSignal: AbortSignal,
     idle = false) {
+    stopping.signal.throwIfAborted();
     const controller = new AbortController();
-    const signal = controller.signal;
+    const signal = AbortSignal.any([controller.signal, stopping.signal]);
     const scriptId = randomUUID();
     // The native lease and its deadline count only unpaused game time.
     const pause: { set?: (paused: boolean) => void } = {};
@@ -450,6 +453,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         }
         throw new Error(`Unknown script operation: ${operation}`);
       };
+      // Its worker starts only if nothing ended it while it began.
+      signal.throwIfAborted();
       runner = await openContext({
         initial,
         library,
