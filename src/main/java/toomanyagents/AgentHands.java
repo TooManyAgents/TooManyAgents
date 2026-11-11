@@ -131,6 +131,8 @@ public final class AgentHands extends FakePlayer {
     private final java.util.function.Supplier<BodySettings.Mode> mode;
     /** Whether the body takes damage and gets hungry; its owner sets this. */
     java.util.function.BooleanSupplier mortal = () -> false;
+    // Each body's open hands, which save into it as it is saved (EntitySaveMixin). Server thread only.
+    private static final java.util.Map<Mob, AgentHands> open = new java.util.IdentityHashMap<>();
 
     Mob visibleBody() { return body; }
     String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
@@ -172,6 +174,17 @@ public final class AgentHands extends FakePlayer {
         restore();
         observeMenu(getInventory().getDisplayName());
         save();
+        open.put(body, this);
+    }
+
+    /** As Minecraft saves an entity: if it is a body with open hands, they save into it first. */
+    public static void saving(Entity entity) {
+        if (!(entity instanceof Mob mob) || !(mob.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
+        var hands = open.get(mob);
+        if (hands == null) return;
+        // A failed save keeps the last one, and must not stop Minecraft saving the body.
+        try { hands.save(); }
+        catch (RuntimeException failure) { com.mojang.logging.LogUtils.getLogger().warn("Could not save the hands of agent body {}", mob.getStringUUID(), failure); }
     }
 
     /** Observe only supported packets addressed to this body's no-op connection. */
@@ -326,7 +339,8 @@ public final class AgentHands extends FakePlayer {
         }
         if (containerMenu != inventoryMenu && !validMenu()) closeContainer();
         containerMenu.broadcastChanges();
-        save();
+        // The body shows what the hands now hold; the hands save only when the body is saved (saving).
+        syncEquipment();
     }
 
     // A player's hunger: FoodData, plus Player.aiStep's regeneration on Peaceful.
@@ -1665,6 +1679,7 @@ public final class AgentHands extends FakePlayer {
         inventoryMenu.removed(this);
         save();
         closed = true;
+        if (open.get(body) == this) open.remove(body);
     }
 
     private void restore() {
