@@ -269,9 +269,7 @@ public final class ScreenTools {
 
             @Override public CompletableFuture<Void> close(String id, String editor) {
                 return onServer(server, live, () -> {
-                    index.edit(server, id, editor, record -> new Screen(record.id(), record.name(), "", ""));
-                    index.release(server, id);
-                    index.releaseUse(server, id);
+                    index.close(server, id, editor);
                     return null;
                 });
             }
@@ -782,9 +780,7 @@ public final class ScreenTools {
             if (entry.screen().url().isEmpty() || !Screen.builtin(entry.screen().url())) continue;
             var station = linked(server, stations, entry);
             if (station == null || !station.station().id().equals(stationId)) continue;
-            index.edit(server, entry.screen().id(), record -> new Screen(record.id(), record.name(), "", ""));
-            index.release(server, entry.screen().id());
-            index.releaseUse(server, entry.screen().id());
+            index.close(server, entry.screen().id(), "");
         }
     }
 
