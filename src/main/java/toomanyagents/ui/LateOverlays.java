@@ -30,6 +30,7 @@ public final class LateOverlays {
     private static final List<RenderType> BACKGROUNDS = List.of(RenderType.textBackground(), RenderType.textBackgroundSeeThrough());
     // Each type's memory, kept between frames.
     private static final Map<RenderType, ByteBufferBuilder> memory = new HashMap<>();
+    private static final Map<RenderType, Boolean> seeThrough = new HashMap<>();
     private static final Map<RenderType, BufferBuilder> started = new LinkedHashMap<>();
     private static boolean inLevel;
 
@@ -63,7 +64,7 @@ public final class LateOverlays {
     }
 
     // The game names these types text_see_through, text_background_see_through and so on.
-    private static boolean seeThrough(RenderType type) { return type.toString().contains("see_through"); }
+    private static boolean seeThrough(RenderType type) { return seeThrough.computeIfAbsent(type, key -> key.toString().contains("see_through")); }
 
     private static void end(RenderType type) {
         var mesh = started.remove(type).build();
