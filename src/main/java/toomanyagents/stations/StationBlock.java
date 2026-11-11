@@ -1,6 +1,7 @@
 package toomanyagents.stations;
 
 import com.mojang.serialization.MapCodec;
+import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -30,6 +31,8 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -127,14 +130,24 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         super.setPlacedBy(level, pos, state, placer, stack);
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var index = StationIndex.get(level.getServer());
-            // An agent places a station for its owner.
+            // An agent places a station for its owner; a machine for whoever's settings the item carries.
             var owner = Stations.actor(placer);
-            // Someone else's settings stay theirs: a placer who isn't their owner gets what every player sees of them.
-            var settingsOwner = stack.get(Stations.STATION_OWNER.get());
-            if (owner != null && settingsOwner != null && !settingsOwner.equals(owner)) block.adopt(block.station().shown());
-            if (owner != null) index.placed(block, owner);
-            else index.added(block);
+            if (owner == null) owner = stack.get(Stations.STATION_OWNER.get());
+            if (owner == null) { index.added(block); return; }
+            // The placer keeps of the item's settings what they would holding it.
+            var settings = stack.get(Stations.STATION_DATA.get());
+            if (settings != null) block.adopt(StationItem.owned(stack.copy(), settings, level.getServer(), owner)
+                .withIdentity(block.station().id(), block.station().agentId()));
+            index.placed(block, owner);
         }
+    }
+
+    // The loot table drops a plain station; what it carries depends on who broke it.
+    @Override protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        var drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof StationBlockEntity block)
+            for (var stack : drops) if (stack.is(asItem())) block.drop(stack, params.getOptionalParameter(LootContextParams.THIS_ENTITY));
+        return drops;
     }
 
     // Like a shulker box: creative breaking would otherwise drop nothing and lose the settings.
@@ -142,7 +155,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         if (!level.isClientSide && player.isCreative() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)
             && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var stack = new ItemStack(this);
-            stack.applyComponents(block.collectComponents());
+            block.drop(stack, player);
             var item = new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, stack);
             item.setDefaultPickUpDelay();
             level.addFreshEntity(item);
@@ -153,7 +166,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     /** However the block goes, including commands, the index forgets it. Unloading isn't removal. */
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
         if (!level.isClientSide && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof StationBlockEntity block)
-            StationIndex.get(level.getServer()).removed(block);
+            block.removed();
         super.onRemove(state, level, pos, replacement, moved);
     }
 }

@@ -90,7 +90,8 @@ public final class StationItemMenu extends AbstractContainerMenu {
         return input;
     }
     public static ItemStack project(ItemStack input, ProjectBlockEntity project, java.util.UUID owner) {
-        var settings=input.getOrDefault(Stations.STATION_DATA.get(),Station.BLANK);
+        // Of someone else's item, only what they would keep holding it.
+        var settings=StationItem.owned(input,input.getOrDefault(Stations.STATION_DATA.get(),Station.BLANK),project.getLevel().getServer(),owner);
         return copy(input,settings.withProject(project.projectId()).withProjectRef(project.projectRef()),owner);
     }
 }

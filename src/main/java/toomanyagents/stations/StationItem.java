@@ -44,8 +44,8 @@ public final class StationItem extends BlockItem {
 
     /**
      * What holder keeps of an item's settings. Instructions, provider, model and project are their owner's: anyone else
-     * who picks the item up keeps only its name, area and body, as every player sees a placed station. A copy picked from
-     * a placed station on a player's client names only the station: its owner gets that station's settings.
+     * who picks the item up keeps only its name, area and body, as every player sees a placed station. A creative pick
+     * carries only that and the station's id: its owner gets that station's settings.
      */
     static Station owned(ItemStack stack, Station settings, net.minecraft.server.MinecraftServer server, java.util.UUID holder) {
         java.util.UUID owner = stack.get(Stations.STATION_OWNER.get());

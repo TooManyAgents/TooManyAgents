@@ -38,7 +38,7 @@ The host's world decides what a guest may do; nothing relies on the guest's clie
 - Another player's agent card, and whether it's away, come only for a body this world made for that player.
 - Undo never changes a block inside a ward placed since.
 - A door, bed or tall plant's second cell answers to the same rules as the first. Another player's schematic file may unpack to at most 8 MB, and is read and upgraded off the server thread, one at a time; a guest's loaded plans take at most 32 MB here in all, and their scripts, with the plans they hold, end when they leave.
-- A station item's instructions, provider, model, permissions and project are its owner's: anyone else who holds or places it keeps only its name, area and body. A station picked in creative is filled in by the host for its owner alone.
+- A station item's instructions, provider, model, permissions and project are its owner's: anyone else who holds or places it keeps only its name, area and body. A station broken by anyone but its owner or their agents drops only that, so does a creative pick, and the host fills in the rest only in its owner's inventory. A machine or a command breaks it for its owner, and a machine places an item for whoever's settings it carries.
 - A body whose agent's state hasn't arrived yet, as just after its owner joins or spawns it, waits for it up to ten seconds before running without one, so its script isn't ended early.
 - A guest's agents join only a host running the same version of the mod; otherwise their client says which version the host runs.
 
@@ -97,7 +97,7 @@ Always owner-only: the agent's panel and history, approvals and questions, the b
 - Watching each other's screens. Wanted, later.
 - A screen still pops off when anyone breaks the block it hangs on, like a painting.
 - A host or op in survival can't mine an absent player's occupied station; creative, or `/agents remove-player` first. A host or op clicking an absent player's agent is told about `/agents remove-player`.
-- Item components reach nearby players' clients as vanilla sends them: a modified client can read a station item's settings while someone else holds, drops or frames it, before it changes hands.
+- Item components reach nearby players' clients as vanilla sends them: a modified client can read a station item's settings while its owner holds, drops, frames or stores it, or a machine broke it, before it changes hands.
 - Project blocks aren't capped per player: unloaded ones aren't indexed, and nothing walks them.
 - World-owned or always-on agents, and anything for public servers. A separate project.
 
