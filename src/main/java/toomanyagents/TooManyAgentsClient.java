@@ -145,9 +145,10 @@ public final class TooManyAgentsClient {
                 toomanyagents.stations.Stations.ownAgent = id -> agents != null && agents.owns(id);
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
                 var game = TooManyAgents.game;
-                // A guest's agents reach the host's world; everyone else's, this game's own.
+                var own = game.as(user.getProfileId());
+                // A guest's agents reach the host's world; everyone else's, this game's own, as its player.
                 var world = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class}, (proxy, method, args) -> {
-                    try { return method.invoke(hostedSession() == null && remote.session() != null ? remote : game, args); }
+                    try { return method.invoke(hostedSession() == null && remote.session() != null ? remote : own, args); }
                     catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                 });
                 TooManyAgentsClient.world = world;

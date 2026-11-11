@@ -13,7 +13,7 @@ import toomanyagents.GameAccess.Respawn;
 import toomanyagents.GameAccess.SpawnPoint;
 import toomanyagents.screens.ScreenTools;
 
-/** The world as an owner's agent service reaches it. GameAccess is the in-process one. */
+/** The world as an owner's agent service reaches it, acting for that owner. GameAccess.as gives the in-process one. */
 interface World {
     interface Scope { int pendingCount(); void close(String reason); }
 
