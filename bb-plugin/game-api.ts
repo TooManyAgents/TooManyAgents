@@ -157,14 +157,12 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
-      // settings: the game mode the agent now plays with, its player's own having changed; that waits for an idle agent's next turn.
-      case "agent.notice": {
-        const agent = requireAgent();
-        if (data.settings) await agents.quietNotice(agent, capped(object(data.settings)));
-        // "queue": news that can wait behind a running turn.
-        if (data.text) await agents.notice(agent, [string(data.text, "text")], data.delivery === "queue" ? "queue-if-active" : "steer-if-active");
-        return;
-      }
+      // News from the game, and in settings the game mode the agent now plays with, its player's own having changed.
+      case "agent.notice":
+        return agents.quietNotice(requireAgent(), [
+          ...(data.text ? [string(data.text, "text")] : []),
+          ...(data.settings ? [capped(object(data.settings))] : []),
+        ]);
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

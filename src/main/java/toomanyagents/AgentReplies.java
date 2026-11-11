@@ -29,8 +29,8 @@ final class AgentReplies {
     private static final int CHARS_PER_SECOND = 14;
 
     private final Supplier<AgentService> service;
-    // What each body last addressed to you, and when you joined: anything that wanted you before then isn't news.
-    private final Map<UUID, String> said = new HashMap<>();
+    // What each of your agents last addressed to you, its body here or not, and when you joined: anything that wanted you before then isn't news.
+    private final Map<String, String> said = new HashMap<>();
     private long joined = System.currentTimeMillis();
     // Agents whose next reply answers your voice.
     private final Set<String> spokenTo = new HashSet<>();
@@ -80,16 +80,16 @@ final class AgentReplies {
         var tags = agents.nameTags();
         var bodies = agents.bodies();
         for (var entry : tags.entrySet()) {
+            String id = bodies.get(entry.getKey());
+            if (id == null) continue;
             var tag = entry.getValue();
             String kind = tag.speechKind();
             boolean addressed = kind.equals("reply") || kind.equals("question") || kind.equals("approval");
             // A request is announced once, whichever of its questions you're on.
             String now = addressed ? kind + "\n" + (tag.interaction().isEmpty() ? tag.speechText() : tag.interaction()) : "";
-            String before = said.put(entry.getKey(), now);
-            String id = bodies.get(entry.getKey());
-            if (addressed && !now.equals(before) && id != null && wantedSince(agents.snapshot(id)) >= joined) announce(entry.getKey(), id, tag);
+            String before = said.put(id, now);
+            if (addressed && !now.equals(before) && wantedSince(agents.snapshot(id)) >= joined) announce(entry.getKey(), id, tag);
         }
-        said.keySet().retainAll(tags.keySet());
     }
 
     /** When the agent last wanted you: its attention, or a request it's waiting on, which BB doesn't count as attention. */

@@ -193,9 +193,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=body;
         if(!fresh) return;
         AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" body, so "+agent.name+" has a new one beside you - its ender chest, experience and health start over.");
-        var notice=notices.computeIfAbsent(agent.id,key -> new JsonObject());
-        notice.addProperty("text",(notice.has("text") ? text(notice,"text")+"\n" : "")+"This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
-        tellNotices();
+        notice(agent.id,"This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
     }
 
     /** BB deleted the conversation, so its body goes too. */
@@ -304,7 +302,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // What agents are to be told once BB is connected, by agent id: {text} with news and {settings: {mode}} with the mode it plays with.
     private final Map<String,JsonObject> notices=new HashMap<>();
 
-    /** Gives each agent what it is to be told, once its BB is connected. An agent of another world waits until that world is loaded again. */
+    /** Tells an agent what happened to it in the game. */
+    private synchronized void notice(String id,String text) {
+        var notice=notices.computeIfAbsent(id,key -> new JsonObject());
+        notice.addProperty("text",notice.has("text") ? text(notice,"text")+"\n"+text : text);
+        tellNotices();
+    }
+    /**
+     * Gives each agent what it is to be told, once its BB is connected: a working agent hears it now, an idle one with
+     * whatever next starts its turn. An agent of another world waits until that world is loaded again.
+     */
     private synchronized void tellNotices() {
         if(!connected) return;
         for(var it=notices.entrySet().iterator(); it.hasNext();) {
@@ -316,9 +323,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(!ownsConnection(agent)) continue;
             it.remove();
             String id=agent.id;
-            var notice=entry.getValue();
-            if(notice.has("text")) notice.addProperty("delivery","queue");
-            agentRpc("agent.notice",id,notice)
+            agentRpc("agent.notice",id,entry.getValue())
                 .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not give agent {} its notice",id,failure); return null; });
         }
     }
@@ -810,12 +815,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             notice(a.id,"You died, and your body couldn't respawn ("+message(failure)+"). It comes back when your player next opens your chat.");
             return null;
         });
-    }
-    /** Tells an agent what happened to its body, steering a running turn or starting one. */
-    private void notice(String id,String text) {
-        synchronized(this) { var agent=agents.get(id); if(agent==null || agent.threadId.isBlank() || !connected) return; }
-        agentRpc("agent.notice",id,object("text",text))
-            .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} about its body",id,failure); return null; });
     }
     @Override public synchronized CompletableFuture<Void> checkBody(String id) { return guarded(() -> {
         var a=require(id); String session=loadedSession;
