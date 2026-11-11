@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Shared model picker state for the two native screens. */
-final class AgentModels {
+public final class AgentModels {
     private final List<JsonObject> models = new ArrayList<>();
     String model = "";
     String effort = "";
@@ -211,8 +211,44 @@ final class AgentModels {
         return "last seen " + ago + " ago";
     }
 
-    static String error(Throwable error) {
+    /** A failure as a player reads it: a sentence, never a bare code. */
+    public static String error(Throwable error) {
         while (error.getCause() != null) error = error.getCause();
-        return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+        return sentence(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+    }
+
+    // The codes a player may meet, as sentences.
+    private static final java.util.Map<String, String> SENTENCES = java.util.Map.ofEntries(
+        java.util.Map.entry("invalid_chat_message", "That message has a character chat doesn't allow."),
+        java.util.Map.entry("world_session_changed", "The world changed while that was on its way. Try again."),
+        java.util.Map.entry("local_player_unavailable", "You aren't in the world right now. Try again in a moment."),
+        java.util.Map.entry("expired_before_execution", "The world was too busy to get to it in time. Try again."),
+        java.util.Map.entry("script_no_longer_controls_body", "The agent's script no longer moves its body, so this stopped."),
+        java.util.Map.entry("outcome_unknown_do_not_retry", "The world didn't answer in time, so this may or may not have happened. Check before trying again."),
+        java.util.Map.entry("callback_outcome_unknown_do_not_retry", "The world didn't answer in time, so this may or may not have happened. Check before trying again."),
+        java.util.Map.entry("own_agent", "That's your own agent."),
+        java.util.Map.entry("owner_disconnected", "You left the world, so this stopped."),
+        java.util.Map.entry("world_closed", "The world closed, so this stopped."),
+        java.util.Map.entry("world_tool_queue_full", "The world has too much agent work queued. Try again in a moment."),
+        java.util.Map.entry("conversation_unavailable", "That agent's conversation isn't available right now."),
+        java.util.Map.entry("agent_body_removal_pending", "That agent's body is being removed."),
+        java.util.Map.entry("body_world_mismatch", "That agent's body is in another world."),
+        java.util.Map.entry("spawn_rejected", "The world didn't let the body appear there. Try another spot."),
+        java.util.Map.entry("body_exists_elsewhere", "That agent's body is still somewhere in the world."));
+
+    /**
+     * A message as a player reads it. One that is a code, "some_code" or "some_code: detail", becomes a sentence: a known
+     * one in its own words, any other as its words with its detail.
+     */
+    public static String sentence(String message) {
+        if (message == null || message.isBlank()) return "Something went wrong.";
+        var code = java.util.regex.Pattern.compile("([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::\\s*(.*))?", java.util.regex.Pattern.DOTALL).matcher(message.strip());
+        if (!code.matches()) return message;
+        String known = SENTENCES.get(code.group(1));
+        if (known != null) return known;
+        String words = code.group(1).replace('_', ' ');
+        String detail = code.group(2) == null ? "" : code.group(2).strip();
+        String text = Character.toUpperCase(words.charAt(0)) + words.substring(1) + (detail.isEmpty() ? "" : ": " + detail);
+        return text.endsWith(".") ? text : text + ".";
     }
 }

@@ -197,7 +197,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         boolean shown = editing != null || looking || TooManyAgentsClientSettings.get().screenNames();
         // Another player's screen says whose it is, never its name, the same for every player.
         String text = view.owned ? ScreenView.label(view.screen.record().name(), view.screen.holder())
-            : ScreenView.label(ScreenViews.ownerName(view.screen.owner()) + "'s screen", view.screen.holder());
+            : ScreenView.label(toomanyagents.stations.Stations.capitalized(ScreenViews.ownerName(view.screen.owner())) + "'s screen", view.screen.holder());
         view.placeLabel(!shown || mc.options.hideGui ? null : editing != null ? editing : text);
         if (view.labelText == null) return;
         var matrix = pose.last().pose();

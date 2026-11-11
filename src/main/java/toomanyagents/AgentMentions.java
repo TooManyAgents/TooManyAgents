@@ -92,6 +92,8 @@ final class AgentMentions {
         for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null));
         // Other players' agents, by body; their owners decide whether they take your messages.
         service.others().forEach((body, tag) -> {
+            // An older host may send a row with no name, which nobody could type.
+            if (tag.name() == null || tag.name().isBlank()) return;
             var agent = JsonState.object("id", body.toString(), "name", tag.name(), "projectColor", tag.projectColor());
             var other = Other.of(tag);
             all.add(new Candidate(agent, name(agent), "", other.ownerName(), other));
@@ -215,8 +217,10 @@ final class AgentMentions {
         var other = candidate.other;
         if (other == null) return Component.literal(candidate.token).withColor(0xE1E7DF);
         boolean blocked = other.away() || !other.takesMessages();
-        var row = Component.literal(candidate.token).withColor(blocked ? 0x8A8A8A : 0xE1E7DF)
-            .append(Component.literal(" - " + other.who() + "'s").withColor(0x8A8A8A));
+        var row = Component.literal(candidate.token).withColor(blocked ? 0x8A8A8A : 0xE1E7DF);
+        // "@Ivy#beta" already says whose it is.
+        if (!candidate.token.toLowerCase(Locale.ROOT).endsWith("#" + other.who().toLowerCase(Locale.ROOT)))
+            row.append(Component.literal(" - " + other.who() + "'s").withColor(0x8A8A8A));
         if (blocked) row.append(Component.literal(" - " + (other.away() ? "away" : Boolean.FALSE.equals(other.hearsYou())
             ? "doesn't hear you" : "doesn't take your messages")).withColor(0x6A6A6A));
         return row;
@@ -356,6 +360,15 @@ final class AgentMentions {
             + " - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
+    /** Why the host turned a message away, from what its owner lets you now, which may differ from when you sent it. */
+    private static String refused(AgentService current, Candidate candidate) {
+        var tag = current.others().get(java.util.UUID.fromString(candidate.id()));
+        var other = tag == null ? candidate.other : Other.of(tag);
+        if (Boolean.FALSE.equals(other.hearsYou()))
+            return other.who() + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
+        return candidate.name + " didn't take your message - " + other.who() + " can allow it in Too Many Agents settings.";
+    }
+
     /** Spoken words for an agent, delivered as if typed as its mention. */
     void say(String agentId, String body) {
         var current = service.get();
@@ -373,22 +386,24 @@ final class AgentMentions {
         if (candidate.other != null) {
             // Shown once its owner took it.
             current.tell(candidate.id(), body).whenComplete((delivered, failure) -> client.execute(() -> {
-                if (failure != null) error("Agent message was not delivered: " + failure.getMessage(), typed);
+                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.AgentModels.error(failure), typed);
                 else if (delivered) echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
-                else error(refusal(candidate), typed);
+                else error(refused(current, candidate), typed);
             }));
             return;
         }
         echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
         current.sendMention(candidate.id(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
-                if(failure!=null)error("Agent message was not delivered: " + failure.getMessage(), typed);
+                if(failure!=null)error(candidate.name + " didn't get it: " + toomanyagents.ui.AgentModels.error(failure), typed);
             }));
     }
 
     /** What you said to an agent, in chat as you'd have typed it, its name in its project's color. */
     static void echo(String token, String projectColor, String body) {
         var client = Minecraft.getInstance();
+        // The answer can come after this player left the world.
+        if (client.player == null) return;
         client.gui.getChat().addMessage(Component.translatable("chat.type.text",
             client.player.getDisplayName(), ProjectColor.tint(token, projectColor).append(" " + body)));
     }

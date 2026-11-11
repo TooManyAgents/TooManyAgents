@@ -53,6 +53,13 @@ final class Schematic {
 
     int index(int x, int y, int z) { return x + sizeX * (z + sizeZ * y); }
 
+    /** About how much memory the plan takes: its cells and the block data it keeps. */
+    long bytes() {
+        long total = 4L * cells.length;
+        for (var data : blockEntities.values()) total += data.sizeInBytes();
+        return total;
+    }
+
     /** The state wanted at a cell, or null where the plan doesn't care. */
     BlockState at(int index) { return cells[index] < 0 ? null : palette.get(cells[index]); }
 

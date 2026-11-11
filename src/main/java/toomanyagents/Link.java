@@ -110,6 +110,11 @@ public final class Link {
     private Link() {
     }
 
+    /** This mod's version. A guest brings its agents only to a host running the same one. */
+    static String version() {
+        return net.neoforged.fml.ModList.get().getModContainerById("too_many_agents").map(mod -> mod.getModInfo().getVersion().toString()).orElse("");
+    }
+
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar("1")
                 .optional()

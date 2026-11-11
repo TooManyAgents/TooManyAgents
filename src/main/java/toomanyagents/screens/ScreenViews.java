@@ -91,24 +91,40 @@ public final class ScreenViews {
 
     static boolean owned(ScreenEntity screen) { return owned(screen.owner()); }
 
-    /** Another player's name as this client knows it. One without an owner is the world's owner's. */
+    /**
+     * Another player's name as this client knows it, else "another player", or "no one": lowercase, for the middle of a
+     * sentence. One without an owner is the world's owner's.
+     */
     static String ownerName(UUID owner) {
         if (owner == null) owner = toomanyagents.TooManyAgentsClient.worldOwner();
-        if (owner == null) return "No one";
+        if (owner == null) return "no one";
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);
         if (info != null) { away.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
         // Someone who isn't here now: as last seen, by the name they had when this player chose how to hear them, or as
-        // the host's world remembers them. Looked up once; labels ask every frame.
-        return away.computeIfAbsent(owner, id -> {
-            String known = toomanyagents.TooManyAgentsClientSettings.get().listenPlayers().get(id);
-            if (known != null && !known.isBlank()) return known;
-            var server = Minecraft.getInstance().getSingleplayerServer();
-            var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(id).orElse(null);
-            return cached != null ? cached.getName() : "Another player";
-        });
+        // the host's world remembers them. A name found is kept; labels ask every frame.
+        String known = away.get(owner);
+        if (known == null) known = toomanyagents.TooManyAgentsClientSettings.get().listenPlayers().get(owner);
+        // The host names the owners of stations and wards, online or not.
+        var world = toomanyagents.TooManyAgentsClient.worldInfo();
+        for (var key : java.util.List.of("stations", "wards")) for (var row : world.has(key) && world.get(key).isJsonArray() ? world.getAsJsonArray(key) : new com.google.gson.JsonArray()) {
+            var fields = row.getAsJsonObject();
+            String name = text(fields, "ownerName");
+            if ((known == null || known.isBlank()) && owner.toString().equals(text(fields, "owner"))
+                && !name.isBlank() && !name.equals("another player")) known = name;
+        }
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
+        if ((known == null || known.isBlank()) && cached != null) known = cached.getName();
+        if (known == null || known.isBlank()) return "another player";
+        away.put(owner, known);
+        return known;
     }
     private static final java.util.Map<UUID, String> away = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String text(com.google.gson.JsonObject row, String key) {
+        return row.has(key) && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
+    }
 
     /** What this client's own screen shows, by id, or blank: other players' pages aren't known here. */
     public static String url(String screenId) {
@@ -188,7 +204,7 @@ public final class ScreenViews {
                 ScreenIndex.get(server).edit(server, id, editor, change);
             } catch (ScreenTools.ScreenError error) {
                 var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(error.getMessage()), false);
+                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.AgentModels.sentence(error.getMessage())), false);
             }
         });
     }
@@ -196,7 +212,7 @@ public final class ScreenViews {
     private static void tell(Throwable failure) {
         while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) failure = failure.getCause();
         var player = Minecraft.getInstance().player;
-        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(failure.getMessage()), false);
+        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.AgentModels.sentence(failure.getMessage())), false);
     }
 
     /** Breaks a screen the player finished mining. The server checks the player can still reach it and may break it, and only once. */

@@ -125,7 +125,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> setRule(server, AgentRules.RESPAWN_LIKE_PLAYERS, v.equals("spawn")), true);
             toggle("Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", rule(server, AgentRules.HOSTILES_HUNT),
                 v -> setRule(server, AgentRules.HOSTILES_HUNT, v), true);
-        } else if (guest) hostSettings();
+        } else if (guest && toomanyagents.TooManyAgentsClient.inWorld()) hostSettings();
         gap();
         group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
         for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
@@ -174,7 +174,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         group("Agents in this world", setBy + ", for every player's agents.");
         var world = access == null ? new com.google.gson.JsonObject() : AgentModels.object(access.projects(), "world");
         if (!(world.get("hostSettings") instanceof com.google.gson.JsonObject host)) {
-            note("Undoing creative agents' turns, world agent render distance, keep inventory, respawn and hostile mobs are " + Players.host("the host") + "'s.");
+            note("Undoing creative agents' turns, world agent render distance, keep inventory, respawn and hostile mobs are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
             return;
         }
         toggle("Undo creative agents' turns", setBy, AgentModels.flag(host, "undoAgentEdits"), v -> {}, false);

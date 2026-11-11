@@ -845,7 +845,7 @@ public final class ScreenTools {
         var mc = Minecraft.getInstance();
         String id = entry.screen().id();
         if (mc.level == null) throw notLoaded(id);
-        if (!Trust.allowedHere()) throw new ScreenError("unavailable", "The user hasn't allowed pages in this world yet.");
+        if (!Trust.allowedHere()) throw new ScreenError("unavailable", "Your player hasn't allowed pages in this world yet.");
         return ScreenViews.view(entry);
     }
 
@@ -1024,7 +1024,7 @@ public final class ScreenTools {
     private static ScreenError invalid(String message) { return new ScreenError("invalid_request", message); }
     private static ScreenError idle(String id) { return new ScreenError("unavailable", "Screen " + id + " is idle. Open a page on it first."); }
     private static ScreenError notLoaded(String id) {
-        return new ScreenError("unavailable", "Screen " + id + " isn't loaded on the user's client: it's out of range, or in another dimension.");
+        return new ScreenError("unavailable", "Screen " + id + " isn't loaded on your player's client: it's out of range, or in another dimension.");
     }
 
     private static JsonObject object(Object... pairs) {

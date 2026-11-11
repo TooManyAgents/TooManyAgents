@@ -54,6 +54,12 @@ final class AgentReplies {
         });
     }
 
+    /** A grey line in this player's chat about their agents. Any thread. */
+    static void line(String text) {
+        var client = Minecraft.getInstance();
+        client.execute(() -> { if (client.player != null) client.gui.getChat().addMessage(Component.literal(text).withStyle(ChatFormatting.GRAY)); });
+    }
+
     /** The agent's next reply answers your voice, so it is read aloud. */
     void spokeTo(String agentId) { spokenTo.add(agentId); }
 

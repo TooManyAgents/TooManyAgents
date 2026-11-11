@@ -85,7 +85,7 @@ final class TerminalPages {
                     case "output" -> { if (data.has("sinceSeq")) args.add("sinceSeq", data.get("sinceSeq")); }
                     case "resize" -> { args.add("cols", data.get("cols")); args.add("rows", data.get("rows")); }
                     case "input" -> {
-                        if (!view.recentInput()) throw new IllegalStateException("Terminal input needs the player's keyboard or paste.");
+                        if (!view.recentInput()) throw new IllegalStateException("Terminal input needs your player's keyboard or paste.");
                         args.add("dataBase64", data.get("dataBase64"));
                     }
                     default -> throw new IllegalArgumentException("Unknown terminal operation.");

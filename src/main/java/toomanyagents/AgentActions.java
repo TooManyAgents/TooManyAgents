@@ -179,6 +179,20 @@ final class AgentActions {
         stopMotion();
     }
 
+    // The tick its agent's state was first missing, or -1 while it is known.
+    private long statelessSince = -1;
+
+    /**
+     * Whether the body still waits for its agent's state, as just after its owner joined or made it: at most ten seconds,
+     * after which it runs as an agent with no state, which ends its script. A known state resets this.
+     */
+    boolean awaitsState(long tick) {
+        if (statelessSince < 0) statelessSince = tick;
+        return tick - statelessSince < 200;
+    }
+
+    void stateKnown() { statelessSince = -1; }
+
     void requireScript(String id) {
         expireScript();
         if (scriptId == null || !scriptId.equals(id)) throw ScriptRequestRejection.leaseUnavailable();
@@ -1207,34 +1221,43 @@ final class AgentActions {
                 throw error("outside_working_distance: keep within " + radius + " blocks of the body, as a player standing there");
     }
 
-    /** Loads a schematic file's bytes or a block list for this script; its id and summary. */
-    JsonObject loadSchematic(JsonObject args) {
-        if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8");
+    /** A plan from a schematic file's bytes, a capture or a block list. GameAccess reads a queued call's file off the server thread. */
+    Schematic plan(JsonObject args) {
+        requireSchematicRoom();
         var level = (ServerLevel) mob.level();
         var blocks = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
-        Schematic plan;
-        if (args.has("base64")) plan = Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks, level.getServer().getFixerUpper(),
-            // Another player's file is unpacked in the host's memory, so it is kept small.
-            (seesAll() ? 256L : 8L) * 1024 * 1024);
-        else if (args.has("from")) {
+        if (args.has("base64")) return Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks,
+            level.getServer().getFixerUpper(), planLimit());
+        if (args.has("from")) {
             BlockPos from = corner(args.getAsJsonObject("from")), to = corner(args.getAsJsonObject("to"));
             requireNear(Vec3.atCenterOf(from), Vec3.atCenterOf(to));
-            plan = Schematic.capture(level, from, to, seesAll());
+            return Schematic.capture(level, from, to, seesAll());
         }
-        else {
-            var cells = new ArrayList<Schematic.Cell>();
-            for (var value : args.getAsJsonArray("blocks")) {
-                var row = value.getAsJsonArray();
-                cells.add(new Schematic.Cell(row.get(0).getAsInt(), row.get(1).getAsInt(), row.get(2).getAsInt(), row.get(3).getAsString()));
-            }
-            plan = Schematic.of(cells, blocks);
+        var cells = new ArrayList<Schematic.Cell>();
+        for (var value : args.getAsJsonArray("blocks")) {
+            var row = value.getAsJsonArray();
+            cells.add(new Schematic.Cell(row.get(0).getAsInt(), row.get(1).getAsInt(), row.get(2).getAsInt(), row.get(3).getAsString()));
         }
+        return Schematic.of(cells, blocks);
+    }
+
+    /** The most a schematic file may unpack to: another player's is unpacked in the host's memory, so it is kept small. */
+    long planLimit() { return (seesAll() ? 256L : 8L) * 1024 * 1024; }
+
+    void requireSchematicRoom() { if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8"); }
+
+    /** Keeps a loaded plan for this script, until it ends: its id and summary. */
+    JsonObject keep(Schematic plan) {
+        requireSchematicRoom();
         var id = UUID.randomUUID().toString();
         schematics.put(id, plan);
         var result = Building.summary(plan);
         result.addProperty("id", id);
         return result;
     }
+
+    /** About how much memory this script's plans take. */
+    long planBytes() { return schematics.values().stream().mapToLong(Schematic::bytes).sum(); }
 
     private static BlockPos corner(JsonObject point) {
         return BlockPos.containing(point.get("x").getAsDouble(), point.get("y").getAsDouble(), point.get("z").getAsDouble());

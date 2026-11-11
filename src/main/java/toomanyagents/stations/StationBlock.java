@@ -117,9 +117,9 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         return level.getBlockEntity(pos) instanceof StationBlockEntity block && block.station().occupied();
     }
 
-    /** No cracks on an occupied station. */
+    /** No cracks on an occupied station, or one this player may not break. */
     @Override protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
-        return occupied(level, pos) ? 0 : super.getDestroyProgress(state, player, level, pos);
+        return occupied(level, pos) || !Stations.mayMine(player, level, pos) ? 0 : super.getDestroyProgress(state, player, level, pos);
     }
 
     /** The block takes its id and name now, rather than when it first ticks. */
@@ -128,8 +128,10 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var index = StationIndex.get(level.getServer());
             // An agent places a station for its owner.
-            var owner = placer instanceof toomanyagents.AgentHands hands ? hands.owner()
-                : placer instanceof net.minecraft.world.entity.player.Player player ? player.getUUID() : null;
+            var owner = Stations.actor(placer);
+            // Someone else's settings stay theirs: a placer who isn't their owner gets what every player sees of them.
+            var settingsOwner = stack.get(Stations.STATION_OWNER.get());
+            if (owner != null && settingsOwner != null && !settingsOwner.equals(owner)) block.adopt(block.station().shown());
             if (owner != null) index.placed(block, owner);
             else index.added(block);
         }

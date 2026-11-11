@@ -38,6 +38,21 @@ public final class ScreenServer {
         // The player may step back to see a large preview whole, but places only near where they are.
         if (ScreenEntity.bounds(pos, facing, up, width, height).distanceToSqr(player.getEyePosition()) > ScreenEntity.MAX_SIZE * ScreenEntity.MAX_SIZE) return false;
         var level = player.serverLevel();
+        // As for a block: not inside spawn protection, and only where the player can see.
+        var bounds = ScreenEntity.bounds(pos, facing, up, width, height);
+        var eye = player.getEyePosition();
+        var nearest = new net.minecraft.world.phys.Vec3(Math.clamp(eye.x, bounds.minX, bounds.maxX), Math.clamp(eye.y, bounds.minY, bounds.maxY),
+            Math.clamp(eye.z, bounds.minZ, bounds.maxZ));
+        var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, nearest, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+            net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+        boolean seen = hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK || hit.getLocation().distanceToSqr(nearest) < 0.25;
+        if (!level.mayInteract(player, pos) || !seen) return false;
+        // Every player's screens are walked for the world's info, so a guest hangs only so many.
+        if (!Stations.operates(server, playerId) && ScreenIndex.get(server).entries().stream()
+            .filter(entry -> Stations.owns(server, playerId, entry.owner())).count() >= Stations.MAX_PLACED) {
+            player.displayClientMessage(Component.literal("You have " + Stations.MAX_PLACED + " screens in this world already. Break one of yours first."), true);
+            return false;
+        }
         var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
         if (!screen.survives()) return false;
         // Like a body, the world's owner's is unmarked, so it stays theirs wherever the world goes.

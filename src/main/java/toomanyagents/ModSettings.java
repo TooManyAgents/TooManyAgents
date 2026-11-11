@@ -48,7 +48,8 @@ final class ModSettings {
 
     /** Why a guest can't change the host's settings. */
     private static String byHost() {
-        return toomanyagents.ui.Players.setByHost() + " for every player's agents in this world; only they can change it.";
+        String host = toomanyagents.ui.Players.host("");
+        return toomanyagents.ui.Players.setByHost() + " for every player's agents in this world" + (host.isBlank() ? "." : "; only " + host + " can change it.");
     }
 
     private static JsonObject row(Setting setting) {
@@ -141,9 +142,12 @@ final class ModSettings {
         add.accept(names(s));
         // Who your player's agents listen to is only theirs to change, except in development clients, where test agents set it.
         var levels = Arrays.stream(toomanyagents.ui.Players.Listen.values()).toList();
+        var named = new java.util.HashSet<String>();
         for (var player : toomanyagents.ui.Players.known()) {
             String label = "Listening to " + player.name() + (player.online() ? "" : " (offline)");
-            add.accept(new Setting("listen." + player.name(), label, toomanyagents.ui.Players.Listen.summary(),
+            // By name, as players type it; a second player of that name, by id.
+            String key = "listen." + (named.add(player.name().toLowerCase(java.util.Locale.ROOT)) ? player.name() : player.id());
+            add.accept(new Setting(key, label, toomanyagents.ui.Players.Listen.summary(),
                 String.join(", ", levels.stream().map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
                 () -> new JsonPrimitive(s.listens(player.id())), v -> {
                     if (levels.stream().noneMatch(l -> l.id.equals(v))) throw new IllegalArgumentException(label + " takes none, talk or direct.");

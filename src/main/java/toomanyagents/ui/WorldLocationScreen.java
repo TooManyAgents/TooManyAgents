@@ -15,11 +15,11 @@ public final class WorldLocationScreen extends SettingsFormScreen {
     }
     /** What the sidebar's link and this screen's title say. */
     static String label(AgentUiAccess access) {
-        return newer(AgentModels.object(access.projects(),"world")) ? "Update needed" : Players.guest() ? "Waiting for "+Players.host("the host") : "Resolve world location";
+        return newer(AgentModels.object(access.projects(),"world")) ? "Update needed" : Players.guest() ? "Waiting for "+Players.host("an operator") : "Resolve world location";
     }
     /** Only the host chooses how their world opens; a guest is told who and why. */
     static String hostChooses() {
-        return Players.host("The host")+" has to choose how to open this world first. Your agents wait until then.";
+        return toomanyagents.stations.Stations.capitalized(Players.host("an operator"))+" has to choose how to open this world first. Your agents wait until then.";
     }
     static boolean needed(AgentUiAccess access) {
         var world=AgentModels.object(access.projects(),"world");

@@ -31,7 +31,7 @@ public final class Players {
     public enum Listen {
         NONE("none", "not-heard", "Not heard", "their chat never reaches your agents, and they don't see your agents speak"),
         TALK("talk", "heard", "Heard", "your agents hear their chat, and they see your agents speak"),
-        DIRECT("direct", "message", "Can message", "they can also @mention your agents to message them; each message starts a turn on your BB and uses your usage");
+        DIRECT("direct", "message", "Can message", "they can also @mention your agents to message them; each message starts a turn on your BB, billed to you");
 
         public final String id, word, label, means;
         Listen(String id, String word, String label, String means) { this.id = id; this.word = word; this.label = label; this.means = means; }
@@ -72,14 +72,18 @@ public final class Players {
         return name.isBlank() ? unknown : name;
     }
 
-    /** "alpha's world", or "this world" when the host is unknown. */
+    /** "alpha's world", or "this server" on one no player hosts, or "the host's world" before the world says. */
     public static String hostsWorld() {
         String name = TooManyAgentsClient.hostName();
-        return name.isBlank() ? "this world" : name + "'s world";
+        if (!name.isBlank()) return name + "'s world";
+        return TooManyAgentsClient.worldInfo().has("id") ? "this server" : "the host's world";
     }
 
-    /** "Set by alpha", or "Set by this server" when no player hosts it: the caption for a setting only the host changes. */
-    public static String setByHost() { return "Set by " + host("this server"); }
+    /** hostsWorld, to start a sentence. */
+    public static String capitalizedHostsWorld() { return toomanyagents.stations.Stations.capitalized(hostsWorld()); }
+
+    /** "Set by alpha", or "Set by the server" when no player hosts it: the caption for a setting only the host changes. */
+    public static String setByHost() { return "Set by " + host("the server"); }
 
     /**
      * Whose a published station or ward row is: null when it's this player's, otherwise its owner's name. A row with no owner
@@ -161,7 +165,7 @@ public final class Players {
             .append(button("Let them be heard", name, Listen.TALK, "Your agents hear " + name + "'s chat, and " + name + " sees your agents speak."))
             .append(Component.literal(" "))
             .append(button("Let them message", name, Listen.DIRECT,
-                name + " can also @mention your agents to message them. Each message starts a turn on your BB and uses your usage."));
+                name + " can also @mention your agents to message them. Each message starts a turn on your BB, billed to you."));
     }
 
     private static MutableComponent button(String label, String name, Listen level, String means) {

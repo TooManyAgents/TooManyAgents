@@ -112,7 +112,8 @@ export function minecraftAgents(
     try {
       const { mode: _mode, ...request } = message;
       const instructions = await bb.storage.kv.get<string>(`instructions:${agent.agentId}`);
-      const player = agent.minecraftAccess ? (await projects.metadata(live)).player : "";
+      // The intro names the player when the world says who it is; a world that doesn't answer leaves it out.
+      const player = agent.minecraftAccess ? await projects.metadata(live).then((world) => world.player, () => "") : "";
       const told = [...(agent.minecraftAccess ? [intro(agent, typeof player === "string" ? player : "")] : []), ...(instructions ? [instructions] : [])];
       if (told.length && Array.isArray(request.input)) request.input = [gameText(told), ...request.input];
       const selection = await projects.selection(live, {

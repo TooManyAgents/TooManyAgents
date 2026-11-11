@@ -152,11 +152,16 @@ public final class ClientControls {
             }))).then(toomanyagents.ui.Players.listenCommand()));
     }
 
-    /** Why this world has no agents yet: its host hasn't answered, or it doesn't run the mod. Null once it has. */
+    /** Why this world has no agents yet: its host hasn't answered, runs another version, or no version with guests. Null once it has. */
     private static String unavailable() {
         if (TooManyAgentsClient.inWorld()) return null;
+        String refusal = TooManyAgentsClient.joinRefusal();
+        if (refusal != null) return refusal;
         var client = Minecraft.getInstance();
-        if (client.level != null && !client.hasSingleplayerServer() && !Link.connected()) return "This world doesn't run Too Many Agents.";
+        // Hosts before this one, and worlds without the mod, have no channel for guests' agents.
+        if (client.level != null && !client.hasSingleplayerServer() && !Link.connected())
+            return (client.getCurrentServer() != null && !client.getCurrentServer().isLan() ? "This server" : "This world")
+                + " doesn't run this version of Too Many Agents - your agents can't join it.";
         return "Connecting to " + toomanyagents.ui.Players.hostsWorld() + "…";
     }
 
@@ -277,6 +282,8 @@ public final class ClientControls {
 
     // When a hit last said whose an agent is, by body, so fighting one doesn't repeat it on every swing.
     private final java.util.Map<java.util.UUID, Long> hitSaid = new java.util.HashMap<>();
+    // Absent players' bodies the host or an operator was already told how to remove.
+    private final java.util.Set<java.util.UUID> hinted = new java.util.HashSet<>();
 
     /** Another player's agent only says whose it is; the click or hit goes on as it would for any mob. */
     private void otherAgent(net.minecraft.world.entity.player.Player player, Entity entity, boolean hit) {
@@ -295,7 +302,17 @@ public final class ClientControls {
         var other = tag.other();
         String whose = other == null ? tag.title() : other.who() + "'s agent";
         String line = tag.name() + " is " + whose + ".";
-        if (other != null && other.away()) line += " It waits until " + other.who() + " is back.";
+        if (other != null && other.away()) {
+            line += " It waits until " + other.who() + " is back.";
+            // The host or an operator can clear an absent player's agents: told once per body, in chat, where it fits.
+            String command = "/agents remove-player " + other.ownerName();
+            if ((client.hasSingleplayerServer() || player.hasPermissions(2)) && !other.ownerName().isBlank() && hinted.add(body))
+                client.player.displayClientMessage(Component.literal(command).withStyle(style -> style.withUnderlined(true)
+                        .withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND, command)))
+                    .append(Component.literal(" removes " + other.ownerName() + "'s agents from this world, dropping what they carry.")
+                        .withStyle(style -> style.withUnderlined(false)))
+                    .withStyle(net.minecraft.ChatFormatting.GRAY), false);
+        }
         else if (!hit && other != null && other.takesMessages()) {
             String mention = mentions.mention(body);
             if (mention != null) line += " Type " + mention + " in chat to message it.";

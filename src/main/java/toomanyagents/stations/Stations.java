@@ -66,6 +66,9 @@ public final class Stations {
         () -> BlockEntityType.Builder.of(ProjectBlockEntity::new, PROJECT.get()).build(null));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Station>> STATION_DATA = COMPONENTS.registerComponentType("station",
         builder -> builder.persistent(Station.CODEC).networkSynchronized(Station.STREAM_CODEC));
+    /** Whose a station item's settings are: anyone else who holds it keeps only what every player sees of the station. */
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<UUID>> STATION_OWNER = COMPONENTS.registerComponentType("station_owner",
+        builder -> builder.persistent(net.minecraft.core.UUIDUtil.CODEC).networkSynchronized(net.minecraft.core.UUIDUtil.STREAM_CODEC));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<SummoningRod.Settings>> ROD_DATA = COMPONENTS.registerComponentType("summoning_rod",
         builder -> builder.persistent(SummoningRod.Settings.CODEC).networkSynchronized(SummoningRod.Settings.STREAM_CODEC));
 
@@ -100,14 +103,39 @@ public final class Stations {
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
             String refusal = null;
             if (event.getLevel() instanceof ServerLevel level) {
-                refusal = breakRefusal(level, event.getPos(), actor(event.getPlayer()));
-                if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), actor(event.getPlayer()));
+                var actor = actor(event.getPlayer());
+                // Another mod's machine breaks what anyone may, as before stations had owners; never an occupied station.
+                if (!machine(event.getPlayer())) refusal = breakRefusal(level, event.getPos(), actor);
+                if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), actor);
+                if (refusal == null) brokenWhileAway(level, event.getPos(), actor);
             }
             if (refusal == null) return;
             event.setCanceled(true);
             // A creative client already predicted the break; resend the block and its occupant.
             if (event.getLevel() instanceof Level level) level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
             event.getPlayer().displayClientMessage(Component.literal(refusal), true);
+        });
+        // A player who may not break one is told at the first hit, and it never cracks (mayMine).
+        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.LeftClickBlock event) -> {
+            if (!(event.getLevel() instanceof ServerLevel level) || event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START
+                || !(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) || machine(player) || player.isCreative()) return;
+            String refusal = breakRefusal(level, event.getPos(), player.getUUID());
+            if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), player.getUUID());
+            if (refusal == null) return;
+            long now = level.getGameTime();
+            Long before = told.get(player.getUUID());
+            if (before != null && now - before < 60) return;
+            told.values().removeIf(at -> now - at >= 60);
+            told.put(player.getUUID(), now);
+            player.displayClientMessage(Component.literal(refusal), true);
+        });
+        // A guest places only so many stations and wards: every player's are walked for the world's info.
+        NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> {
+            if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity() == null || machine(event.getEntity())) return;
+            String refusal = placeRefusal(level.getServer(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
+            if (refusal == null) return;
+            event.setCanceled(true);
+            if (event.getEntity() instanceof Player player) player.displayClientMessage(Component.literal(refusal), true);
         });
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
             if (event.getLevel() instanceof ServerLevel level) level.getServer().execute(() -> StationIndex.get(level.getServer()).chunkLoaded(level, event.getChunk().getPos()));
@@ -121,9 +149,65 @@ public final class Stations {
         return !event.getEntity().isShiftKeyDown() && !(block instanceof ProjectBlock && event.getItemStack().getItem() instanceof SummoningRod);
     }
 
-    /** Who acts for an entity: a player, or an agent's owner. Null is nobody. */
+    /** Who acts for an entity: a player, or an agent's owner. Null is nobody, as for another mod's machine. */
     public static UUID actor(Entity entity) {
-        return entity instanceof toomanyagents.AgentHands hands ? hands.owner() : entity instanceof Player player ? player.getUUID() : null;
+        return entity instanceof toomanyagents.AgentHands hands ? hands.owner() : machine(entity) ? null : entity instanceof Player player ? player.getUUID() : null;
+    }
+
+    /** Another mod's fake player, such as a block breaker or deployer: it acts for no player. */
+    public static boolean machine(Entity entity) {
+        return entity instanceof net.neoforged.neoforge.common.util.FakePlayer && !(entity instanceof toomanyagents.AgentHands);
+    }
+
+    // When each player was last told they may not break something, in game ticks, so holding attack doesn't repeat it. Server thread.
+    private static final java.util.Map<UUID, Long> told = new java.util.HashMap<>();
+
+    /** The most stations and wards each a player who isn't the host or an operator may have placed in a world. */
+    public static final int MAX_PLACED = 64;
+
+    /** Null when player may place another of block, else why not. */
+    private static String placeRefusal(MinecraftServer server, Block block, UUID player) {
+        if (player == null || operates(server, player)) return null;
+        long placed;
+        String things;
+        if (block instanceof StationBlock) {
+            var index = StationIndex.get(server);
+            placed = index.entries().stream().filter(entry -> owns(server, player, index.owner(entry.station().id()))).count();
+            things = "stations";
+        } else if (block instanceof WardBlock) {
+            placed = Wards.all(server).stream().filter(ward -> owns(server, player, ward.owner())).count();
+            things = "wards";
+        } else return null;
+        return placed < MAX_PLACED ? null : "You have " + MAX_PLACED + " " + things + " in this world already. Break one of yours first.";
+    }
+
+    /**
+     * Whether the player may mine the station, project block or ward at pos, as the host rules: when not, it doesn't crack.
+     * Another mod's machine and an agent's hands mine as before; the host still refuses the break itself (BreakEvent).
+     */
+    public static boolean mayMine(Player player, net.minecraft.world.level.BlockGetter level, BlockPos pos) {
+        if (player instanceof net.neoforged.neoforge.common.util.FakePlayer) return true;
+        if (level instanceof ServerLevel server) return breakRefusal(server, pos, player.getUUID()) == null;
+        return !player.level().isClientSide || clientMayMine.test(player, pos);
+    }
+
+    /** On a player's own client: what it knows of who may break the block at pos. Set by the client; the host decides. */
+    public static volatile java.util.function.BiPredicate<Player, BlockPos> clientMayMine = (player, pos) -> true;
+
+    /** Server thread: a guest's station broken by someone else while they were away is told to them, and its agent, when they return. */
+    private static void brokenWhileAway(ServerLevel level, BlockPos pos, UUID by) {
+        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block)) return;
+        var server = level.getServer();
+        var index = StationIndex.get(server);
+        UUID owner = owner(server, index.owner(block.station().id()));
+        if (owner == null || owner.equals(by) || server.getPlayerList().getPlayer(owner) != null) return;
+        var station = block.station();
+        String who = by == null ? "someone" : ownerName(server, by), occupant = occupantName(level, block);
+        String name = station.name().isBlank() ? "your station" : "your station " + station.name();
+        index.tell(owner, new StationIndex.News("", who + " broke " + name + " while you were away"
+            + (station.occupied() ? " - " + (occupant.isEmpty() ? "its agent" : occupant) + " no longer has a station." : "."), ""));
+        if (station.occupied()) index.tell(owner, new StationIndex.News(station.agentId(), "",
+            "While your player was away, " + who + " broke " + name + ". You no longer have a station."));
     }
 
     // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.
@@ -243,7 +327,7 @@ public final class Stations {
         if (owns(server, player, owner)) return "Archive this station's agent before breaking it.";
         if (operates(server, player) && !isHost(server, owner) && (owner == null || server.getPlayerList().getPlayer(owner) == null)) return null;
         String name = ownerName(server, owner), occupant = occupantName(level, block);
-        return name + "'s agent" + (occupant.isEmpty() ? "" : " " + occupant) + " works here; " + name + " must archive it first.";
+        return capitalized(name) + "'s agent" + (occupant.isEmpty() ? "" : " " + occupant) + " works here; " + name + " must archive it first.";
     }
 
     /** The occupant's name from its body when it is loaded nearby, else blank. */
@@ -256,15 +340,23 @@ public final class Stations {
         return "";
     }
 
-    /** Whose a thing is, by name: the host's, an online player's, or one the server has seen. placer is as recorded. */
+    /** Text with its first letter capitalized, for a name that starts a sentence. */
+    public static String capitalized(String text) {
+        return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
+    /**
+     * Whose a thing is, by name: the host's, an online player's, or one the server has seen; else "another player", or
+     * "no one". Those two are lowercase, for the middle of a sentence. placer is as recorded.
+     */
     public static String ownerName(MinecraftServer server, UUID placer) {
         var owner = owner(server, placer);
-        if (owner == null) return "No one";
+        if (owner == null) return "no one";
         if (isHost(server, owner)) return hostPlayer.getName();
         var online = server.getPlayerList().getPlayer(owner);
         if (online != null) return online.getGameProfile().getName();
         var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
-        return cached != null ? cached.getName() : "Another player";
+        return cached != null ? cached.getName() : "another player";
     }
 
     /** The host player's name, or blank on a dedicated server. */
