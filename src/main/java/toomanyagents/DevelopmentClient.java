@@ -123,7 +123,7 @@ public final class DevelopmentClient {
         result.addProperty("pid", ProcessHandle.current().pid());
         var mc = Minecraft.getInstance();
         result.addProperty("ready", enabled() && live(status) && BbSetup.get().view().ready()
-            && (!DevelopmentWorld.ENABLED || mc.hasSingleplayerServer() && mc.level != null));
+            && (!DevelopmentWorld.ENABLED || TooManyAgents.inWorld() && mc.level != null));
         return result;
     }
 

@@ -153,7 +153,7 @@ public final class ClientControls {
             String id = openChatOnTick;
             openChatOnTick = null;
             var agents = service.get();
-            if (agents != null && client.hasSingleplayerServer() && client.level != null && !"unavailable".equals(agents.snapshot(id).get("status").getAsString())) {
+            if (agents != null && TooManyAgents.inWorld() && client.level != null && !"unavailable".equals(agents.snapshot(id).get("status").getAsString())) {
                 selectedAgent = id;
                 inventoryAgents.openStandalone(id);
             }
@@ -173,7 +173,7 @@ public final class ClientControls {
         while (chatKey.consumeClick()) {
             if (client.screen != null) continue;
             var agents = service.get();
-            if (agents == null || !client.hasSingleplayerServer() || client.level == null) continue;
+            if (agents == null || !TooManyAgents.inWorld() || client.level == null) continue;
             String card = toomanyagents.ui.AgentQuickCard.openAgent();
             if (card != null) selectedAgent = card;
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
@@ -187,17 +187,17 @@ public final class ClientControls {
         if (openInventoryOnTick) {
             openInventoryOnTick = false;
             var agents = service.get();
-            if (agents != null && client.hasSingleplayerServer() && client.level != null) {
+            if (agents != null && TooManyAgents.inWorld() && client.level != null) {
                 openInventory();
             } else if (client.player != null) {
-                client.player.displayClientMessage(Component.literal("Agents are available in a local singleplayer world."), false);
+                client.player.displayClientMessage(Component.literal("Agents need a world running Too Many Agents."), false);
             }
         }
     }
 
     private void openInventory() {
         var client = Minecraft.getInstance();
-        if (client.player != null && client.hasSingleplayerServer())
+        if (client.player != null && TooManyAgents.inWorld())
             client.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(client.player));
     }
 
@@ -258,7 +258,7 @@ public final class ClientControls {
         toomanyagents.ui.RodCasting.disarm();
         var client = Minecraft.getInstance();
         var agents = service.get();
-        if (agents != null && event.getEntity() == client.player && client.hasSingleplayerServer()) {
+        if (agents != null && event.getEntity() == client.player && TooManyAgents.inWorld()) {
             selectedAgent = agent;
             if (client.screen == null) inventoryAgents.openStandalone(agent);
         }
@@ -326,7 +326,7 @@ public final class ClientControls {
                 boolean setupScreen = client.screen instanceof TooManyAgentsSettingsScreen;
                 boolean setupInput = DevelopmentWorld.ENABLED && client.level == null && client.getSingleplayerServer() == null
                     && (action.equals("bb_setup") || setupScreen && java.util.Set.of("click","hover","text","key","close","scroll").contains(action));
-                if (!setupInput && (agents == null || !client.hasSingleplayerServer() || client.level == null)) {
+                if (!setupInput && (agents == null || !TooManyAgents.inWorld() || client.level == null)) {
                     throw new IllegalStateException("Open a local singleplayer world first");
                 }
                 switch (action) {
@@ -368,6 +368,7 @@ public final class ClientControls {
                     }
                     case "dev_switch_world" -> {
                         var server = client.getSingleplayerServer();
+                        if (server == null) throw new IllegalStateException("World switching requires a hosted world");
                         String current = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || (!current.equals(DevelopmentWorld.NAME) && !current.equals(DevelopmentWorld.OTHER_NAME)))
                             throw new IllegalStateException("World switching requires one of the two development worlds");
@@ -379,6 +380,7 @@ public final class ClientControls {
                     }
                     case "dev_open_lan" -> {
                         var server = client.getSingleplayerServer();
+                        if (server == null) throw new IllegalStateException("Opening to LAN requires a hosted world");
                         String world = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !DevelopmentWorld.guarded(world))
                             throw new IllegalStateException("Opening to LAN requires a development world");

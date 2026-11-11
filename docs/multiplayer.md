@@ -10,21 +10,31 @@ Working notes for the `multiplayer` branch. Delete when the work lands.
 
 ## Shape
 
-- Two halves. The owner's half is the BB link, agent records and UI, on the owner's computer. The world's half is bodies, actions and world records, on whoever runs the world.
-- The halves talk over game packets, for the host as well as guests. No host shortcut, so a dedicated server stays possible later.
+- Every client runs the whole owner's half it runs in singleplayer: agent records, the BB link, panels. `AgentService` reaches the world through `World`.
+- The host's `World` is `GameAccess`, in process. A guest's is `RemoteWorld`, which sends each call to the host over `Link` (JSON in split packets); `WorldServer` answers it by calling the same `GameAccess` methods as that player.
+- So host and guest run the same world code; only the transport differs. Nothing in `GameAccess` is host-only except development controls and resolving a moved world.
+- The world side has owners. The host's is its own `AgentService`; a guest's is fed by what that guest publishes (its records and agent states).
+- A request acts as the player who sent it. What is done for a body is done as that body's owner: the player it follows, the permissions its commands run with, who it respawns beside.
 - The owner's half must not depend on UI.
-- The server trusts nothing a client claims: every request is checked against the sending player.
+
+## Not hardened
+
+This is for trusted worlds. The host checks that a request names the sender's own body, but:
+
+- Restoring a stored body spawns the entity data the guest's client sends.
+- Requests that name only an agent id (undo, releasing a station) aren't checked against an owner.
 
 ## Ownership
 
 Bodies, stations, project blocks, wards and screens belong to whoever placed them.
 
-- Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the owner's.
+- Body: a guest's body is tagged with its owner's player id. The host's are untagged, so they stay the host's whatever account opens the world.
+- A body whose owner is offline stays in the world, frozen, and comes back to life when they rejoin. It is never offered for removal as unowned.
+- Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the owner's. The index records who placed each station; none recorded means the host.
 - Project block and rod: a project reference resolves only against the BB of whoever uses it.
 - World project: one per player, in that player's BB, keyed by the world's id.
 - Ward: applies to every agent, whoever owns it. Placer or op configures it.
 - Screen: its page exists only on the owner's client and its address is not sent to others. A screen links to a station of the same owner.
-- A body is present only while its owner is connected.
 
 ## Who an agent listens to
 
@@ -43,5 +53,6 @@ Always owner-only: the agent's panel and history, approvals and questions, the b
 - Manual, in test clients: two players in one world, see the `minecraft-dev` skill.
 - No evals for this push. They test models as world agents, not this.
 - Game agents for testing can run on Haiku.
-- Each test client stands in for a separate BB. The real two-computer, two-account check is the user's, at the end.
+- `tools/lag` puts a delay between two test clients.
+- Each test client has its own plugin in the one BB, which stands in for a separate BB. The real two-computer, two-account check is the user's, at the end.
 - Measure scripts over a slowed link early: per-call latency and large payloads are the likeliest design risks.

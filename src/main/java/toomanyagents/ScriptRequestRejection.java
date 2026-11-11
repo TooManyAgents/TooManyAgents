@@ -13,6 +13,11 @@ final class ScriptRequestRejection extends IllegalStateException {
         return new ScriptRequestRejection("action_rejected_before_start", message);
     }
 
+    /** A rejection the host's world reported, as it was made there. */
+    static ScriptRequestRejection of(String code, String message) {
+        return new ScriptRequestRejection(code, message);
+    }
+
     static ScriptRequestRejection bodyUnavailable() {
         return new ScriptRequestRejection("body_missing_or_unloaded", "body_missing_or_unloaded");
     }

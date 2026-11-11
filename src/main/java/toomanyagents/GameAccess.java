@@ -455,8 +455,10 @@ final class GameAccess implements World {
     }
 
     /** Read just the occupant from the published snapshot, without copying the world for each agent. */
-    public String stationId(String agentId) {
-        for (var row : JsonState.array(worldInfo, "stations")) {
+    public String stationId(String agentId) { return stationId(worldInfo, agentId); }
+
+    static String stationId(JsonObject world, String agentId) {
+        for (var row : JsonState.array(world, "stations")) {
             var station = row.getAsJsonObject();
             if (agentId.equals(JsonState.text(station, "agentId"))) return JsonState.text(station, "id");
         }

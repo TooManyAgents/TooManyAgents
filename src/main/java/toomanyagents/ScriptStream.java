@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
 
 /**
  * Bounded state delivery. Producing a frame never waits on HTTP, and the reader's thread
@@ -186,6 +187,30 @@ final class ScriptStream {
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
             throw new IOException("Script stream interrupted", failure);
+        } finally {
+            fail(new IllegalStateException("script_state_connection_closed"));
+            synchronized (lock) { frames.clear(); }
+        }
+    }
+
+    /** Hands each queued frame, in order, to out on the calling thread until the stream ends. */
+    void forward(Consumer<JsonObject> out) throws InterruptedException {
+        synchronized (lock) {
+            if (writerStarted) throw new IllegalStateException("Script stream already has a reader");
+            writerStarted = true;
+        }
+        try {
+            while (true) {
+                JsonObject snapshot;
+                boolean ended;
+                synchronized (lock) {
+                    if (frames.isEmpty() && terminal == null) lock.wait(1000);
+                    snapshot = frames.pollFirst();
+                    ended = terminal != null;
+                }
+                if (snapshot != null) out.accept(snapshot);
+                else if (ended) return;
+            }
         } finally {
             fail(new IllegalStateException("script_state_connection_closed"));
             synchronized (lock) { frames.clear(); }

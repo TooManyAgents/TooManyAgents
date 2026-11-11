@@ -87,6 +87,11 @@ public final class TooManyAgents {
     private int clientTicks;
     private AgentService agents;
     private GameAccess game;
+    private WorldServer worldServer;
+    /** The world this client joined, when it is a guest. */
+    private static volatile RemoteWorld remote;
+    // Client thread: the joined world's session the agents last saw.
+    private String joinedSession;
     private final ClientControls controls;
 
     private MinecraftServer currentServer() {
@@ -94,9 +99,22 @@ public final class TooManyAgents {
         return current == null ? null : current.server();
     }
 
-    private String currentSession() {
+    /** This client's integrated server's session, while it hosts a world. */
+    private String hostedSession() {
         var current = session.get();
         return current == null ? null : current.id();
+    }
+
+    /** The world session this client's agents live in, hosted or joined. */
+    private String currentSession() {
+        var hosted = hostedSession();
+        return hosted != null ? hosted : remote.session();
+    }
+
+    /** This client has a world session, hosted or joined. */
+    public static boolean inWorld() {
+        var joined = remote;
+        return Minecraft.getInstance().hasSingleplayerServer() || joined != null && joined.session() != null;
     }
 
     public TooManyAgents(IEventBus modBus, ModContainer container) {
@@ -110,6 +128,8 @@ public final class TooManyAgents {
         toomanyagents.stations.Stations.register(modBus);
         toomanyagents.wards.Wards.register(modBus);
         Link.register(modBus);
+        remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
+            (body, died) -> { if (agents != null) agents.bodyLost(body, died); });
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) ->
@@ -197,10 +217,17 @@ public final class TooManyAgents {
         event.enqueueWork(() -> {
             try {
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
-                game = new GameAccess(this::currentServer, this::currentSession, () -> localPlayer, () -> paused);
-                agents = new AgentService(game, this::currentSession);
+                game = new GameAccess(this::currentServer, this::hostedSession, () -> localPlayer, () -> paused);
+                // A guest's agents reach the host's world; everyone else's, this game's own.
+                var world = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class}, (proxy, method, args) -> {
+                    try { return method.invoke(session.get() == null && remote.session() != null ? remote : game, args); }
+                    catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                });
+                agents = new AgentService(world, this::currentSession);
                 game.host(new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
                     (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost));
+                worldServer = new WorldServer(game, this::currentServer, this::hostedSession);
+                Link.serve(worldServer);
                 ScreenTools.environments(agents::environment);
                 ScreenTools.screenFolders(agents::screenFolder);
                 ScreenTools.terminals(agents::terminal, agents::bbConnected);
@@ -385,6 +412,7 @@ public final class TooManyAgents {
 
     private void serverTick(ServerTickEvent.Post event) {
         if (game != null && !event.getServer().isDedicatedServer()) game.tick(event.getServer());
+        if (worldServer != null && !event.getServer().isDedicatedServer()) worldServer.tick(event.getServer());
         if (DevelopmentWorld.ENABLED) DevelopmentChecks.tick(event.getServer());
         var current = session.get();
         if (current == null || current.server() != event.getServer() || event.getServer().getTickCount() % 5 != 0) return;
@@ -417,22 +445,34 @@ public final class TooManyAgents {
         paused = mc.isPaused();
         if (game != null) game.clientTick();
         localPlayer = mc.player == null ? null : mc.player.getUUID();
+        if (!mc.isLocalServer()) remote.tick();
+        String joined = session.get() == null ? remote.session() : null;
+        if (!java.util.Objects.equals(joined, joinedSession)) {
+            // As serverStopping does for a hosted world.
+            if (joinedSession != null) {
+                if (agents != null) agents.worldClosed(joinedSession);
+                LocalState.flush();
+            }
+            joinedSession = joined;
+        }
         if (++clientTicks % 5 != 0) return;
+        if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates());
         var result = new JsonObject();
         var current = session.get();
         result.addProperty("protocol", 1);
         result.addProperty("pid", ProcessHandle.current().pid());
         result.addProperty("sampledAtMs", System.currentTimeMillis());
-        result.addProperty("state", mc.level == null ? "menu" : current == null ? "multiplayer_unsupported" : "world");
+        result.addProperty("state", mc.level == null ? "menu" : current == null && joined == null ? "multiplayer_unsupported" : "world");
+        if (mc.level != null && joined != null) result.addProperty("guest", true);
         result.addProperty("paused", paused);
         result.addProperty("screen", mc.screen == null ? "game" : mc.screen.getClass().getSimpleName());
         result.addProperty("fps", mc.getFps());
         result.addProperty("heapUsedBytes", Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
         if (DevelopmentClient.enabled()) result.add("development", DevelopmentClient.snapshot());
-        if (current != null && mc.level != null) {
-            result.addProperty("session", current.id());
+        if ((current != null || joined != null) && mc.level != null) {
+            result.addProperty("session", current != null ? current.id() : joined);
             var authoritative = serverSnapshot;
-            if (authoritative != null && authoritative.get("session").getAsString().equals(current.id())) {
+            if (current != null && authoritative != null && authoritative.get("session").getAsString().equals(current.id())) {
                 result.add("server", authoritative);
             }
             var target = new JsonObject();
@@ -465,6 +505,7 @@ public final class TooManyAgents {
 
     private LocalBridge.Reply command(JsonObject request) {
         var current = session.get();
+        if (current == null && remote.session() != null) return LocalBridge.error(409, "commands_run_on_the_host_only");
         if (current == null || !current.id().equals(request.get("session").getAsString())) {
             return LocalBridge.error(409, "world_changed");
         }
