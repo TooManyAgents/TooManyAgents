@@ -257,7 +257,7 @@ final class RemoteWorld implements World {
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
             case "disconnected" -> new IllegalStateException("The connection to " + toomanyagents.ui.Players.hostsWorld() + " closed; the outcome is unknown.");
-            case "not_sent" -> new IllegalStateException("Not connected to " + toomanyagents.ui.Players.hostsWorld() + "; nothing was done.");
+            case "not_sent" -> new IllegalStateException("Not sent to " + toomanyagents.ui.Players.hostsWorld() + ": " + link.getMessage() + ". Nothing was done.");
             default -> new IllegalStateException(link.getMessage());
         };
     }

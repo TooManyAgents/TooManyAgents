@@ -151,7 +151,7 @@ public final class Link {
 
     private static CompletableFuture<Void> toClient(ServerPlayer to, JsonObject message) {
         return CompletableFuture.runAsync(() -> {
-            try { split(message, TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part)); }
+            try { split(bytes(message), TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part)); }
             catch (RuntimeException e) { if (mayLog(to.getUUID())) LOG.warn("Link couldn't send to {}", to.getName().getString(), e); }
         }, worker);
     }
@@ -218,7 +218,7 @@ public final class Link {
 
     /** Fails with kind "not_sent" when nothing reached the host, so nothing ran there. */
     public static CompletableFuture<JsonElement> request(String op, JsonObject args, long timeoutMillis) {
-        if (!connected()) return CompletableFuture.failedFuture(new Failure("not_sent", "not connected to a server with Too Many Agents"));
+        if (!connected()) return CompletableFuture.failedFuture(new Failure("not_sent", "not connected"));
         long id = ids.incrementAndGet();
         CompletableFuture<JsonElement> future = new CompletableFuture<>();
         pending.put(id, future);
@@ -236,7 +236,8 @@ public final class Link {
         message.add("args", args);
         // The connection can close between the check above and here. The host drops a message missing its last part.
         try { toServer(message); }
-        catch (RuntimeException e) { future.completeExceptionally(new Failure("not_sent", "disconnected")); }
+        catch (Failure refused) { future.completeExceptionally(refused); }
+        catch (RuntimeException e) { future.completeExceptionally(new Failure("not_sent", "the connection closed")); }
         return future;
     }
 
@@ -247,15 +248,21 @@ public final class Link {
         message.addProperty("op", op);
         message.add("data", data);
         // The connection can close between the check above and here.
-        try { toServer(message); } catch (RuntimeException e) { LOG.debug("Link couldn't publish {}", op, e); }
+        try { toServer(message); }
+        catch (Failure refused) { LOG.warn("Link didn't publish {}: {}", op, refused.getMessage()); }
+        catch (RuntimeException e) { LOG.debug("Link couldn't publish {}", op, e); }
     }
 
     static void listen(BiConsumer<String, JsonObject> events) {
         listener = events;
     }
 
+    /** Throws a "not_sent" Failure for a message larger than the host takes, which it would drop unanswered. */
     private static void toServer(JsonObject message) {
-        split(message, TO_SERVER_PART, PacketDistributor::sendToServer);
+        byte[] bytes = bytes(message);
+        if (bytes.length > MAX_TO_SERVER) throw new Failure("not_sent", "the message is %.1f MiB, more than the %d MiB the host takes"
+            .formatted(bytes.length / (double) (1 << 20), MAX_TO_SERVER >> 20));
+        split(bytes, TO_SERVER_PART, PacketDistributor::sendToServer);
     }
 
     private static void onClient(JsonObject message) {
@@ -276,8 +283,11 @@ public final class Link {
 
     // Parts
 
-    private static void split(JsonObject message, int size, Consumer<Part> out) {
-        byte[] bytes = message.toString().getBytes(StandardCharsets.UTF_8);
+    private static byte[] bytes(JsonObject message) {
+        return message.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void split(byte[] bytes, int size, Consumer<Part> out) {
         long id = ids.incrementAndGet();
         int index = 0;
         for (int start = 0; ; start += size, index++) {
