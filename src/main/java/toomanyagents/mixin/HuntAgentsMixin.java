@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import toomanyagents.AgentHands;
 import toomanyagents.AgentRules;
 
 /** Mobs that hunt players hunt agents the same way: by the same conditions, whichever is nearer. */
@@ -30,7 +31,8 @@ abstract class HuntAgentsMixin extends TargetGoal {
     @Inject(method = "findTarget", at = @At("TAIL"))
     private void huntAgents(CallbackInfo callback) {
         if (targetType != Player.class && targetType != ServerPlayer.class) return;
-        if (!(mob.level() instanceof ServerLevel level) || !level.getGameRules().getBoolean(AgentRules.HOSTILES_HUNT)) return;
+        if (!(mob.level() instanceof ServerLevel level) || !level.getGameRules().getBoolean(AgentRules.HOSTILES_HUNT)
+            || !AgentHands.anyBodyIn(level)) return;
         // Bodies that can't be hurt are vanilla-invulnerable, which also keeps them out of the conditions.
         var agent = level.getNearestEntity(level.getEntitiesOfClass(Mob.class, getTargetSearchArea(getFollowDistance()),
                 body -> body != mob && AgentRules.isAgent(body)),

@@ -177,6 +177,12 @@ public final class AgentHands extends FakePlayer {
         open.put(body, this);
     }
 
+    /** Whether any agent's body is in this level. Only a recorded body can be one (AgentRules.isAgent). */
+    public static boolean anyBodyIn(ServerLevel level) {
+        for (var id : AgentLocations.get(level.getServer()).entries.keySet()) if (level.getEntity(id) != null) return true;
+        return false;
+    }
+
     /** As Minecraft saves an entity: if it is a body with open hands, they save into it first. */
     public static void saving(Entity entity) {
         if (!(entity instanceof Mob mob) || !(mob.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
