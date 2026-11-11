@@ -359,6 +359,8 @@ public final class ClientControls {
                         throw new IllegalStateException("Joining a test world requires the development title screen");
                     // Loopback only: a test client joins another test client on this computer.
                     int port = request.get("port").getAsInt();
+                    // A scripted join skips the trust warning unless it asks to see it.
+                    toomanyagents.ui.TrustWarning.acceptNext = !(request.has("warn") && request.get("warn").getAsBoolean());
                     net.minecraft.client.gui.screens.ConnectScreen.startConnecting(client.screen, client,
                         new net.minecraft.client.multiplayer.resolver.ServerAddress("127.0.0.1", port),
                         new net.minecraft.client.multiplayer.ServerData("Test world", "127.0.0.1:" + port,
@@ -730,6 +732,7 @@ public final class ClientControls {
     private static boolean ours(Screen screen) {
         return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.ArchiveScreen
+            || screen instanceof toomanyagents.ui.TrustWarning
             || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
 

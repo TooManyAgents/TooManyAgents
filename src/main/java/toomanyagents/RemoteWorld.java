@@ -215,6 +215,14 @@ final class RemoteWorld implements World {
         // A host that can't prove which world it is isn't joined: this player's records stay apart from it.
         String secret = JsonState.text(data, "hostSecret");
         if (!secret.matches("[0-9a-f]{64}")) return;
+        // The first time in this host's world, the player is warned before their agents come into it.
+        String id = JsonState.text(JsonState.obj(data, "world"), "id");
+        if (!id.isBlank()) toomanyagents.ui.TrustWarning.ask(id, secret, () -> join(data, secret));
+        else join(data, secret);
+    }
+
+    private void join(JsonObject data, String secret) {
+        if (!GuestLink.connected()) return;
         String next = WorldServer.string(data, "worldSession");
         if (!Objects.equals(next, session)) bodies = Map.of();
         world = JsonState.obj(data, "world");
