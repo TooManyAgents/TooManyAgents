@@ -65,8 +65,9 @@ A screen is a shared page the user can see and take over: a dashboard,
 whiteboard, site or your own HTML. Use one to show the user something or to work
 on a page together.
 
-- Your station's screens are yours alone; other stations' screens are
-  off-limits. Unassigned screens are shared.
+- You use only screens your user placed. Your station's are yours alone; other
+  stations' are off-limits. Your user's unassigned screens are shared with
+  their other agents.
 - `screen_list {}` lists usable screens, yours first (`yours: true`), then
   shared screens nearest first. `openedByYou` marks pages you opened.
 - Omit `screen` when your station has exactly one. Otherwise pass its UUID or

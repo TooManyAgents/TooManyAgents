@@ -206,7 +206,8 @@ public final class ScreenInput {
         Aim best = null;
         double bestDistance = REACH;
         for (var view : Screens.views()) {
-            if (view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
+            // Another player's screen is inert here; it can still be mined, which goes through the game's own aim.
+            if (!view.owned || view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
             double[] at = view.hit(eye, look, 0);
             if (at != null && !view.onPage(at[0], at[1])) {
                 // The bar's controls sit on the bezel's front, a pixel nearer than the recessed page; the name sits on the wall.
@@ -308,7 +309,7 @@ public final class ScreenInput {
             else if (view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.TERMINAL) view.terminal();
             else if (part != null) press(view, part);
             else if (view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
-            else if (!Trust.allowedHere()) Trust.allow(Minecraft.getInstance().getSingleplayerServer());
+            else if (!Trust.allowedHere()) Trust.allowHere();
             else if (view.crashed) view.reload();
             return;
         }
@@ -648,7 +649,7 @@ public final class ScreenInput {
                 String target = target(text);
                 if (target.isEmpty()) return;
                 // Entering an address yourself is consent to load pages here.
-                Trust.allow(Minecraft.getInstance().getSingleplayerServer());
+                Trust.allowHere();
                 view.navigate(target);
             }
             case GLFW.GLFW_KEY_BACKSPACE -> {

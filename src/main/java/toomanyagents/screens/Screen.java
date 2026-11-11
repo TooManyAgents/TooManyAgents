@@ -4,8 +4,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 /**
- * A live screen record. URLs and their opening thread are local to this computer; saved world records contain
- * only identity and name. An empty URL means the screen is idle and has no browser.
+ * A live screen record. URLs and their opening thread are local to the computer of the screen's owner; saved world
+ * records contain only identity and name. An empty URL means the screen is idle and has no browser.
  * <p>
  * revision counts changes to the URL, so a view follows each once and never an older one. editor is the view
  * whose edit made the latest, as its own token and count, or blank when the server made it.
@@ -23,6 +23,22 @@ public record Screen(String id, String name, String url, String openedBy, long r
 
     /** An editor's count of its view's URL edits, or 0 for the server. */
     static long editorCount(String editor) { int at = editor.lastIndexOf(':'); return at < 0 ? 0 : Long.parseLong(editor.substring(at + 1)); }
+
+    /**
+     * This record after an edit by editor (a view's, or blank for the server's own), or null when that view already made
+     * a later one: a view's edits can arrive out of order, and an older one never undoes a newer one. viewEdits holds
+     * each view's latest count. editor is kept only if the URL changes.
+     */
+    Screen edited(String editor, java.util.function.UnaryOperator<Screen> change, java.util.Map<String, Long> viewEdits) {
+        if (!editor.isEmpty()) {
+            String view = editorView(editor);
+            long count = editorCount(editor);
+            if (count <= viewEdits.getOrDefault(view, 0L)) return null;
+            viewEdits.put(view, count);
+        }
+        var record = change.apply(this);
+        return record.url().equals(url) ? record.revised(revision, this.editor) : record.revised(revision + 1, editor);
+    }
 
     static final Codec<Screen> CODEC = toomanyagents.TooManyAgents.tolerant(RecordCodecBuilder.create(instance -> instance.group(
         Codec.STRING.optionalFieldOf("id", "").forGetter(Screen::id),

@@ -30,13 +30,49 @@ import toomanyagents.LocalState;
 final class ScreenIndex extends SavedData {
     private static final String FILE = "too_many_agents_screens";
 
-    /** Where a placed screen is, as last seen on the server. */
-    record Entry(UUID entity, Screen screen, String dimension, BlockPos pos, String facing, String up, int width, int height) {}
+    /** Where a placed screen is, as last seen on the server, and who placed it: null for the host. */
+    record Entry(UUID entity, Screen screen, String dimension, BlockPos pos, String facing, String up, int width, int height, UUID owner) {
+        Entry with(Screen record) { return new Entry(entity, record, dimension, pos, facing, up, width, height, owner); }
+
+        /** Its place and name, as its owner's client gets them. */
+        JsonObject json() {
+            var row = new JsonObject();
+            row.addProperty("id", screen.id());
+            row.addProperty("name", screen.name());
+            row.addProperty("entity", entity.toString());
+            row.addProperty("dimension", dimension);
+            var xyz = new JsonArray();
+            xyz.add(pos.getX());
+            xyz.add(pos.getY());
+            xyz.add(pos.getZ());
+            row.add("pos", xyz);
+            row.addProperty("facing", facing);
+            row.addProperty("up", up);
+            row.addProperty("width", width);
+            row.addProperty("height", height);
+            row.addProperty("owner", owner == null ? "" : owner.toString());
+            return row;
+        }
+
+        /** The other side of json(), with a blank page. */
+        static Entry of(JsonObject row) {
+            var xyz = row.getAsJsonArray("pos");
+            var entity = UUID.fromString(row.get("entity").getAsString());
+            String owner = row.get("owner").getAsString();
+            int width = row.get("width").getAsInt(), height = row.get("height").getAsInt();
+            var facing = net.minecraft.core.Direction.byName(row.get("facing").getAsString());
+            var up = net.minecraft.core.Direction.byName(row.get("up").getAsString());
+            if (width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE
+                || facing == null || up == null || facing.getAxis() == up.getAxis()) throw new IllegalArgumentException("invalid_screen");
+            return new Entry(entity, new Screen(entity.toString(), row.get("name").getAsString(), "", ""), row.get("dimension").getAsString(),
+                new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt()), row.get("facing").getAsString(),
+                row.get("up").getAsString(), width, height, owner.isBlank() ? null : UUID.fromString(owner));
+        }
+    }
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private Path contentFile;
     private JsonObject contents = new JsonObject();
-    private boolean loadingContents;
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
     private static final String[] ADJECTIVES = {"slim", "quiet", "bright", "swift", "gentle", "calm", "bold", "clever",
@@ -133,31 +169,32 @@ final class ScreenIndex extends SavedData {
         if (contentFile == null) throw new ScreenTools.ScreenError("unavailable", "Choose whether this world was moved or copied before changing its screens.");
         var entry = entries.get(id);
         if (entry == null) throw new ScreenTools.ScreenError("not_found", "The screen was removed.");
-        if (!editor.isEmpty()) {
-            // A view's edits can arrive out of order; an older one never undoes a newer one.
-            String view = Screen.editorView(editor);
-            long count = Screen.editorCount(editor);
-            if (count <= viewEdits.getOrDefault(view, 0L)) return;
-            viewEdits.put(view, count);
-        }
-        var record = change.apply(entry.screen);
-        record = record.url().equals(entry.screen.url()) ? record.revised(entry.screen.revision(), entry.screen.editor())
-            : record.revised(entry.screen.revision() + 1, editor);
+        var record = entry.screen.edited(editor, change, viewEdits);
+        if (record == null) return;
+        // A guest's page lives on its own client; here it keeps only its name.
+        if (!hosts(server, entry)) record = new Screen(id, record.name(), "", "", entry.screen.revision(), entry.screen.editor());
         requireName(record.name(), id);
-        entries.put(id, new Entry(entry.entity, record, entry.dimension, entry.pos, entry.facing, entry.up, entry.width, entry.height));
+        entries.put(id, entry.with(record));
         var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setRecord(record);
+        // Closing the page, by a player or an agent, ends its lease.
+        if (!entry.screen.url().isEmpty() && record.url().isEmpty()) release(server, id);
         changed(server);
     }
+
+    /** Whether the screen is the host's, whose page this computer keeps. */
+    static boolean hosts(MinecraftServer server, Entry entry) { return toomanyagents.stations.Stations.isHost(server, entry.owner); }
+
+    Entry entry(String id) { return entries.get(id); }
 
     void added(ScreenEntity screen) {
         var record = screen.record();
         String id = screen.getUUID().toString();
         var existing = entries.get(id);
-        // The index also reserves names for unloaded entities.
+        // The index also reserves names for unloaded entities, and keeps who placed them.
         String name = existing != null ? existing.screen.name() : availableName(record.name(), screen.getUUID());
-        var content = existing == null ? Screen.BLANK : existing.screen;
-        screen.setRecord(new Screen(id, name, content.url(), content.openedBy(), content.revision(), content.editor()));
+        if (existing != null) screen.setOwner(existing.owner);
+        screen.setRecord(new Screen(id, name, "", ""));
         // Holders aren't saved, so a screen loaded again shows its lease from here.
         var lease = lease(screen.record().id());
         var entry = entries.get(screen.record().id());
@@ -207,8 +244,11 @@ final class ScreenIndex extends SavedData {
         var existing = entries.get(record.id());
         // Another live screen owns this id; that screen keeps it.
         if (existing != null && !existing.entity.equals(screen.getUUID())) return;
-        entries.put(record.id(), new Entry(screen.getUUID(), record, screen.level().dimension().location().toString(),
-            screen.getPos(), screen.facing().getName(), screen.up().getName(), screen.width(), screen.height()));
+        // The entity carries only identity and name; the index keeps the page.
+        var page = existing == null ? Screen.BLANK : existing.screen;
+        entries.put(record.id(), new Entry(screen.getUUID(), new Screen(record.id(), record.name(), page.url(), page.openedBy(), page.revision(), page.editor()),
+            screen.level().dimension().location().toString(), screen.getPos(), screen.facing().getName(), screen.up().getName(),
+            screen.width(), screen.height(), screen.owner()));
         changed(screen.getServer());
     }
 
@@ -255,10 +295,10 @@ final class ScreenIndex extends SavedData {
         publish(server);
     }
 
-    /** Ends every lease a thread holds, or every lease when thread is null. */
-    void releaseThread(MinecraftServer server, String thread) {
-        uses.values().forEach(owners -> { if (thread == null) owners.clear(); else owners.remove(thread); });
-        for (var id : leases.entrySet().stream().filter(e -> thread == null || e.getValue().thread.equals(thread)).map(Map.Entry::getKey).toList())
+    /** Ends every lease and use of the threads that match. */
+    void releaseThreads(MinecraftServer server, java.util.function.Predicate<String> threads) {
+        uses.values().forEach(owners -> owners.keySet().removeIf(threads));
+        for (var id : leases.entrySet().stream().filter(e -> threads.test(e.getValue().thread)).map(Map.Entry::getKey).toList())
             release(server, id);
         publish(server);
     }
@@ -299,20 +339,10 @@ final class ScreenIndex extends SavedData {
         var saved = LocalState.read(file);
         contents = saved.get("screens") instanceof JsonObject screens ? screens : new JsonObject();
         contentFile = file;
-        loadingContents = true;
-        try {
-            entries.replaceAll((id, entry) -> {
-                var content = content(id);
-                var screen = new Screen(id, entry.screen.name(), content.url(), content.openedBy(), entry.screen.revision() + 1, "");
-                return new Entry(entry.entity, screen, entry.dimension, entry.pos, entry.facing, entry.up, entry.width, entry.height);
-            });
-            for (var entry : java.util.List.copyOf(entries.values())) {
-                var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
-                if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setRecord(entry.screen);
-            }
-        } finally {
-            loadingContents = false;
-        }
+        entries.replaceAll((id, entry) -> {
+            var content = hosts(server, entry) ? content(id) : Screen.BLANK;
+            return entry.with(new Screen(id, entry.screen.name(), content.url(), content.openedBy(), entry.screen.revision() + 1, ""));
+        });
         publish(server);
     }
 
@@ -325,9 +355,9 @@ final class ScreenIndex extends SavedData {
         return row.get(key) != null && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
     }
 
-    /** Only placed screens keep a page. */
+    /** Only placed screens keep a page. A guest's never has one here. */
     private void saveContents() {
-        if (contentFile == null || loadingContents) return;
+        if (contentFile == null) return;
         var next = new JsonObject();
         for (var entry : entries.values()) {
             var screen = entry.screen;
@@ -359,6 +389,7 @@ final class ScreenIndex extends SavedData {
             row.addProperty("facing", entry.facing);
             row.addProperty("up", entry.up);
             row.addProperty("size", entry.width + "x" + entry.height);
+            row.addProperty("owner", entry.owner == null ? "" : entry.owner.toString());
             var lease = lease(entry.screen.id());
             if (lease != null) {
                 var held = new JsonObject();
@@ -393,6 +424,7 @@ final class ScreenIndex extends SavedData {
             row.putString("up", entry.up);
             row.putInt("width", entry.width);
             row.putInt("height", entry.height);
+            if (entry.owner != null) row.putUUID("owner", entry.owner);
             list.add(row);
         }
         tag.put("screens", list);
@@ -412,7 +444,7 @@ final class ScreenIndex extends SavedData {
             var normalized = new Screen(entity.toString(), index.availableName(screen.name(), entity), "", "");
             if (!normalized.equals(screen)) index.setDirty();
             index.entries.put(normalized.id(), new Entry(entity, normalized, row.getString("dimension"), pos,
-                row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height")));
+                row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height"), row.hasUUID("owner") ? row.getUUID("owner") : null));
         }
         return index;
     }

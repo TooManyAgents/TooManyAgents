@@ -1,5 +1,6 @@
 package toomanyagents.screens;
 
+import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,7 +29,8 @@ import toomanyagents.stations.StationIndex;
 
 /**
  * A placed screen: a thin panel attached to a block face. pos is its bottom-left cell as seen from the
- * front, and it extends right and up from there. Its record reaches the client as ordinary synced entity data.
+ * front, and it extends right and up from there. Its id, name and owner reach every client as synced entity data;
+ * its page never does.
  */
 public final class ScreenEntity extends HangingEntity {
     public static final int MAX_SIZE = 16;
@@ -38,10 +40,8 @@ public final class ScreenEntity extends HangingEntity {
     private static final EntityDataAccessor<Direction> UP = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.DIRECTION);
     private static final EntityDataAccessor<String> ID = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> NAME = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
-    private static final EntityDataAccessor<String> URL = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
-    private static final EntityDataAccessor<String> OPENED_BY = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
-    private static final EntityDataAccessor<Long> REVISION = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.LONG);
-    private static final EntityDataAccessor<String> EDITOR = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
+    /** Who placed it, blank for the host. Its page is theirs alone, so no page reaches other players. */
+    private static final EntityDataAccessor<String> OWNER = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Integer> WIDTH = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> HEIGHT = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);
     /** The name of whoever holds the screen's lease, for its bar. Never saved: leases live in memory. */
@@ -65,16 +65,24 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(URL, "").define(OPENED_BY, "").define(REVISION, 0L).define(EDITOR, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "").define(COLOR, "");
+        builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(OWNER, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "").define(COLOR, "");
     }
 
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         if (WIDTH.equals(key) || HEIGHT.equals(key) || UP.equals(key)) recalculateBoundingBox();
     }
 
-    public Screen record() {
-        return new Screen(entityData.get(ID), entityData.get(NAME), entityData.get(URL), entityData.get(OPENED_BY), entityData.get(REVISION), entityData.get(EDITOR));
+    /** Its id and name. Its page is in its owner's records: the server's index for the host, a guest's own client otherwise. */
+    public Screen record() { return new Screen(entityData.get(ID), entityData.get(NAME), "", ""); }
+
+    /** Who placed it, or null for the host. */
+    public UUID owner() {
+        String owner = entityData.get(OWNER);
+        try { return owner.isBlank() ? null : UUID.fromString(owner); }
+        catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
     }
+
+    void setOwner(UUID owner) { entityData.set(OWNER, owner == null ? "" : owner.toString()); }
     public int width() { return entityData.get(WIDTH); }
     public int height() { return entityData.get(HEIGHT); }
     String holder() { return entityData.get(HOLDER); }
@@ -86,7 +94,7 @@ public final class ScreenEntity extends HangingEntity {
         // Stations and their projects change without telling screens, so each screen looks for its own once a second.
         if (tickCount % 20 != 1 || !(level() instanceof ServerLevel server)) return;
         var stations = StationIndex.get(server.getServer());
-        var linked = ScreenTools.linked(server.dimension().location().toString(), getBoundingBox(), stations.entries());
+        var linked = ScreenTools.linked(server.getServer(), stations, server.dimension().location().toString(), getBoundingBox(), owner());
         entityData.set(COLOR, linked == null ? "" : stations.color(linked.station()));
     }
     public Direction facing() { return direction; }
@@ -105,26 +113,16 @@ public final class ScreenEntity extends HangingEntity {
         recalculateBoundingBox();
     }
 
-    /** Server only: changes the record and keeps the world's index in step. */
+    /** Server only: changes the id and name, and keeps the world's index in step. */
     void setRecord(Screen record) {
+        String id = record.id(), name = record.name();
         if (level() instanceof ServerLevel server && isAddedToLevel()) {
-            String id = getUUID().toString();
-            String name = ScreenIndex.get(server.getServer()).requireName(record.name(), id);
-            record = new Screen(id, name, record.url(), record.openedBy(), record.revision(), record.editor());
+            id = getUUID().toString();
+            name = ScreenIndex.get(server.getServer()).requireName(name, id);
         }
-        boolean closed = !entityData.get(URL).isEmpty() && record.url().isEmpty();
-        entityData.set(ID, record.id());
-        entityData.set(NAME, record.name());
-        entityData.set(URL, record.url());
-        entityData.set(OPENED_BY, record.openedBy());
-        entityData.set(REVISION, record.revision());
-        entityData.set(EDITOR, record.editor());
-        if (level() instanceof ServerLevel server && isAddedToLevel()) {
-            var index = ScreenIndex.get(server.getServer());
-            index.update(this);
-            // Closing the page, by a player or an agent, ends its lease.
-            if (closed) index.release(server.getServer(), record.id());
-        }
+        entityData.set(ID, id);
+        entityData.set(NAME, name);
+        if (level() instanceof ServerLevel server && isAddedToLevel()) ScreenIndex.get(server.getServer()).update(this);
     }
 
     @Override public void onAddedToLevel() {
@@ -189,6 +187,7 @@ public final class ScreenEntity extends HangingEntity {
         tag.putString("up", up().getName());
         tag.putInt("width", width());
         tag.putInt("height", height());
+        if (owner() != null) tag.putUUID("owner", owner());
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         super.addAdditionalSaveData(tag);
     }
@@ -196,6 +195,7 @@ public final class ScreenEntity extends HangingEntity {
     @Override public void readAdditionalSaveData(CompoundTag tag) {
         newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
+        setOwner(tag.hasUUID("owner") ? tag.getUUID("owner") : null);
         // Vanilla rejects an anchor more than 16 blocks from the entity's center, which a large screen's corner can be.
         pos = new BlockPos(tag.getInt("TileX"), tag.getInt("TileY"), tag.getInt("TileZ"));
         entityData.set(WIDTH, Math.clamp(tag.getInt("width"), 1, MAX_SIZE));

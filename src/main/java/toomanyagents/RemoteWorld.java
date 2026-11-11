@@ -28,6 +28,7 @@ import toomanyagents.GameAccess.BodyRecords;
 import toomanyagents.GameAccess.Operation;
 import toomanyagents.GameAccess.Respawn;
 import toomanyagents.GameAccess.SpawnPoint;
+import toomanyagents.screens.GuestScreens;
 import toomanyagents.screens.ScreenTools;
 
 /** A guest's world: the host's, reached over Link. Its getters answer from what the host last pushed. */
@@ -105,6 +106,7 @@ final class RemoteWorld implements World {
         paused = false;
         bodies = Map.of();
         streams.clear();
+        GuestScreens.clear();
         // A rejoined host knows nothing of this owner, even in the same world session.
         sentProjects = sentOwner = ownerSession = sentTags = null;
     }
@@ -170,6 +172,7 @@ final class RemoteWorld implements World {
             case "rod.landed" -> toomanyagents.stations.SummoningOrb.summon.accept(JsonState.text(data, "spawn"), WorldServer.blockPos(data.get("pos")));
             case "tags" -> tags.accept(data);
             case "told" -> told.accept(JsonState.text(data, "agentId"), JsonState.text(data, "message"));
+            case "screens" -> GuestScreens.pushed(data);
             case "stream" -> {
                 var stream = streams.get(JsonState.text(data, "request"));
                 if (stream != null) stream.offer(JsonState.obj(data, "snapshot"));
@@ -274,8 +277,33 @@ final class RemoteWorld implements World {
             "args", args == null ? new JsonObject() : args), CALL_MILLIS, JsonElement::getAsJsonObject);
     }
 
-    public CompletableFuture<JsonObject> screen(World.Scope scope, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt) {
-        return CompletableFuture.failedFuture(new IllegalStateException("Screens are not available to guests yet."));
+    /**
+     * The host chooses the screen among this owner's own and leases it; this client, where its page is, carries the call
+     * out and tells the host when it ends. Closing the scope fails the wait, and the lease still ends.
+     */
+    public CompletableFuture<JsonObject> screen(World.Scope turn, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt) {
+        var scope = own(turn);
+        var arguments = args == null ? new JsonObject() : args.deepCopy();
+        java.util.function.BooleanSupplier live = () -> {
+            synchronized (scope) { if (scope.closed != null) return false; }
+            return Objects.equals(scope.session, session);
+        };
+        var message = args("agentId", caller.agentId(), "threadId", caller.threadId(), "name", caller.name(), "projectId", caller.projectId(),
+            "body", caller.body() == null ? null : caller.body().toString(), "tool", tool, "args", arguments, "session", scope.session,
+            "expiresAt", left(expiresAt));
+        var result = scope.track(() -> {
+            var resolved = request("screen.begin", message, REQUEST_MILLIS, JsonElement::getAsJsonObject).thenApply(begun -> {
+                String handle = WorldServer.string(begun, "handle");
+                return ScreenTools.remote(begun, caller, tool, arguments, live, () -> {
+                    if (handle != null) Link.publish("screen.end", args("handle", handle));
+                });
+            });
+            // Bounded overall, like the host's own calls. Once the result is in, the call's waits and lease end.
+            var run = resolved.thenCompose(ScreenTools.Call::run).orTimeout(ScreenTools.CALL_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            resolved.thenAccept(call -> run.whenComplete((done, failure) -> call.finish()));
+            return run;
+        });
+        return ScreenTools.settle(result.whenComplete((done, failure) -> scope.close("tool_finished")));
     }
 
     public void releaseScreenLeases(String thread, String expectedSession) {
@@ -360,6 +388,9 @@ final class RemoteWorld implements World {
     }
 
     public CompletableFuture<Void> releaseArchivedStation(String agentId, String expectedSession) {
+        // The host closes only its own screens' built-in pages; this owner's pages are kept here.
+        String station = stationId(agentId);
+        if (!station.isBlank()) GuestScreens.closeStationBuiltins(station);
         return done("releaseArchivedStation", args("agentId", agentId, "session", expectedSession));
     }
 

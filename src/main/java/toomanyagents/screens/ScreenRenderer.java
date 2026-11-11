@@ -94,7 +94,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             }
             text(pose, buffers, status, w / 2, y, size, STATUS, true, -0.002);
         }
-        if (view.url.isBlank()) blankButtons(pose, buffers, view);
+        // Another player's screen is only a switched-off panel here.
+        if (view.url.isBlank() && view.owned) blankButtons(pose, buffers, view);
     }
 
     private static final java.util.Map<String, ResourceLocation> OFF_GLOWS = new java.util.HashMap<>();
@@ -211,7 +212,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         var font = Minecraft.getInstance().font;
         double pixel = view.fontPixel() * ScreenView.PX;
         int room = (int) ((view.end(ScreenView.Part.ADDRESS) - view.start(ScreenView.Part.ADDRESS)) / pixel - 3);
-        String address = view.url.isBlank() ? ScreenView.fit("Enter an address", text -> font.width(text) <= room)
+        String address = !view.owned ? "" : view.url.isBlank() ? ScreenView.fit("Enter an address", text -> font.width(text) <= room)
             : font.width(view.url) <= room ? view.url : font.plainSubstrByWidth(view.url, room - font.width("…")) + "…";
         field(pose, buffers, view, ScreenView.Part.ADDRESS, address, view.url.isBlank() ? DIM : TEXT);
     }

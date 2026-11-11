@@ -407,11 +407,15 @@ final class GameAccess implements World {
         return ScreenTools.settle(closed);
     }
 
-    /** Ends a thread's screen leases early, or everyone's when thread is null. */
+    /** Ends a thread's screen leases early, or, when thread is null, those of every thread that isn't another owner's. */
     public void releaseScreenLeases(String thread, String expectedSession) {
         var current = server.get();
+        var actor = actor();
         if (current == null || expectedSession == null || !expectedSession.equals(worldSession.get())) return;
-        current.execute(() -> { if (server.get() == current && current.isRunning()) ScreenTools.release(current, thread); });
+        current.execute(() -> {
+            if (server.get() == current && current.isRunning())
+                ScreenTools.release(current, thread != null ? thread::equals : held -> !othersThread(actor, held));
+        });
     }
 
     /** Stop is accepted even while paused, and applied before the next action controller tick. */
@@ -495,12 +499,13 @@ final class GameAccess implements World {
         var index = StationIndex.snapshot(current);
         snapshot.add("stations", index == null ? new JsonArray() : index.getAsJsonArray("stations"));
         var links = new JsonArray();
+        // No pages: each is its owner's alone, and only their client knows it.
         for (var link : ScreenTools.links(current)) {
             var row = new JsonObject();
             row.addProperty("screenId", link.screenId());
             row.addProperty("screenName", link.screenName());
-            row.addProperty("url", link.url() == null ? "" : link.url());
             row.addProperty("stationId", link.stationId());
+            row.addProperty("owner", link.owner() == null ? "" : link.owner().toString());
             links.add(row);
         }
         snapshot.add("screenLinks", links);

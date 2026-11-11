@@ -30,6 +30,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -40,11 +41,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import toomanyagents.stations.StationIndex;
+import toomanyagents.stations.Stations;
 
 /**
  * The agents' screen tools. A call is resolved, checked and leased on the server thread, from the world's screen
- * and station indexes; carried out on the client, where pages live; and settled on a thread of its
- * own, so whoever waits on it never runs on either game thread. Nothing here retries.
+ * and station indexes; carried out on the client of the screen's owner, where its page lives; and settled on a thread
+ * of its own, so whoever waits on it never runs on either game thread. An agent uses only its owner's screens.
+ * Nothing here retries.
  */
 public final class ScreenTools {
     /** The longest any call takes, below the bridge's own wait. */
@@ -106,47 +109,91 @@ public final class ScreenTools {
     public static void activeThreads(MinecraftServer server, Set<String> threads) { ScreenIndex.get(server).active(threads); }
 
     /**
-     * Server thread: resolves the call against the screen and station indexes. player is the local player;
-     * live says whether the call may still go ahead, checked again at each later step.
+     * Server thread: a call of the host's own agents, resolved against the screen and station indexes. player is the
+     * host's player; live says whether the call may still go ahead, checked again at each later step.
      */
     public static Call begin(MinecraftServer server, UUID player, Caller caller, String tool, JsonObject args, BooleanSupplier live) {
+        return call(resolve(server, player, caller, tool, args), caller, tool, args, live, hostRecords(server, live));
+    }
+
+    /**
+     * A guest's call, as the host resolved it (ScreenServer.begin), carried out here on its client, where its pages are.
+     * end tells the host the call ended. Any thread.
+     */
+    public static Call remote(JsonObject resolved, Caller caller, String tool, JsonObject args, BooleanSupplier live, Runnable end) {
+        if (resolved.get("error") instanceof JsonObject error) {
+            end.run();
+            throw failure(error);
+        }
+        Resolved call;
+        if (resolved.get("listing") instanceof JsonObject listing) {
+            var rows = new ArrayList<Listed>();
+            for (var row : listing.getAsJsonArray("rows"))
+                rows.add(new Listed(UUID.fromString(row.getAsJsonObject().get("entity").getAsString()), row.getAsJsonObject().getAsJsonObject("row")));
+            call = new Resolved(null, new Listing(listing.getAsJsonObject("you"), rows, listing.get("truncated").getAsInt()), end);
+        } else {
+            var entry = ScreenIndex.Entry.of(resolved.getAsJsonObject("entry"));
+            GuestScreens.begun(entry);
+            call = new Resolved(entry, null, () -> {
+                GuestScreens.ended(entry);
+                end.run();
+            });
+        }
+        try { return call(call, caller, tool, args, live, guestRecords(live)); }
+        catch (RuntimeException failure) {
+            call.end().run();
+            throw failure;
+        }
+    }
+
+    /** A call resolved on the server: the screen it acts on, or what it lists, and how its part in the screen's lease ends. */
+    record Resolved(ScreenIndex.Entry entry, Listing listing, Runnable end) {}
+
+    /** screen_list's rows as the server describes them. The client adds what only it knows. */
+    record Listing(JsonObject you, List<Listed> rows, int truncated) {
+        JsonObject json() {
+            var rows = new JsonArray();
+            for (var row : this.rows) rows.add(object("entity", row.entity().toString(), "row", row.json()));
+            var json = object("you", you, "rows", rows);
+            json.addProperty("truncated", truncated);
+            return json;
+        }
+    }
+
+    private record Listed(UUID entity, JsonObject json) {}
+
+    /**
+     * Server thread: chooses the call's screen among those player placed, checks its arguments, then takes the screen's
+     * lease and use, so a call that can't go ahead holds nothing.
+     */
+    static Resolved resolve(MinecraftServer server, UUID player, Caller caller, String tool, JsonObject args) {
         var index = ScreenIndex.get(server);
         var layout = new Layout(server, player, caller, index);
-        Set<CompletableFuture<?>> waiters = ConcurrentHashMap.newKeySet();
-        if (tool.equals("screen_list")) return new Call(list(layout, limit(args), live), () -> {}, waiters);
-        var row = layout.choose(args.get("screen"));
-        var entry = row.entry;
+        if (tool.equals("screen_list")) {
+            int limit = limit(args);
+            var rows = layout.rows;
+            var shown = rows.subList(0, Math.min(rows.size(), limit)).stream().map(row -> new Listed(row.entry.entity(), layout.json(row))).toList();
+            return new Resolved(null, new Listing(layout.you(), shown, rows.size() - shown.size()), () -> {});
+        }
+        var entry = layout.choose(args.get("screen")).entry;
         String id = entry.screen().id();
-        Supplier<CompletableFuture<JsonObject>> work = switch (tool) {
-            case "screen_open" -> open(server, entry, caller, args, live, waiters);
-            case "screen_cdp" -> cdp(entry, args, live, waiters);
-            case "screen_close" -> () -> onClient(live, () -> {
-                var view = Screens.existing(entry.entity());
-                if (view == null) return "";
-                ScreenInput.closing(view);
-                view.shutDown();
-                return view.urlEdit();
-            }).thenCompose(editor -> onServer(server, live, () -> {
-                // Idle in the world record too, and free for anyone, before the call reports success.
-                edit(server, entry, editor, record -> new Screen(record.id(), record.name(), "", ""));
-                index.release(server, id);
-                index.releaseUse(server, id);
-                return result(object("screen", id));
-            }));
-            case "screen_screenshot" -> () -> onPage(entry, live, waiters, view -> {
-                return wait(waiters, view.nextFrame(), 5, "The screen did not paint a fresh frame.")
-                    .thenCompose(ignored -> onClient(live, () -> screenshot(entry, view))).thenCompose(shot -> shot);
-            });
-            default -> throw new ScreenError("invalid_request", "Unknown screen tool " + tool + ".");
-        };
+        switch (tool) {
+            case "screen_open" -> {
+                String name = Open.of(args).name();
+                if (name != null) index.requireName(name, id);
+            }
+            case "screen_cdp" -> Cdp.of(args);
+            case "screen_close", "screen_screenshot" -> {}
+            default -> throw invalid("Unknown screen tool " + tool + ".");
+        }
         if (tool.equals("screen_screenshot")) {
             var use = index.use(server, id, caller.threadId());
-            return new Call(work, () -> {
+            return new Resolved(entry, null, () -> {
                 if (server.isRunning()) server.execute(() -> index.endedUse(server, id, caller.threadId(), use));
-            }, waiters);
+            });
         }
 
-        // Page changes need a lease, but no simulated terrain: the saved index owns the page.
+        // Page changes need a lease, but no simulated terrain: the saved index owns the screen.
         var lease = index.lease(id);
         if (lease != null && !lease.thread.equals(caller.threadId())) {
             var leased = new JsonObject();
@@ -158,12 +205,101 @@ public final class ScreenTools {
         }
         var taken = index.take(server, id, caller.threadId(), caller.name());
         var use = index.use(server, id, caller.threadId());
-        return new Call(work, () -> {
+        return new Resolved(entry, null, () -> {
             if (server.isRunning()) server.execute(() -> {
                 index.ended(server, id, taken);
                 index.endedUse(server, id, caller.threadId(), use);
             });
-        }, waiters);
+        });
+    }
+
+    /** The call's steps, which run on the client of the screen's owner. records keeps what they change of the screen. */
+    private static Call call(Resolved resolved, Caller caller, String tool, JsonObject args, BooleanSupplier live, Records records) {
+        Set<CompletableFuture<?>> waiters = ConcurrentHashMap.newKeySet();
+        if (resolved.listing() != null) return new Call(list(resolved.listing(), caller, live), resolved.end(), waiters);
+        var entry = resolved.entry();
+        String id = entry.screen().id();
+        Supplier<CompletableFuture<JsonObject>> work = switch (tool) {
+            case "screen_open" -> open(entry, caller, Open.of(args), live, waiters, records);
+            case "screen_cdp" -> cdp(entry, Cdp.of(args), live, waiters);
+            case "screen_close" -> () -> onClient(live, () -> {
+                var view = Screens.existing(entry.entity());
+                if (view == null) return "";
+                ScreenInput.closing(view);
+                view.shutDown();
+                return view.urlEdit();
+            // Idle in the screen's record too, and free for anyone, before the call reports success.
+            }).thenCompose(editor -> records.close(id, editor)).thenApply(closed -> result(object("screen", id)));
+            case "screen_screenshot" -> () -> onPage(entry, live, waiters, view -> {
+                return wait(waiters, view.nextFrame(), 5, "The screen did not paint a fresh frame.")
+                    .thenCompose(ignored -> onClient(live, () -> screenshot(entry, view))).thenCompose(shot -> shot);
+            });
+            default -> throw invalid("Unknown screen tool " + tool + ".");
+        };
+        return new Call(work, resolved.end(), waiters);
+    }
+
+    /** Where a call keeps what it changes of its screen: the host's index, or a guest's own client and the host. */
+    interface Records {
+        /** Fails, as a ScreenError, when another screen has the name. */
+        CompletableFuture<Void> rename(String id, String name);
+        /** A change to the page that editor's view has made already. */
+        CompletableFuture<Void> page(String id, String editor, UnaryOperator<Screen> change);
+        /** The page was closed: the screen goes idle, and its lease and use end. */
+        CompletableFuture<Void> close(String id, String editor);
+    }
+
+    /** The host's screens: all in the index, on the server thread. */
+    private static Records hostRecords(MinecraftServer server, BooleanSupplier live) {
+        var index = ScreenIndex.get(server);
+        return new Records() {
+            @Override public CompletableFuture<Void> rename(String id, String name) {
+                return onServer(server, live, () -> {
+                    index.edit(server, id, "", record -> new Screen(record.id(), name, record.url(), record.openedBy()));
+                    return null;
+                });
+            }
+
+            @Override public CompletableFuture<Void> page(String id, String editor, UnaryOperator<Screen> change) {
+                return onServer(server, live, () -> {
+                    index.edit(server, id, editor, change);
+                    return null;
+                });
+            }
+
+            @Override public CompletableFuture<Void> close(String id, String editor) {
+                return onServer(server, live, () -> {
+                    index.edit(server, id, editor, record -> new Screen(record.id(), record.name(), "", ""));
+                    index.release(server, id);
+                    index.releaseUse(server, id);
+                    return null;
+                });
+            }
+        };
+    }
+
+    /** A guest's screens: the page kept here, the name, lease and use on the host. */
+    private static Records guestRecords(BooleanSupplier live) {
+        return new Records() {
+            @Override public CompletableFuture<Void> rename(String id, String name) {
+                return onClient(live, () -> GuestScreens.rename(id, name)).thenCompose(renamed -> renamed);
+            }
+
+            @Override public CompletableFuture<Void> page(String id, String editor, UnaryOperator<Screen> change) {
+                return onClient(live, () -> {
+                    GuestScreens.edit(id, editor, change);
+                    return null;
+                });
+            }
+
+            @Override public CompletableFuture<Void> close(String id, String editor) {
+                return onClient(live, () -> {
+                    GuestScreens.edit(id, editor, record -> new Screen(record.id(), record.name(), "", ""));
+                    GuestScreens.release(id);
+                    return null;
+                });
+            }
+        };
     }
 
     /** Turns a finished call into the tool's result, on the settling thread. A ScreenError becomes an error result. */
@@ -199,40 +335,38 @@ public final class ScreenTools {
         };
     }
 
-    /** Server thread: ends a thread's leases early, or everyone's when thread is null. */
-    public static void release(MinecraftServer server, String thread) {
-        ScreenIndex.get(server).releaseThread(server, thread);
+    /** Server thread: ends early the leases and uses of the threads that match. */
+    public static void release(MinecraftServer server, java.util.function.Predicate<String> threads) {
+        ScreenIndex.get(server).releaseThreads(server, threads);
     }
 
     // The tools.
 
-    /** Server thread: describes the screens now; the client only adds what it alone knows. */
-    private static Supplier<CompletableFuture<JsonObject>> list(Layout layout, int limit, BooleanSupplier live) {
-        var rows = layout.rows;
-        var shown = rows.subList(0, Math.min(rows.size(), limit)).stream().map(row -> new Listed(row.entry, layout.json(row))).toList();
-        var you = layout.you();
-        int truncated = rows.size() - shown.size();
-        // Whether the user's client can show each page, and its title, are known only there.
+    /** The server described the screens; their pages, titles and whether they can show are known only on the owner's client. */
+    private static Supplier<CompletableFuture<JsonObject>> list(Listing listing, Caller caller, BooleanSupplier live) {
         return () -> onClient(live, () -> {
             boolean trusted = Trust.allowedHere();
+            var records = Screens.records();
             var screens = new JsonArray();
-            for (var row : shown) {
-                var json = row.json.deepCopy();
-                var view = Screens.existing(row.entry.entity());
+            for (var row : listing.rows()) {
+                var json = row.json().deepCopy();
+                var record = records.get(row.entity());
+                var page = record == null ? Screen.BLANK : record.screen();
+                json.addProperty("url", page.url());
+                json.addProperty("openedByYou", !page.openedBy().isBlank() && page.openedBy().equals(caller.threadId()));
+                var view = Screens.existing(row.entity());
                 json.addProperty("title", view != null && !view.url.isBlank() ? view.title : "");
                 json.addProperty("available", trusted);
                 json.addProperty("awake", view != null && view.awake());
                 screens.add(json);
             }
             var result = new JsonObject();
-            result.add("you", you);
+            result.add("you", listing.you());
             result.add("screens", screens);
-            result.addProperty("truncated", truncated);
+            result.addProperty("truncated", listing.truncated());
             return result(result);
         });
     }
-
-    private record Listed(ScreenIndex.Entry entry, JsonObject json) {}
 
     private static CompletableFuture<JsonObject> onPage(ScreenIndex.Entry entry, BooleanSupplier live,
             Set<CompletableFuture<?>> waiters, java.util.function.Function<ScreenView, CompletableFuture<JsonObject>> work) {
@@ -243,30 +377,33 @@ public final class ScreenTools {
         }).thenCompose(answer -> answer);
     }
 
-    private static Supplier<CompletableFuture<JsonObject>> open(MinecraftServer server, ScreenIndex.Entry entry, Caller caller, JsonObject args,
-                                                                BooleanSupplier live, Set<CompletableFuture<?>> waiters) {
-        String kind = string(args, "kind"), target = string(args, "target");
-        if (kind == null || target == null) throw invalid("screen_open needs kind and target.");
-        String baseOverride = args.has("base") ? string(args, "base") : null;
-        if (args.has("base") && (!kind.equals("changes") || baseOverride == null || baseOverride.isBlank() || baseOverride.length() > 1024
-            || baseOverride.chars().anyMatch(Character::isISOControl)))
-            throw invalid("base must be a nonblank Git ref of at most 1024 characters, for kind changes.");
-        if (!Set.of("url", "file", "page", "changes", "terminal").contains(kind)) throw invalid("kind must be url, file, page, changes or terminal.");
-        if (kind.equals("page")) target = pageTarget(target);
-        String web = kind.equals("url") ? webAddress(target.strip()) : kind.equals("terminal") ? TerminalPages.address(target) : null;
-        String name = args.has("name") ? name(args) : null;
+    /** screen_open's arguments, checked. web is the address of a web page or terminal; files locations are made later. */
+    private record Open(String kind, String target, String base, String web, String name) {
+        static Open of(JsonObject args) {
+            String kind = string(args, "kind"), target = string(args, "target");
+            if (kind == null || target == null) throw invalid("screen_open needs kind and target.");
+            String base = args.has("base") ? string(args, "base") : null;
+            if (args.has("base") && (!kind.equals("changes") || base == null || base.isBlank() || base.length() > 1024
+                || base.chars().anyMatch(Character::isISOControl)))
+                throw invalid("base must be a nonblank Git ref of at most 1024 characters, for kind changes.");
+            if (!Set.of("url", "file", "page", "changes", "terminal").contains(kind)) throw invalid("kind must be url, file, page, changes or terminal.");
+            if (kind.equals("page")) target = pageTarget(target);
+            String web = kind.equals("url") ? webAddress(target.strip()) : kind.equals("terminal") ? TerminalPages.address(target) : null;
+            return new Open(kind, target, base, web, args.has("name") ? ScreenTools.name(args) : null);
+        }
+    }
+
+    private static Supplier<CompletableFuture<JsonObject>> open(ScreenIndex.Entry entry, Caller caller, Open args,
+                                                                BooleanSupplier live, Set<CompletableFuture<?>> waiters, Records records) {
+        String kind = args.kind(), web = args.web(), name = args.name();
         String id = entry.screen().id(), thread = caller.threadId();
-        if (name != null) ScreenIndex.get(server).requireName(name, id);
         // Files are granted inside the agent's environment before the screen changes, so a refusal leaves it as it was.
-        String file = target;
         return () -> (kind.equals("terminal") ? terminalAccess(web, thread, waiters)
-                : files(thread, web == null ? environment -> fileAddress(file, environment, kind.equals("changes"), baseOverride) : null, waiters)
+                : files(thread, web == null ? environment -> fileAddress(args.target(), environment, kind.equals("changes"), args.base()) : null, waiters)
                     .thenApply(files -> kind.equals("page") ? page(files) : files))
-            .thenCompose(files -> onServer(server, live, () -> {
-                // Reserve the name before navigating, so a conflicting rename cannot change the page.
-                if (name != null) edit(server, entry, record -> new Screen(record.id(), name, record.url(), record.openedBy()));
-                return files;
-            })).thenCompose(files -> onClient(live, () -> {
+            // Reserve the name before navigating, so a conflicting rename cannot change the page.
+            .thenCompose(files -> name == null ? CompletableFuture.completedFuture(files) : records.rename(id, name).thenApply(renamed -> files))
+            .thenCompose(files -> onClient(live, () -> {
                 var view = view(entry);
                 if (Chromium.phase() == Chromium.Phase.FAILED) throw new ScreenError("unavailable", "The browser failed to start.");
                 // A screen showing the native picker has no browser yet; replacing it needs one.
@@ -276,10 +413,9 @@ public final class ScreenTools {
                 var loaded = wait(waiters, view.open(destination, thread, files), OPEN_SECONDS,
                     "The page didn't finish loading in " + OPEN_SECONDS + "s. It may still load; check the screen before acting again.");
                 return new Opened(view, view.generation, destination, view.urlEdit(), loaded);
-            })).thenCompose(opened -> onServer(server, live, () -> {
-                edit(server, entry, opened.editor, record -> new Screen(record.id(), record.name(), opened.url, thread));
-                return opened;
-            })).thenCompose(opened -> opened.loaded.thenCompose(ignored -> onClient(live, () -> result(page(opened.view, opened.generation, id)))));
+            })).thenCompose(opened -> records.page(id, opened.editor, record -> new Screen(record.id(), record.name(), opened.url, thread))
+                .thenApply(saved -> opened))
+            .thenCompose(opened -> opened.loaded.thenCompose(ignored -> onClient(live, () -> result(page(opened.view, opened.generation, id)))));
     }
 
     private record Opened(ScreenView view, long generation, String url, String editor, CompletableFuture<Void> loaded) {}
@@ -401,12 +537,19 @@ public final class ScreenTools {
         return failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
     }
 
-    private static Supplier<CompletableFuture<JsonObject>> cdp(ScreenIndex.Entry entry, JsonObject args, BooleanSupplier live, Set<CompletableFuture<?>> waiters) {
-        String method = string(args, "method");
-        if (method == null || method.isBlank()) throw invalid("screen_cdp needs a method, e.g. Runtime.evaluate.");
-        var params = args.get("params");
-        if (params != null && !params.isJsonNull() && !params.isJsonObject()) throw invalid("params must be an object.");
-        String parameters = params == null || params.isJsonNull() ? "{}" : params.toString();
+    /** screen_cdp's arguments, checked: the method and its parameters as JSON text. */
+    private record Cdp(String method, String parameters) {
+        static Cdp of(JsonObject args) {
+            String method = string(args, "method");
+            if (method == null || method.isBlank()) throw invalid("screen_cdp needs a method, e.g. Runtime.evaluate.");
+            var params = args.get("params");
+            if (params != null && !params.isJsonNull() && !params.isJsonObject()) throw invalid("params must be an object.");
+            return new Cdp(method, params == null || params.isJsonNull() ? "{}" : params.toString());
+        }
+    }
+
+    private static Supplier<CompletableFuture<JsonObject>> cdp(ScreenIndex.Entry entry, Cdp args, BooleanSupplier live, Set<CompletableFuture<?>> waiters) {
+        String method = args.method(), parameters = args.parameters();
         String id = entry.screen().id();
         return () -> onPage(entry, live, waiters, view -> {
             long generation = view.generation;
@@ -482,18 +625,28 @@ public final class ScreenTools {
         final List<Row> rows = new ArrayList<>();
         /** Screens linked to another station. Never listed; naming one fails with no_access. */
         final List<Row> foreign = new ArrayList<>();
+        /** Other players' screens. Never listed; naming one fails with no_access. */
+        final List<ScreenIndex.Entry> others = new ArrayList<>();
+        final MinecraftServer server;
 
+        /** playerId is whose agent calls: only that player's screens are its own. */
         Layout(MinecraftServer server, UUID playerId, Caller caller, ScreenIndex index) {
+            this.server = server;
             this.caller = caller;
             this.index = index;
-            var stations = StationIndex.get(server).entries();
+            var stationIndex = StationIndex.get(server);
+            var stations = stationIndex.entries();
             station = caller.agentId().isBlank() ? null : stations.stream().filter(entry -> entry.station().agentId().equals(caller.agentId())).findFirst().orElse(null);
             var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
             Entity body = null;
             if (caller.body() != null) for (var level : server.getAllLevels()) if ((body = level.getEntity(caller.body())) != null) break;
             for (var entry : index.entries()) {
+                if (!Stations.owns(server, playerId, entry.owner())) {
+                    others.add(entry);
+                    continue;
+                }
                 var center = panel(entry).getCenter();
-                var row = new Row(entry, linked(entry, stations), distance(player, entry, center), distance(body, entry, center));
+                var row = new Row(entry, linked(server, stationIndex, entry), distance(player, entry, center), distance(body, entry, center));
                 // A linked screen is its station's occupant's alone; a free station's screens are no one's.
                 if (row.station == null || row.station == station) rows.add(row);
                 else foreign.add(row);
@@ -526,6 +679,11 @@ public final class ScreenTools {
                 throw new ScreenError("no_access", "Screen " + wanted + " is linked to station " + owner.name()
                     + (owner.occupied() ? ", which belongs to another agent." : ", which has no agent yet, so no agent can use it."),
                     object("station", station(row.station, true)));
+            }
+            for (var other : others) {
+                var record = other.screen();
+                if (uuid ? record.id().equals(id) : record.name().equalsIgnoreCase(wanted))
+                    throw new ScreenError("no_access", "Screen " + wanted + " is " + Stations.ownerName(server, other.owner()) + "'s. Only their agents can use it.");
             }
             throw new ScreenError("not_found", uuid ? "There is no screen " + wanted + "." : "No screen is called \"" + wanted + "\".");
         }
@@ -580,27 +738,30 @@ public final class ScreenTools {
         }
     }
 
-    /** A screen linked to a station. */
-    public record Link(String screenId, String screenName, String url, String stationId) {}
+    /** A screen linked to a station, and who placed it, null for the host. Its page is its owner's alone. */
+    public record Link(String screenId, String screenName, String stationId, UUID owner) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */
     public static List<Link> links(MinecraftServer server) {
-        var stations = StationIndex.get(server).entries();
+        var stations = StationIndex.get(server);
         var links = new ArrayList<Link>();
         for (var entry : ScreenIndex.get(server).entries()) {
-            var station = linked(entry, stations);
-            if (station != null) links.add(new Link(entry.screen().id(), entry.screen().name(), entry.screen().url(), station.station().id()));
+            var station = linked(server, stations, entry);
+            if (station != null) links.add(new Link(entry.screen().id(), entry.screen().name(), station.station().id(), entry.owner()));
         }
         return links;
     }
 
-    /** Server thread: archiving closes only built-in pages linked to this station, including unloaded panels. */
+    /**
+     * Server thread: archiving closes only built-in pages linked to this station, including unloaded panels. Only the
+     * host's pages are here; a guest's client closes its own.
+     */
     public static void closeStationBuiltins(MinecraftServer server, String stationId) {
         var index = ScreenIndex.get(server);
-        var stations = StationIndex.get(server).entries();
+        var stations = StationIndex.get(server);
         for (var entry : List.copyOf(index.entries())) {
-            if (!Chromium.builtin(entry.screen().url())) continue;
-            var station = linked(entry, stations);
+            if (entry.screen().url().isEmpty() || !Chromium.builtin(entry.screen().url())) continue;
+            var station = linked(server, stations, entry);
             if (station == null || !station.station().id().equals(stationId)) continue;
             index.edit(server, entry.screen().id(), record -> new Screen(record.id(), record.name(), "", ""));
             index.release(server, entry.screen().id());
@@ -608,17 +769,18 @@ public final class ScreenTools {
         }
     }
 
-    /** The station whose area holds any part of the panel, nearest its center, ties going to the lower id. */
-    static StationIndex.Entry linked(ScreenIndex.Entry entry, Collection<StationIndex.Entry> stations) {
-        return linked(entry.dimension(), panel(entry), stations);
+    /** The screen's owner's station whose area holds any part of the panel, nearest its center, ties going to the lower id. */
+    static StationIndex.Entry linked(MinecraftServer server, StationIndex stations, ScreenIndex.Entry entry) {
+        return linked(server, stations, entry.dimension(), panel(entry), entry.owner());
     }
 
-    static StationIndex.Entry linked(String dimension, AABB panel, Collection<StationIndex.Entry> stations) {
+    static StationIndex.Entry linked(MinecraftServer server, StationIndex stations, String dimension, AABB panel, UUID owner) {
         var center = panel.getCenter();
         StationIndex.Entry linked = null;
         double nearest = Double.MAX_VALUE;
-        for (var candidate : stations) {
-            if (!candidate.dimension().equals(dimension)) continue;
+        for (var candidate : stations.entries()) {
+            // Another player's station never takes a screen, even one in its area.
+            if (!candidate.dimension().equals(dimension) || !Stations.owns(server, owner, stations.owner(candidate.station().id()))) continue;
             var pos = candidate.pos();
             var area = AABB.encapsulatingFullBlocks(candidate.station().min(pos), candidate.station().max(pos));
             if (!area.intersects(panel)) continue;
@@ -678,21 +840,11 @@ public final class ScreenTools {
         }
     }
 
-    /** Server thread: changes a placed screen's record, which then reaches every client. */
-    private static void edit(MinecraftServer server, ScreenIndex.Entry entry, java.util.function.UnaryOperator<Screen> change) {
-        edit(server, entry, "", change);
-    }
-
-    /** editor is the view's urlEdit() when the change is one its view has made already. */
-    private static void edit(MinecraftServer server, ScreenIndex.Entry entry, String editor, java.util.function.UnaryOperator<Screen> change) {
-        ScreenIndex.get(server).edit(server, entry.screen().id(), editor, change);
-    }
-
-    /** The screen's view on the user's client, which must be able to show pages. */
+    /** The screen's view on its owner's client, which must be able to show pages. */
     private static ScreenView view(ScreenIndex.Entry entry) {
         var mc = Minecraft.getInstance();
         String id = entry.screen().id();
-        if (mc.level == null || mc.getSingleplayerServer() == null) throw notLoaded(id);
+        if (mc.level == null) throw notLoaded(id);
         if (!Trust.allowedHere()) throw new ScreenError("unavailable", "The user hasn't allowed pages in this world yet.");
         return Screens.view(entry);
     }
@@ -844,9 +996,23 @@ public final class ScreenTools {
         return result;
     }
 
-    private static JsonObject error(ScreenError error) {
+    /** A screen error as the agent reads it: its code, message and details. Also how a guest's client gets it. */
+    static JsonObject describe(ScreenError error) {
         var body = object("code", error.code, "message", error.getMessage());
         error.details.entrySet().forEach(entry -> body.add(entry.getKey(), entry.getValue()));
+        return body;
+    }
+
+    /** The other side of describe(). */
+    static ScreenError failure(JsonObject body) {
+        var details = body.deepCopy();
+        details.remove("code");
+        details.remove("message");
+        return new ScreenError(text(body, "code"), text(body, "message"), details);
+    }
+
+    private static JsonObject error(ScreenError error) {
+        var body = describe(error);
         var content = new JsonArray();
         content.add(object("type", "text", "text", object("error", body).toString()));
         var result = new JsonObject();

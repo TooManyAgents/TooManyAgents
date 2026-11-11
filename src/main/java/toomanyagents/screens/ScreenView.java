@@ -34,6 +34,8 @@ final class ScreenView implements ScreenBrowser.View {
     /** The entity this view draws; replaced when the same screen is tracked again. */
     ScreenEntity screen;
     ScreenIndex.Entry entry;
+    /** This client's player placed the screen. Anyone else's is drawn blank and takes no input. */
+    boolean owned;
     final Direction facing, right, up;
     final int blocksWide, blocksHigh;
     /**
@@ -403,7 +405,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     private void openStart(BlankAction action) {
         if (granting != null) return;
-        Trust.allow(Minecraft.getInstance().getSingleplayerServer());
+        Trust.allowHere();
         fileError = "";
         var request = ScreenTools.startFolder(entry.screen().id());
         granting = request;

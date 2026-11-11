@@ -36,7 +36,7 @@ import org.lwjgl.glfw.GLFW;
  * Placing a screen takes two right-clicks. The first uses the item on a block face like a painting, so a usable block
  * takes the click unless you sneak, and sets one corner; a preview then follows your aim along
  * that plane, up to 16x16, marking cells that can't hold a screen. The second places it. Switching items or Esc cancels.
- * Render thread only, apart from the placement itself, which runs on the integrated server.
+ * Render thread only, apart from the placement itself, which runs on the server: the integrated one, or the host's.
  */
 final class ScreenPlacement {
     private static final int VALID = 0xE8E8E8, INVALID = 0xE0705A;
@@ -158,45 +158,39 @@ final class ScreenPlacement {
         return cells;
     }
 
+    /** Places the screen on the server, which checks everything again: the integrated one, or the host's for a guest. */
     private static void confirm() {
         var mc = Minecraft.getInstance();
-        MinecraftServer server = mc.getSingleplayerServer();
-        if (server == null) {
-            // Placement reaches the integrated server directly; there is no multiplayer transport.
-            cancel();
-            return;
-        }
         UUID player = mc.player.getUUID();
         ResourceKey<Level> dimension = corner.level.dimension();
         BlockPos pos = bottomLeft();
         Direction facing = corner.facing, up = corner.up;
         int width = width(), height = height(), slot = corner.slot;
-        long deadline = System.nanoTime() + EXPIRY_NANOS;
         cancel();
-        server.execute(() -> place(server, deadline, player, dimension, pos, facing, up, width, height, slot));
-    }
-
-    /** On the server thread: re-checks everything and hangs the screen, restoring the item's record. */
-    private static void place(MinecraftServer server, long deadline, UUID playerId, ResourceKey<Level> dimension, BlockPos pos,
-                              Direction facing, Direction up, int width, int height, int slot) {
-        if (System.nanoTime() > deadline || !server.isRunning()) return;
-        var player = server.getPlayerList().getPlayer(playerId);
-        if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return;
-        if (toomanyagents.LocalState.world(server) == null) {
-            player.displayClientMessage(net.minecraft.network.chat.Component.literal("Choose whether this world was moved or copied before placing screens."), false);
+        MinecraftServer server = mc.getSingleplayerServer();
+        if (server == null) {
+            var data = new JsonObject();
+            data.addProperty("dimension", dimension.location().toString());
+            var xyz = new JsonArray();
+            xyz.add(pos.getX());
+            xyz.add(pos.getY());
+            xyz.add(pos.getZ());
+            data.add("pos", xyz);
+            data.addProperty("facing", facing.getName());
+            data.addProperty("up", up.getName());
+            data.addProperty("width", width);
+            data.addProperty("height", height);
+            data.addProperty("slot", slot);
+            toomanyagents.Link.publish("screen.place", data);
+            // Building a screen yourself is consent to load pages in this world.
+            Trust.allowHere();
             return;
         }
-        var stack = player.getMainHandItem();
-        if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return;
-        var level = player.serverLevel();
-        var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
-        if (!screen.survives()) return;
-        screen.playPlacementSound();
-        level.gameEvent(player, GameEvent.ENTITY_PLACE, screen.position());
-        level.addFreshEntity(screen);
-        if (!player.hasInfiniteMaterials()) stack.shrink(1);
-        // Building a screen yourself is consent to load pages in this world.
-        Trust.allow(server);
+        long deadline = System.nanoTime() + EXPIRY_NANOS;
+        server.execute(() -> {
+            if (System.nanoTime() > deadline || !server.isRunning()) return;
+            if (ScreenServer.place(server, player, dimension, pos, facing, up, width, height, slot)) mc.execute(Trust::allowHere);
+        });
     }
 
     private static void render(RenderLevelStageEvent event) {

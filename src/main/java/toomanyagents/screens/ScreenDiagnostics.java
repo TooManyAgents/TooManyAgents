@@ -41,14 +41,19 @@ public final class ScreenDiagnostics {
         }
         // Every screen entity the client has, drawn or not, with the browser its view holds.
         var screens = new JsonArray();
+        var records = Screens.records();
         if (mc.level != null) for (var entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof ScreenEntity placed)) continue;
             var record = placed.record();
+            // The page as this client knows it: only its own screens have one.
+            var known = records.containsKey(placed.getUUID()) ? records.get(placed.getUUID()).screen() : record;
             var screen = new JsonObject();
             screen.addProperty("id", record.id());
             screen.addProperty("name", record.name());
-            screen.addProperty("url", record.url());
-            screen.addProperty("openedBy", record.openedBy());
+            screen.addProperty("owner", placed.owner() == null ? "" : placed.owner().toString());
+            screen.addProperty("owned", Screens.owned(placed));
+            screen.addProperty("url", known.url());
+            screen.addProperty("openedBy", known.openedBy());
             screen.addProperty("entity", placed.getUUID().toString());
             screen.addProperty("pos", placed.getPos().toShortString());
             screen.addProperty("facing", placed.facing().getName());
@@ -193,6 +198,20 @@ public final class ScreenDiagnostics {
         var server = mc.getSingleplayerServer();
         var index = server == null ? null : ScreenIndex.snapshot(server);
         if (index != null) result.add("index", index);
+        // A guest's own screens, as the host lists them, with the pages kept here.
+        if (server == null) {
+            var own = new JsonArray();
+            for (var entry : GuestScreens.records().values()) {
+                var row = entry.json();
+                row.addProperty("url", entry.screen().url());
+                row.addProperty("openedBy", entry.screen().openedBy());
+                row.addProperty("revision", entry.screen().revision());
+                row.addProperty("awake", GuestScreens.awake(entry.entity()));
+                own.add(row);
+            }
+            result.addProperty("joinedWorld", GuestScreens.world() == null ? "" : GuestScreens.world());
+            result.add("guestScreens", own);
+        }
         // Records carried by screen items in the player's inventory.
         var items = new JsonArray();
         if (mc.player != null) {

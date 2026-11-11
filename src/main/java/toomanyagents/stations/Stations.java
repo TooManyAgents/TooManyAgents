@@ -133,8 +133,24 @@ public final class Stations {
      * station or project block, since its project lives in their BB. A null player or placer is the host.
      */
     public static String refusal(MinecraftServer server, UUID player, UUID placer, String thing) {
-        if (isHost(server, player) ? isHost(server, placer) : player.equals(placer)) return null;
-        return ownerName(server, placer) + "'s " + thing;
+        return owns(server, player, placer) ? null : ownerName(server, placer) + "'s " + thing;
+    }
+
+    /** Whether player placed it. A null player or placer is the host. */
+    public static boolean owns(MinecraftServer server, UUID player, UUID placer) {
+        return isHost(server, player) ? isHost(server, placer) : player.equals(placer);
+    }
+
+    /** Breaking something placer placed: as for a station, its placer, the host or an operator. */
+    public static String breakRefusal(MinecraftServer server, UUID player, UUID placer, String thing) {
+        return operates(server, player) ? null : refusal(server, player, placer, thing);
+    }
+
+    /** The host, whose world it is, or an operator. */
+    private static boolean operates(MinecraftServer server, UUID player) {
+        if (isHost(server, player)) return true;
+        var online = server.getPlayerList().getPlayer(player);
+        return online != null && online.hasPermissions(2);
     }
 
     /**
@@ -147,10 +163,7 @@ public final class Stations {
 
     /** Breaking the station, project block or ward at pos: its placer, the host (it is their world) or an operator. Null for any other block. */
     public static String breakRefusal(ServerLevel level, BlockPos pos, UUID player) {
-        var server = level.getServer();
-        if (isHost(server, player)) return null;
-        var online = server.getPlayerList().getPlayer(player);
-        return online != null && online.hasPermissions(2) ? null : placerRefusal(level, pos, player);
+        return operates(level.getServer(), player) ? null : placerRefusal(level, pos, player);
     }
 
     /** Null when player placed the station, project block or ward at pos, or it is any other block; else whose it is. */

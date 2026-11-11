@@ -236,12 +236,16 @@ final class CameraCapture {
             var frustum = new FrustumIntersection(projection(view, near, (float) corner.length() + 1).mul(camera));
             world = WorldCopy.of(level, cx - radius, cz - radius, cx + radius, cz + radius, frustum, eye);
             far = world.reach(eye) + 1;
+            // Whose agent looks: a guest's tags its body, the host's doesn't.
+            String tag = body.getPersistentData().getString("too_many_agents_owner");
+            UUID viewer;
+            try { viewer = tag.isBlank() ? null : UUID.fromString(tag); } catch (IllegalArgumentException invalid) { viewer = new UUID(0, 0); }
             if (view.entities()) for (var entity : level.getEntities((Entity) null, range, e -> !e.isInvisible() && !e.isSpectator())) {
                 if (entity == body && view.from() == null) continue;
                 var box = entity.getBoundingBox().move(-eye.x, -eye.y, -eye.z);
                 if (!frustum.testAab((float) box.minX, (float) box.minY, (float) box.minZ, (float) box.maxX, (float) box.maxY, (float) box.maxZ)) continue;
                 // Seen from elsewhere, the body is in its own picture and should know itself.
-                things.add(new Thing(entity.getBoundingBox(), entity == body ? label(entity) + " (you)" : label(entity), color(entity)));
+                things.add(new Thing(entity.getBoundingBox(), entity == body ? label(entity, viewer) + " (you)" : label(entity, viewer), color(entity)));
                 far = Math.max(far, entity.getBoundingBox().getCenter().distanceTo(eye) + entity.getBoundingBox().getSize() + 1);
             }
             signs(level, range, frustum, eye, things);
@@ -272,15 +276,17 @@ final class CameraCapture {
         }
     }
 
-    private static String label(Entity entity) {
+    /** viewer is the player whose agent looks, or null for the host. */
+    private static String label(Entity entity, UUID viewer) {
         String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath().replace('_', ' ');
         if (!entity.getPersistentData().getString("too_many_agents_agent").isBlank() || entity instanceof Player) return entity.getName().getString();
         if (entity instanceof ItemEntity item) return item.getItem().getHoverName().getString() + (item.getItem().getCount() > 1 ? " x" + item.getItem().getCount() : "");
         if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty()) return type + " - " + frame.getItem().getHoverName().getString();
         if (entity instanceof toomanyagents.screens.ScreenEntity screen) {
-            // Pages aren't drawn, so a screen says which one it shows.
+            // Pages aren't drawn, so a screen says which one it shows: only to its owner's agents, as only they may see it.
             var record = screen.record();
-            String url = record.url().length() > 60 ? record.url().substring(0, 57) + "..." : record.url();
+            String page = toomanyagents.screens.ScreenServer.page(screen.getServer(), screen, viewer);
+            String url = page.length() > 60 ? page.substring(0, 57) + "..." : page;
             return type + " " + record.name() + (url.isEmpty() ? "" : " - " + url);
         }
         return entity.hasCustomName() ? entity.getCustomName().getString() + " (" + type + ")" : type;

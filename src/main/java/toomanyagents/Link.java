@@ -205,7 +205,7 @@ public final class Link {
         return connection != null && connection.hasChannel(Part.TYPE);
     }
 
-    static CompletableFuture<JsonElement> request(String op, JsonObject args, long timeoutMillis) {
+    public static CompletableFuture<JsonElement> request(String op, JsonObject args, long timeoutMillis) {
         if (!connected()) return CompletableFuture.failedFuture(new Failure("disconnected", "not connected to a server with Too Many Agents"));
         long id = ids.incrementAndGet();
         CompletableFuture<JsonElement> future = new CompletableFuture<>();

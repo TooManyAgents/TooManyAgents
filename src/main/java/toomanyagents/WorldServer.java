@@ -48,7 +48,7 @@ final class WorldServer implements Link.Server {
     private String sentTags;
     // Signs the stored bodies guests keep. Read on the server thread before any guest can ask.
     private volatile byte[] key = new byte[0];
-    private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_TAGS = 512;
+    private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_TAGS = 512, MAX_SCREEN_CALLS = 64;
 
     /** A joined player: what their own agent service last published, and what they opened here. */
     private static final class Guest {
@@ -56,9 +56,11 @@ final class WorldServer implements Link.Server {
         volatile Map<String, AgentState> states = Map.of();
         final Map<String, World.Scope> scopes = new ConcurrentHashMap<>();
         final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
+        /** Screen calls under way on its client, by handle: each ends its part in the screen's lease, once. */
+        final Map<String, Runnable> screenCalls = new ConcurrentHashMap<>();
         final java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
         // Server thread only: what the last pushes held. The world reports every body every tick.
-        String sentWorld, sentBodies, sentTags;
+        String sentWorld, sentBodies, sentTags, sentScreens;
         final Map<String, Body> observed = new HashMap<>();
         // What other players may see of this guest's agents, as it last sent them.
         volatile JsonObject tags = new JsonObject();
@@ -105,6 +107,13 @@ final class WorldServer implements Link.Server {
         guest.scopes.values().forEach(scope -> scope.close("owner_disconnected"));
         guest.scopes.clear();
         guest.streams.values().forEach(stream -> stream.fail(new IllegalStateException("owner_disconnected")));
+        for (var handle : List.copyOf(guest.screenCalls.keySet())) endScreenCall(guest, handle);
+    }
+
+    /** A guest's screen call ended, or it will never say so. Its part in the lease ends once. */
+    private static void endScreenCall(Guest guest, String handle) {
+        var end = handle == null ? null : guest.screenCalls.remove(handle);
+        if (end != null) end.run();
     }
 
     private static boolean isHost(ServerPlayer player) { return toomanyagents.stations.Stations.isHost(player.server, player.getUUID()); }
@@ -112,10 +121,7 @@ final class WorldServer implements Link.Server {
     private JsonObject hello(UUID player) {
         var data = new JsonObject();
         data.addProperty("worldSession", session.get());
-        var world = game.as(player).worldInfo();
-        // A screen's page is its owner's alone.
-        for (var link : JsonState.array(world, "screenLinks")) if (link instanceof JsonObject row) row.remove("url");
-        data.add("world", world);
+        data.add("world", game.as(player).worldInfo());
         data.addProperty("paused", game.isPaused());
         return data;
     }
@@ -175,6 +181,12 @@ final class WorldServer implements Link.Server {
                 guest.sentBodies = text;
                 Link.send(player, "bodies", bodies);
             }
+            var screens = toomanyagents.screens.ScreenServer.rows(current, uuid);
+            text = screens.toString();
+            if (!text.equals(guest.sentScreens)) {
+                guest.sentScreens = text;
+                Link.send(player, "screens", screens);
+            }
         });
     }
 
@@ -228,11 +240,33 @@ final class WorldServer implements Link.Server {
                     world.requestActionStop(body(data.get("body")), string(data, "session"), string(data, "scriptId")));
                 case "forgetDimension" -> onServer(current, uuid, data, world -> world.forgetDimension(body(data.get("body"))));
                 case "releaseScreenLeases" -> {
-                    // Without a thread it would end everyone's leases, the host's too.
+                    // Only the guest's own threads, each by name: none named means all of them, never everyone's.
                     String thread = JsonState.text(data, "thread");
-                    boolean mine = guest.states.values().stream().anyMatch(state -> thread.equals(state.threadId()));
-                    // A guest can publish any thread id, so it must also be no one else's.
-                    if (mine && !game.othersThread(uuid, thread)) game.as(uuid).releaseScreenLeases(thread, string(data, "session"));
+                    for (var state : guest.states.values()) {
+                        String own = state.threadId();
+                        // A guest can publish any thread id, so it must also be no one else's.
+                        if (!own.isBlank() && (thread.isBlank() || thread.equals(own)) && !game.othersThread(uuid, own))
+                            game.as(uuid).releaseScreenLeases(own, string(data, "session"));
+                    }
+                }
+                case "screen.end" -> endScreenCall(guest, JsonState.text(data, "handle"));
+                case "screen.release" -> {
+                    String screen = JsonState.text(data, "screen");
+                    serverEvent(current, uuid, () -> toomanyagents.screens.ScreenServer.release(current, uuid, screen));
+                }
+                case "screen.mine" -> {
+                    var screen = UUID.fromString(JsonState.text(data, "screen"));
+                    serverEvent(current, uuid, () -> toomanyagents.screens.ScreenServer.mine(current, uuid, screen));
+                }
+                case "screen.place" -> {
+                    var dimension = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                        net.minecraft.resources.ResourceLocation.parse(JsonState.text(data, "dimension")));
+                    var pos = blockPos(data.get("pos"));
+                    var facing = net.minecraft.core.Direction.byName(JsonState.text(data, "facing"));
+                    var up = net.minecraft.core.Direction.byName(JsonState.text(data, "up"));
+                    int width = data.get("width").getAsInt(), height = data.get("height").getAsInt(), slot = data.get("slot").getAsInt();
+                    if (pos == null || facing == null || up == null) throw new IllegalArgumentException("invalid_screen_place");
+                    serverEvent(current, uuid, () -> toomanyagents.screens.ScreenServer.place(current, uuid, dimension, pos, facing, up, width, height, slot));
                 }
                 case "castRod" -> {
                     var hand = net.minecraft.world.InteractionHand.valueOf(JsonState.text(data, "hand"));
@@ -257,6 +291,14 @@ final class WorldServer implements Link.Server {
         } catch (RuntimeException failure) {
             LOG.warn("Ignored a malformed {} event from {}", op, from.getName().getString(), failure);
         }
+    }
+
+    /** Runs a guest's event on the server thread, where nothing of it may throw into the tick. */
+    private static void serverEvent(MinecraftServer current, UUID player, Runnable work) {
+        current.execute(() -> {
+            try { work.run(); }
+            catch (RuntimeException failure) { LOG.warn("Ignored a world event from {}: {}", player, failure.getMessage()); }
+        });
     }
 
     private void onServer(MinecraftServer current, UUID player, JsonObject data, java.util.function.Consumer<World> work) {
@@ -315,7 +357,14 @@ final class WorldServer implements Link.Server {
         return switch (op) {
             case "callInTurn" -> callInTurn(from, guest, world, scope, a, expiresAt);
             case "call" -> world.call(body(a.get("body")), session, operation(a), JsonState.obj(a, "args")).thenApply(result -> result);
-            case "screen" -> failed("Screens are not available to guests yet.");
+            case "screen.begin" -> screenBegin(from, guest, a, expiresAt);
+            case "screen.rename" -> {
+                var current = from.server;
+                var player = from.getUUID();
+                String screen = string(a, "screen"), name = string(a, "name");
+                if (screen == null || name == null) yield failed("Name the screen and its new name.");
+                yield current.submit(() -> (JsonElement) toomanyagents.screens.ScreenServer.rename(current, player, screen, name));
+            }
             case "worldMetadata" -> world.worldMetadata(session, expiresAt).thenApply(result -> result);
             case "releaseStation" -> done(world.releaseStation(string(a, "agentId"), session));
             case "releaseArchivedStation" -> done(world.releaseArchivedStation(string(a, "agentId"), session));
@@ -356,6 +405,54 @@ final class WorldServer implements Link.Server {
             case "tell" -> world.tell(string(a, "body"), string(a, "text"), session).thenApply(JsonPrimitive::new);
             default -> failed("Unknown world request: " + op);
         };
+    }
+
+    /**
+     * Resolves and leases a guest's screen call among its own screens; its client carries it out and says when it ends.
+     * The agent was checked as the guest's own already; its thread must be that agent's, as the guest published it.
+     */
+    private CompletableFuture<JsonElement> screenBegin(ServerPlayer from, Guest guest, JsonObject a, long expiresAt) {
+        var current = from.server;
+        var uuid = from.getUUID();
+        String agentId = string(a, "agentId"), threadId = string(a, "threadId"), tool = string(a, "tool"), session = string(a, "session");
+        var state = agentId == null ? null : guest.states.get(agentId);
+        if (state == null || threadId == null || threadId.isBlank() || !threadId.equals(state.threadId()))
+            return failed("conversation_unavailable");
+        if (tool == null) return failed("Name the screen tool.");
+        if (guest.screenCalls.size() >= MAX_SCREEN_CALLS) return failed("Too many screen calls at once.");
+        UUID body = string(a, "body") == null ? null : UUID.fromString(string(a, "body"));
+        // Who sits at the guest's stations, for naming them in its agent's errors, from what the guest published.
+        var threads = new HashMap<String, String>();
+        guest.states.forEach((id, agent) -> { if (!agent.threadId().isBlank()) threads.put(id, agent.threadId()); });
+        // Its agent's name labels the screen for everyone while it holds the lease.
+        var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, clip(string(a, "name"), 64), clip(string(a, "projectId"), 128),
+            body, Map.copyOf(threads));
+        var args = JsonState.obj(a, "args");
+        return current.submit(() -> {
+            if (!java.util.Objects.equals(session, this.session.get())) throw new IllegalStateException("world_session_changed");
+            if (GameAccess.expired(expiresAt)) throw new IllegalStateException("expired_before_execution");
+            // A guest can publish any thread id, so it must also be no one else's.
+            if (game.othersThread(uuid, threadId)) throw new IllegalStateException("conversation_unavailable");
+            if (body != null) requireOwned(current, uuid, List.of(new Body(body.toString(), "", "")));
+            var begun = toomanyagents.screens.ScreenServer.begin(current, uuid, caller, tool, args);
+            var reply = begun.reply();
+            if (begun.end() == null) return (JsonElement) reply;
+            String handle = UUID.randomUUID().toString();
+            guest.screenCalls.put(handle, begun.end());
+            // A guest that never says the call ended can't keep the screen past the longest call.
+            java.util.concurrent.CompletableFuture.delayedExecutor(toomanyagents.screens.ScreenTools.CALL_SECONDS + 10, java.util.concurrent.TimeUnit.SECONDS)
+                .execute(() -> endScreenCall(guest, handle));
+            reply.addProperty("handle", handle);
+            return reply;
+        });
+    }
+
+    /** Text a guest sent, without control characters and at most length long. */
+    private static String clip(String text, int length) {
+        if (text == null) return "";
+        text = text.codePoints().filter(c -> !Character.isISOControl(c))
+            .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+        return text.length() <= length ? text : text.substring(0, length);
     }
 
     /** A script stream's frames go to the guest as they come, all before the reply. */
