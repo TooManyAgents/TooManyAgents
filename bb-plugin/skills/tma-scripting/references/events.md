@@ -19,7 +19,7 @@ return `${asked} asked for me`;
 ```
  Waiting is nearly free; listening to `physicsTick`, `move` or `entityMoved` needs every tick observed and costs much more, so poll with `waitForTicks` instead when a few ticks late is fine.
 
-- `chat` reaches you from your player (`bot.owner`) and the players your player lets you hear, and their agents; anyone else's never does.
+- `chat` reaches you from your player (`bot.owner`), and from other players and their agents if your player lets you hear them.
 - `message(ChatMessage, position, sender, verified)`: `position` is chat, system or game_info. `awaitMessage(...patterns, timeoutMs?)` resolves with the first matching text.
 - `addChatPattern(name, regex)` and `addChatPatternSet(name, regexes)` emit `chat:<name>` with the matches; `removeChatPattern(nameOrId)` removes them.
 - `health`, `death`, `forcedMove` and `physicsTick` (one per game tick received).

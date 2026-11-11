@@ -2,7 +2,7 @@ import type { Vec3 } from 'vec3';
 import type { Bot, Block, Entity, Particle } from './index.js';
 
 export interface ChatAPI {
-  /** queued; says it in chat to your player and the players your player lets hear you, split at newlines and 256 characters; only a leading / makes it a command @core */
+  /** queued; says it in chat to your player, and to other players if your player lets them hear you, split at newlines and 256 characters; only a leading / makes it a command @core */
   chat(text: string | number): void;
   /** Send a private message to the named player, or body; another player gets it only if your player lets other players hear you. */
   whisper(username: string, text: string | number): void;

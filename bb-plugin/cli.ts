@@ -169,7 +169,8 @@ export function registerTmaCli(
     if (station.yours === false) return [
       `Station: ${String(station.id)}`,
       `  Name: ${String(station.name)}`,
-      `  Owner: ${String(station.ownerName)}; only they can change it or spawn here`,
+      station.owner ? `  Owner: ${String(station.ownerName)}; only they can change it or spawn here`
+        : "  Owner: no one; no one can change it or spawn here, so break it and place your own",
       `  Occupant: ${station.agentId ? `${String(station.ownerName)}'s agent` : "free"}`,
       `  Area: radius ${String(station.radius)}, up ${String(station.up)}, down ${String(station.down)}`,
     ].join("\n");
