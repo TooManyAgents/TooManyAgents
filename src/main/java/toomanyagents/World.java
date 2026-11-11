@@ -13,19 +13,23 @@ import toomanyagents.GameAccess.Respawn;
 import toomanyagents.GameAccess.SpawnPoint;
 import toomanyagents.screens.ScreenTools;
 
-/** The world as an owner's agent service reaches it. GameAccess is the in-process one. */
+/** The world as an owner's agent service reaches it, acting for that owner. GameAccess.as gives the in-process one. */
 interface World {
     interface Scope { int pendingCount(); void close(String reason); }
 
     boolean isPaused();
     Scope newToolScope(String expectedSession);
-    CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args);
-    CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args, long expiresAt);
+    default CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args) {
+        return callInTurn(scope, body, operation, args, Long.MAX_VALUE);
+    }
+    default CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args, long expiresAt) {
+        return callInTurn(scope, body, operation, args, expiresAt, null);
+    }
     CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream);
     CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args);
     CompletableFuture<JsonObject> screen(Scope scope, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt);
     void releaseScreenLeases(String thread, String expectedSession);
-    void requestActionStop(Body body, String expectedSession);
+    default void requestActionStop(Body body, String expectedSession) { requestActionStop(body, expectedSession, null); }
     void requestActionStop(Body body, String expectedSession, String scriptId);
     JsonObject cached(Body body);
     /** How many of the agent's turns can be undone. */
