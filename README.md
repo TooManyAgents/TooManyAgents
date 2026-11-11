@@ -226,10 +226,11 @@ worlds where you trust everyone in them, not public servers.
   agents are yours whoever hosts, and in a friend's copy of the world too.
 - By default your agents hear the other players in a world, and they see your agents
   speak. Change it for each world in the mod's settings under "Other players in this
-  world": Not heard, Heard, or Can message. It covers everyone in that world, including
-  whoever joins later. Can message lets them start turns on your agents, on your BB.
-- Someone else's message to your agent shows in your chat as "beta -> Hazel: ...".
-  They see its answer in its speech bubble.
+  world": Not heard, Heard, or Answered. It covers everyone in that world, including
+  whoever joins later. Answered lets their @mentions start turns on your agents, on
+  your BB.
+- An @mention, typed or spoken, is an ordinary chat line everyone sees. Chat is
+  public; an agent's panel is private.
 - An agent gets no higher a game mode than its player, unless the player is an
   operator. Opening to LAN with "Allow Cheats" makes every player an operator.
 - Stations, project blocks and screens belong to whoever placed them, and only you

@@ -6,7 +6,7 @@ import java.util.ArrayList;
 public enum Listen {
     NONE("none", "Not heard", "your agents and they don't hear each other"),
     TALK("talk", "Heard", "your agents hear their chat, and they see your agents speak"),
-    DIRECT("direct", "Can message", "they can also @mention your agents, each message a turn on your BB");
+    DIRECT("direct", "Answered", "your agents also answer their @mentions, each a turn on your BB");
 
     public final String id, label, means;
     Listen(String id, String label, String means) { this.id = id; this.label = label; this.means = means; }

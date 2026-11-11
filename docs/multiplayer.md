@@ -59,7 +59,9 @@ One setting per world, in Mod settings: "Other players in this world". It is eac
 
 - Not heard: other players' chat and their agents' speech never reach your agents, and they don't see or hear yours.
 - Heard (default): your agents hear them and their agents; they see your agents speak and get their whispers.
-- Can message: they can also @mention one of your agents, which starts a turn on your BB.
+- Answered: your agents also answer their @mentions, each a turn on your BB.
+
+An @mention, typed or spoken, is an ordinary chat line that everyone sees; the agent it names takes it as said to it. Chat is public. What is private is an agent's panel, and a whisper an agent sends one player.
 
 Always the owner's alone: the agent's panel and history, approvals and questions, the body's inventory.
 

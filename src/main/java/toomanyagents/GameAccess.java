@@ -2916,7 +2916,7 @@ final class GameAccess {
             if (hears(ownerId(controller.mob), sender.getUUID())) controller.recordMessage(record);
     }
 
-    /** The acting player's message to another player's agent, by body. False when its owner doesn't take their messages. */
+    /** The acting player's message to another player's agent, by body. False when its owner's agents don't answer them. */
     CompletableFuture<Boolean> tell(UUID actor, String body, String text, String expectedSession) {
         return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
             if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");

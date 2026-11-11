@@ -298,7 +298,7 @@ public final class ClientControls {
         String line = tag.name() + " is " + whose + ".";
         if (!hit && other != null && other.takesMessages()) {
             String mention = mentions.mention(body);
-            if (mention != null) line += " Type " + mention + " in chat to message it.";
+            if (mention != null) line += " Type " + mention + " in chat to talk to it.";
         }
         client.player.displayClientMessage(Component.literal(line), true);
     }

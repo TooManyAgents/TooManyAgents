@@ -42,18 +42,6 @@ final class AgentReplies {
         NeoForge.EVENT_BUS.addListener(this::tick);
     }
 
-    /**
-     * Another player's message reached one of your agents: a grey line in your chat, "beta -> Hazel: text", so you know
-     * why it is working. Only this client sees it. Any thread.
-     */
-    static void told(String speaker, String agentName, String text) {
-        var client = Minecraft.getInstance();
-        client.execute(() -> {
-            if (client.player != null)
-                client.gui.getChat().addMessage(Component.literal(speaker + " -> " + agentName + ": " + text).withStyle(ChatFormatting.GRAY));
-        });
-    }
-
     /** One of your agents messaged another: "Hazel → Ivy: summary" in your chat. Only this client sees it. Any thread. */
     static void messaged(String from, String to, String summary) {
         var client = Minecraft.getInstance();

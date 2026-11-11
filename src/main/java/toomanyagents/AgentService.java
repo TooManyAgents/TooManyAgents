@@ -869,10 +869,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(!"direct".equals(otherPlayers())) return;
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
         String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
-        String agentName;
-        synchronized(this) { var agent=agents.get(id); if(agent==null || agent.deleted()) return; agentName=agent.name; }
+        synchronized(this) { var agent=agents.get(id); if(agent==null || agent.deleted()) return; }
         send(id,object("text",speaker+" says: "+text,"delivery","queue"))
-            .thenRun(() -> AgentReplies.told(speaker,agentName,text))
             .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; });
     }
     /** Your message to another player's agent, by its body. False when its owner doesn't take your messages; the world told you why. */

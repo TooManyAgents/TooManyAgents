@@ -18,16 +18,21 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.StringUtil;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.neoforged.neoforge.client.event.ClientChatEvent;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.ui.OverheadAgentCards.Other;
 
-/** Explicit player addresses: mentions typed in vanilla chat, and speech. Ambient and incoming chat never enter this path. */
+/**
+ * Mentions: "@Hazel come here" typed in vanilla chat, or spoken. The line is ordinary chat, seen by everyone, and the
+ * agent it names takes it as said to it.
+ */
 final class AgentMentions {
     // The world refuses longer messages to another player's agent.
     private static final int OTHERS_LIMIT = 256;
@@ -42,6 +47,8 @@ final class AgentMentions {
     private List<Candidate> matches = List.of();
     private int selected;
     private int replaceEnd;
+    // Our own chat line for spoken words, which were delivered already.
+    private boolean speaking;
     // This tick's candidates, and the service they came from.
     private List<Candidate> built;
     private AgentService builtFor;
@@ -62,6 +69,7 @@ final class AgentMentions {
         NeoForge.EVENT_BUS.addListener(this::click);
         NeoForge.EVENT_BUS.addListener(this::render);
         NeoForge.EVENT_BUS.addListener(this::send);
+        NeoForge.EVENT_BUS.addListener(this::received);
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> built = null);
     }
 
@@ -105,7 +113,7 @@ final class AgentMentions {
         String me = player == null ? "" : player.getGameProfile().getName();
         List<Candidate> all = new ArrayList<>();
         for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null));
-        // Other players' agents, by body; their owners decide whether they take your messages.
+        // Other players' agents, by body; their owners decide whether they answer you.
         service.others().forEach((body, tag) -> {
             // An older host may send a row with no name, which nobody could type.
             if (tag.name() == null || tag.name().isBlank()) return;
@@ -227,7 +235,7 @@ final class AgentMentions {
         return Math.min(chat.width - 8, matches.stream().mapToInt(c -> font.width(row(c)) + 8).max().orElse(0));
     }
 
-    /** A popup row: the mention, then for another player's agent whose it is, and why it won't take your message. */
+    /** A popup row: the mention, then for another player's agent whose it is, and why it won't answer you. */
     private static Component row(Candidate candidate) {
         var other = candidate.other;
         if (other == null) return Component.literal(candidate.token).withColor(0xE1E7DF);
@@ -237,7 +245,7 @@ final class AgentMentions {
         if (!candidate.token.toLowerCase(Locale.ROOT).endsWith("#" + other.who().toLowerCase(Locale.ROOT)))
             row.append(Component.literal(" - " + other.who() + "'s").withColor(0x8A8A8A));
         if (blocked) row.append(Component.literal(" - " + (Boolean.FALSE.equals(other.hearsYou())
-            ? "doesn't hear you" : "doesn't take your messages")).withColor(0x6A6A6A));
+            ? "doesn't hear you" : "doesn't answer you")).withColor(0x6A6A6A));
         return row;
     }
 
@@ -312,13 +320,33 @@ final class AgentMentions {
 
     private void send(ClientChatEvent event) {
         var client = Minecraft.getInstance();
-        if (!active(client.screen) || !event.getMessage().startsWith("@")) return;
+        if (speaking || !active(client.screen) || !event.getMessage().startsWith("@")) return;
         // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
         if (toPlayer(event.getMessage())) return;
-        event.setCanceled(true);
         var resolved = resolve(event.getMessage());
-        if (resolved.problem != null) error(resolved.problem, event.getMessage());
-        else deliver(openedService, resolved.candidate, resolved.body);
+        // A line that reaches no agent isn't said.
+        if (resolved.problem != null) {
+            event.setCanceled(true);
+            error(resolved.problem, event.getMessage());
+        } else deliver(openedService, resolved.candidate, resolved.body);
+    }
+
+    /** A mention in anyone's chat line takes its agent's colour. */
+    private void received(ClientChatReceivedEvent.Player event) {
+        var current = service.get();
+        var connection = Minecraft.getInstance().getConnection();
+        String text = event.getPlayerChatMessage().signedContent();
+        Address address = address(text);
+        var sender = connection == null ? null : connection.getPlayerInfo(event.getSender());
+        if (current == null || address == null || sender == null) return;
+        String mention = text.substring(0, address.end);
+        var named = candidates(current).stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
+        // A plain name is the speaker's own agent before anyone else's.
+        var meant = named.stream().filter(c -> address.qualifier.isEmpty()
+            ? c.owner.equalsIgnoreCase(sender.getProfile().getName()) : c.token.equalsIgnoreCase(mention)).findFirst()
+            .orElse(named.size() == 1 ? named.getFirst() : null);
+        if (meant != null) event.setMessage(event.getBoundChatType().decorate(
+            ProjectColor.tint(mention, JsonState.text(meant.agent, "projectColor")).append(text.substring(address.end))));
     }
 
     /** Whether a line addresses a player by name and no agent has that name. */
@@ -353,7 +381,7 @@ final class AgentMentions {
 
     private static Resolved refused(String problem) { return new Resolved(null, "", problem); }
 
-    /** Whether another player's agent will take this message; your own always do. */
+    /** Whether another player's agent will answer this; your own always do. */
     private static Resolved checked(Candidate candidate, String body) {
         var other = candidate.other;
         if (other == null) return new Resolved(candidate, body, null);
@@ -365,12 +393,12 @@ final class AgentMentions {
         return new Resolved(candidate, body, problem);
     }
 
-    /** Why another player's agent didn't take your message, and who can change that. */
+    /** Why another player's agent won't answer you, and who can change that. */
     private static String refusal(Candidate candidate) {
         var other = candidate.other;
         if (Boolean.FALSE.equals(other.hearsYou()))
             return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
-        return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears other players but doesn't take their messages" : " doesn't take other players' messages")
+        return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears other players but doesn't answer them" : " doesn't answer other players")
             + " - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
@@ -380,40 +408,36 @@ final class AgentMentions {
         var other = tag == null ? candidate.other : Other.of(tag);
         if (Boolean.FALSE.equals(other.hearsYou()))
             return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
-        return candidate.name + " didn't take your message - " + other.who() + " can allow it in Too Many Agents settings.";
+        return candidate.name + " doesn't answer other players - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
-    /** Spoken words for an agent, delivered as if typed as its mention. */
+    /** Spoken words for an agent, said in chat as its mention. */
     void say(String agentId, String body) {
         var current = service.get();
         if (current == null) return;
         var candidate = candidates(current).stream().filter(c -> c.id().equals(agentId)).findFirst().orElse(null);
         if (candidate == null) { error("That agent is no longer in this world.", body); return; }
         var resolved = checked(candidate, body);
-        if (resolved.problem != null) error(resolved.problem, candidate.token + " " + body);
-        else deliver(current, candidate, resolved.body);
+        var player = Minecraft.getInstance().player;
+        if (resolved.problem != null) { error(resolved.problem, candidate.token + " " + body); return; }
+        deliver(current, candidate, resolved.body);
+        if (player == null) return;
+        speaking = true;
+        try { player.connection.sendChat(StringUtil.trimChatMessage(candidate.token + " " + resolved.body.replaceAll("[\\p{Cntrl}\\s]+", " "))); }
+        finally { speaking = false; }
     }
 
+    /** Gives the agent what was said to it; the chat line itself goes out as any other. */
     private static void deliver(AgentService current, Candidate candidate, String body) {
         var client = Minecraft.getInstance();
-        String typed = candidate.token + " " + body;
-        if (candidate.other != null) {
-            // Shown once its owner took it.
-            current.tell(candidate.id(), body).whenComplete((delivered, failure) -> client.execute(() -> {
-                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure), typed);
-                else if (delivered) echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
-                else error(refused(current, candidate), typed);
-            }));
-            return;
-        }
-        echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
-        current.sendMention(candidate.id(), body)
-            .whenComplete((unused,failure) -> client.execute(() -> {
-                if(failure!=null)error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure), typed);
-            }));
+        var sent = candidate.other == null ? current.sendMention(candidate.id(), body).thenApply(done -> true) : current.tell(candidate.id(), body);
+        sent.whenComplete((taken, failure) -> client.execute(() -> {
+            if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure));
+            else if (!taken) error(refused(current, candidate));
+        }));
     }
 
-    /** What you said to an agent, in chat as you'd have typed it, its name in its project's color. */
+    /** A line in your own chat only, as if you had said it. */
     static void echo(String token, String projectColor, String body) {
         var client = Minecraft.getInstance();
         // The answer can come after this player left the world.
