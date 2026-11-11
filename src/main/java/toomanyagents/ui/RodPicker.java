@@ -114,7 +114,7 @@ public final class RodPicker {
             var message = new JsonObject();
             message.addProperty("slot", inventorySlot);
             message.addProperty("provider", provider);
-            toomanyagents.Link.publish("pickRodProvider", message);
+            toomanyagents.GuestLink.publish("pickRodProvider", message);
         } else server.execute(() -> {
             var owner = server.getPlayerList().getPlayer(player);
             if (owner != null) SummoningRod.pickProvider(owner.getInventory().getItem(inventorySlot), provider);

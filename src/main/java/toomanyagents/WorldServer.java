@@ -73,7 +73,7 @@ final class WorldServer implements Link.Server {
     private static final Set<String> ARCHIVE_REQUESTS = Set.of("saveBody", "suspendBody", "restoreSavedBody", "removeAgent");
     // The public fields of an agent's tag, with the longest text each may have; 0 for true or false.
     private static final Map<String, Integer> TAG_FIELDS = Map.of("name", 80, "provider", 64, "color", 32, "speechKind", 32,
-        "speechText", 2048, "speechMore", 0, "scripted", 0);
+        "speechText", 2048, "scripted", 0);
 
     /** A joined player: what their own agent service last published, and what they opened here. */
     private static final class Guest {
@@ -119,12 +119,6 @@ final class WorldServer implements Link.Server {
         this.game = game;
         this.server = server;
         this.session = session;
-        // A stopped server's key goes with it, so the server isn't kept until the next world opens.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
-            if (keyServer != event.getServer()) return;
-            key = new byte[0];
-            keyServer = null;
-        });
         NeoForge.EVENT_BUS.addListener(this::loggedIn);
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
@@ -133,6 +127,12 @@ final class WorldServer implements Link.Server {
             if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
             else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", json(pos)));
         };
+    }
+
+    /** The server stopped: its key goes with it. */
+    void stopped() {
+        key = new byte[0];
+        keyServer = null;
     }
 
     /** The hosting client's: tags, what other players may see of its agents; client, takes every player's, as each guest gets them. */
@@ -297,7 +297,7 @@ final class WorldServer implements Link.Server {
         });
     }
 
-    // Network thread from here on, unless noted.
+    // The guest's inbound link queue from here on, unless noted (Link).
 
     @Override
     public void event(ServerPlayer from, String op, JsonObject data) {
@@ -738,7 +738,6 @@ final class WorldServer implements Link.Server {
             if (level.equals("none")) {
                 tag.addProperty("speechKind", "");
                 tag.addProperty("speechText", "");
-                tag.addProperty("speechMore", false);
             }
             tag.addProperty("takesMessages", level.equals("direct"));
             tag.addProperty("hearsYou", !level.equals("none"));
@@ -877,18 +876,17 @@ final class WorldServer implements Link.Server {
         row.addProperty("active", state.active());
         row.addProperty("mode", state.mode().id);
         row.addProperty("behavior", state.behavior());
-        row.addProperty("follows", state.follows());
         row.add("behaviors", state.behaviors() == null ? new JsonObject() : state.behaviors());
         return row;
     }
 
     /** A guest's agent state, bounded, with only the behaviors and settings the world knows. */
     static AgentState agentState(JsonObject row) {
-        String behavior = JsonState.text(row, "behavior"), follows = JsonState.text(row, "follows");
+        String behavior = JsonState.text(row, "behavior");
         return new AgentState(bounded(row, "projectId", 200), bounded(row, "activity", 64), JsonState.flag(row, "minecraftAccess"),
             row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
             BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
-            follows.matches("[A-Za-z0-9_]{0,16}") ? follows : "", toomanyagents.stations.Station.knownBehaviors(row.get("behaviors")));
+            toomanyagents.stations.Station.knownBehaviors(row.get("behaviors")));
     }
 
     private static String bounded(JsonObject row, String key, int length) {

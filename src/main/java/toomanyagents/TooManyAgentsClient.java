@@ -33,7 +33,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
-import toomanyagents.screens.ScreenTools;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.ui.TooManyAgentsSettingsScreen;
 
 /**
@@ -123,7 +123,7 @@ public final class TooManyAgentsClient {
         });
         toomanyagents.mobs.MobRenderers.register(modBus);
         toomanyagents.screens.ScreenViews.register(modBus);
-        Link.registerClient();
+        GuestLink.register();
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags); },
@@ -161,9 +161,9 @@ public final class TooManyAgentsClient {
                     agents.worldClosed(session);
                     serverSnapshot = null;
                 };
-                ScreenTools.environments(agents::environment);
-                ScreenTools.screenFolders(agents::screenFolder);
-                ScreenTools.terminals(agents::terminal, agents::bbConnected);
+                ScreenCalls.environments(agents::environment);
+                ScreenCalls.screenFolders(agents::screenFolder);
+                ScreenCalls.terminals(agents::terminal, agents::bbConnected);
                 var bridge = new LocalBridge(directory, () -> snapshot, this::command, this::agentRoute);
                 agents.bridgeConnection(bridge.url(),bridge.token());
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {

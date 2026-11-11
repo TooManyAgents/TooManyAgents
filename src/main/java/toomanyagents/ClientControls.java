@@ -92,8 +92,7 @@ public final class ClientControls {
             if (agents == null) return java.util.Map.of();
             var others = agents.others();
             if (others.isEmpty()) return agents.nameTags();
-            var tags = new java.util.HashMap<java.util.UUID, toomanyagents.ui.OverheadAgentCards.NameTag>();
-            others.forEach((body, tag) -> tags.put(body, tag.unfolded()));
+            var tags = new java.util.HashMap<>(others);
             tags.putAll(agents.nameTags());
             return tags;
         }, speech);
@@ -156,7 +155,7 @@ public final class ClientControls {
         if (TooManyAgentsClient.inWorld()) return null;
         var client = Minecraft.getInstance();
         // Hosts before this one, and worlds without the mod, have no channel for guests' agents.
-        if (client.level != null && !client.hasSingleplayerServer() && !Link.connected())
+        if (client.level != null && !client.hasSingleplayerServer() && !GuestLink.connected())
             return (client.getCurrentServer() != null && !client.getCurrentServer().isLan() ? "This server" : "This world")
                 + " doesn't run Too Many Agents, or runs an older version - your agents can't join it.";
         return "Connecting to " + toomanyagents.ui.Players.hostsWorld() + "…";

@@ -88,7 +88,8 @@ public final class TooManyAgents {
         if (FMLEnvironment.dist.isDedicatedServer()) ClientAssets.register(container);
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
-        // A server that crashed never said it was stopping; nothing of it is kept into the next.
+        // Once a server has stopped, nothing of it is kept; and a server that crashed never said it was stopping.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> forgetServer());
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerAboutToStartEvent event) -> forgetServer());
         NeoForge.EVENT_BUS.addListener(TooManyAgents::serverStarted);
         NeoForge.EVENT_BUS.addListener(TooManyAgents::serverStopping);
@@ -179,9 +180,14 @@ public final class TooManyAgents {
         else CameraCapture.prepare(event.getServer().overworld());
     }
 
+    /** Drops everything the mod keeps of a server outside it, so a stopped one isn't held until the next. */
     private static void forgetServer() {
         AgentHands.stopped();
         ScriptChunkChangeEvent.stopped();
+        toomanyagents.stations.StationIndex.stopped();
+        toomanyagents.screens.ScreenTools.stopped();
+        toomanyagents.wards.Wards.stopped();
+        worldServer.stopped();
     }
 
     private static void serverStopping(ServerStoppingEvent event) {

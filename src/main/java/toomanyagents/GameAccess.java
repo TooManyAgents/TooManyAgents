@@ -53,6 +53,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 import toomanyagents.stations.StationIndex;
 
@@ -78,7 +79,7 @@ final class GameAccess implements World {
      * Readers must not modify behaviors.
      */
     record AgentState(String projectId, String activity, boolean minecraftAccess, long finishedAt, Body body,
-                      String threadId, boolean active, BodySettings.Mode mode, String behavior, String follows, JsonObject behaviors) {}
+                      String threadId, boolean active, BodySettings.Mode mode, String behavior, JsonObject behaviors) {}
     private record PublishedWorld(String path, String session) {}
 
     private final Supplier<MinecraftServer> server;
@@ -413,11 +414,11 @@ final class GameAccess implements World {
             BooleanSupplier live = () -> {
                 synchronized (queueLock) { return scope.closed == null && server.get() == current && Objects.equals(scope.session, worldSession.get()); }
             };
-            return ScreenTools.begin(current, actor, caller, tool, arguments, live);
+            return ScreenCalls.begin(current, actor, caller, tool, arguments, live);
         });
         // Bounded overall, even if a game thread stalls before a step starts. Once the result is in, the scope closes,
         // so no step still queued can run, and the call's waits and lease end.
-        var result = resolved.thenCompose(ScreenTools.Call::run).orTimeout(ScreenTools.CALL_SECONDS, TimeUnit.SECONDS);
+        var result = resolved.thenCompose(ScreenCalls.Call::run).orTimeout(ScreenTools.CALL_SECONDS, TimeUnit.SECONDS);
         var closed = result.whenComplete((done, failure) -> scope.close("tool_finished"));
         resolved.thenAccept(call -> result.whenComplete((done, failure) -> {
             scope.close("tool_finished");
@@ -429,7 +430,7 @@ final class GameAccess implements World {
         }
         result.whenComplete((done, failure) -> { synchronized (queueLock) { scope.waits.remove(result); } });
         // Settled only after the scope is closed, so nothing of the call runs after its answer.
-        return ScreenTools.settle(closed);
+        return ScreenCalls.settle(closed);
     }
 
     /** Ends a thread's screen leases early, or, when thread is null, those of every thread that isn't another owner's. */
@@ -1202,15 +1203,16 @@ final class GameAccess implements World {
     }
 
     // Every summonable mob type, found once per world: it builds one of each.
-    private volatile JsonArray bodyTypes;
-    private volatile MinecraftServer bodyTypesServer;
+    private record BodyTypes(String session, JsonArray types) {}
+    private volatile BodyTypes bodyTypes;
 
     public CompletableFuture<JsonArray> bodies() {
         var actor = actor();
         var current = server.get();
         var known = bodyTypes;
-        if (known != null && bodyTypesServer == current) return CompletableFuture.completedFuture(known.deepCopy());
-        return schedule(worldSession.get(), Long.MAX_VALUE, true, ignored -> {
+        String session = worldSession.get();
+        if (known != null && known.session().equals(session)) return CompletableFuture.completedFuture(known.types().deepCopy());
+        return schedule(session, Long.MAX_VALUE, true, ignored -> {
             var level = player(current, actor).serverLevel();
             var result = new JsonArray();
             BuiltInRegistries.ENTITY_TYPE.stream()
@@ -1229,8 +1231,7 @@ final class GameAccess implements World {
                         LOG.warn("Cannot inspect NPC body type {}", BuiltInRegistries.ENTITY_TYPE.getKey(type), exception);
                     }
                 });
-            bodyTypes = result;
-            bodyTypesServer = current;
+            bodyTypes = new BodyTypes(session, result);
             return result.deepCopy();
         });
     }
@@ -1910,13 +1911,13 @@ final class GameAccess implements World {
         var owner = owner(mob);
         var states = owner == null ? null : ownerStates.get(owner);
         var state = states == null ? null : states.get(mob.getPersistentData().getString("too_many_agents_agent"));
-        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "", new JsonObject());
+        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", new JsonObject());
         // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
         var player = mob.getServer().getPlayerList().getPlayer(ownerId(mob));
         if (player == null) return state;
         var cap = BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), player.hasPermissions(2));
         return !state.mode().above(cap) ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
-            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.follows(), state.behaviors());
+            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.behaviors());
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -2196,7 +2197,6 @@ final class GameAccess implements World {
             // Following leaves the station.
             var box = worldAgent || follows ? null : box(mob);
             if (controller.ambient.returnInside(box)) return;
-            // A body follows only its owner, whoever else its settings name: following would carry it into others' places.
             var id = ownerId(mob);
             var player = id == null ? null : current.getPlayerList().getPlayer(id);
             controller.ambient.tick(box, behavior, player);

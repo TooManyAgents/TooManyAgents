@@ -41,11 +41,11 @@ final class TerminalPages {
     static CompletableFuture<JsonObject> authorize(String target, String owner) {
         var args = new JsonObject();
         args.addProperty("terminalId", id(target));
-        return ScreenTools.terminalRpc.call("terminal.access", args, owner);
+        return ScreenCalls.terminalRpc.call("terminal.access", args, owner);
     }
 
     static CompletableFuture<JsonObject> call(String op, JsonObject args, String owner) {
-        var request = ScreenTools.terminalRpc.call(op, args, owner);
+        var request = ScreenCalls.terminalRpc.call(op, args, owner);
         return request == null ? CompletableFuture.failedFuture(new IllegalStateException("Minecraft is not connected to BB yet.")) : request;
     }
 

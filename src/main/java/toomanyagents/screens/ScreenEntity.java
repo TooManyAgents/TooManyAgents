@@ -36,6 +36,10 @@ public final class ScreenEntity extends HangingEntity {
     public static final int MAX_SIZE = 16;
     /** Two pixels: the page is recessed one pixel into it. */
     static final double DEPTH = 2 / 16.0;
+    /** One texel of the bezel, in blocks: screens are laid out on Minecraft's 16-per-block pixel grid. */
+    static final double PX = 1 / 16.0;
+    static final int PIXELS_PER_BLOCK = 256;
+    static final int MAX_PIXELS = 1920 * 1080;
 
     private static final EntityDataAccessor<Direction> UP = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.DIRECTION);
     private static final EntityDataAccessor<String> ID = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
@@ -142,6 +146,21 @@ public final class ScreenEntity extends HangingEntity {
         // During spawn, the face and synced page-up arrive separately.
         if (up.getAxis() == facing.getAxis()) up = facing.getAxis().isHorizontal() ? Direction.UP : Direction.NORTH;
         return bounds(pos, facing, up, width(), height());
+    }
+
+    /** The chin grows a pixel each time the screen's shorter side doubles, from 3 to 7. */
+    static int chinPixels(int blocksWide, int blocksHigh) {
+        int shorter = Math.min(blocksWide, blocksHigh);
+        return Math.min(3 + 31 - Integer.numberOfLeadingZeros(shorter), 7);
+    }
+
+    static double pageHeight(int blocksHigh, int chinPixels) { return blocksHigh - (1 + chinPixels) * PX; }
+
+    /** The page's size in pixels for a screen this many blocks across and high. */
+    static int[] viewport(int blocksWide, int blocksHigh) {
+        double width = blocksWide - 2 * PX, height = pageHeight(blocksHigh, chinPixels(blocksWide, blocksHigh));
+        double scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height * PIXELS_PER_BLOCK * PIXELS_PER_BLOCK)));
+        return new int[] {(int) Math.round(width * PIXELS_PER_BLOCK * scale), (int) Math.round(height * PIXELS_PER_BLOCK * scale)};
     }
 
     static AABB bounds(BlockPos pos, Direction facing, Direction up, int width, int height) {

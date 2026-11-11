@@ -211,7 +211,7 @@ public final class ScreenInput {
             double[] at = view.hit(eye, look, 0);
             if (at != null && !view.onPage(at[0], at[1])) {
                 // The bar's controls sit on the bezel's front, a pixel nearer than the recessed page; the name sits on the wall.
-                at = view.hit(eye, look, ScreenView.PX);
+                at = view.hit(eye, look, ScreenEntity.PX);
                 if (at != null && view.part(at[0], at[1]) == null) at = null;
                 if (at == null && view.labelText != null) {
                     at = view.hit(eye, look, -ScreenView.LABEL_Z);

@@ -123,6 +123,9 @@ public final class StationIndex extends SavedData {
 
     public static long version() { return version; }
 
+    /** The server stopped: its snapshot goes with it. */
+    public static void stopped() { published = null; }
+
     /** Any thread: whether a station may be in this chunk; true before this server's stations are published. */
     static boolean mayHold(ServerLevel level, ChunkPos chunk) {
         var current = published;

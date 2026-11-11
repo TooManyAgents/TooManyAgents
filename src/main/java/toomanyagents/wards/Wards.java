@@ -106,6 +106,9 @@ public final class Wards extends SavedData {
         return wards;
     }
 
+    /** The server stopped: its wards go with it. */
+    public static void stopped() { published = null; }
+
     private static Wards saved(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Wards::new, Wards::load), FILE);
     }

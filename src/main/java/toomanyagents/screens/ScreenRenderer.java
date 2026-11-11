@@ -212,7 +212,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     /** The chin's address field, sunk into the stone. */
     private static void address(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
         var font = Minecraft.getInstance().font;
-        double pixel = view.fontPixel() * ScreenView.PX;
+        double pixel = view.fontPixel() * ScreenEntity.PX;
         int room = (int) ((view.end(ScreenView.Part.ADDRESS) - view.start(ScreenView.Part.ADDRESS)) / pixel - 3);
         String address = !view.owned ? "" : view.url.isBlank() ? ScreenView.fit("Enter an address", text -> font.width(text) <= room)
             : font.width(view.url) <= room ? view.url : font.plainSubstrByWidth(view.url, room - font.width("…")) + "…";
@@ -229,7 +229,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         double floor = ScreenBezel.FRONT + view.relief;
         rect(buffers, matrix, left, top, right, bottom, floor, editing != null ? BAR : SLOT);
         // Font pixels: capitals are 7 tall, centred, with a pixel and a half before the text.
-        double pixel = view.fontPixel() * ScreenView.PX, x = left + pixel * 1.5, y = top + (view.band - 7 * pixel) / 2;
+        double pixel = view.fontPixel() * ScreenEntity.PX, x = left + pixel * 1.5, y = top + (view.band - 7 * pixel) / 2;
         int room = Math.max(0, (int) ((right - left) / pixel - 3));
         if (editing == null) {
             fieldText(pose, buffers, resting, x, y, floor - 0.002, pixel, restingColor);

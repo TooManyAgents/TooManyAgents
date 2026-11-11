@@ -67,7 +67,7 @@ interface Bot {
     point?: Vec3;                    // default: your position
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
-  setBehavior(behavior: 'stand' | 'wander' | 'follow', player?: string | { username?: string }): Promise<void>;   // how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow', which follows your player
+  setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow', which follows your player
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
   camera(options?: {   // render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows the loaded world fully lit, creatures, items and other entities as labeled boxes their size, and signs labeled with their text
     from?: Vec3;          // camera position, default your eyes

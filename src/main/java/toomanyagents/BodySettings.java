@@ -8,7 +8,7 @@ public final class BodySettings {
     public static JsonObject copy(JsonObject settings) {
         var result = new JsonObject();
         if (settings == null) return result;
-        for (String key : List.of("name", "body", "mode", "behavior", "follows", "behaviors", "idleScript"))
+        for (String key : List.of("name", "body", "mode", "behavior", "behaviors", "idleScript"))
             if (settings.has(key)) result.add(key, settings.get(key).deepCopy());
         return result;
     }
@@ -16,7 +16,7 @@ public final class BodySettings {
     /** Keep the two kinds of agent settings separate; access itself is never saved here. */
     public static void forProject(JsonObject settings, boolean world) {
         if (world) settings.remove("behaviors");
-        else { settings.remove("mode"); settings.remove("behavior"); settings.remove("follows"); settings.remove("idleScript"); }
+        else { settings.remove("mode"); settings.remove("behavior"); settings.remove("idleScript"); }
     }
 
     public static final java.util.List<String> WORLD_BEHAVIORS = java.util.List.of("stand", "wander", "follow");

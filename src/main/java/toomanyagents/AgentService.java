@@ -10,6 +10,7 @@ import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.AgentUiAccess;
 import toomanyagents.ui.OverheadAgentCards.NameTag;
 import static toomanyagents.JsonState.*;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 
 /** Minecraft owns agents and bodies; BB owns conversations, providers, projects and queues. */
@@ -478,7 +479,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 || Set.of("active","pending","starting","stopping").contains(text(agent.remote,"status")));
             result.put(agent.id,new GameAccess.AgentState(agent.projectId,activity,minecraftAccess(agent),finishedAt(agent),
                 agent.body,agent.threadId,active,BodySettings.mode(agent.settings),
-                agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",text(agent.settings,"follows"),obj(agent.settings,"behaviors").deepCopy()));
+                agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",obj(agent.settings,"behaviors").deepCopy()));
         }
         return result;
     }
@@ -539,7 +540,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         nameTags().forEach((body, tag) -> {
             boolean asks = !tag.interaction().isEmpty();
             rows.add(body.toString(), object("name", tag.name(), "provider", tag.providerId(), "color", tag.projectColor(),
-                "speechKind", asks ? "" : tag.speechKind(), "speechText", asks ? "" : tag.speechText(), "speechMore", !asks && tag.speechMore(), "scripted", tag.scripted()));
+                "speechKind", asks ? "" : tag.speechKind(), "speechText", asks ? "" : tag.speechText(), "scripted", tag.scripted()));
         });
         return rows;
     }
@@ -793,8 +794,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private CompletableFuture<Void> updateBodySettings(Agent agent,JsonObject settings,String session) {
         var physical=BodySettings.copy(settings);
         settleKind(agent,physical);
-        // A behavior chosen without a player to follow means the agent's own player.
-        if(physical.has("behavior") && !physical.has("follows")) physical.addProperty("follows","");
         validateBody(physical);
         // Only a change is refused: the record may still hold an old mode that is about to be lowered.
         var cap=modeCap;
@@ -1167,12 +1166,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "screen": {
                     // Screen tools are for every agent, with or without a body or Minecraft access.
                     // Refusals are lifecycle failures, which the agent reads as screen errors.
-                    if(GameAccess.expired(expiresAt)) return ScreenTools.settle(failed("expired_before_execution"));
+                    if(GameAccess.expired(expiresAt)) return ScreenCalls.settle(failed("expired_before_execution"));
                     var agent=require(text(request,"agentId"));
                     if(agent.archived() || agent.deleted() || agent.threadId.isBlank() || !agent.threadId.equals(text(request,"threadId")))
-                        return ScreenTools.settle(failed("conversation_unavailable"));
+                        return ScreenCalls.settle(failed("conversation_unavailable"));
                     UUID.fromString(requestId);
-                    if(cancelled.remove(requestId) || scopes.containsKey(requestId)) return ScreenTools.settle(failed("tool_cancelled"));
+                    if(cancelled.remove(requestId) || scopes.containsKey(requestId)) return ScreenCalls.settle(failed("tool_cancelled"));
                     var scope=game.newToolScope(session);
                     scopes.put(requestId,scope); scopeAgents.put(requestId,agent.id); screenScopes.add(requestId);
                     return game.screen(scope,screenCaller(agent),text(request,"tool"),obj(request,"arguments"),expiresAt)
@@ -1234,25 +1233,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 }
                 case "behavior" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.WORLD_BEHAVIORS.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
-                case "follows" -> {
-                    if(!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString() || !value.getAsString().matches("[A-Za-z0-9_]{0,16}")) yield false;
-                    // Following would carry an agent into another player's places, so it follows only its own player.
-                    String own=ownName();
-                    if(!value.getAsString().isEmpty() && !value.getAsString().equalsIgnoreCase(own))
-                        throw new IllegalArgumentException("An agent follows only its own player, "+own+", not "+value.getAsString()+".");
-                    yield true;
-                }
                 case "idleScript" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.idleScript(value.getAsString()) != null;
                 default -> false;
             };
             if(!valid) throw new IllegalArgumentException("Invalid body setting: "+entry.getKey());
         }
         if(settings.has("behaviors")) validateBehaviors(settings.get("behaviors"));
-    }
-    /** This player's name: in a world, the one it knows them by. */
-    private static String ownName() {
-        var client=net.minecraft.client.Minecraft.getInstance();
-        return client.player!=null ? client.player.getGameProfile().getName() : client.getUser().getName();
     }
     private static JsonObject toolResult(JsonObject result) {
         var content=new JsonArray();
