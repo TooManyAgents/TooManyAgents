@@ -124,14 +124,12 @@ public final class ScreenChoices {
         var cutoff = Instant.now().minus(Duration.ofDays(30));
         try (var folders = Files.list(SAVED)) {
             var screens = new StringBuilder();
-            // Your own worlds' screens, and your screens in worlds you joined.
-            for (var kind : List.of("worlds", "joined")) {
-                var worlds = LocalState.root().resolve(kind);
-                if (Files.isDirectory(worlds)) try (var each = Files.list(worlds)) {
-                    for (var world : each.toList()) {
-                        var file = world.resolve("screens.json");
-                        if (Files.isRegularFile(file)) screens.append(Files.readString(file));
-                    }
+            // Your screens in every world, hosted or joined.
+            var worlds = LocalState.root().resolve("worlds");
+            if (Files.isDirectory(worlds)) try (var each = Files.list(worlds)) {
+                for (var world : each.toList()) {
+                    var file = world.resolve("screens.json");
+                    if (Files.isRegularFile(file)) screens.append(Files.readString(file));
                 }
             }
             for (var folder : folders.toList()) {

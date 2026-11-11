@@ -270,7 +270,7 @@ final class ScreenIndex extends SavedData {
         entries.remove(screen.record().id());
         leases.remove(screen.record().id());
         uses.remove(screen.record().id());
-        changed(screen.getServer());
+        changed(screen.getServer(), screen.record().id());
     }
 
     /** The screen's current lease, or null once it has ended. */
@@ -336,8 +336,11 @@ final class ScreenIndex extends SavedData {
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setHolder(holder);
     }
 
-    private void changed(MinecraftServer server) {
-        saveContents(server);
+    private void changed(MinecraftServer server) { changed(server, null); }
+
+    /** removed: a screen just broken, whose page is forgotten. */
+    private void changed(MinecraftServer server, String removed) {
+        saveContents(server, removed);
         setDirty();
         publish(server);
     }
@@ -368,16 +371,17 @@ final class ScreenIndex extends SavedData {
     }
 
     /**
-     * Only placed screens keep a page. A guest's never has one here. One this computer saved for a screen it doesn't show
-     * now, as when another of its players' accounts hosts the world, stays saved for them.
+     * Saves the host player's pages. The file is this computer's for the world, joined too (GuestScreens): a page saved
+     * for a screen not shown here, as one in a friend's copy or another of its players' accounts', stays saved.
      */
-    private void saveContents(MinecraftServer server) {
+    private void saveContents(MinecraftServer server, String removed) {
         if (contentFile == null) return;
-        var next = new JsonObject();
+        var next = contents.deepCopy();
+        if (removed != null) next.remove(removed);
         for (var entry : entries.values()) {
             var screen = entry.screen;
-            if (!hosts(server, entry) && contents.get(screen.id()) instanceof JsonObject kept) { next.add(screen.id(), kept); continue; }
-            if (screen.url().isEmpty()) continue;
+            if (!hosts(server, entry)) continue;
+            if (screen.url().isEmpty()) { next.remove(screen.id()); continue; }
             var row = new JsonObject();
             row.addProperty("url", screen.url());
             row.addProperty("openedBy", screen.openedBy());
