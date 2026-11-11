@@ -100,8 +100,17 @@ public final class StationBlockEntity extends BlockEntity {
     }
 
     // An otherwise default station drops blank, so it stacks with fresh ones and gets a new name when placed.
+    // Its settings are its owner's (StationItem.owned). On a player's client, picking it keeps its id, so the host can give
+    // its owner the settings their client wasn't sent.
     @Override protected void collectImplicitComponents(DataComponentMap.Builder components) {
-        if (!station.settings().withName("").equals(Station.BLANK)) components.set(Stations.STATION_DATA.get(), station.settings());
+        if (level != null && level.isClientSide) {
+            if (!station.id().isEmpty()) components.set(Stations.STATION_DATA.get(), station.settings().withIdentity(station.id(), ""));
+            return;
+        }
+        if (station.settings().withName("").equals(Station.BLANK)) return;
+        components.set(Stations.STATION_DATA.get(), station.settings());
+        var owner = level == null ? null : Stations.owner(server(), index().owner(station.id()));
+        if (owner != null) components.set(Stations.STATION_OWNER.get(), owner);
     }
 
     @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); }

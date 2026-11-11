@@ -171,7 +171,7 @@ public record Station(String id, String name, String projectId, String projectRe
             if (!Set.of("working", "wants_you", "idle").contains(entry.getKey()))
                 throw new IllegalArgumentException("Unknown behavior status: " + entry.getKey() + ".");
             if (behavior(entry.getValue()) == null) throw new IllegalArgumentException("Invalid " + entry.getKey()
-                + " behavior: use stand, wander, follow, jump, spin, or look at the player.");
+                + " behavior: use stand, wander, follow, jump, spin, or look at your player.");
         }
         return knownBehaviors(value);
     }

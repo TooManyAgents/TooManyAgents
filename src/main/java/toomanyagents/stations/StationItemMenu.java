@@ -83,13 +83,14 @@ public final class StationItemMenu extends AbstractContainerMenu {
         if (server) { output.clearContent(); clearContainer(player,input); }
     }
 
-    /** Retains all unrelated item components, replacing only carried station settings. */
-    public static ItemStack copy(ItemStack input, Station station) {
+    /** Retains all unrelated item components, replacing only carried station settings, which are owner's. */
+    public static ItemStack copy(ItemStack input, Station station, java.util.UUID owner) {
         input.set(Stations.STATION_DATA.get(),station.settings());
+        input.set(Stations.STATION_OWNER.get(),owner);
         return input;
     }
-    public static ItemStack project(ItemStack input, ProjectBlockEntity project) {
+    public static ItemStack project(ItemStack input, ProjectBlockEntity project, java.util.UUID owner) {
         var settings=input.getOrDefault(Stations.STATION_DATA.get(),Station.BLANK);
-        return copy(input,settings.withProject(project.projectId()).withProjectRef(project.projectRef()));
+        return copy(input,settings.withProject(project.projectId()).withProjectRef(project.projectRef()),owner);
     }
 }

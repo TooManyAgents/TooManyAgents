@@ -90,6 +90,29 @@ public final class StationIndex extends SavedData {
     private final Map<UUID, Catalog> departed = new java.util.HashMap<>();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
+    /**
+     * What happened to a player's stations and agents while they were away, told when they return: line for them, notice
+     * for the agent agentId, either may be blank. A few at most, newest last.
+     */
+    public record News(String agentId, String line, String notice) {}
+    private final Map<UUID, java.util.List<News>> news = new java.util.HashMap<>();
+    private static final int MAX_NEWS = 16;
+
+    public void tell(UUID player, News item) {
+        var told = news.computeIfAbsent(player, id -> new java.util.ArrayList<>());
+        told.add(item);
+        while (told.size() > MAX_NEWS) told.removeFirst();
+        setDirty();
+    }
+
+    /** What a returning player is told, once. */
+    public java.util.List<News> takeNews(UUID player) {
+        var told = news.remove(player);
+        if (told == null) return java.util.List.of();
+        setDirty();
+        return told;
+    }
+
     /** Owners whose orphaned stations were freed this world session. */
     private final Set<UUID> orphansReleased = new java.util.HashSet<>();
     // Set when a newer version saved this, which is then written back unchanged.
@@ -493,6 +516,16 @@ public final class StationIndex extends SavedData {
             away.add(row);
         });
         tag.put("departed", away);
+        var told = new ListTag();
+        news.forEach((player, items) -> items.forEach(item -> {
+            var row = new CompoundTag();
+            row.putUUID("player", player);
+            row.putString("agentId", item.agentId());
+            row.putString("line", item.line());
+            row.putString("notice", item.notice());
+            told.add(row);
+        }));
+        tag.put("news", told);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         return tag;
     }
@@ -515,6 +548,11 @@ public final class StationIndex extends SavedData {
             var saved = row.getCompound("colors");
             for (var key : saved.getAllKeys()) colors.put(key, saved.getString(key));
             index.departed.put(row.getUUID("owner"), new Catalog(row.getString("instanceId"), Map.copyOf(colors)));
+        }
+        for (var item : tag.getList("news", Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag) item;
+            if (row.hasUUID("player")) index.news.computeIfAbsent(row.getUUID("player"), id -> new java.util.ArrayList<>())
+                .add(new News(row.getString("agentId"), row.getString("line"), row.getString("notice")));
         }
         return index;
     }

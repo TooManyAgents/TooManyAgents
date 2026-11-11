@@ -66,7 +66,7 @@ public final class StationDevelopment {
     private static ItemStack configuredItem(ServerPlayer player, JsonObject settings) {
         var station = Station.BLANK.configure(settings);
         if (!station.projectId().isEmpty()) station = station.withProjectRef(StationIndex.get(player.serverLevel().getServer()).attach(player.getUUID(), station.projectId()));
-        return StationItem.stack(station);
+        return StationItem.stack(station, player.getUUID());
     }
 
     private static void read(ServerPlayer player, BlockPos pos, JsonObject result) {
