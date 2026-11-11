@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.Set;
 import java.util.UUID;
@@ -1007,12 +1008,13 @@ final class ScreenView implements ScreenBrowser.View {
             if (source == browser) { target.upload(dirty, frame, width, height); if (!isPopup) paintedFrame(); }
             return;
         }
-        // The frame is only valid during this call, so copy it before handing it over.
+        // The frame is only valid during this call, so copy it before handing it over. Only what changed is uploaded.
         var copy = MemoryUtil.memAlloc(width * height * 4);
         MemoryUtil.memCopy(MemoryUtil.memAddress(frame), MemoryUtil.memAddress(copy), (long) width * height * 4);
+        var changed = Arrays.stream(dirty).map(Rectangle::new).toArray(Rectangle[]::new);
         Minecraft.getInstance().execute(() -> {
             if (source == browser) {
-                target.upload(new Rectangle[] {new Rectangle(0, 0, width, height)}, copy, width, height);
+                target.upload(changed, copy, width, height);
                 if (!isPopup) paintedFrame();
             }
             MemoryUtil.memFree(copy);

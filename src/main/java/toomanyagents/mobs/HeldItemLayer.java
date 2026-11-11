@@ -183,20 +183,19 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         } else {
             return null;
         }
+        // Model space faces -z with y down.
+        var model = new Matrix4f(pose.last().pose()).invert();
         var boxes = new ArrayList<Box>();
         from.visit(pose, (at, path, index, cube) -> {
-            if (within.isEmpty() || path.endsWith(within) || path.contains(within + "/"))
-                boxes.add(new Box(path, new Matrix4f(at.pose()), new Matrix3f(at.normal()), cube));
+            if (within.isEmpty() || path.endsWith(within) || path.contains(within + "/")) boxes.add(Box.of(model, at, cube));
         });
         if (boxes.isEmpty()) return null;
-        // Model space faces -z with y down. The head is the forward-most box of any size, and the higher of two level ones,
-        // which passes over a long neck behind or below it.
-        var model = new Matrix4f(pose.last().pose()).invert();
+        // The head is the forward-most box of any size, and the higher of two level ones, which passes over a long neck behind or below it.
         float largest = (float) boxes.stream().mapToDouble(Box::volume).max().orElseThrow();
         var sizeable = boxes.stream().filter(box -> box.volume() >= largest * 0.3F).toList();
-        double foremost = sizeable.stream().mapToDouble(box -> box.front(model, box.pose).z).min().orElseThrow();
-        var main = sizeable.stream().filter(box -> box.front(model, box.pose).z < foremost + 1.5 / 16)
-            .min(Comparator.comparingDouble(box -> box.front(model, box.pose).y)).orElseThrow();
+        double foremost = sizeable.stream().mapToDouble(box -> box.front.z).min().orElseThrow();
+        var main = sizeable.stream().filter(box -> box.front.z < foremost + 1.5 / 16)
+            .min(Comparator.comparingDouble(box -> box.front.y)).orElseThrow();
         // A box that juts out ahead of it, a snout or beak or muzzle, is where the mouth is.
         var cube = main.cube;
         var toMain = new Matrix4f(main.pose).invert();
@@ -215,14 +214,15 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         return new Holder(main, mouth, width);
     }
 
-    private record Box(String path, Matrix4f pose, Matrix3f normal, ModelPart.Cube cube) {
-        float volume() {
-            return (cube.maxX - cube.minX) * (cube.maxY - cube.minY) * (cube.maxZ - cube.minZ);
+    /** front: the middle of the box's front face in the model's own space. */
+    private record Box(Matrix4f pose, Matrix3f normal, ModelPart.Cube cube, Vector3f front) {
+        static Box of(Matrix4f model, PoseStack.Pose at, ModelPart.Cube cube) {
+            var front = new Matrix4f(model).mul(at.pose()).transformPosition((cube.minX + cube.maxX) / 32, (cube.minY + cube.maxY) / 32, cube.minZ / 16, new Vector3f());
+            return new Box(new Matrix4f(at.pose()), new Matrix3f(at.normal()), cube, front);
         }
 
-        /** The middle of the box's front face in the space the matrix leads to. */
-        Vector3f front(Matrix4f into, Matrix4f from) {
-            return new Matrix4f(into).mul(from).transformPosition((cube.minX + cube.maxX) / 32, (cube.minY + cube.maxY) / 32, cube.minZ / 16, new Vector3f());
+        float volume() {
+            return (cube.maxX - cube.minX) * (cube.maxY - cube.minY) * (cube.maxZ - cube.minZ);
         }
 
         /** The middle of the bottom edge of the box's front face. */

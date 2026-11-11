@@ -51,11 +51,13 @@ final class AgentCard {
     /** The worktree mark: a branch splitting off, nine pixels square at scale 1. */
     static void worktree(GuiGraphics graphics, float x, float y, float scale, int color) { pattern(graphics, WORKTREE, x, y, scale, color); }
 
-    /** A pixel icon from rows of '#', each pixel scale units square. */
+    /** A pixel icon from rows of '#', each pixel scale units square, drawn together rather than a draw each. */
     static void pattern(GuiGraphics graphics, String[] rows, float x, float y, float scale, int color) {
         var ink = new Ink(graphics);
-        for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
-            if (rows[row].charAt(col) == '#') ink.fill(x + col * scale, y + row * scale, x + (col + 1) * scale, y + (row + 1) * scale, color);
+        graphics.drawManaged(() -> {
+            for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
+                if (rows[row].charAt(col) == '#') ink.fill(x + col * scale, y + row * scale, x + (col + 1) * scale, y + (row + 1) * scale, color);
+        });
     }
 
     /** Text at a scale, for the small detail line. */

@@ -36,6 +36,10 @@ public final class AgentAvatars {
     private List<Face> faces = List.of();
     // Faces shown last frame win ties, so a cut-off strip doesn't reshuffle while nothing changes.
     private Set<String> shown = Set.of();
+    // The faces last chosen to fit, and what they were chosen from.
+    private List<Face> chosen = List.of(), chosenFrom;
+    private int chosenFor;
+    private Set<String> chosenShown;
     private int ticks;
     // Set by the quick card: the agent it's about, whether to outline it, whether to number the faces, and whether the card is open.
     private String focus;
@@ -52,7 +56,8 @@ public final class AgentAvatars {
     // stacked: a collapsed parent, its child threads folded behind it.
     // wanting and unread: the sidebar row's mark, "?" or a dot.
     // vitals: a mortal body's health and food, empty for bodies that can't be hurt.
-    private record Face(String id, String group, int headers, String body, String activity, int color, boolean stacked, boolean wanting, boolean unread, JsonObject vitals) {}
+    // index: where it is in the strip's order.
+    private record Face(int index, String id, String group, int headers, String body, String activity, int color, boolean stacked, boolean wanting, boolean unread, JsonObject vitals) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -77,7 +82,7 @@ public final class AgentAvatars {
             headers++;
             for (var member : group.members()) {
                 var agent = member.agent();
-                next.add(new Face(AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
+                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
                     activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
                     AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentCard.unread(agent), AgentModels.object(agent, "vitals")));
@@ -130,7 +135,14 @@ public final class AgentAvatars {
             || !quick && !TooManyAgentsClientSettings.get().agentFaces()) return;
         float scale = InventoryAgents.faceScale();
         int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
-        var visible = choose(available);
+        // Choosing tries every count of faces, so it runs again only when what it chooses from has changed.
+        if (faces != chosenFrom || available != chosenFor || !shown.equals(chosenShown)) {
+            chosen = choose(available);
+            chosenFrom = faces;
+            chosenFor = available;
+            chosenShown = shown;
+        }
+        var visible = chosen;
         numberedIds = visible.stream().map(Face::id).toList();
         int above = 0, below = faces.size() - visible.size(), y = TOP;
         int focusAt = order().indexOf(focus);
@@ -221,15 +233,13 @@ public final class AgentAvatars {
 
     /** As many faces as fit: those that want you, then working, then idle; within each, the ones already shown. */
     private List<Face> choose(int available) {
-        var index = new HashMap<String, Integer>();
-        for (int i = 0; i < faces.size(); i++) index.put(faces.get(i).id, i);
         var ranked = new ArrayList<>(faces);
         ranked.sort(Comparator.comparingInt((Face face) -> switch (face.activity) { case "wants_you" -> 0; case "working" -> 1; default -> 2; })
             .thenComparing(face -> !shown.contains(face.id))
-            .thenComparingInt(face -> index.get(face.id)));
+            .thenComparingInt(Face::index));
         for (int count = ranked.size(); count > 0; count--) {
             var picked = new ArrayList<>(ranked.subList(0, count));
-            picked.sort(Comparator.comparingInt(face -> index.get(face.id)));
+            picked.sort(Comparator.comparingInt(Face::index));
             if (length(picked, count < ranked.size() ? 1 : 0) <= available) return picked;
         }
         return List.of();
@@ -245,7 +255,7 @@ public final class AgentAvatars {
 
     /** Header room above a face: the sidebar's own after the face before it, otherwise one header where a group starts. */
     private int headers(Face previous, Face face) {
-        int at = faces.indexOf(face);
+        int at = face.index;
         if (previous == (at > 0 ? faces.get(at - 1) : null)) return face.headers;
         return previous == null || !previous.group.equals(face.group) ? 1 : 0;
     }
@@ -275,24 +285,28 @@ public final class AgentAvatars {
             long phase = now % 900;
             if (phase < 300) y -= (int) Math.round(2 * Math.sin(Math.PI * phase / 300));
         }
-        if (activity.equals("working")) {
-            int head = (int) (now / 40 % PERIMETER);
-            for (int i = 0; i < PERIMETER; i++) {
-                int behind = Math.floorMod(head - i, PERIMETER);
-                int alpha = behind < 10 ? 255 - behind * 20 : 64;
-                int[] point = perimeter(i, CELL - 1);
-                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
+        int top = y;
+        // The border pixel by pixel, drawn together rather than a draw each.
+        graphics.drawManaged(() -> {
+            if (activity.equals("working")) {
+                int head = (int) (now / 40 % PERIMETER);
+                for (int i = 0; i < PERIMETER; i++) {
+                    int behind = Math.floorMod(head - i, PERIMETER);
+                    int alpha = behind < 10 ? 255 - behind * 20 : 64;
+                    int[] point = perimeter(i, CELL - 1);
+                    graphics.fill(x + point[0], top + point[1], x + point[0] + 1, top + point[1] + 1, alpha << 24 | rgb);
+                }
+            } else if (activity.equals("scripted")) {
+                for (int i = 0; i < PERIMETER; i++) {
+                    int[] point = perimeter(i, CELL - 1);
+                    graphics.fill(x + point[0], top + point[1], x + point[0] + 1, top + point[1] + 1, (dash(i, now) ? 255 : 64) << 24 | rgb);
+                }
+            } else {
+                outline(graphics, x, top, 0xFF000000 | rgb);
             }
-        } else if (activity.equals("scripted")) {
-            for (int i = 0; i < PERIMETER; i++) {
-                int[] point = perimeter(i, CELL - 1);
-                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, (dash(i, now) ? 255 : 64) << 24 | rgb);
-            }
-        } else {
-            outline(graphics, x, y, 0xFF000000 | rgb);
-        }
+        });
         portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
-        vitals(graphics, vitals, x, y);
+        graphics.drawManaged(() -> vitals(graphics, vitals, x, top));
     }
 
     /** A mortal body's food as the face's bottom edge, with its health just above. */
