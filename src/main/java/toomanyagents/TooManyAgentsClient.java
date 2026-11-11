@@ -132,6 +132,10 @@ public final class TooManyAgentsClient {
         toomanyagents.mobs.MobRenderers.register(modBus);
         toomanyagents.screens.ScreenViews.register(modBus);
         Link.registerClient();
+        toomanyagents.stations.SummoningRod.clientPlaced = placer -> {
+            var player = Minecraft.getInstance().player;
+            return player != null && player.getUUID().equals(placer == null ? worldOwner() : placer);
+        };
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags, self()); },
