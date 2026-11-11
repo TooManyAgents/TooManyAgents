@@ -841,7 +841,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(done -> { synchronized(this) { requireCurrent(a,session); a.bodyState=BodyState.PRESENT; } return save(); });
         });
     }); }
-    CompletableFuture<Void> sendMention(String id,String message) { return send(id,object("text",message,"delivery","steer-if-active")); }
+    /** Your @mention in chat. A lost body comes back first, as when you open the agent's chat; the message goes either way. */
+    CompletableFuture<Void> sendMention(String id,String message) {
+        return checkBody(id).exceptionally(failure -> null).thenCompose(done -> send(id,object("text",message,"delivery","steer-if-active")));
+    }
     /**
      * Another player's message to one of these agents, from the world. It reaches the agent only when this player lets
      * them message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
