@@ -184,9 +184,7 @@ public final class ScreenCalls {
 
             @Override public CompletableFuture<Void> close(String id, String editor) {
                 return onServer(server, live, () -> {
-                    index.edit(server, id, editor, record -> new Screen(record.id(), record.name(), "", ""));
-                    index.release(server, id);
-                    index.releaseUse(server, id);
+                    index.close(server, id, editor);
                     return null;
                 });
             }

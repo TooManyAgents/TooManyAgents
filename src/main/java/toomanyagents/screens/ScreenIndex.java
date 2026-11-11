@@ -168,10 +168,10 @@ final class ScreenIndex extends SavedData {
         publish(server);
     }
 
-    /** The index owns navigation even while the entity is unloaded. */
-    void edit(MinecraftServer server, String id, java.util.function.UnaryOperator<Screen> change) { edit(server, id, "", change); }
-
-    /** editor is the view whose edit this is, or blank for the server's own; it's kept only if the URL changes. */
+    /**
+     * The index owns navigation even while the entity is unloaded. editor is the view whose edit this is, or blank for
+     * the server's own; it's kept only if the URL changes.
+     */
     void edit(MinecraftServer server, String id, String editor, java.util.function.UnaryOperator<Screen> change) {
         if (contentFile == null) throw new ScreenTools.ScreenError("unavailable", "Choose whether this world was moved or copied before changing its screens.");
         var entry = entries.get(id);
@@ -312,7 +312,18 @@ final class ScreenIndex extends SavedData {
         publish(server);
     }
 
-    void releaseUse(MinecraftServer server, String id) { uses.remove(id); publish(server); }
+    /** Closes the page, and ends its lease and use. */
+    void close(MinecraftServer server, String id, String editor) {
+        edit(server, id, editor, record -> new Screen(record.id(), record.name(), "", ""));
+        idle(server, id);
+    }
+
+    /** Ends the screen's lease and use. */
+    void idle(MinecraftServer server, String id) {
+        release(server, id);
+        uses.remove(id);
+        publish(server);
+    }
 
     /** Drops leases whose time is up. */
     void expire(MinecraftServer server) {

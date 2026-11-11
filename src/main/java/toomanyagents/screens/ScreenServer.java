@@ -106,8 +106,7 @@ public final class ScreenServer {
         var index = ScreenIndex.get(server);
         var entry = index.entry(id);
         if (entry == null || !Stations.owns(player, entry.owner())) return;
-        index.release(server, id);
-        index.releaseUse(server, id);
+        index.idle(server, id);
     }
 
     /** The player's own screens, for their client, which keeps their pages: where each is, and its station and its agent. */

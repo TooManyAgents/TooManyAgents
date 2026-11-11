@@ -64,6 +64,9 @@ public final class TooManyAgentsClient {
     /** This client's integrated server's session, while it hosts a world. */
     private static String hostedSession() { return TooManyAgents.session(); }
 
+    /** The joined world's session while this client is a guest, else null. */
+    private static String joined() { return hostedSession() == null ? remote.session() : null; }
+
     /** The world session this client's agents live in, hosted or joined. */
     private static String currentSession() {
         var hosted = hostedSession();
@@ -91,14 +94,8 @@ public final class TooManyAgentsClient {
     /** The highest game mode this player's agents may have, from their own game mode and operator level; null outside a world. */
     public static BodySettings.Mode modeCap() { return modeCap; }
 
-    /** The world this client's agents live in, hosted or joined. */
-    private static volatile World world;
-
-    /** That world's published info, empty before the mod is set up. */
-    public static JsonObject worldInfo() {
-        var current = world;
-        return current == null ? new JsonObject() : current.worldInfo();
-    }
+    /** The published info of the world this client's agents live in, hosted or joined: only to read, never to change. */
+    public static JsonObject worldInfo() { return joined() != null ? remote.worldVersion() : TooManyAgents.game.worldVersion(); }
 
     public TooManyAgentsClient(IEventBus modBus, ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, (IConfigScreenFactory) (mod, parent) -> TooManyAgentsSettingsScreen.open(parent));
@@ -148,10 +145,9 @@ public final class TooManyAgentsClient {
                 var own = game.as(user.getProfileId());
                 // A guest's agents reach the host's world; everyone else's, this game's own, as its player.
                 var world = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class}, (proxy, method, args) -> {
-                    try { return method.invoke(hostedSession() == null && remote.session() != null ? remote : own, args); }
+                    try { return method.invoke(joined() != null ? remote : own, args); }
                     catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                 });
-                TooManyAgentsClient.world = world;
                 agents = new AgentService(world, TooManyAgentsClient::currentSession);
                 host = new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
                     (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost);
@@ -362,7 +358,7 @@ public final class TooManyAgentsClient {
             agents.ownerCap(modeCap);
         }
         if (!mc.isLocalServer()) remote.tick();
-        String joined = hostedSession() == null ? remote.session() : null;
+        String joined = joined();
         if (!java.util.Objects.equals(joined, joinedSession)) {
             // As serverStopping does for a hosted world.
             if (joinedSession != null) {
@@ -430,7 +426,7 @@ public final class TooManyAgentsClient {
     private LocalBridge.Reply command(JsonObject request) {
         String current = hostedSession();
         var server = TooManyAgents.server();
-        if (current == null && remote.session() != null) return LocalBridge.error(409, "commands_run_on_the_host_only");
+        if (joined() != null) return LocalBridge.error(409, "commands_run_on_the_host_only");
         if (current == null || server == null || !current.equals(request.get("session").getAsString())) {
             return LocalBridge.error(409, "world_changed");
         }
