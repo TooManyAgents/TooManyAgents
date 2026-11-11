@@ -30,7 +30,7 @@ public final class SummoningOrb extends ThrowableProjectile {
     private static final int LIFETIME = 120;
     /** Server thread: who cast it, the spawn request the rod cast, and the space it landed in. Tells the caster's client. */
     public static volatile Landed landed = (caster, spawn, pos) -> {};
-    /** Any thread, on the caster's client: its own cast landed, so it asks BB to spawn there. */
+    /** Any thread, on the hosting client: its player's cast landed, so it asks BB to spawn there. A guest's lands through RodCasting.landed. */
     public static volatile BiConsumer<String, BlockPos> summon = (spawn, pos) -> {};
 
     public interface Landed { void accept(ServerPlayer caster, String spawn, BlockPos pos); }

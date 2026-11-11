@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import toomanyagents.TooManyAgentsClientSettings;
 import toomanyagents.BbSetup;
 import toomanyagents.DevelopmentClient;
+import toomanyagents.Listen;
 import org.lwjgl.glfw.GLFW;
 
 /** Installation-wide preferences; each change saves immediately. */
@@ -49,13 +50,13 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     @Override protected int controlColumn() { return 140; }
 
-    /** The most of each thing every player may have in a world, by its key in the world's hostSettings. */
-    private record Limit(String key, String label, String description, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue> rule) {}
+    /** The most of each thing every player may have in a world. */
+    private record Limit(String label, String description, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue> rule) {}
     private static final List<Limit> LIMITS = List.of(
-        new Limit("bodies", "Agent bodies per player", "Bodies in this world at once. Archived agents' don't count.", AgentRules.BODIES),
-        new Limit("stations", "Stations per player", "", AgentRules.STATIONS),
-        new Limit("screens", "Screens per player", "", AgentRules.SCREENS),
-        new Limit("archivedBodies", "Archived bodies per player", "Kept to bring back as they were. Past this, the oldest agent gets a fresh body.", AgentRules.ARCHIVED_BODIES));
+        new Limit("Agent bodies per player", "Bodies in this world at once. Archived agents' don't count.", AgentRules.BODIES),
+        new Limit("Stations per player", "", AgentRules.STATIONS),
+        new Limit("Screens per player", "", AgentRules.SCREENS),
+        new Limit("Archived bodies per player", "Kept to bring back as they were. Past this, the oldest agent gets a fresh body.", AgentRules.ARCHIVED_BODIES));
 
     private static boolean rule(net.minecraft.server.MinecraftServer server, net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.BooleanValue> key) {
         return server.getGameRules().getBoolean(key);
@@ -136,7 +137,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 v -> setRule(server, AgentRules.HOSTILES_HUNT, v), true);
             for (var limit : LIMITS) stepper(controlX + controlWidth - 68, row(limit.label(), limit.description()), AgentRules.limit(server, limit.rule()), 1, 1024, 1,
                 v -> server.submit(() -> server.getGameRules().getRule(limit.rule()).set(v, server)), true);
-        } else if (guest && toomanyagents.TooManyAgentsClient.inWorld()) hostSettings();
+        } else if (guest && toomanyagents.TooManyAgentsClient.inWorld()) joinedRules();
         gap();
         group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
         for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
@@ -178,24 +179,25 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         return slider;
     }
 
-    /** A guest sees the host's settings for everyone's agents, as the host's world reports them, but can't change them. */
-    private void hostSettings() {
+    /** A guest sees the world's gamerules for everyone's agents, as the world reports them, but can't change them. */
+    private void joinedRules() {
         gap();
         String setBy = Players.setByHost();
         group("Agents in this world", setBy + ", for every player's agents.");
         var world = access == null ? new com.google.gson.JsonObject() : AgentModels.object(access.projects(), "world");
-        if (!(world.get("hostSettings") instanceof com.google.gson.JsonObject host)) {
+        if (!(world.get("rules") instanceof com.google.gson.JsonObject rules)) {
             note("Undoing creative agents' turns, agent working distance, keep inventory, respawn, hostile mobs and how many of each thing a player may have are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
             return;
         }
-        toggle("Undo creative agents' turns", setBy, AgentModels.flag(host, "undoAgentEdits"), v -> {}, false);
-        place(distance(host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48, null), row("Agent working distance", setBy));
-        toggle("Keep inventory", setBy, AgentModels.flag(host, "keepInventory"), v -> {}, false);
-        dropdown(controlX, controlWidth, row("Respawn", setBy), AgentModels.flag(host, "respawnLikePlayers") ? "spawn" : "beside_me",
+        toggle("Undo creative agents' turns", setBy, AgentModels.flag(rules, AgentRules.UNDO.getId()), v -> {}, false);
+        String distance = AgentRules.WORKING_DISTANCE.getId();
+        place(distance(rules.has(distance) ? rules.get(distance).getAsInt() : 48, null), row("Agent working distance", setBy));
+        toggle("Keep inventory", setBy, AgentModels.flag(rules, AgentRules.KEEP_INVENTORY.getId()), v -> {}, false);
+        dropdown(controlX, controlWidth, row("Respawn", setBy), AgentModels.flag(rules, AgentRules.RESPAWN_LIKE_PLAYERS.getId()) ? "spawn" : "beside_me",
             options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> {}, false);
-        toggle("Hostile mobs hunt agents", setBy, AgentModels.flag(host, "hostilesHunt"), v -> {}, false);
-        for (var limit : LIMITS) if (host.has(limit.key()))
-            stepper(controlX + controlWidth - 68, row(limit.label(), setBy), host.get(limit.key()).getAsInt(), 1, 1024, 1, v -> {}, false);
+        toggle("Hostile mobs hunt agents", setBy, AgentModels.flag(rules, AgentRules.HOSTILES_HUNT.getId()), v -> {}, false);
+        for (var limit : LIMITS) if (rules.has(limit.rule().getId()))
+            stepper(controlX + controlWidth - 68, row(limit.label(), setBy), rules.get(limit.rule().getId()).getAsInt(), 1, 1024, 1, v -> {}, false);
     }
 
     private void defaultBodies() {
@@ -229,7 +231,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         String level = access == null ? null : access.otherPlayers();
         if (level == null) return;
         dropdown(controlX, controlWidth, row("Other players in this world", "Whether your agents hear anyone who joins you, and take their messages."), level,
-            java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
+            java.util.Arrays.stream(Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
                 // The world may have closed while the form was open.
                 try { access.setOtherPlayers(v); } catch (RuntimeException closed) {}
                 rebuildForm();

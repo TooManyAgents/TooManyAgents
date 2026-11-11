@@ -42,7 +42,7 @@ public final class GuestScreens {
 
     /** The host's latest list of this guest's screens. */
     public static synchronized void pushed(JsonObject data) {
-        String next = text(data, "world");
+        String next = ScreenTools.text(data, "world");
         if (next.isEmpty()) {
             clear();
             return;
@@ -64,8 +64,8 @@ public final class GuestScreens {
             var entry = ScreenIndex.Entry.of(row);
             String id = entry.screen().id();
             rows.put(id, withPage(entry));
-            linked.put(id, text(row, "station"));
-            occupants.put(id, text(row, "agent"));
+            linked.put(id, ScreenTools.text(row, "station"));
+            occupants.put(id, ScreenTools.text(row, "agent"));
             if (row.get("awake").getAsBoolean()) nowAwake.add(entry.entity());
         }
         entries.clear();
@@ -177,7 +177,7 @@ public final class GuestScreens {
         var known = entries.get(id);
         Screen page;
         if (known != null) page = known.screen();
-        else if (saved.get(id) instanceof JsonObject row) page = new Screen(id, "", text(row, "url"), text(row, "openedBy"), 1, "");
+        else if (saved.get(id) instanceof JsonObject row) page = new Screen(id, "", ScreenTools.text(row, "url"), ScreenTools.text(row, "openedBy"), 1, "");
         else page = Screen.BLANK;
         return entry.with(new Screen(id, entry.screen().name(), page.url(), page.openedBy(), page.revision(), page.editor()));
     }
@@ -201,9 +201,5 @@ public final class GuestScreens {
         var data = new JsonObject();
         data.add("screens", next);
         LocalState.writeLater(file, data);
-    }
-
-    private static String text(JsonObject row, String key) {
-        return row.get(key) != null && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
     }
 }

@@ -54,6 +54,17 @@ final class AgentReplies {
         });
     }
 
+    /** One of your agents messaged another: "Hazel → Ivy: summary" in your chat. Only this client sees it. Any thread. */
+    static void messaged(String from, String to, String summary) {
+        var client = Minecraft.getInstance();
+        client.execute(() -> {
+            if (client.player != null) client.gui.getChat().addMessage(Component.literal(from)
+                .append(Component.literal(" → ").withStyle(style -> style.withColor(0xAAAAAA)))
+                .append(Component.literal(to))
+                .append(Component.literal(": " + summary).withStyle(style -> style.withColor(0xDDDDDD))));
+        });
+    }
+
     /** A grey line in this player's chat about their agents. Any thread. */
     static void line(String text) {
         var client = Minecraft.getInstance();

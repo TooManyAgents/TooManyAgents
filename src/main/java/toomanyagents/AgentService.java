@@ -221,7 +221,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         records=LocalState.world(worldId).resolve("agents.json");
         projectRefs=obj(LocalState.read(LocalState.world(worldId).resolve("stations.json")),"projects").deepCopy();
         var saved=LocalState.read(records);
-        otherPlayers=GameAccess.Owner.others(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk");
+        otherPlayers=Listen.of(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk").id;
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
         // One invalid agent sets aside only its own record.
         if(saved.size()>0) try {
@@ -347,7 +347,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public synchronized String otherPlayers() { return currentSession(loadedSession) ? otherPlayers : null; }
     @Override public synchronized void setOtherPlayers(String level) {
         if(!currentSession(loadedSession)) throw new IllegalStateException("world_session_changed");
-        if(!GameAccess.Owner.others(level).equals(level)) throw new IllegalArgumentException("Other players in this world takes none, talk or direct.");
+        if(!Listen.of(level).id.equals(level)) throw new IllegalArgumentException("Other players in this world takes none, talk or direct.");
         otherPlayers=level;
         save();
     }
@@ -1135,8 +1135,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                         || !sender.threadId.equals(text(request,"senderThreadId")) || !recipient.threadId.equals(text(request,"recipientThreadId")))
                         return CompletableFuture.completedFuture(new JsonObject());
                     String preview=text(request,"message");
-                    if(!TooManyAgentsClientSettings.get().showAgentCommunication()) return CompletableFuture.completedFuture(new JsonObject());
-                    return game.announceCommunication(sender.body,recipient.body,session,preview).thenApply(done -> new JsonObject());
+                    // Only between agents with bodies in this world.
+                    if(TooManyAgentsClientSettings.get().showAgentCommunication() && game.belongsToCurrentWorld(sender.body) && game.belongsToCurrentWorld(recipient.body))
+                        AgentReplies.messaged(sender.name,recipient.name,preview);
+                    return CompletableFuture.completedFuture(new JsonObject());
                 }
                 case "cancel": {
                     String target=text(request,"cancelRequestId");

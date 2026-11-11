@@ -90,7 +90,7 @@ public final class TooManyAgentsClient {
     public static BodySettings.Mode modeCap() { return modeCap; }
 
     /** The published info of the world this client's agents live in, hosted or joined: only to read, never to change. */
-    public static JsonObject worldInfo() { return joined() != null ? remote.worldVersion() : TooManyAgents.game.worldVersion(); }
+    public static JsonObject worldInfo() { return joined() != null ? remote.publishedInfo() : TooManyAgents.game.publishedInfo(); }
 
     public TooManyAgentsClient(IEventBus modBus, ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, (IConfigScreenFactory) (mod, parent) -> TooManyAgentsSettingsScreen.open(parent));
@@ -144,8 +144,7 @@ public final class TooManyAgentsClient {
                 });
                 agents = new AgentService(world, TooManyAgentsClient::currentSession);
                 host = new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
-                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost);
-                host.told = agents::told;
+                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost, agents::told);
                 game.host(host);
                 TooManyAgents.worldServer.host(agents::publicTags, agents::otherAgents);
                 TooManyAgents.worldClosed = session -> {
@@ -367,7 +366,7 @@ public final class TooManyAgentsClient {
         if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates(), others);
         if (joined != null && agents != null) remote.publishTags(agents.publicTags());
         // The host player's agents hear others as this player set it for this world, as a guest's publish theirs.
-        if (host != null) host.others = others;
+        if (host != null) host.others = Listen.of(others);
         var result = new JsonObject();
         String current = hostedSession();
         result.addProperty("protocol", 1);

@@ -93,11 +93,11 @@ final class ModSettings {
         // These are the world's gamerules, as the world reports them; a hosting player's are read and changed on their own server's thread (set).
         boolean guest = toomanyagents.ui.Players.guest();
         var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
-        var host = JsonState.obj(TooManyAgentsClient.worldInfo(), "hostSettings");
+        var rules = JsonState.obj(TooManyAgentsClient.worldInfo(), "rules");
         String hosts = guest ? " " + byHost() : "";
         add.accept(new Setting("agentWorkingDistance", "Agent working distance",
             "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act." + hosts,
-            "16-96, a multiple of 16", server == null, () -> new JsonPrimitive(server != null ? AgentRules.workingDistance(server) : host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48), v -> {
+            "16-96, a multiple of 16", server == null, () -> new JsonPrimitive(server != null ? AgentRules.workingDistance(server) : rules.has("agentWorkingDistance") ? rules.get("agentWorkingDistance").getAsInt() : 48), v -> {
                 int blocks = integer(v, 16, 96);
                 if (blocks % 16 != 0) throw new IllegalArgumentException("Use a multiple of 16 blocks.");
                 server.getGameRules().getRule(AgentRules.WORKING_DISTANCE).set(blocks, server);
@@ -131,7 +131,7 @@ final class ModSettings {
             s::onlySelectedBodies, s::setOnlySelectedBodies));
         add.accept(toggle("undoAgentEdits", "Undo creative agents' turns",
             "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes." + hosts,
-            server == null, () -> server != null ? server.getGameRules().getBoolean(AgentRules.UNDO) : !host.has("undoAgentEdits") || JsonState.flag(host, "undoAgentEdits"),
+            server == null, () -> server != null ? server.getGameRules().getBoolean(AgentRules.UNDO) : !rules.has("undoAgentEdits") || JsonState.flag(rules, "undoAgentEdits"),
             keep -> server.getGameRules().getRule(AgentRules.UNDO).set(keep, server)));
         add.accept(toggle("bodiesByProvider", "Choose mobs by provider", "Draw new agents' mobs from a list per provider instead of one list.",
             s::bodiesByProvider, s::setBodiesByProvider));
@@ -142,8 +142,8 @@ final class ModSettings {
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
         add.accept(names(s));
         // What your player's agents take from other players is only theirs to change, except in development clients, where test agents set it.
-        if (agents.otherPlayers() != null) add.accept(new Setting("otherPlayers", "Other players in this world", toomanyagents.ui.Players.Listen.summary(),
-            String.join(", ", Arrays.stream(toomanyagents.ui.Players.Listen.values()).map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
+        if (agents.otherPlayers() != null) add.accept(new Setting("otherPlayers", "Other players in this world", Listen.summary(),
+            String.join(", ", Arrays.stream(Listen.values()).map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
             () -> new JsonPrimitive(agents.otherPlayers()), agents::setOtherPlayers));
         return all;
     }

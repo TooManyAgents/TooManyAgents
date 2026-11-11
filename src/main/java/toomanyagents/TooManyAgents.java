@@ -86,7 +86,6 @@ public final class TooManyAgents {
         toomanyagents.stations.Stations.register(modBus);
         toomanyagents.wards.Wards.register(modBus);
         Link.register(modBus, container.getModInfo().getVersion().toString());
-        Link.serve(worldServer);
         if (FMLEnvironment.dist.isDedicatedServer()) ClientAssets.register(container);
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();

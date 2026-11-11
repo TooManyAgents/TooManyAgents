@@ -30,7 +30,7 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> backendConfig();
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
     JsonObject projects();
-    /** What your agents take from every other player in this world: "none", "talk" or "direct" (Players.Listen); null until this world's records are loaded. */
+    /** What your agents take from every other player in this world: a Listen id; null until this world's records are loaded. */
     String otherPlayers();
     void setOtherPlayers(String level);
     CompletableFuture<JsonObject> projectCreationOptions(String projectId);

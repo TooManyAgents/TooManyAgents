@@ -258,17 +258,17 @@ public final class ScreenTools {
     }
 
     /** A screen linked to a station, and who placed it (Stations.owner). Its page is its owner's alone. */
-    public record Link(String screenId, String screenName, String stationId, UUID owner) {}
+    public record ScreenLink(String screenId, String screenName, String stationId, UUID owner) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */
-    public static List<Link> links(MinecraftServer server) { return linking(server).links; }
+    public static List<ScreenLink> links(MinecraftServer server) { return linking(server).links; }
 
     /** Server thread: each linked screen's station, by screen id. */
     static Map<String, StationIndex.Entry> linkedStations(MinecraftServer server) { return linking(server).stations; }
 
     /** Which station each screen links to, worked out from the stations and screens as they were published. */
     private record Linking(MinecraftServer server, long version, Map<UUID, ScreenIndex.Entry> screens,
-                           Map<String, StationIndex.Entry> stations, List<Link> links) {}
+                           Map<String, StationIndex.Entry> stations, List<ScreenLink> links) {}
     // Server thread: worked out again only when a station or a screen changes.
     private static Linking linking;
 
@@ -286,12 +286,12 @@ public final class ScreenTools {
         var known = linking;
         if (known != null && known.server == server && known.version == version && known.screens.equals(screens)) return known;
         var linked = new java.util.HashMap<String, StationIndex.Entry>();
-        var links = new ArrayList<Link>();
+        var links = new ArrayList<ScreenLink>();
         for (var entry : index.entries()) {
             var station = linked(server, stations, entry);
             if (station == null) continue;
             linked.put(entry.screen().id(), station);
-            links.add(new Link(entry.screen().id(), entry.screen().name(), station.station().id(), entry.owner()));
+            links.add(new ScreenLink(entry.screen().id(), entry.screen().name(), station.station().id(), entry.owner()));
         }
         linking = new Linking(server, version, screens, Map.copyOf(linked), List.copyOf(links));
         return linking;

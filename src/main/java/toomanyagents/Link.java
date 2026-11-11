@@ -1,10 +1,14 @@
 package toomanyagents;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -22,9 +26,13 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 import org.slf4j.Logger;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -37,9 +45,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
+import toomanyagents.GameAccess.AgentState;
+import toomanyagents.GameAccess.Body;
+import toomanyagents.GameAccess.BodyRecords;
+import toomanyagents.GameAccess.Respawn;
+import toomanyagents.GameAccess.SpawnPoint;
+import toomanyagents.stations.Station;
+
 /**
  * JSON requests and events between a guest's client and the world it joined, hosted by a player or a dedicated server,
- * split into parts. This is the channel and the host's end; the guest's is GuestLink, on its client.
+ * split into parts. This is the channel, the host's end and the shapes both ends send; the guest's end is GuestLink, on its client.
  */
 public final class Link {
     private static final Logger LOG = LogUtils.getLogger();
@@ -64,12 +79,6 @@ public final class Link {
         public Type<Part> type() {
             return TYPE;
         }
-    }
-
-    interface Server {
-        CompletableFuture<JsonElement> request(ServerPlayer from, String op, JsonObject args);
-
-        void event(ServerPlayer from, String op, JsonObject data);
     }
 
     static final class Failure extends IllegalStateException {
@@ -106,7 +115,6 @@ public final class Link {
     private static final AtomicLong ids = new AtomicLong();
     private static final Map<UUID, Map<Long, Partial>> serverPartials = new ConcurrentHashMap<>();
     private static final Map<UUID, Queues> queues = new ConcurrentHashMap<>();
-    private static volatile Server server;
     /** Takes each part the host sends, on a guest's client (GuestLink). */
     static volatile Consumer<Part> fromHost = part -> {};
     // Problems logged per peer this minute: when it started, and how many.
@@ -126,10 +134,6 @@ public final class Link {
             queues.remove(event.getEntity().getUUID());
             logged.remove(event.getEntity().getUUID());
         });
-    }
-
-    static void serve(Server handler) {
-        server = handler;
     }
 
     /** Completes once the message has been handed to the connection. */
@@ -163,21 +167,16 @@ public final class Link {
     }
 
     private static void onServer(ServerPlayer from, JsonObject message) {
-        String kind = string(message, "k");
-        Server handler = server;
+        String kind = JsonState.string(message, "k");
         if ("evt".equals(kind)) {
-            if (handler != null) handler.event(from, string(message, "op"), object(message, "data"));
+            TooManyAgents.worldServer.event(from, JsonState.string(message, "op"), JsonState.obj(message, "data"));
             return;
         }
         if (!"req".equals(kind)) return;
         long id = message.get("id").getAsLong();
-        if (handler == null) {
-            reply(from, id, null, new Failure("unavailable", "no handler on this server"));
-            return;
-        }
         CompletableFuture<JsonElement> result;
         try {
-            result = handler.request(from, string(message, "op"), object(message, "args"));
+            result = TooManyAgents.worldServer.request(from, JsonState.string(message, "op"), JsonState.obj(message, "args"));
         } catch (RuntimeException e) {
             result = CompletableFuture.failedFuture(e);
         }
@@ -254,13 +253,13 @@ public final class Link {
 
     /** A message whose arrays and objects nest at most MAX_DEPTH deep: Gson builds it in one pass, refused as it goes too deep. */
     static JsonObject parse(String text) {
-        var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(text)) {
+        var reader = new JsonReader(new StringReader(text)) {
             int depth;
 
-            @Override public void beginArray() throws java.io.IOException { nest(); super.beginArray(); }
-            @Override public void beginObject() throws java.io.IOException { nest(); super.beginObject(); }
-            @Override public void endArray() throws java.io.IOException { super.endArray(); depth--; }
-            @Override public void endObject() throws java.io.IOException { super.endObject(); depth--; }
+            @Override public void beginArray() throws IOException { nest(); super.beginArray(); }
+            @Override public void beginObject() throws IOException { nest(); super.beginObject(); }
+            @Override public void endArray() throws IOException { super.endArray(); depth--; }
+            @Override public void endObject() throws IOException { super.endObject(); depth--; }
 
             private void nest() {
                 if (++depth > MAX_DEPTH) throw new IllegalArgumentException("message nested deeper than " + MAX_DEPTH);
@@ -268,9 +267,9 @@ public final class Link {
         };
         var message = JsonParser.parseReader(reader);
         try {
-            if (!message.isJsonNull() && reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT)
+            if (!message.isJsonNull() && reader.peek() != JsonToken.END_DOCUMENT)
                 throw new IllegalArgumentException("malformed message: more after it");
-        } catch (java.io.IOException malformed) {
+        } catch (IOException malformed) {
             throw new IllegalArgumentException("malformed message", malformed);
         }
         return message.getAsJsonObject();
@@ -303,13 +302,114 @@ public final class Link {
         return part.last() ? partial : null;
     }
 
-    static String string(JsonObject object, String key) {
-        JsonElement value = object.get(key);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
+    // The wire shapes, shared by WorldServer and RemoteWorld.
+
+    static JsonElement json(Body body) {
+        if (body == null) return JsonNull.INSTANCE;
+        return JsonState.object("entityUuid", body.entityUuid(), "world", body.world(), "dimension", body.dimension());
     }
 
-    static JsonObject object(JsonObject object, String key) {
-        JsonElement value = object.get(key);
-        return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
+    static Body body(JsonElement value) {
+        if (!(value instanceof JsonObject row)) return null;
+        var body = new Body(JsonState.string(row, "entityUuid"), JsonState.string(row, "world"), JsonState.string(row, "dimension"));
+        // The server thread parses these; a malformed one must stop here.
+        if (body.world() == null || body.dimension() == null) throw new IllegalArgumentException("invalid_body");
+        UUID.fromString(body.entityUuid());
+        return body;
+    }
+
+    static JsonElement json(SpawnPoint point) {
+        if (point == null) return JsonNull.INSTANCE;
+        return JsonState.object("dimension", point.dimension(), "x", point.x(), "y", point.y(), "z", point.z(), "yaw", point.yaw());
+    }
+
+    static SpawnPoint spawnPoint(JsonElement value) {
+        if (!(value instanceof JsonObject row)) return null;
+        return new SpawnPoint(JsonState.string(row, "dimension"), row.get("x").getAsDouble(), row.get("y").getAsDouble(), row.get("z").getAsDouble(), row.get("yaw").getAsFloat());
+    }
+
+    static JsonElement json(BlockPos pos) {
+        if (pos == null) return JsonNull.INSTANCE;
+        var xyz = new JsonArray();
+        xyz.add(pos.getX());
+        xyz.add(pos.getY());
+        xyz.add(pos.getZ());
+        return xyz;
+    }
+
+    static BlockPos blockPos(JsonElement value) {
+        if (!(value instanceof JsonArray xyz)) return null;
+        return new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt());
+    }
+
+    static JsonElement json(Respawn respawn) {
+        if (respawn == null) return JsonNull.INSTANCE;
+        var row = new JsonObject();
+        row.add("body", json(respawn.body()));
+        row.addProperty("notice", respawn.notice());
+        return row;
+    }
+
+    static Respawn respawn(JsonElement value) {
+        if (!(value instanceof JsonObject row)) return null;
+        // The host words this and the agent reads it: one short line.
+        return new Respawn(body(row.get("body")), Station.printable(JsonState.string(row, "notice"), 300, false));
+    }
+
+    static JsonElement json(BodyRecords records) {
+        if (records == null) return JsonNull.INSTANCE;
+        var row = new JsonObject();
+        var retained = new JsonArray();
+        records.retained().forEach(retained::add);
+        var known = new JsonArray();
+        records.known().forEach(known::add);
+        row.add("retained", retained);
+        row.add("known", known);
+        return row;
+    }
+
+    /** A guest's records, as agent ids. Throws when malformed, so they are used whole or not at all. */
+    static BodyRecords bodyRecords(JsonElement value) {
+        if (!(value instanceof JsonObject row)) return null;
+        var retainedRows = JsonState.array(row, "retained");
+        var knownRows = JsonState.array(row, "known");
+        var retained = new HashSet<String>();
+        for (var id : retainedRows) retained.add(agentId(id.getAsString()));
+        var known = new HashSet<String>();
+        for (var id : knownRows) known.add(agentId(id.getAsString()));
+        return new BodyRecords(Set.copyOf(retained), Set.copyOf(known));
+    }
+
+    /** Agents are named by UUID. */
+    static String agentId(String id) { return UUID.fromString(id).toString(); }
+
+    static JsonObject json(AgentState state) {
+        var row = new JsonObject();
+        row.addProperty("projectId", state.projectId());
+        row.addProperty("activity", state.activity());
+        row.addProperty("minecraftAccess", state.minecraftAccess());
+        row.addProperty("finishedAt", state.finishedAt());
+        row.add("body", json(state.body()));
+        row.addProperty("threadId", state.threadId());
+        row.addProperty("active", state.active());
+        row.addProperty("mode", state.mode().id);
+        row.addProperty("behavior", state.behavior());
+        row.add("behaviors", state.behaviors() == null ? new JsonObject() : state.behaviors());
+        return row;
+    }
+
+    /** A guest's agent state, bounded, with only the behaviors and settings the world knows. */
+    static AgentState agentState(JsonObject row) {
+        String behavior = JsonState.text(row, "behavior");
+        return new AgentState(bounded(row, "projectId", 200), bounded(row, "activity", 64), JsonState.flag(row, "minecraftAccess"),
+            row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
+            BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
+            Station.knownBehaviors(row.get("behaviors")));
+    }
+
+    private static String bounded(JsonObject row, String key, int length) {
+        String text = JsonState.text(row, key);
+        if (text.length() > length) throw new IllegalArgumentException(key + " too long");
+        return text;
     }
 }
