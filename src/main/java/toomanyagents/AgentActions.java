@@ -426,7 +426,7 @@ final class AgentActions {
     }
 
     JsonObject status(String id) {
-        if (id == null || id.isBlank()) return action == null ? object("status", "idle") : action.deepCopy();
+        if (id == null || id.isBlank()) return action == null ? JsonState.object("status", "idle") : action.deepCopy();
         var found = history.get(id);
         if (found == null) throw error("unknown_action");
         return found.deepCopy();
@@ -484,7 +484,7 @@ final class AgentActions {
         else if (!type.equals("chat") && !type.equals("tab_complete")) pinned = true;
         kind = type;
         completion = new CompletableFuture<>();
-        action = object("id", UUID.randomUUID().toString(), "type", kind, "status", "running", "phase", "starting", "terminal", false, "session", session);
+        action = JsonState.object("id", UUID.randomUUID().toString(), "type", kind, "status", "running", "phase", "starting", "terminal", false, "session", session);
         action.addProperty("sequence", ++actionSequence);
         history.put(text(action, "id"), action);
         while (history.size() > 32) history.remove(history.keySet().iterator().next());
@@ -521,7 +521,7 @@ final class AgentActions {
             creativeFlying = flying;
         }
         stopMotion();
-        return object("status", "stopped");
+        return JsonState.object("status", "stopped");
     }
 
     void close(String reason) {
@@ -1805,6 +1805,5 @@ final class AgentActions {
         return args.get(key).getAsBoolean();
     }
     private static String text(JsonObject args,String key) { return args.has(key) ? args.get(key).getAsString() : ""; }
-    private static JsonObject object(Object... values) { var result=new JsonObject(); var gson=new Gson(); for(int i=0;i<values.length;i+=2) result.add((String)values[i],gson.toJsonTree(values[i+1])); return result; }
     private static IllegalStateException error(String message) { return new IllegalStateException(message); }
 }

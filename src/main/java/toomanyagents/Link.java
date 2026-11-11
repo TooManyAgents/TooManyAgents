@@ -227,9 +227,12 @@ public final class Link {
         CompletableFuture<JsonElement> future = new CompletableFuture<>();
         pending.put(id, future);
         future.whenComplete((value, failure) -> pending.remove(id, future));
-        // Timed out on this link's worker, like every other answer, never on the JDK's shared timer thread.
-        CompletableFuture.delayedExecutor(timeoutMillis, TimeUnit.MILLISECONDS, worker)
-            .execute(() -> future.completeExceptionally(new java.util.concurrent.TimeoutException()));
+        // Timed out on this link's worker, like every other answer, never on the JDK's shared timer thread. By id, so the
+        // waiting task doesn't keep an answered request's reply, which can be large, until the timeout.
+        CompletableFuture.delayedExecutor(timeoutMillis, TimeUnit.MILLISECONDS, worker).execute(() -> {
+            CompletableFuture<JsonElement> waiting = pending.remove(id);
+            if (waiting != null) waiting.completeExceptionally(new java.util.concurrent.TimeoutException());
+        });
         JsonObject message = new JsonObject();
         message.addProperty("k", "req");
         message.addProperty("id", id);
@@ -318,27 +321,28 @@ public final class Link {
         return window[1] <= 5;
     }
 
-    /** A message whose arrays and objects nest at most MAX_DEPTH deep, read token by token before Gson builds it. */
+    /** A message whose arrays and objects nest at most MAX_DEPTH deep: Gson builds it in one pass, refused as it goes too deep. */
     static JsonObject parse(String text) {
+        var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(text)) {
+            int depth;
+
+            @Override public void beginArray() throws java.io.IOException { nest(); super.beginArray(); }
+            @Override public void beginObject() throws java.io.IOException { nest(); super.beginObject(); }
+            @Override public void endArray() throws java.io.IOException { super.endArray(); depth--; }
+            @Override public void endObject() throws java.io.IOException { super.endObject(); depth--; }
+
+            private void nest() {
+                if (++depth > MAX_DEPTH) throw new IllegalArgumentException("message nested deeper than " + MAX_DEPTH);
+            }
+        };
+        var message = JsonParser.parseReader(reader);
         try {
-            var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(text));
-            reader.setLenient(true);
-            int depth = 0;
-            do {
-                switch (reader.peek()) {
-                    case BEGIN_ARRAY -> { reader.beginArray(); depth++; }
-                    case BEGIN_OBJECT -> { reader.beginObject(); depth++; }
-                    case END_ARRAY -> { reader.endArray(); depth--; }
-                    case END_OBJECT -> { reader.endObject(); depth--; }
-                    case NAME -> reader.nextName();
-                    default -> reader.skipValue();
-                }
-                if (depth > MAX_DEPTH) throw new IllegalArgumentException("message nested deeper than " + MAX_DEPTH);
-            } while (depth > 0);
+            if (!message.isJsonNull() && reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT)
+                throw new IllegalArgumentException("malformed message: more after it");
         } catch (java.io.IOException malformed) {
             throw new IllegalArgumentException("malformed message", malformed);
         }
-        return JsonParser.parseString(text).getAsJsonObject();
+        return message.getAsJsonObject();
     }
 
     /** Adds a part, returning the whole message once its last part arrives. */

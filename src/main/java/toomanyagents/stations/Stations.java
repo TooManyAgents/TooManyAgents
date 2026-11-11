@@ -137,8 +137,10 @@ public final class Stations {
             event.setCanceled(true);
             if (event.getEntity() instanceof Player player) player.displayClientMessage(Component.literal(refusal), true);
         });
+        // Only chunks that hold a station: players exploring load many.
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
-            if (event.getLevel() instanceof ServerLevel level) level.getServer().execute(() -> StationIndex.get(level.getServer()).chunkLoaded(level, event.getChunk().getPos()));
+            if (event.getLevel() instanceof ServerLevel level && StationIndex.mayHold(level, event.getChunk().getPos()))
+                level.getServer().execute(() -> StationIndex.get(level.getServer()).chunkLoaded(level, event.getChunk().getPos()));
         });
     }
 

@@ -23,17 +23,15 @@ abstract class ServerChunkCacheMixin {
         NeoForge.EVENT_BUS.post(new ScriptChunkChangeEvent(((ServerChunkCache) (Object) this).level, position.immutable(), null));
     }
 
-    // The light engine reports from its own thread; observe on the server thread, as clients are told.
+    // The light engine reports from its own thread; observed on the server thread's next tick, as clients are told.
     @Inject(method = "onLightUpdate", at = @At("HEAD"))
     private void observeLight(LightLayer layer, SectionPos section, CallbackInfo callback) {
-        if (!ScriptChunkChangeEvent.watched) return;
-        var level = ((ServerChunkCache) (Object) this).level;
-        level.getServer().execute(() -> NeoForge.EVENT_BUS.post(new ScriptChunkChangeEvent(level, null, section)));
+        if (ScriptChunkChangeEvent.watched) ScriptChunkChangeEvent.lightChanged(((ServerChunkCache) (Object) this).level, section);
     }
 
     @Inject(method = {"broadcast", "broadcastAndSend"}, at = @At("RETURN"))
     private void observeAnimation(Entity source, Packet<?> packet, CallbackInfo callback) {
-        if (!(packet instanceof ClientboundAnimatePacket animation)) return;
+        if (!ScriptChunkChangeEvent.watched || !(packet instanceof ClientboundAnimatePacket animation)) return;
         var entity = animation.getId() == source.getId() ? source : source.level().getEntity(animation.getId());
         if (entity != null) NeoForge.EVENT_BUS.post(new ScriptEntitySignalEvent(entity, animation.getAction(), true));
     }
