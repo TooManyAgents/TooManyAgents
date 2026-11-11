@@ -139,7 +139,6 @@ public final class TooManyAgentsClient {
             try {
                 var user = Minecraft.getInstance().getUser();
                 toomanyagents.stations.Stations.hostedBy(new GameProfile(user.getProfileId(), user.getName()));
-                toomanyagents.stations.Stations.ownAgent = id -> agents != null && agents.owns(id);
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
                 var game = TooManyAgents.game;
                 var own = game.as(user.getProfileId());
@@ -351,7 +350,7 @@ public final class TooManyAgentsClient {
         var mc = Minecraft.getInstance();
         paused = mc.isPaused();
         TooManyAgents.paused = paused;
-        TooManyAgents.game.clientTick();
+        TooManyAgents.game.expireQueued();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
         if (agents != null) {
             agents.tick();

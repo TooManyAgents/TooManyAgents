@@ -37,8 +37,8 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * A station: a block an agent works at. Pistons can't move it and explosions can't break it. Its owner archives an
- * occupied station's agent before breaking it (see Stations); it drops an item carrying its settings, in creative too.
+ * A station: a block an agent works at. Pistons can't move it and explosions can't break it. Broken, it leaves any
+ * occupant without a station and drops an item carrying its settings, in creative too.
  */
 public final class StationBlock extends BaseEntityBlock implements SimpleWaterloggedBlock {
     private static final MapCodec<StationBlock> CODEC = simpleCodec(StationBlock::new);
@@ -118,15 +118,6 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
 
     static boolean occupied(BlockGetter level, BlockPos pos) {
         return level.getBlockEntity(pos) instanceof StationBlockEntity block && block.station().occupied();
-    }
-
-    /** No cracks on a station this player's own agent occupies: they archive it first (Stations.keepsOccupant). */
-    @Override protected float getDestroyProgress(BlockState state, Player player, BlockGetter level, BlockPos pos) {
-        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block) || !block.station().occupied())
-            return super.getDestroyProgress(state, player, level, pos);
-        boolean own = level instanceof net.minecraft.server.level.ServerLevel server
-            ? Stations.keepsOccupant(server, pos, Stations.actor(player)) : Stations.ownAgent.test(block.station().agentId());
-        return own ? 0 : super.getDestroyProgress(state, player, level, pos);
     }
 
     /** The block takes its id and name now, rather than when it first ticks. */

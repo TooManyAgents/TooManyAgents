@@ -159,6 +159,13 @@ public record Station(String id, String name, String projectId, String projectRe
             || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
     }
 
+    /** Text without its unprintable characters (line breaks kept when asked), cut to at most max characters. */
+    public static String printable(String text, int max, boolean lineBreaks) {
+        if (text == null) return "";
+        return text.codePoints().filter(c -> !unprintable(c) || lineBreaks && c == '\n').limit(max)
+            .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+    }
+
     static String validName(String name) {
         name = name.strip();
         if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || name.codePoints().anyMatch(Station::unprintable))
