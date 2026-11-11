@@ -1982,6 +1982,7 @@ final class GameAccess implements World {
 
     void tick(MinecraftServer current) {
         if (server.get() != current || worldSession.get() == null) return;
+        ScriptChunkChangeEvent.drainLight(current);
         // Every connected owner's records, null until loaded, and their agents' states: each guest's, and the host player's.
         var connected = new HashMap<UUID, Owner>(guests);
         var hostId = toomanyagents.stations.Stations.host(current);
@@ -2837,17 +2838,21 @@ final class GameAccess implements World {
 
     void particleEvent(ScriptParticleEvent event) {
         if (event.level.getServer() != server.get() || !event.level.getServer().isSameThread()) return;
-        var type = BuiltInRegistries.PARTICLE_TYPE.getKey(event.options.getType());
         var position = event.position;
-        var data = JsonState.object("name", type.getNamespace().equals("minecraft") ? type.getPath() : type.toString(),
-            "x", position.x, "y", position.y, "z", position.z,
-            "offsetX", event.offset.x, "offsetY", event.offset.y, "offsetZ", event.offset.z,
-            "amount", event.count, "velocityOffset", event.speed, "longDistance", event.longDistance);
+        // Made only once a script is near enough to see it.
+        JsonObject data = null;
         for (var controller : actions.values()) {
             if (!controller.scripted() || controller.mob.level() != event.level
                 || event.recipient != null && event.recipient != controller.hands) continue;
-            if (controller.mob.blockPosition().closerToCenterThan(position, event.longDistance ? 512 : 32))
-                controller.recordParticle(data);
+            if (!controller.mob.blockPosition().closerToCenterThan(position, event.longDistance ? 512 : 32)) continue;
+            if (data == null) {
+                var type = BuiltInRegistries.PARTICLE_TYPE.getKey(event.options.getType());
+                data = JsonState.object("name", type.getNamespace().equals("minecraft") ? type.getPath() : type.toString(),
+                    "x", position.x, "y", position.y, "z", position.z,
+                    "offsetX", event.offset.x, "offsetY", event.offset.y, "offsetZ", event.offset.z,
+                    "amount", event.count, "velocityOffset", event.speed, "longDistance", event.longDistance);
+            }
+            controller.recordParticle(data);
         }
     }
 
