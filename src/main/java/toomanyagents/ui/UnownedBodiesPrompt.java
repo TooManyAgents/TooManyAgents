@@ -9,7 +9,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
- * Bodies with no agent records on this computer stay frozen until the user decides. Asks once each time a world
+ * This player's bodies with no agent records on this computer stay frozen until they decide. Asks once each time a world
  * opens, when the player is in game.
  */
 public final class UnownedBodiesPrompt {
@@ -32,7 +32,12 @@ public final class UnownedBodiesPrompt {
         int count = world.has("unownedBodies") ? world.get("unownedBodies").getAsInt() : 0;
         if (session.isEmpty() || session.equals(asked) || count == 0) return;
         asked = session;
-        String bodies = count == 1 ? "1 agent in this world has" : count + " agents in this world have";
+        // Only ever this player's own agents: other players' bodies are never offered.
+        String message = !Players.guest()
+            ? (count == 1 ? "1 of your agents in this world has" : count + " of your agents in this world have")
+                + " no records on this computer. Remove them and their inventories? Until then they stay frozen."
+            : (count == 1 ? "1 of your agents in " + Players.hostsWorld() + " has" : count + " of your agents in " + Players.hostsWorld() + " have")
+                + " no records on this computer - maybe you played them from another computer. Remove them and what they carry? Until then they stay frozen.";
         client.setScreen(new Prompt(remove -> {
             client.setScreen(null);
             if (!remove) return;
@@ -43,7 +48,7 @@ public final class UnownedBodiesPrompt {
                     client.player.displayClientMessage(Component.literal(AgentModels.error(error)), false);
             }));
         }, Component.literal("Agents without records"),
-            Component.literal(bodies + " no records on this computer. Remove them and their inventories? Until then they stay frozen."),
+            Component.literal(message),
             Component.literal("Remove"), Component.literal("Not now")));
     }
 

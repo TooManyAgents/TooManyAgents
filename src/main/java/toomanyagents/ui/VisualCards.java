@@ -98,7 +98,7 @@ final class VisualCards {
         graphics.drawString(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);
         int listY = y + 3 + Composer.ROW;
         if (rows.isEmpty())
-            graphics.drawString(font, fetched ? "No screens in this world" : "Finding screens…", x + 6, listY + 2, Composer.DIM, false);
+            graphics.drawString(font, fetched ? "You have no screens nearby" :"Finding screens…", x + 6, listY + 2, Composer.DIM, false);
         var last = shown.get(menu.panel.source);
         for (int i = 0; i < rows.size(); i++) {
             var choice = rows.get(i);

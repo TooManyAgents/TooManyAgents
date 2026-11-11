@@ -9,11 +9,13 @@ const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", 
 
 /**
  * Whose a station row from world metadata is: null for this player's own, else the placer's name if known.
- * A row without an owner is the world host's.
+ * A row without an owner is the world host's. playerId should be the player's in-world id; on an offline-mode server
+ * their account id differs from it, so a row named for this player is theirs too.
  */
 export function stationOwner(world: ObjectValue, row: ObjectValue): string | null {
   const owner = typeof row.owner === "string" ? row.owner : "";
-  if (owner ? owner === world.playerId : !world.joined) return null;
+  const mine = owner === world.playerId || (typeof row.ownerName === "string" && row.ownerName !== "" && row.ownerName === world.player);
+  if (owner ? mine : !world.joined) return null;
   if (typeof row.ownerName === "string" && row.ownerName) return row.ownerName;
   return !owner && typeof world.host === "string" && world.host ? world.host : "another player";
 }

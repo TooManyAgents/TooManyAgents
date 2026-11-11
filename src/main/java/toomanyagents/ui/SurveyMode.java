@@ -214,6 +214,9 @@ public final class SurveyMode {
 
     private Component title(Box box) {
         MutableComponent text = Component.literal(AgentModels.text(box.row(), "name")).withColor(box.color());
+        // Another player's station says whose; its occupant is theirs to know.
+        String owner = Players.owner(box.row());
+        if (owner != null) return text.append(Component.literal(" - " + owner + "'s").withColor(0x9A9A9A));
         var agent = agents.get(AgentModels.text(box.row(), "agentId"));
         if (agent != null) text.append(Component.literal(" - ").withColor(0x9A9A9A)).append(Component.literal(AgentModels.text(agent, "name")).withColor(0xDDDDDD));
         return text;

@@ -74,6 +74,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         if(WorldLocationScreen.newer(world())){
             section("Saved by a newer version");note(toomanyagents.TooManyAgents.NEWER_FORMAT);done();return;
         }
+        if(deciding()&&Players.guest()){section("World location changed");note(WorldLocationScreen.hostChooses());done();return;}
         if(deciding()){
             section("World location changed");note("Is this the original world in a new location, or a separate copy?");
             action("Original save","Moved original",()->resolve("move"),!busy);
