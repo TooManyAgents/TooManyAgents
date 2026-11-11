@@ -90,7 +90,7 @@ public final class TooManyAgentsClient {
     public static BodySettings.Mode modeCap() { return modeCap; }
 
     /** The published info of the world this client's agents live in, hosted or joined: only to read, never to change. */
-    public static JsonObject worldInfo() { return joined() != null ? remote.worldVersion() : TooManyAgents.game.worldVersion(); }
+    public static JsonObject worldInfo() { return joined() != null ? remote.publishedInfo() : TooManyAgents.game.publishedInfo(); }
 
     public TooManyAgentsClient(IEventBus modBus, ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, (IConfigScreenFactory) (mod, parent) -> TooManyAgentsSettingsScreen.open(parent));

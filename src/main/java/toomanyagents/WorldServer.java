@@ -258,7 +258,7 @@ final class WorldServer {
                     Link.send(player, "tags", forGuest);
                 }
             }
-            var hello = new Hello(game.worldVersion(), paused, session.get(), guest.owner.unowned, keyServer);
+            var hello = new Hello(game.publishedInfo(), paused, session.get(), guest.owner.unowned, keyServer);
             if (!hello.equals(guest.madeWorld)) {
                 guest.madeWorld = hello;
                 var world = hello(uuid, guest, paused);

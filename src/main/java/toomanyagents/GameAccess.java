@@ -463,7 +463,7 @@ final class GameAccess {
     JsonObject worldInfo(UUID actor) { return view(worldInfo.deepCopy(), actor); }
 
     /** The world info as published, not to be changed: it is replaced whenever anything in it changes. */
-    JsonObject worldVersion() { return worldInfo; }
+    JsonObject publishedInfo() { return worldInfo; }
 
     /** The world info as one player gets it, with their unowned bodies, and which stations and screens are theirs (mine). */
     private JsonObject view(JsonObject info, UUID actor) {
@@ -506,7 +506,7 @@ final class GameAccess {
      * What the world info is made of. The station index, and the screen links and wards, are published anew whenever they
      * change, and the names of owners change only as players come and go, so it is built again only when one of these differs.
      */
-    private record WorldSources(MinecraftServer server, JsonObject state, long stations, List<ScreenTools.Link> links,
+    private record WorldSources(MinecraftServer server, JsonObject state, long stations, List<ScreenTools.ScreenLink> links,
                                 List<toomanyagents.wards.Wards.Ward> wards, Set<UUID> online, String defaultMode, String host, JsonObject rules) {
         /** Server thread. */
         static WorldSources of(MinecraftServer current) {
