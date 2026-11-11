@@ -230,9 +230,11 @@ public final class RodCasting {
         toomanyagents.GuestLink.publish("castRod", message);
     }
 
-    /** A guest's client: the spawn request of its own cast that landed, once, or null for any other. */
-    public static String landed(String nonce) {
-        synchronized (CASTS) { return CASTS.remove(nonce); }
+    /** A guest's client, any thread: summons where its own cast landed, once; a landing it didn't cast does nothing. */
+    public static void landed(String nonce, BlockPos pos) {
+        String spawn;
+        synchronized (CASTS) { spawn = CASTS.remove(nonce); }
+        if (spawn != null) Minecraft.getInstance().execute(() -> summon(spawn, pos));
     }
 
     private void release(LivingEntityUseItemEvent.Stop event) {

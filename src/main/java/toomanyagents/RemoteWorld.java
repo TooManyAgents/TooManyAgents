@@ -186,11 +186,8 @@ final class RemoteWorld implements World {
             }
             case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), Link.body(data.get("body")));
             case "body.lost" -> lost.accept(Link.body(data.get("body")), JsonState.flag(data, "died"));
-            case "rod.landed" -> {
-                // Only a cast this client sent comes back: the host names it by the nonce sent with it.
-                String spawn = toomanyagents.ui.RodCasting.landed(JsonState.text(data, "nonce"));
-                if (spawn != null) toomanyagents.stations.SummoningOrb.summon.accept(spawn, Link.blockPos(data.get("pos")));
-            }
+            // Only a cast this client sent comes back: the host names it by the nonce sent with it.
+            case "rod.landed" -> toomanyagents.ui.RodCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
             case "tags" -> tags.accept(data);
             case "told" -> {
                 UUID from;
