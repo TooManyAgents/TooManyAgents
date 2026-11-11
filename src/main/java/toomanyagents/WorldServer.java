@@ -121,6 +121,12 @@ final class WorldServer implements Link.Server {
         this.game = game;
         this.server = server;
         this.session = session;
+        // A stopped server's key goes with it, so the server isn't kept until the next world opens.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
+            if (keyServer != event.getServer()) return;
+            key = new byte[0];
+            keyServer = null;
+        });
         NeoForge.EVENT_BUS.addListener(this::loggedIn);
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
