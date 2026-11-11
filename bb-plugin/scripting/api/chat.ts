@@ -4,7 +4,7 @@ import type { Bot, Block, Entity, Particle } from './index.js';
 export interface ChatAPI {
   /** queued; says it in chat to your player and the players your player lets hear you, split at newlines and 256 characters; only a leading / makes it a command @core */
   chat(text: string | number): void;
-  /** Send a private message to the named player. */
+  /** Send a private message to the named player, or body; another player gets it only if your player lets other players hear you. */
   whisper(username: string, text: string | number): void;
   /** trailing number = timeout ms, default 20000 */
   awaitMessage(...patterns: (string | RegExp | number)[]): Promise<string>;

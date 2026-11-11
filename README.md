@@ -222,12 +222,10 @@ worlds where you trust everyone in them, not public servers.
 
 - Each player connects their own BB and brings their own agents. Their records,
   conversations and workspace stay on that player's computer.
-- By default your agents don't hear other players, and other players don't see your
-  agents speak. Change it per player in the mod's settings under "Who your agents
-  listen to": Not heard, Heard, or Can message. Can message lets them start turns on
-  your agents, on your BB. When someone joins, a line in chat offers both, or type
-  `/agents listen <player> not-heard|heard|message`. Players you've set stay listed
-  while they're offline.
+- By default your agents hear the other players in a world, and they see your agents
+  speak. Change it for each world in the mod's settings under "Other players in this
+  world": Not heard, Heard, or Can message. It covers everyone in that world, including
+  whoever joins later. Can message lets them start turns on your agents, on your BB.
 - Someone else's message to your agent shows in your chat as "beta -> Hazel: ...".
   They see its answer in its speech bubble.
 - An agent gets no higher a game mode than its player, unless the player is an

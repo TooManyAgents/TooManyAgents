@@ -149,8 +149,8 @@ final class RemoteWorld implements World {
         });
     }
 
-    /** Client thread: this owner's records and agent states, for the host's tick, when they changed. */
-    void publishOwner(BodyRecords records, Map<String, AgentState> states) {
+    /** Client thread: this owner's records, agent states and what they take from other players, for the host's tick, when they changed. */
+    void publishOwner(BodyRecords records, Map<String, AgentState> states, String others) {
         String current = session;
         if (current == null) return;
         var rows = new JsonObject();
@@ -158,7 +158,7 @@ final class RemoteWorld implements World {
         var data = new JsonObject();
         data.add("records", WorldServer.json(records));
         data.add("states", rows);
-        data.add("levels", TooManyAgentsClientSettings.get().listenLevels());
+        data.addProperty("others", others);
         String text = data.toString();
         if (current.equals(ownerSession) && text.equals(sentOwner)) return;
         ownerSession = current;

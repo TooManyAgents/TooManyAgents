@@ -394,10 +394,10 @@ public final class TooManyAgentsClient {
             joinedSession = joined;
         }
         if (++clientTicks % 5 != 0) return;
-        if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates());
+        if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates(), agents.otherPlayers());
         if (joined != null && agents != null) remote.publishTags(agents.publicTags());
-        // The host player's agents hear others as this player set it, as a guest's publish their levels.
-        if (host != null) host.listens = GameAccess.Owner.levels(TooManyAgentsClientSettings.get().listenLevels());
+        // The host player's agents hear others as this player set it for this world, as a guest's publish theirs.
+        if (host != null && agents != null) host.others = agents.otherPlayers();
         var result = new JsonObject();
         String current = hostedSession();
         result.addProperty("protocol", 1);

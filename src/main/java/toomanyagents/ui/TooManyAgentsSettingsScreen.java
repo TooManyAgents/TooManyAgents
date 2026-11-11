@@ -81,7 +81,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: your agents you talked to by voice answer aloud, and those nearby read out their questions."),
             settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);
         gap();
-        listeners();
+        otherPlayers();
         // Name the agent key as the player has bound it.
         String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Agent key"))
             .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the agent key");
@@ -223,24 +223,15 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             bodiesDropdown(controlX, controlWidth, row(name.isBlank() ? id : name), settings.providerBodies(id), all, chosen -> settings.setProviderBodies(id, chosen)));
     }
 
-    // Who was online when the listening rows were drawn. Your agents always hear you.
-    private java.util.Set<java.util.UUID> shownPlayers = java.util.Set.of();
-
-    private java.util.Set<java.util.UUID> onlinePlayers() {
-        var connection = minecraft.getConnection();
-        return connection == null ? java.util.Set.of() : java.util.Set.copyOf(connection.getOnlinePlayerIds());
-    }
-
-    /** Every other player here, and everyone you set a level for before, so it can be changed while they're away. */
-    private void listeners() {
-        shownPlayers = onlinePlayers();
-        var players = Players.known();
-        if (players.isEmpty()) return;
-        group("Who your agents listen to", Players.Listen.summary());
-        var levels = java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList();
-        for (var player : players)
-            choice(player.name() + (player.online() ? "" : " (offline)"), settings.listens(player.id()), levels,
-                v -> { settings.setListens(player.id(), player.name(), v); rebuildForm(); }, true);
+    /** What your agents take from everyone else in this world, whoever joins: saved with your records for this world. */
+    private void otherPlayers() {
+        if (access == null || !toomanyagents.TooManyAgentsClient.inWorld()) return;
+        dropdown(controlX, controlWidth, row("Other players in this world", Players.Listen.summary()), access.otherPlayers(),
+            java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
+                // The world may have closed while the form was open.
+                try { access.setOtherPlayers(v); } catch (RuntimeException closed) {}
+                rebuildForm();
+            }, true);
         gap();
     }
 
@@ -359,9 +350,6 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     @Override public void tick() {
         super.tick();
-        // The listening rows follow who is in the world.
-        var players = onlinePlayers();
-        if (!players.equals(shownPlayers)) { shownPlayers = players; rebuildForm(); }
         if (bbPathApplyAt != 0 && System.currentTimeMillis() >= bbPathApplyAt && !setup.view().busy()) useBbPath();
         var latest = setup.view();
         if (!latest.equals(bb)) {

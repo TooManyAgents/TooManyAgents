@@ -101,12 +101,11 @@ public final class ScreenViews {
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);
         if (info != null) { away.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
-        // Someone who isn't here now: as last seen, by the name they had when this player chose how to hear them, or as
-        // the host's world remembers them. A name found is kept, since labels ask every frame.
+        // Someone who isn't here now: as last seen, or as the host's world remembers them. A name found is kept, since
+        // labels ask every frame.
         String known = away.get(owner);
         if (known != null) return known;
-        known = toomanyagents.TooManyAgentsClientSettings.get().listenPlayers().get(owner);
-        if (known == null || known.isBlank()) known = namedInWorld(owner);
+        known = namedInWorld(owner);
         if (known.isBlank()) {
             var server = Minecraft.getInstance().getSingleplayerServer();
             var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);

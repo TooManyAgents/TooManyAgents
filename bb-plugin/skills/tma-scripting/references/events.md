@@ -36,7 +36,7 @@ return `${asked} asked for me`;
 ```ts
 interface Bot {
   // Chat and events
-  whisper(username: string, text: string | number): void;   // Send a private message to the named player.
+  whisper(username: string, text: string | number): void;   // Send a private message to the named player, or body; another player gets it only if your player lets other players hear you.
   awaitMessage(...patterns: (string | RegExp | number)[]): Promise<string>;   // trailing number = timeout ms, default 20000
   on(event: 'message', listener: (message: ChatMessage, position: 'chat' | 'system' | 'game_info', sender: string | null, verified: boolean) => void): Bot;
   on(event: 'messagestr', listener: (message: string, position: 'chat' | 'system' | 'game_info', jsonMsg: ChatMessage, sender: string | null, verified: boolean) => void): Bot;

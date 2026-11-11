@@ -53,8 +53,6 @@ public final class TooManyAgentsClientSettings {
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
     private String worldBehavior = "stand", worldMode = "world";
-    // Other players by id: their last seen name, and whether your agents hear them ("talk") or also take their messages ("direct").
-    private JsonObject listens = new JsonObject();
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
@@ -94,7 +92,6 @@ public final class TooManyAgentsClientSettings {
             if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
-            if (json.get("listens") instanceof JsonObject saved) listens = saved;
             if (json.has("agentWorkingDistance")) oldWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
             if (json.has("undoAgentEdits")) oldUndo = json.get("undoAgentEdits").getAsBoolean();
             if (json.get("worldsGivenOldRules") instanceof JsonArray saved) worldsGivenOldRules = saved;
@@ -200,29 +197,6 @@ public final class TooManyAgentsClientSettings {
         return (chosen.above(cap) ? cap : chosen).id;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }
-    /** "none", "talk" or "direct": what your agents take from this player; the settings show them as Not heard, Heard and Can message. */
-    public synchronized String listens(java.util.UUID player) {
-        return player != null && listens.get(player.toString()) instanceof JsonObject row && row.has("level") ? row.get("level").getAsString() : "none";
-    }
-    public synchronized void setListens(java.util.UUID player, String name, String level) {
-        listens.add(player.toString(), JsonState.object("name", name, "level", level));
-        save();
-    }
-    /** Every player you have set a level for, by id, with the name they last had. */
-    public synchronized java.util.Map<java.util.UUID, String> listenPlayers() {
-        var result = new java.util.HashMap<java.util.UUID, String>();
-        for (var entry : listens.entrySet())
-            try { result.put(java.util.UUID.fromString(entry.getKey()), entry.getValue() instanceof JsonObject row ? JsonState.text(row, "name") : ""); }
-            catch (IllegalArgumentException ignored) {}
-        return result;
-    }
-    /** Every player your agents hear, by id, as their owner event sends it. */
-    public synchronized JsonObject listenLevels() {
-        var result = new JsonObject();
-        for (var entry : listens.entrySet())
-            if (entry.getValue() instanceof JsonObject row && !JsonState.text(row, "level").equals("none")) result.addProperty(entry.getKey(), JsonState.text(row, "level"));
-        return result;
-    }
     /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */
     public void addSpawnDefaults(JsonObject request) {
         if (!request.has("behaviors") && !behaviors.isEmpty()) request.add("behaviors", behaviors.deepCopy());
@@ -315,7 +289,6 @@ public final class TooManyAgentsClientSettings {
             json.add("providerBodies", providerBodies);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
-            json.add("listens", listens);
             if (oldWorkingDistance != null) json.addProperty("agentWorkingDistance", oldWorkingDistance);
             if (oldUndo != null) json.addProperty("undoAgentEdits", oldUndo);
             if (!worldsGivenOldRules.isEmpty()) json.add("worldsGivenOldRules", worldsGivenOldRules);

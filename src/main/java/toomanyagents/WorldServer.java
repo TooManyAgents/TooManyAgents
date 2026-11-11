@@ -313,10 +313,9 @@ final class WorldServer implements Link.Server {
                     var records = bodyRecords(data.get("records"));
                     var states = new HashMap<String, AgentState>();
                     for (var entry : JsonState.obj(data, "states").entrySet()) states.put(agentId(entry.getKey()), agentState(entry.getValue().getAsJsonObject()));
-                    var levels = GameAccess.Owner.levels(JsonState.obj(data, "levels"));
                     guest.records = records;
                     guest.states = Map.copyOf(states);
-                    guest.owner.listens = levels;
+                    guest.owner.others = GameAccess.Owner.others(JsonState.text(data, "others"));
                 }
                 case "tags" -> {
                     // Only the known fields of rows keyed by body, each bounded: every player's client reads these.

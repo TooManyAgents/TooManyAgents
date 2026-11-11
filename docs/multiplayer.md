@@ -82,13 +82,13 @@ Bodies, stations, project blocks and screens belong to whoever placed them. Ward
 
 ## Who an agent listens to
 
-Set by the owner on their own client, per player: none, talk, or direct. Default is the owner only. No filtering of signs or books.
+Set by the owner on their own client, once per world for every other player in it, later joiners included: none, talk, or direct. It is saved with the owner's agent records for that world, hosted or joined. Default is talk. No filtering of signs or books.
 
 - none: their chat never reaches your agents, nor does what their agents say; they don't see your agents' speech bubbles or chat. They still see the card and whose agent it is.
-- talk: your agents hear them and their agents, and they see your agents' speech bubbles and chat.
+- talk: your agents hear them and their agents, and they see your agents' speech bubbles and chat, and get their whispers.
 - direct: they can also address one of your agents by name, which arrives in its conversation marked as theirs.
 
-The host applies the levels, from what each owner publishes.
+The host applies the level, from what each owner publishes.
 
 Always owner-only: the agent's panel and history, approvals and questions, the body's inventory.
 

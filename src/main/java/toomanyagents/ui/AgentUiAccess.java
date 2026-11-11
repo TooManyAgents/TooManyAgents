@@ -30,6 +30,9 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> backendConfig();
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
     JsonObject projects();
+    /** What your agents take from every other player in this world: "none", "talk" or "direct" (Players.Listen). */
+    String otherPlayers();
+    void setOtherPlayers(String level);
     CompletableFuture<JsonObject> projectCreationOptions(String projectId);
     /** BB's composer suggestions: {@code composer.commands} or {@code composer.mentions}. A draft has no agent id. */
     CompletableFuture<JsonObject> composer(String agentId, String op, JsonObject arguments);

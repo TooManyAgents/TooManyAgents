@@ -100,8 +100,8 @@ final class GameAccess implements World {
         String removeUnownedSession;
         /** Agents whose bodies were just made here for a guest, until the guest's records have them: the answer is still on its way. */
         final Set<String> making = ConcurrentHashMap.newKeySet();
-        /** Who its agents hear besides it, by player, "talk" or "direct", as its owner set them. */
-        volatile Map<UUID, String> listens = Map.of();
+        /** What its agents take from every other player in this world, "none", "talk" or "direct", as its owner set it. */
+        volatile String others = "none";
         /** Gives one of this owner's agents a message another player addressed to it. Server thread. */
         volatile Told told = (agentId, from, name, text) -> {};
         /** Lost bodies this owner was told of while connected here; each is told again on the owner's next connection. */
@@ -114,15 +114,8 @@ final class GameAccess implements World {
             this.lost = lost;
         }
 
-        /** Listening levels as an owner publishes them, by player id: only "talk" and "direct" are kept. */
-        static Map<UUID, String> levels(JsonObject published) {
-            var levels = new HashMap<UUID, String>();
-            for (var entry : published.entrySet()) {
-                String level = entry.getValue().getAsString();
-                if (level.equals("talk") || level.equals("direct")) levels.put(UUID.fromString(entry.getKey()), level);
-            }
-            return Map.copyOf(levels);
-        }
+        /** A level as an owner publishes it: anything but "talk" or "direct" is "none". */
+        static String others(String published) { return published.equals("talk") || published.equals("direct") ? published : "none"; }
     }
     private volatile Owner host;
     private final Map<UUID, Owner> guests = new ConcurrentHashMap<>();
@@ -1114,11 +1107,10 @@ final class GameAccess implements World {
 
     Owner owner(Mob mob) { return owner(ownerId(mob)); }
 
-    /** What an owner's agents take from a player: "owner" for the owner, else "none", "talk" or "direct" as the owner set it. */
+    /** What an owner's agents take from a player: "owner" for the owner, else "none", "talk" or "direct", as the owner set it for every other player. */
     String listens(UUID owner, UUID player) {
         if (owner != null && owner.equals(player)) return "owner";
-        String level = player != null && owner(owner) instanceof Owner known ? known.listens.get(player) : null;
-        return level == null ? "none" : level;
+        return player != null && owner(owner) instanceof Owner known ? known.others : "none";
     }
 
     void stopped(MinecraftServer current) {
@@ -3045,6 +3037,9 @@ final class GameAccess implements World {
             var own = named.stream().filter(a -> Objects.equals(ownerId(a.mob), speaker)).toList();
             var matches = own.isEmpty() ? named : own;
             if (recipient == null && matches.size() != 1 || recipient != null && !matches.isEmpty()) throw error("whisper_target_missing_or_ambiguous");
+            // As its chat and speech: another player gets it only if the speaker's player lets other players hear their agents.
+            if (recipient != null && listens(speaker, recipient.getUUID()).equals("none"))
+                throw error("Your player doesn't let other players in this world hear you, so " + target + " can't get your whisper.");
             var incoming = Component.translatable("commands.message.display.incoming", agentName(mob), Component.literal(text));
             if (recipient != null) recipient.sendSystemMessage(incoming);
             else matches.get(0).recordMessage(chatRecord((ServerLevel) mob.level(), incoming, "chat", mob.getUUID()));

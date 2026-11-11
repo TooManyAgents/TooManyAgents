@@ -29,15 +29,15 @@ final class ModSettings {
     private ModSettings() {}
 
     /** Every setting as a row; providers are BB's, by ID and display name. */
-    static JsonArray rows(Map<String, String> providers) {
+    static JsonArray rows(AgentService agents, Map<String, String> providers) {
         var rows = new JsonArray();
-        for (var setting : settings(providers, new JsonArray()).values()) rows.add(row(setting));
+        for (var setting : settings(agents, providers, new JsonArray()).values()) rows.add(row(setting));
         return rows;
     }
 
     /** Changes one setting and returns its new row. A world's gamerule is changed, and read back, on its server thread. */
-    static java.util.concurrent.CompletableFuture<JsonObject> set(Map<String, String> providers, JsonArray bodies, String key, String value) {
-        var setting = settings(providers, bodies).get(key);
+    static java.util.concurrent.CompletableFuture<JsonObject> set(AgentService agents, Map<String, String> providers, JsonArray bodies, String key, String value) {
+        var setting = settings(agents, providers, bodies).get(key);
         if (setting == null) throw new IllegalArgumentException("Unknown setting: " + key + ". Run bb tma settings for the list.");
         if (setting.readOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. "
             + (!HOSTS.contains(key) ? "Ask your player to change it in Mod settings." : toomanyagents.ui.Players.guest() ? byHost()
@@ -65,7 +65,7 @@ final class ModSettings {
     }
 
     /** Bodies are GameAccess.bodies rows; only changing a body list needs them. */
-    private static Map<String, Setting> settings(Map<String, String> providers, JsonArray bodies) {
+    private static Map<String, Setting> settings(AgentService agents, Map<String, String> providers, JsonArray bodies) {
         var s = TooManyAgentsClientSettings.get();
         var all = new LinkedHashMap<String, Setting>();
         Consumer<Setting> add = setting -> all.put(setting.key(), setting);
@@ -141,20 +141,10 @@ final class ModSettings {
             "Used instead of the default mobs for this provider's new agents when mobs are chosen by provider.",
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
         add.accept(names(s));
-        // Who your player's agents listen to is only theirs to change, except in development clients, where test agents set it.
-        var levels = Arrays.stream(toomanyagents.ui.Players.Listen.values()).toList();
-        var named = new java.util.HashSet<String>();
-        for (var player : toomanyagents.ui.Players.known()) {
-            String label = "Listening to " + player.name() + (player.online() ? "" : " (offline)");
-            // By name, as players type it; a second player of that name, by id.
-            String key = "listen." + (named.add(player.name().toLowerCase(java.util.Locale.ROOT)) ? player.name() : player.id());
-            add.accept(new Setting(key, label, toomanyagents.ui.Players.Listen.summary(),
-                String.join(", ", levels.stream().map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
-                () -> new JsonPrimitive(s.listens(player.id())), v -> {
-                    if (levels.stream().noneMatch(l -> l.id.equals(v))) throw new IllegalArgumentException(label + " takes none, talk or direct.");
-                    s.setListens(player.id(), player.name(), v);
-                }));
-        }
+        // What your player's agents take from other players is only theirs to change, except in development clients, where test agents set it.
+        if (TooManyAgentsClient.inWorld()) add.accept(new Setting("otherPlayers", "Other players in this world", toomanyagents.ui.Players.Listen.summary(),
+            String.join(", ", Arrays.stream(toomanyagents.ui.Players.Listen.values()).map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
+            () -> new JsonPrimitive(agents.otherPlayers()), agents::setOtherPlayers));
         return all;
     }
 

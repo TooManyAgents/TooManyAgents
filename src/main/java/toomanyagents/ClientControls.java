@@ -79,7 +79,6 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::interactSpecific);
         NeoForge.EVENT_BUS.addListener(this::interact);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) -> otherAgent(event.getEntity(), event.getTarget(), true));
-        toomanyagents.ui.Players.register();
         NeoForge.EVENT_BUS.addListener(this::interactBlock);
         NeoForge.EVENT_BUS.addListener(this::frame);
         NeoForge.EVENT_BUS.addListener(this::stationTooltip);
@@ -149,7 +148,7 @@ public final class ClientControls {
             .executes(context -> {
                 openChatOnTick = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "agent");
                 return 1;
-            }))).then(toomanyagents.ui.Players.listenCommand()));
+            }))));
     }
 
     /** Why this world has no agents yet: its host hasn't answered, runs another version, or no version with guests. Null once it has. */

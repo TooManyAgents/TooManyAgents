@@ -41,6 +41,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** This world's project in the connected BB. BB's project list is the record; it is found by its workspace folder. */
     private volatile String worldProjectId = "";
     private Path records;
+    /** What these agents take from every other player in this world: "none", "talk" or "direct". Saved with the world's records. */
+    private String otherPlayers = "talk";
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
     private boolean connected, closed;
     private String connectionId = UUID.randomUUID().toString();
@@ -222,6 +224,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String worldId=text(world,"id");
         records=(game.joined() ? LocalState.joined(worldId,game.hostSecret()) : LocalState.world(worldId)).resolve("agents.json");
         var saved=LocalState.read(records);
+        otherPlayers=GameAccess.Owner.others(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk");
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
         // One invalid agent sets aside only its own record.
         if(saved.size()>0) try {
@@ -351,7 +354,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var agent:agents.values()) rows.add(object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
             "storedBody",agent.storedBody,"conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
             "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint,"chosenMode",agent.chosenMode));
-        return LocalState.writeLater(records,object("worldId",loadedWorldId,"agents",rows));
+        return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"agents",rows));
+    }
+    @Override public synchronized String otherPlayers() { return otherPlayers; }
+    @Override public synchronized void setOtherPlayers(String level) {
+        if(!currentSession(loadedSession)) throw new IllegalStateException("world_session_changed");
+        if(!GameAccess.Owner.others(level).equals(level)) throw new IllegalArgumentException("Other players in this world takes none, talk or direct.");
+        otherPlayers=level;
+        save();
     }
 
     private synchronized CompletableFuture<JsonElement> rpc(String op,JsonObject arguments) {
@@ -854,10 +864,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     /**
      * Another player's message to one of these agents, from the world. It reaches the agent only when this player lets
-     * them message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
+     * other players message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
      */
     void told(String id,UUID from,String name,String text) {
-        if(!TooManyAgentsClientSettings.get().listens(from).equals("direct")) return;
+        if(!otherPlayers().equals("direct")) return;
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
         String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
         String agentName;
@@ -1148,13 +1158,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 // Mod settings belong to this installation and change on the client thread, like the settings screen.
                 case "settings": {
                     var providers=providers(request);
-                    return net.minecraft.client.Minecraft.getInstance().submit(() -> object("settings",ModSettings.rows(providers)));
+                    return net.minecraft.client.Minecraft.getInstance().submit(() -> object("settings",ModSettings.rows(this,providers)));
                 }
                 case "settings.set": {
                     var providers=providers(request); String key=text(request,"key"), value=text(request,"value");
                     // Body lists accept the mobs the settings screen offers, found on the server thread.
                     var bodies=key.equals("defaultBodies") || key.startsWith("providerBodies.") ? game.bodies() : CompletableFuture.completedFuture(new JsonArray());
-                    return bodies.thenCompose(mobs -> net.minecraft.client.Minecraft.getInstance().submit(() -> ModSettings.set(providers,mobs,key,value))).thenCompose(row -> row);
+                    return bodies.thenCompose(mobs -> net.minecraft.client.Minecraft.getInstance().submit(() -> ModSettings.set(this,providers,mobs,key,value))).thenCompose(row -> row);
                 }
                 case "station.configure": return allowBody(text(obj(request,"settings"),"body"))
                     .thenCompose(ok -> game.configureStation(text(request,"station"),obj(request,"settings"),session,expiresAt));
