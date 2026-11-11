@@ -27,7 +27,8 @@ public final class SpeechBubbles {
     // Ink and border on the same translucent black as the overhead cards.
     private static final int INK = 0xFFFFFFFF, BORDER = 0xFFFFFFFF;
 
-    private record Bubble(List<String> lines, boolean dots, boolean more, int border) {}
+    /** width: the widest line, with room for the dots after the last; end: where the last line's text ends. Measured once, when laid out. */
+    private record Bubble(List<String> lines, boolean dots, boolean more, int border, int width, int end) {}
 
     private Map<UUID, Bubble> bubbles = Map.of();
     private Map<String, Bubble> layouts = Map.of();
@@ -55,9 +56,17 @@ public final class SpeechBubbles {
     }
 
     private static Bubble layout(String kind, String text, boolean more) {
+        var font = Minecraft.getInstance().font;
         boolean dots = kind.equals("working");
         int border = kind.equals("approval") || kind.equals("question") ? AgentQuickCard.GOLD : BORDER;
-        return new Bubble(text.isBlank() ? List.of() : wrap(text, dots ? WRAP - dotsWidth() : WRAP), dots, more, border);
+        var lines = text.isBlank() ? List.<String>of() : wrap(text, dots ? WRAP - dotsWidth() : WRAP);
+        int width = 0, end = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            end = font.width(lines.get(i));
+            width = Math.max(width, end + (dots && i == lines.size() - 1 ? dotsWidth() : 0));
+        }
+        if (lines.isEmpty() && dots) width = Math.max(width, font.width("..."));
+        return new Bubble(lines, dots, more, border, width, end);
     }
 
     private static List<String> wrap(String text, int width) {
@@ -102,11 +111,7 @@ public final class SpeechBubbles {
 
     private static void draw(Bubble bubble, Matrix4f matrix, MultiBufferSource buffers, int light) {
         var font = Minecraft.getInstance().font;
-
-        int width = 0;
-        for (int i = 0; i < bubble.lines().size(); i++)
-            width = Math.max(width, font.width(bubble.lines().get(i)) + (bubble.dots() && i == bubble.lines().size() - 1 ? dotsWidth() : 0));
-        if (bubble.lines().isEmpty() && bubble.dots()) width = Math.max(width, font.width("..."));
+        int width = bubble.width();
         int x0 = -width / 2 - PAD_X, x1 = x0 + width + 2 * PAD_X;
         int y1 = BOTTOM, y0 = y1 - height(bubble);
 
@@ -127,13 +132,12 @@ public final class SpeechBubbles {
         quad(matrix, fill, -4, y1 + 5, -2, y1 + 7, border, light);
 
         int y = y0 + PAD_Y;
-        int x = x0 + PAD_X;
-        for (var line : bubble.lines()) { text(font, line, x0 + PAD_X, y, INK, matrix, buffers, light); x = x0 + PAD_X + font.width(line); y += LINE; }
+        for (var line : bubble.lines()) { text(font, line, x0 + PAD_X, y, INK, matrix, buffers, light); y += LINE; }
         if (bubble.dots()) {
             // "" -> . -> .. -> ... directly after the text; the bubble keeps the full width so it does not jitter.
             String dots = ".".repeat((int) (System.currentTimeMillis() / 400 % 4));
             if (bubble.lines().isEmpty()) text(font, dots, x0 + PAD_X, y, INK, matrix, buffers, light);
-            else text(font, dots, x, y - LINE, INK, matrix, buffers, light);
+            else text(font, dots, x0 + PAD_X + bubble.end(), y - LINE, INK, matrix, buffers, light);
         }
     }
 
