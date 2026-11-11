@@ -190,7 +190,9 @@ public final class TooManyAgentsClientSettings {
     /** "world" means the game mode the world itself starts players in. */
     public String worldMode() { return worldMode; }
     public String newWorldMode() {
-        return worldMode.equals("world") ? BodySettings.forWorld(net.minecraft.client.Minecraft.getInstance().getSingleplayerServer()).id : worldMode;
+        if (!worldMode.equals("world")) return worldMode;
+        String mode = JsonState.text(TooManyAgents.worldInfo(), "defaultMode");
+        return mode.isEmpty() ? BodySettings.Mode.SURVIVAL.id : mode;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }
     /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */

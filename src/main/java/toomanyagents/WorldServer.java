@@ -42,6 +42,10 @@ final class WorldServer implements Link.Server {
     private final Supplier<MinecraftServer> server;
     private final Supplier<String> session;
     private final Map<UUID, Guest> guests = new ConcurrentHashMap<>();
+    private final Supplier<JsonObject> hostTags;
+    private final java.util.function.Consumer<JsonObject> hostClient;
+    // Server thread only: what the host's own client was last given.
+    private String sentTags;
 
     /** A joined player: what their own agent service last published, and what they opened here. */
     private static final class Guest {
@@ -50,16 +54,26 @@ final class WorldServer implements Link.Server {
         final Map<String, World.Scope> scopes = new ConcurrentHashMap<>();
         final Set<ScriptStream> streams = ConcurrentHashMap.newKeySet();
         // Server thread only: what the last pushes held. The world reports every body every tick.
-        String sentWorld, sentBodies;
+        String sentWorld, sentBodies, sentTags;
         final Map<String, Body> observed = new HashMap<>();
+        // What other players may see of this guest's agents, as it last sent them.
+        volatile JsonObject tags = new JsonObject();
     }
 
-    WorldServer(GameAccess game, Supplier<MinecraftServer> server, Supplier<String> session) {
+    /** hostTags: what other players may see of the host's agents. hostClient: takes every player's, as each guest gets them. */
+    WorldServer(GameAccess game, Supplier<MinecraftServer> server, Supplier<String> session, Supplier<JsonObject> hostTags, java.util.function.Consumer<JsonObject> hostClient) {
         this.game = game;
         this.server = server;
         this.session = session;
+        this.hostTags = hostTags;
+        this.hostClient = hostClient;
         NeoForge.EVENT_BUS.addListener(this::loggedIn);
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
+        // A cast summons through its caster's own client: the host's in process, a guest's over the link.
+        toomanyagents.stations.SummoningOrb.landed = (caster, spawn, pos) -> {
+            if (caster.server.isSingleplayerOwner(caster.getGameProfile())) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
+            else Link.send(caster, "rod.landed", JsonState.object("spawn", spawn, "pos", json(pos)));
+        };
     }
 
     private void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -101,12 +115,22 @@ final class WorldServer implements Link.Server {
         if (to != null) Link.send(to, op, data);
     }
 
-    /** Server thread, every tick: each guest's world and bodies, when they changed. */
+    /** Server thread, every tick: each guest's world and bodies, and everyone's agent tags, when they changed. */
     void tick(MinecraftServer current) {
-        if (guests.isEmpty() || current != server.get() || session.get() == null || current.getTickCount() % 5 != 0) return;
+        if (current != server.get() || session.get() == null || current.getTickCount() % 5 != 0) return;
+        var tags = tags(current);
+        String tagsText = tags.toString();
+        if (!(session.get() + "\n" + tagsText).equals(sentTags)) {
+            sentTags = session.get() + "\n" + tagsText;
+            hostClient.accept(tags);
+        }
         guests.forEach((uuid, guest) -> {
             var player = current.getPlayerList().getPlayer(uuid);
             if (player == null) return;
+            if (!tagsText.equals(guest.sentTags)) {
+                guest.sentTags = tagsText;
+                Link.send(player, "tags", tags);
+            }
             var world = hello(uuid);
             String text = world.toString();
             if (!text.equals(guest.sentWorld)) {
@@ -145,6 +169,7 @@ final class WorldServer implements Link.Server {
                     for (var entry : JsonState.obj(data, "states").entrySet()) states.put(entry.getKey(), agentState(entry.getValue().getAsJsonObject()));
                     guest.states = Map.copyOf(states);
                 }
+                case "tags" -> guest.tags = data;
                 case "scope.close" -> {
                     var scope = guest.scopes.remove(JsonState.text(data, "scope"));
                     if (scope != null) scope.close(string(data, "reason"));
@@ -156,6 +181,24 @@ final class WorldServer implements Link.Server {
                     // Without a thread it would end everyone's leases, the host's too.
                     String thread = JsonState.text(data, "thread");
                     if (!thread.isBlank()) game.as(uuid).releaseScreenLeases(thread, string(data, "session"));
+                }
+                case "castRod" -> {
+                    var hand = net.minecraft.world.InteractionHand.valueOf(JsonState.text(data, "hand"));
+                    // Opaque to the host: it only comes back to this player where the orb lands.
+                    String spawn = com.google.gson.JsonParser.parseString(JsonState.text(data, "spawn")).getAsJsonObject().toString();
+                    current.execute(() -> {
+                        var caster = current.getPlayerList().getPlayer(uuid);
+                        if (caster != null) toomanyagents.stations.SummoningRod.cast(caster, hand, spawn);
+                    });
+                }
+                case "pickRodProvider" -> {
+                    int slot = data.get("slot").getAsInt();
+                    String provider = JsonState.text(data, "provider");
+                    current.execute(() -> {
+                        var owner = current.getPlayerList().getPlayer(uuid);
+                        if (owner != null && slot >= 0 && slot < owner.getInventory().getContainerSize())
+                            toomanyagents.stations.SummoningRod.pickProvider(owner.getInventory().getItem(slot), provider);
+                    });
                 }
                 default -> LOG.debug("Ignored world event {} from {}", op, from.getName().getString());
             }
@@ -294,6 +337,36 @@ final class WorldServer implements Link.Server {
                 var entity = level.getEntity(id);
                 if (entity != null && !player.equals(game.ownerId(entity))) throw new IllegalStateException("That agent belongs to another player.");
             }
+        }
+    }
+
+    /** Server thread: every owner's public tags by body, with their owner. None while no guest is here: the host's are no one else's. */
+    private JsonObject tags(MinecraftServer current) {
+        var tags = new JsonObject();
+        var host = current.getSingleplayerProfile();
+        if (guests.isEmpty() || host == null) return tags;
+        addTags(current, tags, host.getId(), host.getName(), hostTags.get());
+        guests.forEach((uuid, guest) -> {
+            var player = current.getPlayerList().getPlayer(uuid);
+            if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
+        });
+        return tags;
+    }
+
+    /** Skips a body that is loaded and someone else's. */
+    private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows) {
+        next: for (var entry : rows.entrySet()) {
+            UUID id;
+            try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
+            if (!(entry.getValue() instanceof JsonObject row)) continue;
+            for (var level : current.getAllLevels()) {
+                var entity = level.getEntity(id);
+                if (entity != null && !owner.equals(game.ownerId(entity))) continue next;
+            }
+            var tag = row.deepCopy();
+            tag.addProperty("owner", owner.toString());
+            tag.addProperty("ownerName", ownerName);
+            tags.add(entry.getKey(), tag);
         }
     }
 

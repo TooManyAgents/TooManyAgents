@@ -54,6 +54,7 @@ public final class SurveyMode {
     private boolean on;
     private JsonObject data = new JsonObject();
     private List<Box> boxes = List.of();
+    private List<Wards.Ward> wards = List.of();
     private Map<String, JsonObject> agents = Map.of();
     private int refreshTicks;
 
@@ -106,6 +107,7 @@ public final class SurveyMode {
             rows.add(new Box(row, AgentModels.text(row, "projectId"), AgentModels.text(row, "dimension"), pos(row.getAsJsonArray("min")), pos(row.getAsJsonArray("max"))));
         }
         boxes = rows;
+        wards = AgentModels.array(world, "wards").asList().stream().map(item -> Wards.Ward.of(item.getAsJsonObject())).toList();
         var named = new HashMap<String, JsonObject>();
         for (var item : service.worldAgents()) named.put(AgentModels.text(item.getAsJsonObject(), "id"), item.getAsJsonObject());
         agents = named;
@@ -134,9 +136,9 @@ public final class SurveyMode {
 
     private List<Wards.Ward> wards() {
         var client = Minecraft.getInstance();
-        if (!on || client.level == null || client.getSingleplayerServer() == null) return List.of();
+        if (!on || client.level == null) return List.of();
         String dimension = client.level.dimension().location().toString();
-        return Wards.all(client.getSingleplayerServer()).stream().filter(ward -> ward.dimension().equals(dimension)).toList();
+        return wards.stream().filter(ward -> ward.dimension().equals(dimension)).toList();
     }
 
     private static AABB area(Wards.Ward ward) { return AABB.encapsulatingFullBlocks(ward.min(), ward.max()); }

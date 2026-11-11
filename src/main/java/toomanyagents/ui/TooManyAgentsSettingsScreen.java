@@ -43,7 +43,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     /** In a world, the mod settings open beside the agent sidebar instead of on their own. */
     public static Screen open(Screen parent) {
         var client = Minecraft.getInstance();
-        return client.level != null && client.hasSingleplayerServer() ? AgentWorkspaceScreen.modSettings() : new TooManyAgentsSettingsScreen(parent);
+        return client.level != null && toomanyagents.TooManyAgents.inWorld() ? AgentWorkspaceScreen.modSettings() : new TooManyAgentsSettingsScreen(parent);
     }
 
     @Override protected int controlColumn() { return 140; }
@@ -116,6 +116,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);
         toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
             settings.undoAgentEdits(), v -> { settings.setUndoAgentEdits(v); rebuildForm(); }, true);
+        // Gamerules are the host's.
         var server = minecraft.getSingleplayerServer();
         if (server != null) {
             gap();

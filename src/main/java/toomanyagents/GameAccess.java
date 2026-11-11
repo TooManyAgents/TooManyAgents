@@ -473,7 +473,7 @@ final class GameAccess implements World {
         });
     }
 
-    /** Server thread: world.json's record, with the current stations and their linked screens for readers. */
+    /** Server thread: world.json's record, with the current stations and their linked screens, the wards and new players' mode for readers. */
     private static JsonObject worldSnapshot(MinecraftServer current) {
         var snapshot = WorldState.get(current).snapshot();
         StationIndex.get(current);
@@ -489,6 +489,10 @@ final class GameAccess implements World {
             links.add(row);
         }
         snapshot.add("screenLinks", links);
+        var wards = new JsonArray();
+        for (var ward : toomanyagents.wards.Wards.all(current)) wards.add(ward.json());
+        snapshot.add("wards", wards);
+        snapshot.addProperty("defaultMode", BodySettings.forWorld(current).id);
         return snapshot;
     }
 
@@ -547,7 +551,9 @@ final class GameAccess implements World {
                 throw error("Move within eight blocks of the block.");
             if (level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
                 if (!JsonState.text(request,"operation").equals("save")) throw error("Unknown block UI operation.");
-                return toomanyagents.wards.Wards.get(current).configure(level,pos,request.getAsJsonObject("fields")).json();
+                var ward=toomanyagents.wards.Wards.get(current).configure(level,pos,request.getAsJsonObject("fields"));
+                worldInfo=worldSnapshot(current);
+                return ward.json();
             }
             var block=level.getBlockEntity(pos);
             var station=block instanceof toomanyagents.stations.StationBlockEntity b ? b : null;

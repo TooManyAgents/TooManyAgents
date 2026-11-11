@@ -77,6 +77,7 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::interactSpecific);
         NeoForge.EVENT_BUS.addListener(this::interact);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) -> otherAgent(event.getEntity(), event.getTarget()));
         NeoForge.EVENT_BUS.addListener(this::interactBlock);
         NeoForge.EVENT_BUS.addListener(this::frame);
         NeoForge.EVENT_BUS.addListener(this::stationTooltip);
@@ -87,7 +88,12 @@ public final class ClientControls {
         var speech = new toomanyagents.ui.SpeechBubbles();
         new toomanyagents.ui.OverheadAgentCards(() -> {
             var agents = service.get();
-            return agents == null ? java.util.Map.of() : agents.nameTags();
+            if (agents == null) return java.util.Map.of();
+            var others = agents.others();
+            if (others.isEmpty()) return agents.nameTags();
+            var tags = new java.util.HashMap<>(others);
+            tags.putAll(agents.nameTags());
+            return tags;
         }, speech);
         new toomanyagents.ui.BlockLabels(modBus, id -> {
             var project = projectLabel(id);
@@ -211,7 +217,7 @@ public final class ClientControls {
         event.setCancellationResult(InteractionResult.SUCCESS);event.setCanceled(true);
         var client=Minecraft.getInstance();
         if(event.getLevel().isClientSide && event.getHand()==InteractionHand.MAIN_HAND && event.getEntity()==client.player
-            && client.hasSingleplayerServer() && service.get()!=null) openBlock(event.getPos());
+            && TooManyAgents.inWorld() && service.get()!=null) openBlock(event.getPos());
     }
 
     private void openBlock(net.minecraft.core.BlockPos pos) {
@@ -219,7 +225,8 @@ public final class ClientControls {
         var block=client.level.getBlockEntity(pos);
         String dimension=client.level.dimension().location().toString();
         if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
-            var ward=toomanyagents.wards.Wards.all(client.getSingleplayerServer()).stream()
+            var ward=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream()
+                .map(row -> toomanyagents.wards.Wards.Ward.of(row.getAsJsonObject()))
                 .filter(w -> w.dimension().equals(dimension) && w.pos().equals(pos)).findFirst();
             if(ward.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,ward.get()));
         }
@@ -240,7 +247,10 @@ public final class ClientControls {
 
     private void interact(PlayerInteractEvent.EntityInteract event) {
         String agent = managed(event.getTarget());
-        if (agent == null) return;
+        if (agent == null) {
+            if (event.getHand() == InteractionHand.MAIN_HAND) otherAgent(event.getEntity(), event.getTarget());
+            return;
+        }
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
         openChat(event, agent);
@@ -251,6 +261,16 @@ public final class ClientControls {
         // A dragon is hit and clicked through its parts.
         if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
         return agents == null ? null : agents.findByBody(entity.getUUID());
+    }
+
+    /** Another player's agent only says whose it is; the click or hit goes on as it would for any mob. */
+    private void otherAgent(net.minecraft.world.entity.player.Player player, Entity entity) {
+        var client = Minecraft.getInstance();
+        var agents = service.get();
+        if (agents == null || player != client.player) return;
+        if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
+        var tag = agents.others().get(entity.getUUID());
+        if (tag != null) client.player.displayClientMessage(Component.literal(tag.name() + " - " + tag.title()), true);
     }
 
     private void openChat(PlayerInteractEvent event, String agent) {

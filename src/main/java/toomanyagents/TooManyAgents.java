@@ -117,6 +117,15 @@ public final class TooManyAgents {
         return Minecraft.getInstance().hasSingleplayerServer() || joined != null && joined.session() != null;
     }
 
+    /** The world this client's agents live in, hosted or joined. */
+    private static volatile World world;
+
+    /** That world's published info, empty before the mod is set up. */
+    static JsonObject worldInfo() {
+        var current = world;
+        return current == null ? new JsonObject() : current.worldInfo();
+    }
+
     public TooManyAgents(IEventBus modBus, ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, (IConfigScreenFactory) (mod, parent) -> TooManyAgentsSettingsScreen.open(parent));
         AgentInventoryMenu.MENUS.register(modBus);
@@ -129,7 +138,8 @@ public final class TooManyAgents {
         toomanyagents.wards.Wards.register(modBus);
         Link.register(modBus);
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
-            (body, died) -> { if (agents != null) agents.bodyLost(body, died); });
+            (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
+            tags -> { if (agents != null) agents.otherAgents(tags, localPlayer); });
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) ->
@@ -223,10 +233,11 @@ public final class TooManyAgents {
                     try { return method.invoke(session.get() == null && remote.session() != null ? remote : game, args); }
                     catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                 });
+                TooManyAgents.world = world;
                 agents = new AgentService(world, this::currentSession);
                 game.host(new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
                     (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost));
-                worldServer = new WorldServer(game, this::currentServer, this::hostedSession);
+                worldServer = new WorldServer(game, this::currentServer, this::hostedSession, agents::publicTags, tags -> agents.otherAgents(tags, localPlayer));
                 Link.serve(worldServer);
                 ScreenTools.environments(agents::environment);
                 ScreenTools.screenFolders(agents::screenFolder);
@@ -457,6 +468,7 @@ public final class TooManyAgents {
         }
         if (++clientTicks % 5 != 0) return;
         if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates());
+        if (joined != null && agents != null) remote.publishTags(agents.publicTags());
         var result = new JsonObject();
         var current = session.get();
         result.addProperty("protocol", 1);

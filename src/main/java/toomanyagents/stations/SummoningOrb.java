@@ -9,6 +9,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -27,8 +28,12 @@ public final class SummoningOrb extends ThrowableProjectile {
     private static final EntityDataAccessor<Integer> COLOR = SynchedEntityData.defineId(SummoningOrb.class, EntityDataSerializers.INT);
     /** Arrows fall out of range long before this. */
     private static final int LIFETIME = 120;
-    /** Server thread: the spawn request the rod cast, and the space it landed in. The client asks BB to spawn there. */
-    public static volatile BiConsumer<String, BlockPos> landed = (spawn, pos) -> {};
+    /** Server thread: who cast it, the spawn request the rod cast, and the space it landed in. Tells the caster's client. */
+    public static volatile Landed landed = (caster, spawn, pos) -> {};
+    /** Any thread, on the caster's client: its own cast landed, so it asks BB to spawn there. */
+    public static volatile BiConsumer<String, BlockPos> summon = (spawn, pos) -> {};
+
+    public interface Landed { void accept(ServerPlayer caster, String spawn, BlockPos pos); }
 
     private String spawn = "";
 
@@ -89,7 +94,7 @@ public final class SummoningOrb extends ThrowableProjectile {
         server.playSound(null, at.x, at.y, at.z, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.0F, 1.3F);
         server.playSound(null, at.x, at.y, at.z, SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.8F, 1.5F);
         discard();
-        landed.accept(spawn, pos);
+        if (getOwner() instanceof ServerPlayer caster) landed.accept(caster, spawn, pos);
     }
 
     private Vector3f color() { int rgb = rgb(); return new Vector3f((rgb >> 16 & 0xFF) / 255F, (rgb >> 8 & 0xFF) / 255F, (rgb & 0xFF) / 255F); }

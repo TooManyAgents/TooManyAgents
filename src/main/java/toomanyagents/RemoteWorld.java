@@ -35,6 +35,7 @@ final class RemoteWorld implements World {
     private static final long CALL_MILLIS = 330_000, REQUEST_MILLIS = 60_000;
     private final BiConsumer<String, Body> observed;
     private final BiConsumer<Body, Boolean> lost;
+    private final java.util.function.Consumer<JsonObject> tags;
     // Published by the network thread; the objects are never changed after.
     private volatile String session;
     private volatile JsonObject world = new JsonObject();
@@ -43,7 +44,7 @@ final class RemoteWorld implements World {
     private final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
     // Client thread only.
     private long helloAt;
-    private String sentOwner, ownerSession;
+    private String sentOwner, ownerSession, sentTags;
 
     /** One agent turn's calls. Closing it fails the ones still in flight; the host revokes what hasn't started. */
     private final class Scope implements World.Scope {
@@ -80,9 +81,10 @@ final class RemoteWorld implements World {
         }
     }
 
-    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost) {
+    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags) {
         this.observed = observed;
         this.lost = lost;
+        this.tags = tags;
         Link.listen(this::event);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> clear());
     }
@@ -128,6 +130,16 @@ final class RemoteWorld implements World {
         Link.publish("owner", data);
     }
 
+    /** Client thread: what other players see of this owner's agents, when it changed. */
+    void publishTags(JsonObject tags) {
+        String current = session;
+        if (current == null) return;
+        String text = current + "\n" + tags;
+        if (text.equals(sentTags)) return;
+        sentTags = text;
+        Link.publish("tags", tags);
+    }
+
     // Network thread.
     private void event(String op, JsonObject data) {
         switch (op) {
@@ -139,6 +151,8 @@ final class RemoteWorld implements World {
             }
             case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), WorldServer.body(data.get("body")));
             case "body.lost" -> lost.accept(WorldServer.body(data.get("body")), JsonState.flag(data, "died"));
+            case "rod.landed" -> toomanyagents.stations.SummoningOrb.summon.accept(JsonState.text(data, "spawn"), WorldServer.blockPos(data.get("pos")));
+            case "tags" -> tags.accept(data);
             case "stream" -> {
                 var stream = streams.get(JsonState.text(data, "request"));
                 if (stream != null) stream.offer(JsonState.obj(data, "snapshot"));

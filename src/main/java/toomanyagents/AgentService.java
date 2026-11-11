@@ -36,6 +36,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private JsonArray projectRows = new JsonArray();
     record ProjectLabel(String name, String color) {}
     private volatile Map<String, ProjectLabel> projectLabels = Map.of();
+    /** Other players' agents by body, as the host last sent them. */
+    private volatile Map<UUID, NameTag> others = Map.of();
     /** This world's project in the connected BB. BB's project list is the record; it is found by its workspace folder. */
     private volatile String worldProjectId = "";
     private Path records;
@@ -298,7 +300,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return agents.values().stream().filter(agent -> agent.threadId.equals(threadId)).findFirst().orElse(null);
     }
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
-    private JsonObject worldView() { return worldView(game.worldInfo(),BbSetup.get().selectedInstance()); }
+    private JsonObject worldView() {
+        var world=worldView(game.worldInfo(),BbSetup.get().selectedInstance());
+        world.addProperty("session",Objects.toString(worldSession.get(),""));
+        return world;
+    }
     private JsonObject worldView(JsonObject world,String instance) {
         world.addProperty("worldProjectId",instance.equals(connectedInstance) ? worldProjectId : "");
         return world;
@@ -396,6 +402,29 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         return tags;
     }
+    /** What other players see of these agents: the card and speech, without the task or a pending approval or question. */
+    JsonObject publicTags() {
+        var rows = new JsonObject();
+        nameTags().forEach((body, tag) -> {
+            boolean asks = !tag.interaction().isEmpty();
+            rows.add(body.toString(), object("name", tag.name(), "provider", tag.providerId(), "color", tag.projectColor(),
+                "speechKind", asks ? "" : tag.speechKind(), "speechText", asks ? "" : tag.speechText(), "speechMore", !asks && tag.speechMore(), "scripted", tag.scripted()));
+        });
+        return rows;
+    }
+    /** Every player's public tags, from the host; keeps those of other players, captioned with their owner's name. */
+    void otherAgents(JsonObject tags, UUID self) {
+        var next = new HashMap<UUID, NameTag>();
+        for (var entry : tags.entrySet()) {
+            if (!(entry.getValue() instanceof JsonObject row) || text(row, "owner").equals(String.valueOf(self))) continue;
+            try { next.put(UUID.fromString(entry.getKey()), new NameTag(text(row, "name"), text(row, "provider"), text(row, "color"),
+                text(row, "ownerName") + "'s agent", text(row, "speechKind"), text(row, "speechText"), flag(row, "speechMore"), "", flag(row, "scripted"))); }
+            catch (IllegalArgumentException ignored) {}
+        }
+        others = Map.copyOf(next);
+    }
+    /** Other players' agents by body: drawn like these, but never opened here. */
+    Map<UUID, NameTag> others() { return others; }
     @Override public synchronized JsonObject snapshot(String id) {
         var agent=agents.get(id); if(agent==null || !currentSession(loadedSession)) return object("id",id,"status","unavailable");
         String agentError=text(agent.remote,"error");
@@ -1077,6 +1106,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         connected=false; connectedInstance=""; projectRows(new JsonArray());
     }
     synchronized void worldClosed(String session) {
+        others=Map.of();
         closeScopes(null,"world_session_changed"); connected=false; projectRows(new JsonArray());
         if(session.equals(loadedSession)) {
             loadedSession=null;

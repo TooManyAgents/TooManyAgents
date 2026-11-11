@@ -58,7 +58,6 @@ public final class RodCasting {
     private static final int GRACE = 28;
     /** Ticks per reasoning level while charging. */
     private static final int STEP = 9;
-    private static final int COOLDOWN = 20;
     /** How long a cast's choices stay under the crosshair. */
     private static final int SHOWN = 14;
     /** The rod rises steadily to START until the first level, then a step per level over RISE, and flicks down over FLICK. */
@@ -103,7 +102,7 @@ public final class RodCasting {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::release);
         NeoForge.EVENT_BUS.addListener(this::hit);
-        SummoningOrb.landed = (spawn, pos) -> Minecraft.getInstance().execute(() -> summon(spawn, pos));
+        SummoningOrb.summon = (spawn, pos) -> Minecraft.getInstance().execute(() -> summon(spawn, pos));
     }
 
     private static String key(SummoningRod.Settings rod) { return rod.providerId() + "|" + rod.projectId(); }
@@ -212,8 +211,7 @@ public final class RodCasting {
     private void release(LivingEntityUseItemEvent.Stop event) {
         var client = Minecraft.getInstance();
         var player = client.player;
-        var server = client.getSingleplayerServer();
-        if (event.getEntity() != player || !(event.getItem().getItem() instanceof SummoningRod) || server == null || agents.get() == null) return;
+        if (event.getEntity() != player || !(event.getItem().getItem() instanceof SummoningRod) || !toomanyagents.TooManyAgents.inWorld() || agents.get() == null) return;
         var rod = SummoningRod.settings(event.getItem());
         var plan = plans.get(key(rod));
         castAt = player.level().getGameTime();
@@ -229,19 +227,21 @@ public final class RodCasting {
         if (plan == null && !rod.providerId().isEmpty()) request.addProperty("providerId", rod.providerId());
         int cast = level >= 0 ? level : plan == null ? -1 : plan.usual;
         if (cast >= 0) request.addProperty("reasoningLevel", plan.levels.get(cast));
-        int rgb = ProjectColor.worldRgb(color(rod));
         this.cast = new Cast(plan, cast, color(rod), lift(player, 0), true, level >= 0);
         player.swing(player.getUsedItemHand());
         var hand = player.getUsedItemHand();
         var id = player.getUUID();
         String spawn = request.toString();
-        server.execute(() -> {
+        var server = client.getSingleplayerServer();
+        // A guest asks the host to cast as it.
+        if (server == null) {
+            var message = new JsonObject();
+            message.addProperty("hand", hand.name());
+            message.addProperty("spawn", spawn);
+            toomanyagents.Link.publish("castRod", message);
+        } else server.execute(() -> {
             var caster = server.getPlayerList().getPlayer(id);
-            if (caster == null) return;
-            caster.level().addFreshEntity(new SummoningOrb(caster, rgb, spawn));
-            caster.getCooldowns().addCooldown(caster.getItemInHand(hand).getItem(), COOLDOWN);
-            caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 0.5F, 1.5F);
-            caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);
+            if (caster != null) SummoningRod.cast(caster, hand, spawn);
         });
     }
 
@@ -292,7 +292,7 @@ public final class RodCasting {
     }
 
     /** Places the new agent's ghost where the cast landed, waiting for its first message. */
-    private void summon(String spawn, BlockPos pos) {
+    private static void summon(String spawn, BlockPos pos) {
         if (Minecraft.getInstance().screen != null) return;
         SpawnGhost.place(JsonParser.parseString(spawn).getAsJsonObject(), pos);
     }

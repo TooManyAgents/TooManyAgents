@@ -95,9 +95,8 @@ public final class RodPicker {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen) || event.getScrollDeltaY() == 0) return;
         var slot = screen.getSlotUnderMouse();
         var client = Minecraft.getInstance();
-        var server = client.getSingleplayerServer();
         if (slot == null || !(slot.container instanceof Inventory) || !(slot.getItem().getItem() instanceof SummoningRod)
-            || !screen.getMenu().getCarried().isEmpty() || server == null || client.player == null) return;
+            || !screen.getMenu().getCarried().isEmpty() || !toomanyagents.TooManyAgents.inWorld() || client.player == null) return;
         event.setCanceled(true);
         var stack = slot.getItem();
         var rod = SummoningRod.settings(stack);
@@ -109,7 +108,14 @@ public final class RodPicker {
         // Creative's slots wrap the inventory's and pass on only its index.
         int inventorySlot = slot.getSlotIndex();
         var player = client.player.getUUID();
-        server.execute(() -> {
+        var server = client.getSingleplayerServer();
+        if (server == null) {
+            // A guest asks the host to change its own rod.
+            var message = new JsonObject();
+            message.addProperty("slot", inventorySlot);
+            message.addProperty("provider", provider);
+            toomanyagents.Link.publish("pickRodProvider", message);
+        } else server.execute(() -> {
             var owner = server.getPlayerList().getPlayer(player);
             if (owner != null) SummoningRod.pickProvider(owner.getInventory().getItem(inventorySlot), provider);
         });

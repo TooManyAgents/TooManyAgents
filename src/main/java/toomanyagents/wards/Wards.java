@@ -73,6 +73,13 @@ public final class Wards extends SavedData {
             row.addProperty("active", active);
             return row;
         }
+
+        /** A ward as the published world info carries it. */
+        public static Ward of(JsonObject row) {
+            var xyz = row.getAsJsonArray("pos");
+            return new Ward(row.get("dimension").getAsString(), new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt()),
+                row.get("size").getAsInt(), row.get("up").getAsInt(), row.get("down").getAsInt(), row.get("active").getAsBoolean());
+        }
     }
 
     private final Map<String, Ward> wards = new LinkedHashMap<>();
@@ -97,7 +104,7 @@ public final class Wards extends SavedData {
         return wards;
     }
 
-    /** Any thread: the wards of this integrated server, as last changed. */
+    /** Any thread: the wards of this integrated server, as last changed. Clients read them from the published world info. */
     public static List<Ward> all(MinecraftServer server) {
         var current = published;
         return current != null && current.server() == server ? current.wards() : List.of();

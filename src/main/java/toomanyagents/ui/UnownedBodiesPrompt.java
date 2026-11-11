@@ -5,7 +5,6 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.MinecraftServer;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -15,7 +14,8 @@ import net.neoforged.neoforge.common.NeoForge;
  */
 public final class UnownedBodiesPrompt {
     private final Supplier<? extends AgentUiAccess> access;
-    private MinecraftServer asked;
+    /** The world session last asked about. */
+    private String asked = "";
 
     public UnownedBodiesPrompt(Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -24,14 +24,14 @@ public final class UnownedBodiesPrompt {
 
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
-        var server = client.getSingleplayerServer();
-        if (server == null || server == asked || client.screen != null || client.player == null || client.player.tickCount % 20 != 0) return;
+        if (client.screen != null || client.player == null || client.player.tickCount % 20 != 0) return;
         var current = access.get();
         if (current == null) return;
         var world = AgentModels.object(current.projects(), "world");
+        String session = AgentModels.text(world, "session");
         int count = world.has("unownedBodies") ? world.get("unownedBodies").getAsInt() : 0;
-        if (count == 0) return;
-        asked = server;
+        if (session.isEmpty() || session.equals(asked) || count == 0) return;
+        asked = session;
         String bodies = count == 1 ? "1 agent in this world has" : count + " agents in this world have";
         client.setScreen(new Prompt(remove -> {
             client.setScreen(null);

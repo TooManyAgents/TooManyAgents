@@ -39,7 +39,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** JSON requests and events between a guest's client and the host's integrated server, split into parts. */
-final class Link {
+public final class Link {
     private static final Logger LOG = LogUtils.getLogger();
     private static final int TO_SERVER_PART = 24_000;
     private static final int TO_CLIENT_PART = 500_000;
@@ -211,7 +211,7 @@ final class Link {
         return future;
     }
 
-    static void publish(String op, JsonObject data) {
+    public static void publish(String op, JsonObject data) {
         if (!connected()) return;
         JsonObject message = new JsonObject();
         message.addProperty("k", "evt");

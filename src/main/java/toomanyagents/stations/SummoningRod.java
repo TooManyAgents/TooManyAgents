@@ -9,6 +9,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -33,6 +34,7 @@ import toomanyagents.ProjectColor;
 public final class SummoningRod extends Item {
     /** Provider ids in the order of the model's head layers. Blank is BB's default provider. */
     public static final List<String> PROVIDERS = List.of("", "claude-code", "codex", "acp-cursor", "acp-grok", "acp-hermes-agent", "pi", "acp-opencode", "acp-omp");
+    private static final int COOLDOWN = 20;
 
     /** Also the tooltip's picker. Like stations, saves carry the portable project reference and never the resolved projectId. */
     public record Settings(String providerId, String projectRef, String projectId, String color) implements TooltipComponent {
@@ -69,6 +71,18 @@ public final class SummoningRod extends Item {
     public static void pickProvider(ItemStack stack, String providerId) {
         if (stack.getItem() instanceof SummoningRod && PROVIDERS.contains(providerId))
             stack.set(Stations.ROD_DATA.get(), settings(stack).withProvider(providerId));
+    }
+
+    /** Server: casts the rod in the player's hand, unless it isn't one or is cooling down. The orb carries the spawn request to where it lands. */
+    public static void cast(ServerPlayer caster, InteractionHand hand, String spawn) {
+        var stack = caster.getItemInHand(hand);
+        if (!(stack.getItem() instanceof SummoningRod) || caster.getCooldowns().isOnCooldown(stack.getItem())) return;
+        var rod = settings(stack);
+        // A rod without a project casts into this world, in the world project's light gray.
+        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(rod.hasProject() ? rod.color() : "light_gray"), spawn));
+        caster.getCooldowns().addCooldown(stack.getItem(), COOLDOWN);
+        caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 0.5F, 1.5F);
+        caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);
     }
 
     /** Dipping into a project block takes its project, or clears the rod's when the block has none. */
