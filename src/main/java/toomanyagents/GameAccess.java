@@ -1143,8 +1143,6 @@ final class GameAccess {
         scriptScoreboard = null;
         scriptRegistries = null;
         worldSources = null;
-        // Counted in this server's ticks, which start again at zero with the next.
-        told.clear();
         deaths.clear();
     }
 
@@ -2941,29 +2939,10 @@ final class GameAccess {
             if (level.equals("owner")) throw error("own_agent");
             // The speaker's client explains a refusal.
             if (!level.equals("direct")) return false;
-            // Each message starts a turn its owner pays for, so one player can't send another's agents many at once.
-            if (!told.computeIfAbsent(actor + "\n" + ownerId, key -> new Bucket()).take(current.getTickCount()))
-                throw error("You're messaging " + toomanyagents.stations.Stations.ownerName(current, ownerId) + "'s agents too often. Wait a little and try again.");
             owner.told.accept(agentId, actor, speaker.getGameProfile().getName(), text);
             return true;
         });
     }
-
-    /** Messages one player may send another's agents: five at once, then one every six seconds. Server thread. */
-    private static final class Bucket {
-        private double tokens = 5;
-        private long tick = Long.MIN_VALUE;
-
-        boolean take(long now) {
-            if (tick != Long.MIN_VALUE) tokens = Math.min(5, tokens + (now - tick) / 120.0);
-            tick = now;
-            if (tokens < 1) return false;
-            tokens--;
-            return true;
-        }
-    }
-    // By sender and owner. A few hundred players at most; the server's lifetime.
-    private final Map<String, Bucket> told = new HashMap<>();
 
     /** An agent's speech reaches its owner's agents, and those of owners who hear its owner. */
     private void broadcastScriptChat(Mob speaker, JsonObject message) {
