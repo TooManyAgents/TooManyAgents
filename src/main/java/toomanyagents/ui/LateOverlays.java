@@ -21,8 +21,9 @@ import net.neoforged.neoforge.common.NeoForge;
  * would hide whatever happened to render after it, such as a screen behind a speech bubble.
  *
  * <p>The game's shared buffer draws whenever the render type changes, which a card does several times. Here each type
- * gathers every card and bubble and draws once: backgrounds first, so text lands on them, then the rest in the order
- * first used. A type the game sorts draws far to near, as in the game's own buffer; the rest in the order given.
+ * gathers every card and bubble and draws once: what shows through walls, then what doesn't; in each, backgrounds
+ * first, so text lands on them, then the rest in the order first used. A type the game sorts draws far to near, as in
+ * the game's own buffer; the rest in the order given.
  */
 public final class LateOverlays {
     private static final List<Consumer<MultiBufferSource>> pending = new ArrayList<>();
@@ -50,13 +51,19 @@ public final class LateOverlays {
         Minecraft.getInstance().renderBuffers().bufferSource().endLastBatch();
         for (var draw : pending) draw.accept(LateOverlays::buffer);
         pending.clear();
-        for (var type : List.copyOf(started.keySet())) if (BACKGROUNDS.contains(type)) end(type);
-        for (var type : List.copyOf(started.keySet())) end(type);
+        // What shows through walls first, so a nearer card or bubble covers a farther one's dim label.
+        for (boolean seeThrough : new boolean[] {true, false}) {
+            for (var type : List.copyOf(started.keySet())) if (BACKGROUNDS.contains(type) && seeThrough(type) == seeThrough) end(type);
+            for (var type : List.copyOf(started.keySet())) if (seeThrough(type) == seeThrough) end(type);
+        }
     }
 
     private static VertexConsumer buffer(RenderType type) {
         return started.computeIfAbsent(type, key -> new BufferBuilder(memory.computeIfAbsent(key, k -> new ByteBufferBuilder(k.bufferSize())), key.mode(), key.format()));
     }
+
+    // The game names these types text_see_through, text_background_see_through and so on.
+    private static boolean seeThrough(RenderType type) { return type.toString().contains("see_through"); }
 
     private static void end(RenderType type) {
         var mesh = started.remove(type).build();
