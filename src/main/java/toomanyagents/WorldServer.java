@@ -669,9 +669,9 @@ final class WorldServer implements Link.Server {
                 var entity = level.getEntity(id);
                 if (entity == null) continue;
                 loaded = true;
-                if (!player.equals(game.ownerId(entity))) throw new IllegalStateException("That agent belongs to another player.");
+                if (!player.equals(game.ownerId(entity))) throw new IllegalStateException("not_your_agent");
             }
-            if (!loaded && game.othersBody(player, body)) throw new IllegalStateException("That agent belongs to another player.");
+            if (!loaded && game.othersBody(player, body)) throw new IllegalStateException("not_your_agent");
         }
     }
 

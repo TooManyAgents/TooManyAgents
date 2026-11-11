@@ -551,7 +551,7 @@ public final class InventoryAgentSidebar extends Screen {
     private void toast(String title, Throwable failure) {
         net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft.getToasts(),
             net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-            Component.literal(title), Component.literal(AgentModels.error(failure)));
+            Component.literal(title), Component.literal(Errors.sentence(failure)));
     }
 
     /** 1-9 open the faces the strip numbers. Returns whether it acted. */

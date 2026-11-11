@@ -72,7 +72,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         action(block, "items", null).whenComplete((result, error) -> client.execute(() -> {
             if (error == null) return;
             if (!(client.screen instanceof BlockScreen)) client.setScreen(null);
-            if (client.player != null) client.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
+            if (client.player != null) client.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
         }));
     }
     private static java.util.concurrent.CompletableFuture<JsonObject> action(Block block, String operation, JsonObject fields) {
@@ -125,7 +125,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             if (error == null) return;
             var client = Minecraft.getInstance();
-            if (client.player != null) client.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
+            if (client.player != null) client.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
             if (client.screen == this) field.setValue(stationName());
         }));
     }
@@ -343,7 +343,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var fields = new JsonObject(); fields.addProperty("projectId", id);
         action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             var player = Minecraft.getInstance().player;
-            if (error != null && player != null) player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
+            if (error != null && player != null) player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
             then.run();
         }));
     }
@@ -367,7 +367,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (reset) for (String key : new String[]{"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"}) fields.addProperty(key, "");
         action(block, "save", fields).whenComplete((result, error) -> minecraft.execute(() -> {
             busy = false;
-            if (error != null) minecraft.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
+            if (error != null) minecraft.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
             else if (reset) minecraft.player.displayClientMessage(Component.literal("Its provider isn't set up on " + AgentModels.text(row, "name") + " - this station now uses BB's default"), true);
             if (minecraft.screen == this) rebuildWidgets();
         }));
@@ -384,7 +384,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                 projectId = AgentModels.text(result, "projectId");
                 projectMissing = result.has("projectMissing") && result.get("projectMissing").getAsBoolean();
             }
-            else minecraft.player.displayClientMessage(Component.literal(AgentModels.error(error)), true);
+            else minecraft.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
             if (minecraft.screen == this) rebuildWidgets();
         }));
     }

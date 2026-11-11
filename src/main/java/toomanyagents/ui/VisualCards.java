@@ -157,7 +157,7 @@ final class VisualCards {
         });
         note.accept("Showing on " + choice.name() + "…");
         file.thenCompose(path -> ScreenChoices.show(choice.id(), path)).whenComplete((ignored, failure) -> Minecraft.getInstance().execute(() -> {
-            if (failure != null) { fail.accept("Could not show the visualization: " + AgentModels.error(failure)); return; }
+            if (failure != null) { fail.accept("Could not show the visualization: " + Errors.sentence(failure)); return; }
             shown.put(panel.source, choice);
             note.accept("Showing on " + choice.name());
             refresh();

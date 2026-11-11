@@ -119,7 +119,7 @@ final class AgentActions {
         // costs more than land, so only when there's no way round; steering floats the body up (GameAccess.steer).
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) { ground.setCanOpenDoors(true); ground.setCanFloat(true); }
         // Search paths as far as the 64-block navigation range, whatever this species' own follow range.
-        var follow = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+        var follow = mob.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
         hands.messageSink = (message, overlay) -> recordMessage(GameAccess.chatRecord((ServerLevel) mob.level(), message,
             overlay ? "game_info" : "system", null));
@@ -828,7 +828,7 @@ final class AgentActions {
         if (mob.isSleeping() || mob.isPassenger()) throw error("wake_and_dismount_before_flying");
     }
 
-    private void flightBounds(net.minecraft.world.phys.AABB swept) {
+    private void flightBounds(AABB swept) {
         var level = (ServerLevel) mob.level();
         if (swept.minY < level.getMinBuildHeight() || swept.maxY > level.getMaxBuildHeight()
             || !level.getWorldBorder().isWithinBounds(swept)
@@ -869,7 +869,7 @@ final class AgentActions {
     }
 
     // One tick of flight along the planned legs; true on arriving. Planned again if something moved into the way.
-    private boolean flyAlong(java.util.function.Supplier<FlightRoute> planner) {
+    private boolean flyAlong(Supplier<FlightRoute> planner) {
         if (flightRoute == null) {
             // Hover while the route is searched a slice per tick.
             if (flightSearch == null) flightSearch = planner.get();
@@ -1183,11 +1183,11 @@ final class AgentActions {
             // Walk the open gap beside the door's leaf rather than the cell's middle, so wider bodies fit.
             var shape = state.getCollisionShape(level, cell);
             if (shape.isEmpty()) return;
-            var axis = shape.max(net.minecraft.core.Direction.Axis.X) - shape.min(net.minecraft.core.Direction.Axis.X) < 0.5
-                ? net.minecraft.core.Direction.Axis.X : net.minecraft.core.Direction.Axis.Z;
+            var axis = shape.max(Direction.Axis.X) - shape.min(Direction.Axis.X) < 0.5
+                ? Direction.Axis.X : Direction.Axis.Z;
             double low = shape.min(axis) < 0.01 ? shape.max(axis) : 0, high = shape.min(axis) < 0.01 ? 1 : shape.min(axis);
             double middle = cell.get(axis) + (low + high) / 2;
-            if (axis == net.minecraft.core.Direction.Axis.X) mob.setPos(middle, mob.getY(), mob.getZ());
+            if (axis == Direction.Axis.X) mob.setPos(middle, mob.getY(), mob.getZ());
             else mob.setPos(mob.getX(), mob.getY(), middle);
             return;
         }
@@ -1538,7 +1538,7 @@ final class AgentActions {
             if (toomanyagents.wards.Wards.locked(level, cell)) { lift = -1; throw error("block_is_warded: " + at(cell) + " is inside a ward"); }
             if (block.getBlock() instanceof net.minecraft.world.level.block.GameMasterBlock && !(hands.mode().creative && operator())) {
                 lift = -1;
-                throw error("game_master_block: only a creative body whose player hosts the world or is an operator places it");
+                throw error("game_master_block: only a creative body whose player is an operator places it");
             }
             mob.swing(InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);

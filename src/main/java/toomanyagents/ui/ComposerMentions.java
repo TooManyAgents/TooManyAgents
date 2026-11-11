@@ -205,7 +205,7 @@ final class ComposerMentions {
             commandsAt = System.currentTimeMillis();
             if (failure == null) commands = result;
             else if (commands == null) commands = new JsonObject();
-            if (failure != null) com.mojang.logging.LogUtils.getLogger().warn("Composer commands unavailable: {}", AgentModels.error(failure));
+            if (failure != null) com.mojang.logging.LogUtils.getLogger().warn("Composer commands unavailable: {}", Errors.sentence(failure));
         }));
     }
 

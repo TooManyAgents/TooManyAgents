@@ -221,7 +221,7 @@ public final class ScreenTools {
             return you;
         }
 
-        /** A screen as agents see it. title and available are filled in on the client. */
+        /** A screen as agents see it. Its page and title are filled in on the client. */
         JsonObject json(Row row) {
             var record = row.entry.screen();
             var json = object("id", record.id(), "name", record.name(), "url", record.url(), "title", "");
@@ -231,7 +231,6 @@ public final class ScreenTools {
             json.add("station", row.station == null ? JsonNull.INSTANCE : station(row.station, false));
             json.addProperty("yours", row.station != null);
             json.addProperty("openedByYou", !record.openedBy().isBlank() && record.openedBy().equals(caller.threadId()));
-            json.addProperty("available", false);
             var lease = index.lease(record.id());
             if (lease == null) json.add("lease", JsonNull.INSTANCE);
             else {

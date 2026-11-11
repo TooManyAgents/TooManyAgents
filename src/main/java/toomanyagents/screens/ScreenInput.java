@@ -282,7 +282,7 @@ public final class ScreenInput {
         event.setCanceled(true);
         var view = aim.view;
         var part = view.part(aim.x, aim.y);
-        if (part == null && view.picker != null && Trust.allowedHere()) {
+        if (part == null && view.picker != null) {
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !pressedButtons.isEmpty()) { consumedButtons.add(button); return; }
             if (typing != null && typing != view) stopTyping(false);
             pressed = view;
@@ -296,7 +296,7 @@ public final class ScreenInput {
             }
             return;
         }
-        if (part != null || view.url.isBlank() || !Trust.allowedHere() || view.crashed || view.browser == null) {
+        if (part != null || view.url.isBlank() || view.crashed || view.browser == null) {
             // Our own controls; the page never sees these clicks.
             consumedButtons.add(button);
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return;
@@ -309,7 +309,6 @@ public final class ScreenInput {
             else if (view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.TERMINAL) view.terminal();
             else if (part != null) press(view, part);
             else if (view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
-            else if (!Trust.allowedHere()) Trust.allowHere();
             else if (view.crashed) view.reload();
             return;
         }
@@ -524,7 +523,7 @@ public final class ScreenInput {
         if (typing == null) {
             // Selecting ordinary page text does not focus an editable field.
             if (key == GLFW.GLFW_KEY_C && pointing() && aim != null
-                && aim.view.onPage(aim.x, aim.y) && Trust.allowedHere())
+                && aim.view.onPage(aim.x, aim.y))
                 return pageShortcut(aim.view, key, action, mods);
             return false;
         }
@@ -648,8 +647,6 @@ public final class ScreenInput {
                 }
                 String target = target(text);
                 if (target.isEmpty()) return;
-                // Entering an address yourself is consent to load pages here.
-                Trust.allowHere();
                 view.navigate(target);
             }
             case GLFW.GLFW_KEY_BACKSPACE -> {
@@ -696,7 +693,7 @@ public final class ScreenInput {
         if (part == null && view.picker != null && view.onPage(aim.x, aim.y))
             return view.picker.hovered() == FilePicker.Control.PATH ? Cursor.TEXT_CURSOR : view.picker.overAction() ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;
         if (part == ScreenView.Part.ADDRESS || part == ScreenView.Part.NAME || (part == null && view.url.isBlank())) return Cursor.TEXT_CURSOR;
-        if (part != null || view.browser == null || view.crashed || !Trust.allowedHere()) return Cursor.HAND_CURSOR;
+        if (part != null || view.browser == null || view.crashed) return Cursor.HAND_CURSOR;
         return view.cursor;
     }
 

@@ -50,7 +50,7 @@ final class SideChatAccess implements AgentUiAccess {
         nextView = now + 750;
         fork("sidechat.view", new JsonObject()).whenComplete((result, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             loading = false;
-            if (failure != null) { error = AgentModels.error(failure); nextView = System.currentTimeMillis() + 2000; return; }
+            if (failure != null) { error = Errors.sentence(failure); nextView = System.currentTimeMillis() + 2000; return; }
             error = "";
             view = result.getAsJsonObject();
         }));

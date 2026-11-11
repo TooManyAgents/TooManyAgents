@@ -182,14 +182,12 @@ final class ScreenPlacement {
             data.addProperty("height", height);
             data.addProperty("slot", slot);
             toomanyagents.GuestLink.publish("screen.place", data);
-            // Building a screen yourself is consent to load pages in this world.
-            Trust.allowHere();
             return;
         }
         long deadline = System.nanoTime() + EXPIRY_NANOS;
         server.execute(() -> {
             if (System.nanoTime() > deadline || !server.isRunning()) return;
-            if (ScreenServer.place(server, player, dimension, pos, facing, up, width, height, slot)) mc.execute(Trust::allowHere);
+            ScreenServer.place(server, player, dimension, pos, facing, up, width, height, slot);
         });
     }
 

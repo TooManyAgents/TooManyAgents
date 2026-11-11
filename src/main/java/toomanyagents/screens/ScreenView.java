@@ -334,7 +334,7 @@ final class ScreenView implements ScreenBrowser.View {
     String urlEdit() { return token + ":" + ++urlEdits; }
 
     /** Keeps the browser in step with the screen's record. An idle screen has no browser. */
-    void sync(Screen record, boolean trusted) {
+    void sync(Screen record) {
         // A saved address no browser may load, such as an old file: page, leaves the screen idle.
         String value = Screen.place(record.url()) == Screen.Place.NOWHERE ? "" : record.url();
         if (record.revision() > revision) {
@@ -353,13 +353,13 @@ final class ScreenView implements ScreenBrowser.View {
         }
         if (url.isBlank() && awake()) close();
         // A saved location is granted afresh before its page starts. An agent's waits until its environment can be checked.
-        boolean grantDue = trusted && (FilePages.location(url) || HtmlPages.location(url) || TerminalPages.location(url)) && fileGrant == null && !url.equals(grantAttempt);
+        boolean grantDue = owned && (FilePages.location(url) || HtmlPages.location(url) || TerminalPages.location(url)) && fileGrant == null && !url.equals(grantAttempt);
         if (grantDue) {
             if (TerminalPages.location(url)) openTerminal(url, false, entry.screen().openedBy());
             else openFiles(url, false, entry.screen().openedBy());
         }
         // The picker needs no browser; its location shows only once granted.
-        if (browser == null && departing == null && granting == null && !grantDue && trusted && !url.isBlank() && !FilePages.picker(url)
+        if (browser == null && departing == null && granting == null && !grantDue && owned && !url.isBlank() && !FilePages.picker(url)
                 && Chromium.phase() == Chromium.Phase.READY && ScreenViews.canOpen()) {
             start(url);
         }
@@ -392,7 +392,6 @@ final class ScreenView implements ScreenBrowser.View {
 
     private void openStart(BlankAction action) {
         if (granting != null) return;
-        Trust.allowHere();
         fileError = "";
         var request = ScreenCalls.startFolder(entry.screen().id());
         granting = request;
@@ -470,7 +469,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     /** Draws the picker before the world renders, while the screen is watched or a screenshot waits for it. */
     void renderPicker() {
-        if (picker == null || !Trust.allowedHere()) return;
+        if (picker == null) return;
         // A screenshot waiting for a fresh frame redraws it even when nothing changed.
         boolean force = !frames.isEmpty();
         if (!live && !force && picker.painted()) return;

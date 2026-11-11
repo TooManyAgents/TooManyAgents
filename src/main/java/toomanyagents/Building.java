@@ -168,7 +168,7 @@ final class Building {
         private final Clear clear;
         private final boolean creative;
         // As for a player: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns,
-        // need creative and an owner who hosts the world or is an operator (Player.canUseGameMasterBlocks).
+        // need creative and an owner who is an operator (Player.canUseGameMasterBlocks).
         private final boolean gameMaster;
         // World position to wanted state, for cells that don't match yet.
         private final Map<BlockPos, BlockState> pending = new HashMap<>();

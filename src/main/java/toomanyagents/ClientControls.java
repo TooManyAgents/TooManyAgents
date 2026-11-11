@@ -238,7 +238,7 @@ public final class ClientControls {
         if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
             var row=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream().map(JsonElement::getAsJsonObject)
                 .filter(r -> { var w=toomanyagents.wards.Wards.Ward.of(r); return w.dimension().equals(dimension) && w.pos().equals(pos); }).findFirst();
-            // Everyone may look; the screen says who may change it.
+            // Anyone may change it.
             row.ifPresent(r -> client.setScreen(new toomanyagents.ui.WardScreen(agents,r)));
         }
         else if(block instanceof toomanyagents.stations.StationBlockEntity station)

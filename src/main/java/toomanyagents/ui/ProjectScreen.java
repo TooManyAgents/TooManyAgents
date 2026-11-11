@@ -181,7 +181,7 @@ public final class ProjectScreen extends SettingsFormScreen {
     private void run(JsonObject req,Consumer<JsonObject> done){
         busy=true;feedback="Working…";rebuildForm();
         access.projectCommand(req).whenComplete((result,error)->net.minecraft.client.Minecraft.getInstance().execute(()->{
-            busy=false;data=access.projects();feedback=error==null?"":AgentModels.error(error);
+            busy=false;data=access.projects();feedback=error==null?"":Errors.sentence(error);
             if(error!=null)cancelClose();
             if(error==null)done.accept(result);
             if(docked()||minecraft.screen==this)rebuildForm();

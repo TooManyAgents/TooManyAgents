@@ -168,7 +168,7 @@ final class Voice {
         delivered = delivered.thenCompose(unused -> heard).handle((text, failure) -> {
             Minecraft.getInstance().execute(() -> {
                 if (transcribing == to) transcribing = null;
-                if (failure != null) AgentMentions.error("Voice input failed: " + toomanyagents.ui.AgentModels.error(failure));
+                if (failure != null) AgentMentions.error("Voice input failed: " + toomanyagents.ui.Errors.sentence(failure));
                 else if (text.isBlank()) return;
                 else if (to.agent == null) spawn(agents, to.placement, text.trim());
                 else {
@@ -191,7 +191,7 @@ final class Voice {
         agents.spawn(request).whenComplete((id, failure) -> Minecraft.getInstance().execute(() -> {
             if (failure != null) {
                 SpawnGhost.failed(ghost);
-                AgentMentions.error("Could not create agent: " + toomanyagents.ui.AgentModels.error(failure));
+                AgentMentions.error("Could not create agent: " + toomanyagents.ui.Errors.sentence(failure));
             } else {
                 SpawnGhost.became(ghost, id);
                 replies.spokeTo(id);

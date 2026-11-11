@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
@@ -56,10 +57,9 @@ public final class ScreenViews {
         view.screen = screen;
         view.entry = records().getOrDefault(screen.getUUID(), entry(screen));
         view.owned = owned(view.entry.owner());
-        boolean trusted = view.owned && Trust.allowedHere();
-        view.sync(view.entry.screen(), trusted);
+        view.sync(view.entry.screen());
         // An idle screen, or one showing the native file picker, needs no browser, so it never starts Chromium.
-        if (trusted && !view.url.isBlank() && !FilePages.picker(view.url)) Chromium.start();
+        if (view.owned && !view.url.isBlank() && !FilePages.picker(view.url)) Chromium.start();
         view.lastSeen = System.nanoTime();
         return view;
     }
@@ -98,10 +98,10 @@ public final class ScreenViews {
         if (owner == null) return "no one";
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);
-        if (info != null) { away.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
+        if (info != null) { knownNames.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
         // Someone who isn't here now: as last seen, or as the host's world remembers them. A name found is kept, since
         // labels ask every frame.
-        String known = away.get(owner);
+        String known = knownNames.get(owner);
         if (known != null) return known;
         known = namedInWorld(owner);
         if (known.isBlank()) {
@@ -110,7 +110,7 @@ public final class ScreenViews {
             if (cached != null) known = cached.getName();
         }
         if (known.isBlank()) return "another player";
-        away.put(owner, known);
+        knownNames.put(owner, known);
         return known;
     }
 
@@ -124,7 +124,7 @@ public final class ScreenViews {
         }
         return "";
     }
-    private static final java.util.Map<UUID, String> away = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<UUID, String> knownNames = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static String text(com.google.gson.JsonObject row, String key) {
         return row.has(key) && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
@@ -158,7 +158,7 @@ public final class ScreenViews {
         view.entry = entry;
         view.owned = true;
         if (!entry.screen().url().isBlank() && !FilePages.picker(entry.screen().url())) Chromium.start();
-        view.sync(entry.screen(), Trust.allowedHere());
+        view.sync(entry.screen());
         return view;
     }
 
@@ -208,7 +208,7 @@ public final class ScreenViews {
                 ScreenIndex.get(server).edit(server, id, editor, change);
             } catch (ScreenTools.ScreenError error) {
                 var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.AgentModels.sentence(error.getMessage())), false);
+                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(error.getMessage())), false);
             }
         });
     }
@@ -216,7 +216,7 @@ public final class ScreenViews {
     private static void tell(Throwable failure) {
         while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) failure = failure.getCause();
         var player = Minecraft.getInstance().player;
-        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.AgentModels.sentence(failure.getMessage())), false);
+        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(failure.getMessage())), false);
     }
 
     /** Breaks a screen the player finished mining. The server checks the player can still reach it and may break it, and only once. */
@@ -241,7 +241,7 @@ public final class ScreenViews {
     private static void checkWorld() {
         var server = Minecraft.getInstance().getSingleplayerServer();
         Object world = server != null ? server : GuestScreens.world();
-        if (!java.util.Objects.equals(world, viewsWorld)) closeAll(world);
+        if (!Objects.equals(world, viewsWorld)) closeAll(world);
     }
 
     private static void tick() {
@@ -273,7 +273,7 @@ public final class ScreenViews {
             view.entry = record;
             view.owned = owned(record.owner());
             // Pages change from elsewhere too, such as agents' calls; follow them even while the screen isn't drawn.
-            view.sync(record.screen(), view.owned && Trust.allowedHere());
+            view.sync(record.screen());
             view.setLive(tracked && distance <= LIVE_DISTANCE && now - view.lastSeen < 500_000_000L);
             if (pollPages) HtmlPages.poll(view);
         }

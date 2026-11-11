@@ -8,6 +8,7 @@ import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -196,11 +197,11 @@ public final class TooManyAgentsClient {
     }
 
     /** Waits up to this much game time, so a call waiting out a pause doesn't time out. */
-    private static <T> T awaitGameTime(java.util.concurrent.CompletableFuture<T> reply, long seconds) throws Exception {
+    private static <T> T awaitGameTime(CompletableFuture<T> reply, long seconds) throws Exception {
         long deadline = GameAccess.activeNanos() + TimeUnit.SECONDS.toNanos(seconds);
         while (true) {
             try { return reply.get(1, TimeUnit.SECONDS); }
-            catch (java.util.concurrent.TimeoutException waiting) {
+            catch (TimeoutException waiting) {
                 if (GameAccess.activeNanos() >= deadline) throw waiting;
             }
         }
@@ -233,7 +234,7 @@ public final class TooManyAgentsClient {
                     var reply = agents.callback(request);
                     result = JsonState.object("ok",true,"result",screen ? reply.get(SCREEN_WAIT_SECONDS,TimeUnit.SECONDS) : awaitGameTime(reply, scriptWait ? 310 : 15));
                 }
-                catch(java.util.concurrent.TimeoutException failure) { return new LocalBridge.Reply(504,JSON.toJson(JsonState.object("ok",false,"error",JsonState.object("message","callback_outcome_unknown_do_not_retry")))); }
+                catch(TimeoutException failure) { return new LocalBridge.Reply(504,JSON.toJson(JsonState.object("ok",false,"error",JsonState.object("message","callback_outcome_unknown_do_not_retry")))); }
                 catch(InterruptedException failure) {
                     Thread.currentThread().interrupt();
                     return new LocalBridge.Reply(503, JSON.toJson(JsonState.object("ok",false,"error",
@@ -358,7 +359,7 @@ public final class TooManyAgentsClient {
         }
         if (!mc.isLocalServer()) remote.tick();
         String joined = joined();
-        if (!java.util.Objects.equals(joined, joinedSession)) {
+        if (!Objects.equals(joined, joinedSession)) {
             // As serverStopping does for a hosted world.
             if (joinedSession != null) {
                 if (agents != null) agents.worldClosed(joinedSession);
@@ -367,10 +368,12 @@ public final class TooManyAgentsClient {
             joinedSession = joined;
         }
         if (++clientTicks % 5 != 0) return;
-        if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates(), agents.otherPlayers());
+        // Until this world's records load, its setting isn't known, so others aren't heard.
+        String others = agents == null ? "none" : Objects.requireNonNullElse(agents.otherPlayers(), "none");
+        if (joined != null && agents != null) remote.publishOwner(agents.bodyRecords(), agents.agentStates(), others);
         if (joined != null && agents != null) remote.publishTags(agents.publicTags());
         // The host player's agents hear others as this player set it for this world, as a guest's publish theirs.
-        if (host != null && agents != null) host.others = agents.otherPlayers();
+        if (host != null) host.others = others;
         var result = new JsonObject();
         String current = hostedSession();
         result.addProperty("protocol", 1);
@@ -485,7 +488,7 @@ public final class TooManyAgentsClient {
             Thread.currentThread().interrupt();
             return state.compareAndSet("queued", "cancelled") ? LocalBridge.error(503, "interrupted") :
                 LocalBridge.error(503, "interrupted_outcome_unknown");
-        } catch (java.util.concurrent.ExecutionException exception) {
+        } catch (ExecutionException exception) {
             return LocalBridge.error(500, "command_failed");
         }
     }

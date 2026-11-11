@@ -316,12 +316,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // What agents are to be told once BB is connected, behind a running turn, by agent id.
     private final Map<String,List<String>> notices=new HashMap<>();
 
-    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each. */
+    /**
+     * Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each.
+     * An agent of another world waits until that world is loaded again.
+     */
     private synchronized void tellLoweredModes() {
         for(var it=loweredModes.iterator(); it.hasNext();) {
             var agent=agents.get(it.next());
+            if(agent==null) continue;
             // An agent without a conversation is told its mode when it starts.
-            if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
+            if(agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
             // Telling an archived agent would wake it; it is told once restored.
             if(!connected || !ownsConnection(agent) || agent.archived()) continue;
             it.remove();
@@ -333,7 +337,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var it=notices.entrySet().iterator(); it.hasNext();) {
             var entry=it.next();
             var agent=agents.get(entry.getKey());
-            if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
+            if(agent==null) continue;
+            if(agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
             if(!ownsConnection(agent)) continue;
             it.remove();
             String id=agent.id;
@@ -355,7 +360,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"agents",rows));
     }
-    @Override public synchronized String otherPlayers() { return otherPlayers; }
+    @Override public synchronized String otherPlayers() { return currentSession(loadedSession) ? otherPlayers : null; }
     @Override public synchronized void setOtherPlayers(String level) {
         if(!currentSession(loadedSession)) throw new IllegalStateException("world_session_changed");
         if(!GameAccess.Owner.others(level).equals(level)) throw new IllegalArgumentException("Other players in this world takes none, talk or direct.");
@@ -860,7 +865,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      * other players message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
      */
     void told(String id,UUID from,String name,String text) {
-        if(!otherPlayers().equals("direct")) return;
+        if(!"direct".equals(otherPlayers())) return;
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
         String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
         String agentName;

@@ -267,7 +267,7 @@ final class ScreenIndex extends SavedData {
         entries.remove(screen.record().id());
         leases.remove(screen.record().id());
         uses.remove(screen.record().id());
-        changed(screen.getServer(), screen.record().id());
+        changed(screen.getServer());
     }
 
     /** The screen's current lease, or null once it has ended. */
@@ -344,11 +344,8 @@ final class ScreenIndex extends SavedData {
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setHolder(holder);
     }
 
-    private void changed(MinecraftServer server) { changed(server, null); }
-
-    /** removed: a screen just broken, whose page is forgotten. */
-    private void changed(MinecraftServer server, String removed) {
-        saveContents(server, removed);
+    private void changed(MinecraftServer server) {
+        saveContents(server);
         setDirty();
         publish(server);
     }
@@ -380,12 +377,11 @@ final class ScreenIndex extends SavedData {
 
     /**
      * Saves the host player's pages. The file is this computer's for the world, joined too (GuestScreens): a page saved
-     * for a screen not shown here, as one in a friend's copy or another of its players' accounts', stays saved.
+     * for a screen not shown here, as one in a friend's copy, another of its players' accounts' or one broken, stays saved.
      */
-    private void saveContents(MinecraftServer server, String removed) {
+    private void saveContents(MinecraftServer server) {
         if (contentFile == null) return;
         var next = contents.deepCopy();
-        if (removed != null) next.remove(removed);
         for (var entry : entries.values()) {
             var screen = entry.screen;
             if (!hosts(server, entry)) continue;

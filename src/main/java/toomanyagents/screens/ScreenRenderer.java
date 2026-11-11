@@ -68,19 +68,18 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     static void page(PoseStack pose, MultiBufferSource buffers, ScreenView view) {
         var matrix = pose.last().pose();
         double w = view.pageWidth, h = view.pageHeight;
-        boolean trusted = Trust.allowedHere();
 
-        if (trusted && view.picker != null && view.picker.painted()) texture(buffers, matrix, view.picker.texture(), 0, 0, w, h, 0, true);
-        else if (trusted && view.picker == null && view.painted() && view.browser != null && !view.crashed) texture(buffers, matrix, view.pageTexture(), 0, 0, w, h, 0, false);
+        if (view.picker != null && view.picker.painted()) texture(buffers, matrix, view.picker.texture(), 0, 0, w, h, 0, true);
+        else if (view.picker == null && view.painted() && view.browser != null && !view.crashed) texture(buffers, matrix, view.pageTexture(), 0, 0, w, h, 0, false);
         else if (view.url.isBlank()) offGlow(buffers, matrix, view);
         else rect(buffers, matrix, 0, 0, w, h, 0, SURFACE);
-        if (trusted && view.popupVisible()) {
+        if (view.popupVisible()) {
             var b = view.popupBounds;
             double sx = w / view.pixelWidth, sy = h / view.pixelHeight;
             texture(buffers, matrix, view.popupTexture(), b.x * sx, b.y * sy, (b.x + b.width) * sx, (b.y + b.height) * sy, -0.001, false);
         }
 
-        String status = status(view, trusted);
+        String status = status(view);
         if (status != null) {
             // Scales with the screen, narrowed to fit its width.
             double size = Math.min(Math.clamp(h * 0.05, 0.08, 0.2), w * 0.8 * 9 / Minecraft.getInstance().font.width(status));
@@ -131,12 +130,11 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         out.addVertex(m, x1, 0, 0).setColor(-1).setUv(1, 0).setLight(LIGHT);
     }
 
-    private static String status(ScreenView view, boolean trusted) {
+    private static String status(ScreenView view) {
         // The picker shows its own errors and needs no browser.
-        if (trusted && view.picker != null) return null;
+        if (view.picker != null) return null;
         if (!view.fileError.isEmpty()) return view.fileError;
         if (view.url.isBlank()) return null;
-        if (!trusted) return "Click to load pages in this world";
         if (view.crashed) return "Page crashed, click to reload";
         if (Chromium.phase() == Chromium.Phase.FAILED) return "The browser failed to start";
         if (Chromium.phase() != Chromium.Phase.READY) return Chromium.progress();

@@ -142,7 +142,7 @@ final class ModSettings {
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
         add.accept(names(s));
         // What your player's agents take from other players is only theirs to change, except in development clients, where test agents set it.
-        if (TooManyAgentsClient.inWorld()) add.accept(new Setting("otherPlayers", "Other players in this world", toomanyagents.ui.Players.Listen.summary(),
+        if (agents.otherPlayers() != null) add.accept(new Setting("otherPlayers", "Other players in this world", toomanyagents.ui.Players.Listen.summary(),
             String.join(", ", Arrays.stream(toomanyagents.ui.Players.Listen.values()).map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
             () -> new JsonPrimitive(agents.otherPlayers()), agents::setOtherPlayers));
         return all;

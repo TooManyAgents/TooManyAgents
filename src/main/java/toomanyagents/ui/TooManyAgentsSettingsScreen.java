@@ -226,8 +226,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     /** What your agents take from everyone else in this world, whoever joins: saved with your records for this world. */
     private void otherPlayers() {
-        if (access == null || !toomanyagents.TooManyAgentsClient.inWorld()) return;
-        dropdown(controlX, controlWidth, row("Other players in this world", Players.Listen.summary()), access.otherPlayers(),
+        String level = access == null ? null : access.otherPlayers();
+        if (level == null) return;
+        dropdown(controlX, controlWidth, row("Other players in this world", Players.Listen.summary()), level,
             java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
                 // The world may have closed while the form was open.
                 try { access.setOtherPlayers(v); } catch (RuntimeException closed) {}

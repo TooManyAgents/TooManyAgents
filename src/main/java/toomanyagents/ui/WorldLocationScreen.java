@@ -50,7 +50,7 @@ public final class WorldLocationScreen extends SettingsFormScreen {
         access.projectCommand(request).whenComplete((result,error)->Minecraft.getInstance().execute(()->{
             busy=false;
             if(error==null)leave(parent);
-            else {feedback=AgentModels.error(error);cancelClose();rebuildForm();}
+            else {feedback=Errors.sentence(error);cancelClose();rebuildForm();}
         }));
     }
     @Override public void onClose() {if(!busy)leave(parent);}

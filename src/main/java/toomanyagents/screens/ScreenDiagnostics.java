@@ -20,7 +20,6 @@ public final class ScreenDiagnostics {
         var result = new JsonObject();
         result.addProperty("chromium", Chromium.phase().name());
         result.addProperty("progress", Chromium.progress());
-        result.addProperty("trusted", Trust.allowedHere());
         result.addProperty("browsers", Chromium.browsers());
         result.addProperty("input", ScreenInput.state());
         result.addProperty("pid", ProcessHandle.current().pid());

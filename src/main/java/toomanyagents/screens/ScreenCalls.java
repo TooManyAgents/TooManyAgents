@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
@@ -253,7 +254,6 @@ public final class ScreenCalls {
     /** The server described the screens; their pages, titles and whether they can show are known only on the owner's client. */
     private static Supplier<CompletableFuture<JsonObject>> list(Listing listing, Caller caller, BooleanSupplier live) {
         return () -> onClient(live, () -> {
-            boolean trusted = Trust.allowedHere();
             var records = ScreenViews.records();
             var screens = new JsonArray();
             for (var row : listing.rows()) {
@@ -264,7 +264,6 @@ public final class ScreenCalls {
                 json.addProperty("openedByYou", !page.openedBy().isBlank() && page.openedBy().equals(caller.threadId()));
                 var view = ScreenViews.existing(row.entity());
                 json.addProperty("title", view != null && !view.url.isBlank() ? view.title : "");
-                json.addProperty("available", trusted);
                 json.addProperty("awake", view != null && view.awake());
                 screens.add(json);
             }
@@ -277,7 +276,7 @@ public final class ScreenCalls {
     }
 
     private static CompletableFuture<JsonObject> onPage(ScreenIndex.Entry entry, BooleanSupplier live,
-            Set<CompletableFuture<?>> waiters, java.util.function.Function<ScreenView, CompletableFuture<JsonObject>> work) {
+            Set<CompletableFuture<?>> waiters, Function<ScreenView, CompletableFuture<JsonObject>> work) {
         return onClient(live, () -> {
             var view = view(entry);
             return wait(waiters, view.readyPage(), OPEN_SECONDS, "The screen did not wake in time.")
@@ -338,7 +337,7 @@ public final class ScreenCalls {
         return wait(waiters, checked, OPEN_SECONDS, "Checking terminal access timed out.").thenApply(session -> null);
     }
 
-    private static CompletableFuture<FilePages.Opened> files(String thread, java.util.function.Function<Path, String> address, Set<CompletableFuture<?>> waiters) {
+    private static CompletableFuture<FilePages.Opened> files(String thread, Function<Path, String> address, Set<CompletableFuture<?>> waiters) {
         if (address == null) return CompletableFuture.completedFuture(null);
         var granted = agentFiles(thread, address);
         if (granted == null) throw new ScreenError("unavailable", "Minecraft isn't connected to BB yet.");
@@ -349,12 +348,12 @@ public final class ScreenCalls {
      * Asks the game's agent service for an agent thread's environment folder, {path, hostId, machine} with hostId blank on
      * this computer; null until it can answer.
      */
-    private static volatile java.util.function.Function<String, CompletableFuture<JsonObject>> environments = thread -> null;
+    private static volatile Function<String, CompletableFuture<JsonObject>> environments = thread -> null;
 
-    public static void environments(java.util.function.Function<String, CompletableFuture<JsonObject>> resolver) { environments = resolver; }
+    public static void environments(Function<String, CompletableFuture<JsonObject>> resolver) { environments = resolver; }
 
-    private static volatile java.util.function.Function<String, CompletableFuture<JsonObject>> screenFolders = screen -> null;
-    public static void screenFolders(java.util.function.Function<String, CompletableFuture<JsonObject>> resolver) { screenFolders = resolver; }
+    private static volatile Function<String, CompletableFuture<JsonObject>> screenFolders = screen -> null;
+    public static void screenFolders(Function<String, CompletableFuture<JsonObject>> resolver) { screenFolders = resolver; }
 
     /** A folder on this computer, or on the machine hostId names. */
     record Folder(Path path, String hostId, String machine) {}
@@ -380,14 +379,14 @@ public final class ScreenCalls {
     }
     static volatile TerminalRpc terminalRpc = (op, args, owner) -> CompletableFuture.failedFuture(new IllegalStateException("BB is not connected."));
     /** Whether BB is connected, so other machines' screens can be restored. */
-    static volatile java.util.function.BooleanSupplier bbConnected = () -> false;
-    public static void terminals(TerminalRpc rpc, java.util.function.BooleanSupplier connected) { terminalRpc = rpc; bbConnected = connected; }
+    static volatile BooleanSupplier bbConnected = () -> false;
+    public static void terminals(TerminalRpc rpc, BooleanSupplier connected) { terminalRpc = rpc; bbConnected = connected; }
 
     /**
      * Grants an agent's files location inside its environment folder, freshly reported by its plugin. address builds the
      * location from that folder, which relative paths resolve against. Null until the agent service can answer.
      */
-    static CompletableFuture<FilePages.Opened> agentFiles(String thread, java.util.function.Function<Path, String> address) {
+    static CompletableFuture<FilePages.Opened> agentFiles(String thread, Function<Path, String> address) {
         var folder = environments.apply(thread);
         if (folder == null) return null;
         return folder.handle((environment, failure) -> {
@@ -428,7 +427,7 @@ public final class ScreenCalls {
 
     /** An agent on another machine sees files there, confined to its environment folder by path. */
     private static FilePages.Opened remoteGrant(String url, RemoteFiles.Root environment) throws IOException {
-        var uri = java.net.URI.create(url);
+        var uri = URI.create(url);
         try { return RemoteFiles.grant(environment.hostId(), FilePages.path(url).toString(), FilePages.query(uri), uri.getRawFragment(), environment); }
         catch (ConfinedFiles.OutsideRoot outside) {
             throw new ScreenError("outside_environment", "That location is outside your environment folder " + environment.path() + " on " + environment.machine() + ".");
@@ -539,7 +538,6 @@ public final class ScreenCalls {
         var mc = Minecraft.getInstance();
         String id = entry.screen().id();
         if (mc.level == null) throw notLoaded(id);
-        if (!Trust.allowedHere()) throw new ScreenError("unavailable", "Your player hasn't allowed pages in this world yet.");
         return ScreenViews.view(entry);
     }
 

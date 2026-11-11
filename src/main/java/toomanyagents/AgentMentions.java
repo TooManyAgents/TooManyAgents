@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -368,17 +369,17 @@ final class AgentMentions {
     private static String refusal(Candidate candidate) {
         var other = candidate.other;
         if (Boolean.FALSE.equals(other.hearsYou()))
-            return other.who(true) + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
-        return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears your chat but doesn't take messages from you" : " doesn't take messages from you")
+            return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
+        return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears other players but doesn't take their messages" : " doesn't take other players' messages")
             + " - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
     /** Why the host turned a message away, from what its owner lets you now, which may differ from when you sent it. */
     private static String refused(AgentService current, Candidate candidate) {
-        var tag = current.others().get(java.util.UUID.fromString(candidate.id()));
+        var tag = current.others().get(UUID.fromString(candidate.id()));
         var other = tag == null ? candidate.other : Other.of(tag);
         if (Boolean.FALSE.equals(other.hearsYou()))
-            return other.who(true) + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
+            return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
         return candidate.name + " didn't take your message - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
@@ -399,7 +400,7 @@ final class AgentMentions {
         if (candidate.other != null) {
             // Shown once its owner took it.
             current.tell(candidate.id(), body).whenComplete((delivered, failure) -> client.execute(() -> {
-                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.AgentModels.error(failure), typed);
+                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure), typed);
                 else if (delivered) echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
                 else error(refused(current, candidate), typed);
             }));
@@ -408,7 +409,7 @@ final class AgentMentions {
         echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
         current.sendMention(candidate.id(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
-                if(failure!=null)error(candidate.name + " didn't get it: " + toomanyagents.ui.AgentModels.error(failure), typed);
+                if(failure!=null)error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure), typed);
             }));
     }
 
@@ -438,7 +439,7 @@ final class AgentMentions {
     }
 
     /** How to address the agent in this body in chat, or null when it isn't one you can see. */
-    String mention(java.util.UUID body) {
+    String mention(UUID body) {
         var current = service.get();
         if (current == null) return null;
         return candidates(current).stream().filter(c -> c.other != null && c.id().equals(body.toString())).map(c -> c.token).findFirst().orElse(null);
