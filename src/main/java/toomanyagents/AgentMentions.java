@@ -230,12 +230,12 @@ final class AgentMentions {
     private static Component row(Candidate candidate) {
         var other = candidate.other;
         if (other == null) return Component.literal(candidate.token).withColor(0xE1E7DF);
-        boolean blocked = other.away() || !other.takesMessages();
+        boolean blocked = !other.takesMessages();
         var row = Component.literal(candidate.token).withColor(blocked ? 0x8A8A8A : 0xE1E7DF);
         // "@Ivy#beta" already says whose it is.
         if (!candidate.token.toLowerCase(Locale.ROOT).endsWith("#" + other.who().toLowerCase(Locale.ROOT)))
             row.append(Component.literal(" - " + other.who() + "'s").withColor(0x8A8A8A));
-        if (blocked) row.append(Component.literal(" - " + (other.away() ? "away" : Boolean.FALSE.equals(other.hearsYou())
+        if (blocked) row.append(Component.literal(" - " + (Boolean.FALSE.equals(other.hearsYou())
             ? "doesn't hear you" : "doesn't take your messages")).withColor(0x6A6A6A));
         return row;
     }
@@ -358,8 +358,7 @@ final class AgentMentions {
         if (other == null) return new Resolved(candidate, body, null);
         // As the world takes it: one line of plain text.
         body = body.replaceAll("[\\p{Cntrl}\\s]+", " ").replace("§", "").strip();
-        String problem = other.away() ? candidate.name + " is " + other.who() + "'s agent. It waits until " + other.who() + " is back."
-            : !other.takesMessages() ? refusal(candidate)
+        String problem = !other.takesMessages() ? refusal(candidate)
             : body.length() > OTHERS_LIMIT ? "Messages to other players' agents can be up to " + OTHERS_LIMIT + " characters; this one has " + body.length() + "."
             : null;
         return new Resolved(candidate, body, problem);

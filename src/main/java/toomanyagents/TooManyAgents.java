@@ -108,7 +108,6 @@ public final class TooManyAgents {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Pre event) -> {
             if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.RegisterCommandsEvent event) -> game.registerCommands(event));
         // A world anyone joins from another client is shared from then on.
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
             var server = event.getEntity().getServer();

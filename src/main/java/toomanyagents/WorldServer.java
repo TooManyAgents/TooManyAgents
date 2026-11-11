@@ -140,17 +140,11 @@ final class WorldServer implements Link.Server {
         hostClient = client;
     }
 
-    // Server thread: the last tags of guests who left, whose bodies wait frozen, so others see whose they are and that
-    // they're away. A few dozen players at most, newest last.
-    private record Departed(String name, JsonObject tags) {}
-    private final Map<UUID, Departed> departed = new java.util.LinkedHashMap<>();
-
     private void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         var current = server.get();
         if (!(event.getEntity() instanceof ServerPlayer player) || current == null || session.get() == null
             || player.getServer() != current || isHost(player)) return;
         var uuid = player.getUUID();
-        departed.remove(uuid);
         var guest = new Guest(game.as(uuid));
         guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
             (agentId, body) -> { if (!body.equals(guest.observed.put(agentId, body))) send(uuid, "body.observed", JsonState.object("agentId", agentId, "body", json(body))); },
@@ -168,8 +162,6 @@ final class WorldServer implements Link.Server {
         var guest = guests.remove(uuid);
         if (guest == null) return;
         game.guestLeft(uuid);
-        departed.put(uuid, new Departed(event.getEntity().getGameProfile().getName(), guest.tags));
-        while (departed.size() > 64) departed.remove(departed.keySet().iterator().next());
         List<World.Scope> scopes;
         List<ScriptStream> streams;
         synchronized (guest) {
@@ -223,7 +215,6 @@ final class WorldServer implements Link.Server {
         if (keyServer != current) {
             key = AgentLocations.get(current).key();
             keyServer = current;
-            departed.clear();
         }
         if (current.getTickCount() % 5 != 0) return;
         // What guests publish is checked where it arrives, but nothing of theirs may stop the host's tick.
@@ -730,46 +721,20 @@ final class WorldServer implements Link.Server {
     }
 
     /**
-     * Server thread: every owner's public tags by body, with their owner, and the last of players who left, marked away.
-     * None while no guest is or was here: the host's are no one else's.
+     * Server thread: every owner's public tags by body, with their owner. None while no guest is here: the host's are no
+     * one else's.
      */
     private JsonObject tags(MinecraftServer current) {
         var tags = new JsonObject();
+        if (guests.isEmpty()) return tags;
         var host = toomanyagents.stations.Stations.host(current);
         var hosted = hostTags;
-        if (!guests.isEmpty() || !departed.isEmpty()) {
-            if (host != null && hosted != null) addTags(current, tags, host, toomanyagents.stations.Stations.hostName(current), hosted.get(), false);
-            guests.forEach((uuid, guest) -> {
-                var player = current.getPlayerList().getPlayer(uuid);
-                if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags, false);
-            });
-            departed.forEach((uuid, gone) -> addTags(current, tags, uuid, gone.name(), gone.tags(), true));
-        }
-        // A world no one ever joined holds only its own player's bodies.
-        if (WorldState.shared(current)) addWaiting(current, tags);
-        return tags;
-    }
-
-    /**
-     * Bodies of players who aren't here and left no tags behind, as after the world was closed and opened again:
-     * they still say whose they are and that their player is away.
-     */
-    private void addWaiting(MinecraftServer current, JsonObject tags) {
-        AgentLocations.get(current).entries.forEach((id, location) -> {
-            if (tags.has(id.toString())) return;
-            // The world's owner's carry no owner, and are theirs too when someone else hosts.
-            UUID owner = location.owner().isBlank() ? WorldState.owner(current) : null;
-            if (owner == null) try { owner = UUID.fromString(location.owner()); } catch (IllegalArgumentException invalid) { return; }
-            if (current.getPlayerList().getPlayer(owner) != null) return;
-            for (var level : current.getAllLevels()) {
-                if (!(level.getEntity(id) instanceof net.minecraft.world.entity.Mob mob) || !owner.equals(game.ownerId(mob))) continue;
-                var name = current.getProfileCache() == null ? java.util.Optional.<com.mojang.authlib.GameProfile>empty() : current.getProfileCache().get(owner);
-                var tag = JsonState.object("name", mob.getName().getString(), "owner", owner.toString(),
-                    "ownerName", name.map(com.mojang.authlib.GameProfile::getName).orElse(""));
-                tag.addProperty("away", true);
-                tags.add(id.toString(), tag);
-            }
+        if (host != null && hosted != null) addTags(current, tags, host, toomanyagents.stations.Stations.hostName(current), hosted.get());
+        guests.forEach((uuid, guest) -> {
+            var player = current.getPlayerList().getPlayer(uuid);
+            if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
         });
+        return tags;
     }
 
     /** Server thread: how each owner listens to a player: with the merged tags, all that player's tags are made from. */
@@ -781,20 +746,19 @@ final class WorldServer implements Link.Server {
 
     /**
      * The tags as one player gets them, given how each owner listens to them. Each says whether its owner takes this
-     * player's messages and hears them; an agent whose owner doesn't hear them, or is away, says nothing to them.
+     * player's messages and hears them; an agent whose owner doesn't hear them says nothing to them.
      */
     private static JsonObject heard(JsonObject tags, Map<UUID, String> levels) {
         var result = new JsonObject();
         for (var entry : tags.entrySet()) {
             var tag = entry.getValue().getAsJsonObject().deepCopy();
             String level = levels.get(UUID.fromString(JsonState.text(tag, "owner")));
-            boolean away = JsonState.flag(tag, "away");
-            if (level.equals("none") || away) {
+            if (level.equals("none")) {
                 tag.addProperty("speechKind", "");
                 tag.addProperty("speechText", "");
                 tag.addProperty("speechMore", false);
             }
-            tag.addProperty("takesMessages", !away && level.equals("direct"));
+            tag.addProperty("takesMessages", level.equals("direct"));
             tag.addProperty("hearsYou", !level.equals("none"));
             result.add(entry.getKey(), tag);
         }
@@ -802,7 +766,7 @@ final class WorldServer implements Link.Server {
     }
 
     /** Only for bodies this world made for that owner, and that aren't now someone else's. */
-    private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows, boolean away) {
+    private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows) {
         var locations = AgentLocations.get(current);
         next: for (var entry : rows.entrySet()) {
             UUID id;
@@ -817,7 +781,6 @@ final class WorldServer implements Link.Server {
             var tag = row.deepCopy();
             tag.addProperty("owner", owner.toString());
             tag.addProperty("ownerName", ownerName);
-            tag.addProperty("away", away);
             tags.add(entry.getKey(), tag);
         }
     }

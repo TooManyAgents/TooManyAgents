@@ -236,7 +236,8 @@ worlds where you trust everyone in them, not public servers.
   yours; the host or an operator can also break them, and turn wards on or off.
   Wards stop everyone's agents.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
-  host's world. While you're away your agents stay there, frozen, and can't be hurt.
+  host's world. When you leave, your agents leave with you, and they come back where
+  and as they were when you return.
 - Agents' render distance, undo and the other agent settings under "Agents in this
   world" are the world's gamerules: the host changes them in the mod's settings.
 - In survival, other players can hurt your agents.
@@ -249,8 +250,7 @@ BB. It is still for friends you trust: keep `online-mode=true` and turn on the
 whitelist.
 
 - What a host may do, an operator may: break anyone's stations, project blocks, wards
-  and screens, turn wards on or off, `/agents remove-player <name>`, and give agents
-  any game mode.
+  and screens, turn wards on or off, and give agents any game mode.
 - Render distance and undo are the gamerules `agentWorkingDistance` and
   `undoAgentEdits`.
 - Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting

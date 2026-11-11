@@ -94,9 +94,6 @@ public final class WorldState {
         catch (IOException failure) { LOG.warn("Could not record that this world is shared", failure); }
     }
 
-    /** Server thread: whether anyone has ever joined the world from another client. */
-    static boolean shared(MinecraftServer server) { return JsonState.flag(get(server).data,"shared"); }
-
     static synchronized WorldState get(MinecraftServer server) {
         return OPEN.computeIfAbsent(server,key -> {
             try { return new WorldState(key); }
