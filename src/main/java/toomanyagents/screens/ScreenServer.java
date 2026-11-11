@@ -28,7 +28,10 @@ public final class ScreenServer {
         if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return false;
         if (facing.getAxis() == up.getAxis() || width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE) return false;
         if (LocalState.world(server) == null) {
-            player.displayClientMessage(Component.literal("Choose whether this world was moved or copied before placing screens."), false);
+            var host = server.getSingleplayerProfile();
+            player.displayClientMessage(Component.literal(Stations.isHost(server, playerId)
+                ? "Choose whether this world was moved or copied before placing screens."
+                : (host == null ? "The host" : host.getName()) + " has to choose how to open this world first."), false);
             return false;
         }
         var stack = player.getMainHandItem();
@@ -54,7 +57,7 @@ public final class ScreenServer {
         if (!(player.serverLevel().getEntity(screenId) instanceof ScreenEntity screen) || screen.isRemoved()) return;
         double reach = player.entityInteractionRange() + 1;
         if (screen.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
-        String refusal = Stations.breakRefusal(server, playerId, screen.owner(), "screen");
+        String refusal = Stations.breakRefusal(server, playerId, screen.owner(), "screen", "");
         if (refusal != null) {
             player.displayClientMessage(Component.literal(refusal), true);
             return;
@@ -89,8 +92,8 @@ public final class ScreenServer {
             var index = ScreenIndex.get(server);
             var entry = index.entry(id);
             if (entry == null) throw new ScreenTools.ScreenError("not_found", "The screen was removed.");
-            String refusal = Stations.refusal(server, player, entry.owner(), "screen");
-            if (refusal != null) throw new ScreenTools.ScreenError("no_access", "That is " + refusal + ".");
+            String refusal = Stations.refusal(server, player, entry.owner(), "screen", "");
+            if (refusal != null) throw new ScreenTools.ScreenError("no_access", refusal);
             index.edit(server, id, "", record -> new Screen(record.id(), name, record.url(), record.openedBy()));
         } catch (ScreenTools.ScreenError error) {
             reply.add("error", ScreenTools.describe(error));

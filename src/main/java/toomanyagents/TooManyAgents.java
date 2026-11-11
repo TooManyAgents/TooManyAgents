@@ -55,7 +55,7 @@ public final class TooManyAgents {
      * The format of everything this mod saves, in worlds and on this computer. Raise it only when a saved shape
      * changes in a way older versions can't read, and upgrade older records when loading them.
      */
-    public static final int SAVE_FORMAT = 1;
+    public static final int SAVE_FORMAT = 2;
     /** A record saved by a newer version. It is written back as it was, so a downgrade can't strip what it doesn't know. */
     public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return tag.getInt("format") > SAVE_FORMAT; }
     public static final String NEWER_FORMAT = "A newer version of Too Many Agents saved this world's agents. Update the mod to use them here.";
@@ -114,6 +114,12 @@ public final class TooManyAgents {
     /** The name of the player whose world this is, or blank when unknown. */
     public static String hostName() { return JsonState.text(worldInfo(), "host"); }
 
+    /** The joined world's proof of its host, which keys this player's records for it; blank when not joined. */
+    public static String hostSecret() {
+        var joined = remote;
+        return joined == null ? "" : joined.hostSecret();
+    }
+
     /** This client has a world session, hosted or joined. */
     public static boolean inWorld() {
         var joined = remote;
@@ -149,7 +155,7 @@ public final class TooManyAgents {
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags, localPlayer); },
-            (agentId, message) -> { if (agents != null) agents.told(agentId, message); });
+            (agentId, from, name, text) -> { if (agents != null) agents.told(agentId, from, name, text); });
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) ->
@@ -172,6 +178,13 @@ public final class TooManyAgents {
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent event) -> {
             if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
+        });
+        // A body stays the species it was made as: lightning, drowning or growing up never turns it into another mob.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Pre event) -> {
+            if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.RegisterCommandsEvent event) -> {
+            if (game != null) game.registerCommands(event);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent event) -> {
             if (game != null && !event.getEntity().level().isClientSide) game.bodyJumped(event.getEntity());
@@ -268,7 +281,7 @@ public final class TooManyAgents {
     }
 
     private void despawn(MobDespawnEvent event) {
-        if (!event.getEntity().getPersistentData().getString("too_many_agents_agent").isBlank()) {
+        if (AgentRules.isAgent(event.getEntity())) {
             event.setResult(MobDespawnEvent.Result.DENY);
         }
     }

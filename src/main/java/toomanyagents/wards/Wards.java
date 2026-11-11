@@ -186,8 +186,12 @@ public final class Wards extends SavedData {
 
     private static String key(ServerLevel level, BlockPos pos) { return level.dimension().location() + " " + pos.asLong(); }
 
+    // Set when a newer version saved this, which is then written back unchanged.
+    private CompoundTag newer;
+
     private static Wards load(CompoundTag tag, HolderLookup.Provider registries) {
         var result = new Wards();
+        if (toomanyagents.TooManyAgents.newer(tag)) result.newer = tag.copy();
         for (var item : tag.getList("wards", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
             var pos = BlockPos.of(row.getLong("pos"));
@@ -202,6 +206,7 @@ public final class Wards extends SavedData {
     }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        if (newer != null) return newer.copy();
         var list = new ListTag();
         for (var ward : wards.values()) {
             var row = new CompoundTag();
@@ -215,6 +220,7 @@ public final class Wards extends SavedData {
             list.add(row);
         }
         tag.put("wards", list);
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         return tag;
     }
 

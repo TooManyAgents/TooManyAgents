@@ -45,9 +45,31 @@ public final class LocalState {
         return root().resolve("worlds").resolve(UUID.fromString(id).toString());
     }
 
-    /** A joined world's records. A friend may host a copy of a world of your own, which has the same id. */
-    public static Path joined(String id) {
-        return root().resolve("joined").resolve(UUID.fromString(id).toString());
+    /**
+     * A joined world's records. A friend may host a copy of a world of your own, which has the same id, and any host may
+     * claim a world's id: the folder is pinned to the secret of the first host that proved itself, and a host with another
+     * secret gets a folder of its own, so it never sees or changes these records.
+     */
+    public static Path joined(String id, String secret) throws IOException {
+        if (!secret.matches("[0-9a-f]{64}")) throw new IOException("The host hasn't said which world it is yet.");
+        var base = root().resolve("joined");
+        String name = UUID.fromString(id).toString();
+        String pin;
+        try { pin = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
+        catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+        var folder = base.resolve(name);
+        if (!pinned(folder, pin)) folder = base.resolve(name + "~" + pin.substring(0, 12));
+        if (!pinned(folder, pin)) throw new IOException("This world's records are kept for another host.");
+        return folder;
+    }
+
+    /** Whether folder belongs to pin: pins an unpinned folder to it. */
+    private static boolean pinned(Path folder, String pin) throws IOException {
+        var file = folder.resolve("host.pin");
+        if (Files.exists(file)) return Files.readString(file).strip().equals(pin);
+        Files.createDirectories(folder);
+        Files.writeString(file, pin);
+        return true;
     }
 
     /** Only use on the server thread. Unresolved copies must not read the original's attachments. */

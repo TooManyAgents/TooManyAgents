@@ -78,7 +78,7 @@ final class Observations {
             result.add("effects", effects);
         }
         var saved = entity.getPersistentData();
-        if (saved.contains("too_many_agents_agent")) {
+        if (entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living)) {
             var agent = new JsonObject();
             agent.addProperty("id", saved.getString("too_many_agents_agent"));
             if (entity instanceof Mob mob) {

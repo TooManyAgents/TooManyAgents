@@ -69,7 +69,8 @@ final class CameraCapture {
         thread.setDaemon(true);
         return thread;
     });
-    private static final AtomicInteger WAITING = new AtomicInteger();
+    // Images waiting, by the player whose agent asked (blank: the host). Each player may hold their share of MAX_WAITING.
+    private static final java.util.Map<String, Integer> WAITING = new java.util.HashMap<>();
     private static boolean warmed;
     private record Resources(ResourcePack pack, DataPack data, RenderSettings settings, Raster.Texture[] atlas, ThreadLocal<BlockStateModelRenderer> blocks,
                              Function<BlockState, Sight.Cube> cubes) {}
@@ -161,7 +162,7 @@ final class CameraCapture {
             new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
         try {
             for (var view : views) {
-                var scene = copy(level, null, view);
+                var scene = copy(level, null, view, false);
                 WORKER.execute(() -> {
                     try { draw(resources().join(), scene, view); }
                     catch (Exception failure) { LOG.warn("Camera warm-up failed", failure); }
@@ -170,21 +171,20 @@ final class CameraCapture {
         } catch (RuntimeException failure) { LOG.warn("Camera warm-up failed", failure); }
     }
 
-    /** One body's camera image, copied now on the server thread and drawn in request order. */
-    static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view) {
+    /**
+     * One body's camera image, copied now on the server thread and drawn in request order. near: only what is within the
+     * agent working distance of the body, as a player standing there could see.
+     */
+    static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view, boolean near) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Camera images are copied on the server thread");
-        if (WAITING.incrementAndGet() > MAX_WAITING) {
-            WAITING.decrementAndGet();
-            return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
-        }
+        var entity = level.getEntity(body);
+        if (entity == null || entity.isRemoved() || !entity.isAlive()) return CompletableFuture.failedFuture(new IllegalStateException("The NPC body is not loaded."));
+        String owner = entity.getPersistentData().getString("too_many_agents_owner");
+        if (!waiting(owner, 1)) return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Scene scene;
-        try {
-            var entity = level.getEntity(body);
-            if (entity == null || entity.isRemoved() || !entity.isAlive()) throw new IllegalStateException("The NPC body is not loaded.");
-            scene = copy(level, entity, view);
-        }
-        catch (RuntimeException failure) { WAITING.decrementAndGet(); return CompletableFuture.failedFuture(failure); }
+        try { scene = copy(level, entity, view, near); }
+        catch (RuntimeException failure) { waiting(owner, -1); return CompletableFuture.failedFuture(failure); }
         return CompletableFuture.supplyAsync(() -> {
             var resources = await(resources(), deadline);
             try { return draw(resources, scene, view); }
@@ -192,7 +192,19 @@ final class CameraCapture {
                 LOG.warn("Camera image failed", failure);
                 throw new IllegalStateException("Camera image failed: " + failure, failure);
             }
-        }, WORKER).orTimeout(31, TimeUnit.SECONDS).whenComplete((image, failure) -> WAITING.decrementAndGet());
+        }, WORKER).orTimeout(31, TimeUnit.SECONDS).whenComplete((image, failure) -> waiting(owner, -1));
+    }
+
+    /** Counts an image in (1) or out (-1). An image is refused when all are taken, or its player already has their share. */
+    private static synchronized boolean waiting(String owner, int change) {
+        if (change > 0) {
+            int total = WAITING.values().stream().mapToInt(Integer::intValue).sum();
+            int players = WAITING.size() + (WAITING.containsKey(owner) ? 0 : 1);
+            if (total >= MAX_WAITING || WAITING.getOrDefault(owner, 0) >= Math.max(1, MAX_WAITING / players)) return false;
+        }
+        WAITING.merge(owner, change, Integer::sum);
+        WAITING.remove(owner, 0);
+        return true;
     }
 
     private static <T> T await(CompletableFuture<T> step, long deadline) {
@@ -205,7 +217,7 @@ final class CameraCapture {
     }
 
     /** The camera and everything loaded in its view, out to the server's view distance from what it looks at. */
-    private static Scene copy(ServerLevel level, Entity body, View view) {
+    private static Scene copy(ServerLevel level, Entity body, View view, boolean local) {
         var eye = view.from() != null ? view.from() : body.getEyePosition();
         float yaw, pitch;
         if (view.at() == null) { yaw = body.getYHeadRot(); pitch = body.getXRot(); }
@@ -228,8 +240,10 @@ final class CameraCapture {
             world = WorldCopy.of(level, view.plan(), body.blockPosition());
             far = view.plan().size().scale(0.5).distanceTo(eye) + view.plan().size().length() / 2 + 2;
         } else {
-            var center = BlockPos.containing(view.at() != null ? view.at() : eye);
+            // Local: around the body, out to its working distance. Otherwise around what it looks at, out to the view distance.
+            var center = local ? body.blockPosition() : BlockPos.containing(view.at() != null ? view.at() : eye);
             int radius = level.getServer().getPlayerList().getViewDistance(), cx = center.getX() >> 4, cz = center.getZ() >> 4;
+            if (local) radius = Math.min(radius, (GameAccess.workingRadius() + 15) / 16);
             var range = new AABB((cx - radius) * 16, level.getMinBuildHeight(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));
@@ -279,7 +293,7 @@ final class CameraCapture {
     /** viewer is the player whose agent looks, or null for the host. */
     private static String label(Entity entity, UUID viewer) {
         String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath().replace('_', ' ');
-        if (!entity.getPersistentData().getString("too_many_agents_agent").isBlank() || entity instanceof Player) return entity.getName().getString();
+        if (entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living) || entity instanceof Player) return entity.getName().getString();
         if (entity instanceof ItemEntity item) return item.getItem().getHoverName().getString() + (item.getItem().getCount() > 1 ? " x" + item.getItem().getCount() : "");
         if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty()) return type + " - " + frame.getItem().getHoverName().getString();
         if (entity instanceof toomanyagents.screens.ScreenEntity screen) {

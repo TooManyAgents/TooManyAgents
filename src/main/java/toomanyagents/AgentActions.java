@@ -1173,6 +1173,33 @@ final class AgentActions {
         }
     }
 
+    /** Whether the body's player is online and an operator, as vanilla requires for game master blocks. */
+    private boolean operator() {
+        var owner = player.get();
+        return owner != null && owner.hasPermissions(2);
+    }
+
+    /**
+     * Whether the body's player may read the world anywhere, as the host and operators can by hand. Others' agents read
+     * blocks, block contents and pictures only within the working distance of the body, like a player standing there.
+     */
+    boolean seesAll() {
+        var server = mob.getServer();
+        String owner = mob.getPersistentData().getString("too_many_agents_owner");
+        if (!server.isPublished() || owner.isBlank()) return true;
+        try { return toomanyagents.stations.Stations.operates(server, UUID.fromString(owner)); }
+        catch (IllegalArgumentException invalid) { return false; }
+    }
+
+    /** Refuses points outside the working distance of the body, horizontally, unless its player sees all. */
+    void requireNear(Vec3... points) {
+        if (seesAll()) return;
+        int radius = GameAccess.workingRadius();
+        for (var point : points)
+            if (point != null && (Math.abs(point.x - mob.getX()) > radius || Math.abs(point.z - mob.getZ()) > radius))
+                throw error("outside_working_distance: keep within " + radius + " blocks of the body, as a player standing there");
+    }
+
     /** Loads a schematic file's bytes or a block list for this script; its id and summary. */
     JsonObject loadSchematic(JsonObject args) {
         if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8");
@@ -1180,7 +1207,11 @@ final class AgentActions {
         var blocks = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
         Schematic plan;
         if (args.has("base64")) plan = Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks, level.getServer().getFixerUpper());
-        else if (args.has("from")) plan = Schematic.capture(level, corner(args.getAsJsonObject("from")), corner(args.getAsJsonObject("to")));
+        else if (args.has("from")) {
+            BlockPos from = corner(args.getAsJsonObject("from")), to = corner(args.getAsJsonObject("to"));
+            requireNear(Vec3.atCenterOf(from), Vec3.atCenterOf(to));
+            plan = Schematic.capture(level, from, to, seesAll());
+        }
         else {
             var cells = new ArrayList<Schematic.Cell>();
             for (var value : args.getAsJsonArray("blocks")) {
@@ -1223,7 +1254,10 @@ final class AgentActions {
     JsonObject diff(JsonObject args) {
         var plan = schematics.get(text(args, "schematic"));
         if (plan == null) throw error("schematic_not_loaded");
-        return Building.diff((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), hands.getInventory());
+        var placement = placement(args);
+        var size = placement.size(plan);
+        requireNear(Vec3.atCenterOf(placement.origin()), Vec3.atCenterOf(placement.origin().offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1)));
+        return Building.diff((ServerLevel) mob.level(), plan, placement, booleanOption(args, "ignoreAir"), hands.getInventory());
     }
 
     private static Schematic.Placement placement(JsonObject args) {
@@ -1363,7 +1397,7 @@ final class AgentActions {
                 case "all" -> Building.Clear.ALL;
                 default -> throw error("clear_must_be_none_replaceable_or_all");
             };
-            buildJob = new Building.Job((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), clear, hands);
+            buildJob = new Building.Job((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), clear, hands, operator());
             // A tower left from an earlier build is only dug back down.
             towerBase = null; towerFor = null; towerDig = null; towerSettle = 0;
             if (hands.mode().commands) { finish("completed", "built", buildJob.writeAll()); return; }
@@ -1496,6 +1530,10 @@ final class AgentActions {
         boolean placed = !level.getBlockState(cell).canBeReplaced();
         if (!placed && mob.getY() >= cell.getY() + 1) {
             if (toomanyagents.wards.Wards.locked(level, cell)) { lift = -1; throw error("block_is_warded: " + at(cell) + " is inside a ward"); }
+            if (block.getBlock() instanceof net.minecraft.world.level.block.GameMasterBlock && !(hands.mode().creative && operator())) {
+                lift = -1;
+                throw error("game_master_block: only a creative body whose player is an operator places it, as for players");
+            }
             mob.swing(InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);
             placed = true;

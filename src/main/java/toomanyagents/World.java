@@ -32,6 +32,8 @@ interface World {
     int undoable(String agentId);
     /** Whether this is another player's world, joined: its records are kept apart from those of the player's own worlds. */
     default boolean joined() { return false; }
+    /** A joined world's proof of its host, which keys this player's records for it; blank for the player's own worlds. */
+    default String hostSecret() { return ""; }
     JsonObject position(Body body);
     JsonObject settings(Body body);
     JsonObject worldInfo();

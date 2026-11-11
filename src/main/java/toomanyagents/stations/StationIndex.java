@@ -72,8 +72,12 @@ public final class StationIndex extends SavedData {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     /** Station id -> the player who placed it. A station without one, from before owners, is the host's. */
     private final Map<String, UUID> owners = new java.util.HashMap<>();
-    /** Portable project references resolve only through this computer's BB attachments. */
+    /**
+     * Portable project references resolve only through this computer's BB attachments. Each binding is its owner's, blank
+     * for the host's: no player's reference resolves, or is removed, through another's.
+     */
     private JsonObject attachments = new JsonObject();
+    private static final int MAX_BINDINGS = 256;
     private Path attachmentFile;
     private MinecraftServer server;
     /** A BB's identity and the projects stations may name there, with their colors. */
@@ -278,17 +282,24 @@ public final class StationIndex extends SavedData {
 
     public String color(Station station) { return color(owner(station.id()), station.projectId()); }
 
-    /** A portable reference lets station items copy a project without carrying a BB ID. Each project has one. */
+    /** A portable reference lets station items copy a project without carrying a BB ID. Each of a player's projects has one. */
     String attach(UUID player, String projectId) {
         requireProject(player, projectId);
         if (projectId.isEmpty()) return "";
         var catalog = catalog(player);
-        for (var entry : attachments.entrySet())
+        String owner = ownerKey(player);
+        int owned = 0;
+        for (var entry : attachments.entrySet()) {
+            if (!owner.equals(bindingOwner(entry.getValue()))) continue;
             if (bound(entry.getValue(), catalog, projectId)) return entry.getKey();
+            owned++;
+        }
+        if (owned >= MAX_BINDINGS) throw new IllegalArgumentException("Too many projects are linked to stations here. Remove some projects in BB first.");
         String reference = UUID.randomUUID().toString();
         var binding = new JsonObject();
         binding.addProperty("instanceId", catalog.instanceId());
         binding.addProperty("projectId", projectId);
+        if (!owner.isEmpty()) binding.addProperty("owner", owner);
         attachments.add(reference, binding);
         saveAttachments();
         return reference;
@@ -299,13 +310,21 @@ public final class StationIndex extends SavedData {
         return binding instanceof JsonObject row && catalog.instanceId().equals(text(row, "instanceId")) && projectId.equals(text(row, "projectId"));
     }
 
+    /** Whose a binding is: a guest's id, or blank for the host's. */
+    private static String bindingOwner(com.google.gson.JsonElement binding) {
+        return binding instanceof JsonObject row ? text(row, "owner") : "";
+    }
+
+    private String ownerKey(UUID player) { return server == null || Stations.isHost(server, player) ? "" : player.toString(); }
+
     Station resolve(Station station) { return station.withProject(project(owner(station.id()), station.projectRef())); }
 
     /** The project a portable reference names in the owner's BB, or blank. */
     public String project(UUID owner, String reference) {
         loadAttachments();
         var catalog = catalog(owner);
-        if (attachmentFile == null || catalog.instanceId().isEmpty() || !(attachments.get(reference) instanceof JsonObject binding)) return "";
+        if (attachmentFile == null || catalog.instanceId().isEmpty() || !(attachments.get(reference) instanceof JsonObject binding)
+            || !ownerKey(owner).equals(bindingOwner(binding))) return "";
         String project = text(binding, "projectId");
         return bound(binding, catalog, project) && catalog.colors().containsKey(project) ? project : "";
     }
@@ -358,7 +377,9 @@ public final class StationIndex extends SavedData {
         loadAttachments();
         var catalog = catalog(player);
         if (projectId.isEmpty() || catalog.instanceId().isEmpty() || attachmentFile == null) return;
-        var removed = attachments.entrySet().stream().filter(entry -> bound(entry.getValue(), catalog, projectId)).map(Map.Entry::getKey).toList();
+        String owner = ownerKey(player);
+        var removed = attachments.entrySet().stream().filter(entry -> owner.equals(bindingOwner(entry.getValue())) && bound(entry.getValue(), catalog, projectId))
+            .map(Map.Entry::getKey).toList();
         removed.forEach(attachments::remove);
         if (!removed.isEmpty()) saveAttachments();
         var allowed = new java.util.HashMap<>(catalog.colors());
@@ -379,6 +400,7 @@ public final class StationIndex extends SavedData {
         if (!reloaded && hostCatalog.equals(host) && guestCatalogs.equals(guests)) return;
         for (var guest : guestCatalogs.entrySet()) if (!guests.containsKey(guest.getKey())) departed.put(guest.getKey(), guest.getValue());
         guests.keySet().forEach(departed::remove);
+        setDirty();
         hostCatalog = host;
         guestCatalogs = Map.copyOf(guests);
         refreshBindings();
@@ -460,6 +482,18 @@ public final class StationIndex extends SavedData {
             list.add(row);
         }
         tag.put("stations", list);
+        // Guests who left keep their BB's projects here, across restarts, until they return.
+        var away = new ListTag();
+        departed.forEach((owner, catalog) -> {
+            var row = new CompoundTag();
+            row.putUUID("owner", owner);
+            row.putString("instanceId", catalog.instanceId());
+            var colors = new CompoundTag();
+            catalog.colors().forEach(colors::putString);
+            row.put("colors", colors);
+            away.add(row);
+        });
+        tag.put("departed", away);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
         return tag;
     }
@@ -474,6 +508,14 @@ public final class StationIndex extends SavedData {
             if (station == null || pos == null || station.id().isEmpty()) continue;
             index.entries.put(station.id(), new Entry(station, row.getString("dimension"), pos));
             if (row.hasUUID("owner")) index.owners.put(station.id(), row.getUUID("owner"));
+        }
+        for (var item : tag.getList("departed", Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag) item;
+            if (!row.hasUUID("owner")) continue;
+            var colors = new java.util.HashMap<String, String>();
+            var saved = row.getCompound("colors");
+            for (var key : saved.getAllKeys()) colors.put(key, saved.getString(key));
+            index.departed.put(row.getUUID("owner"), new Catalog(row.getString("instanceId"), Map.copyOf(colors)));
         }
         return index;
     }

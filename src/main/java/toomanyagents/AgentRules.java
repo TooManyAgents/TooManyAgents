@@ -19,8 +19,18 @@ public final class AgentRules {
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
 
+    /**
+     * Whether an entity is an agent's body. On the server, only one this world made counts: its record names the same agent
+     * and owner its tags do, so tags put on another mob by a command or a placed spawn egg are ignored.
+     */
     public static boolean isAgent(LivingEntity entity) {
-        return entity instanceof Mob && !entity.getPersistentData().getString("too_many_agents_agent").isBlank();
+        if (!(entity instanceof Mob)) return false;
+        var data = entity.getPersistentData();
+        String agent = data.getString("too_many_agents_agent");
+        if (agent.isBlank()) return false;
+        if (!(entity.level() instanceof ServerLevel level)) return true;
+        var location = AgentLocations.get(level.getServer()).entries.get(entity.getUUID());
+        return location != null && location.agent().equals(agent) && location.owner().equals(data.getString("too_many_agents_owner"));
     }
 
     /** For brain mobs: the player they'd hunt, or a nearer agent they can see and attack. */
