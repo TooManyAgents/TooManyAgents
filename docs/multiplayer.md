@@ -30,7 +30,7 @@ Ownership is not a permission system. It answers one question: whose BB does thi
 - A station item's instructions, provider, model, permissions and project are its owner's. Anyone else holding it is left with its name and area, and it becomes theirs. A station broken by anyone but its owner drops a plain station.
 - A project reference resolves only against the BB of whoever uses it. A rod dipped in another player's project block does nothing.
 - World project: one per player, in that player's BB, keyed by the world's id.
-- Screen: its page exists only on its owner's client and is never sent to anyone. Pages are saved in one file per world id on the owner's computer, whether they host that world or join it. Everyone else sees a blank panel. The host keeps where a screen is, its name and its lease; a guest's agents' screen calls are leased on the host and carried out on the guest's client.
+- Screen: its page exists only on its owner's client and is never sent to anyone. Pages are saved with the owner's records for the world. Everyone else sees a blank panel. The host keeps where a screen is, its name and its lease; a guest's agents' screen calls are leased on the host and carried out on the guest's client.
 - Settings for a station or project block, and a screen's page, are shown and edited only on their owner's client, because that is where the project and the page are.
 - `world.json` also records once anyone joins from another client (`shared`), so its agents keep the instructions for shared worlds.
 
@@ -45,6 +45,14 @@ Accepted cost: opening your own pre-multiplayer world on a new account leaves it
 - An agent gets no higher a game mode than its player's own, unless its player is an operator or cheats are on. This holds for every player, alone or not.
 - As for players in vanilla: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns in a plan, need a creative body whose player is an operator.
 - An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
+
+## A player's records for a world
+
+- Everything a player keeps about a world is in one folder per world id on their computer, `worlds/<id>`, whether they host it or join it: agent records, the listen setting, screen pages, the hosts they accepted. The world project's folder is `workspaces/<id>`.
+- A friend's copy of a world has the same id. So your agents are recognised in it, and when you and a friend swap who hosts.
+- The same agent may have a body in each copy. Its record names the body it last used. In a copy that never made that body, the body is lost there: opening the agent's chat gives it back the body this copy made for it, or a new one beside you. Going back works the same way. Nothing is removed.
+- Before your agents first come into a world you join, you're warned to play only with people you trust: once for each host, known by the proof it gives (`WorldServer.hello`), which a copy of the save shares. Another world claiming the same id is a new host and is asked about again. Accepted, it shares your records for that id, as any host you trust does.
+- Earlier versions kept a joined world's records apart, in `joined/<id>` and `joined-workspaces/<id>`. The first time a world loads, its joined records are taken in. Where `worlds/<id>` has agents too, both are kept, and an agent in both, and the listen setting, keep the `worlds/<id>` record. The joined project folder stays where its BB project points unless `workspaces/<id>` is in use.
 
 ## Who an agent listens to
 

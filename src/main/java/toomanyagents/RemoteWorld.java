@@ -41,8 +41,6 @@ final class RemoteWorld implements World {
     private final GameAccess.Told told;
     // Published by the network thread; the objects are never changed after.
     private volatile String session;
-    // What this world's host proves itself by; keys this player's records for the world. See LocalState.joined.
-    private volatile String hostSecret = "";
     private volatile JsonObject world = new JsonObject();
     private volatile boolean paused;
     private volatile Map<String, JsonObject> bodies = Map.of();
@@ -113,7 +111,6 @@ final class RemoteWorld implements World {
     private void clear() {
         session = null;
         introduced = false;
-        hostSecret = "";
         world = new JsonObject();
         paused = false;
         bodies = Map.of();
@@ -212,26 +209,23 @@ final class RemoteWorld implements World {
     private void welcome(JsonObject data) {
         // One still on its way when this client left.
         if (!GuestLink.connected()) return;
-        // A host that can't prove which world it is isn't joined: this player's records stay apart from it.
+        // A host that can't prove which world it is isn't joined: none of this player's agents come into it.
         String secret = JsonState.text(data, "hostSecret");
         if (!secret.matches("[0-9a-f]{64}")) return;
-        // The first time in this host's world, the player is warned before their agents come into it.
+        // The first time with this host, the player is warned before their agents come into its world.
         String id = JsonState.text(JsonState.obj(data, "world"), "id");
-        if (!id.isBlank()) toomanyagents.ui.TrustWarning.ask(id, secret, () -> join(data, secret));
-        else join(data, secret);
+        if (!id.isBlank()) toomanyagents.ui.TrustWarning.ask(id, secret, () -> join(data));
+        else join(data);
     }
 
-    private void join(JsonObject data, String secret) {
+    private void join(JsonObject data) {
         if (!GuestLink.connected()) return;
         String next = WorldServer.string(data, "worldSession");
         if (!Objects.equals(next, session)) bodies = Map.of();
         world = JsonState.obj(data, "world");
         paused = JsonState.flag(data, "paused");
-        hostSecret = secret;
         session = next;
     }
-
-    public String hostSecret() { return hostSecret; }
 
     // Requests
 

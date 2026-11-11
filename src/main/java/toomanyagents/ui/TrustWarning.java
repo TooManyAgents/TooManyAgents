@@ -1,7 +1,13 @@
 package toomanyagents.ui;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -14,7 +20,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import toomanyagents.LocalState;
 
-/** Shown once per world a player joins, before their agents are brought into it: vanilla's own warning screen. */
+/** Shown once for each host of a world a player joins, before their agents are brought into it: vanilla's own warning screen. */
 public final class TrustWarning extends WarningScreen {
     private static final Component TITLE = Component.literal("Play only with people you trust").withStyle(ChatFormatting.BOLD);
     private static final Component MESSAGE = Component.literal(
@@ -36,7 +42,11 @@ public final class TrustWarning extends WarningScreen {
         this.proceed = proceed;
     }
 
-    /** Runs proceed once this player has accepted the warning for this host's world: now, or when they choose Proceed. Any thread. */
+    /**
+     * Runs proceed once this player has accepted the warning for this host of the world: now, or when they choose Proceed.
+     * A host is known by its proof (WorldServer.hello), so another host claiming the same world's id is asked about again.
+     * Any thread.
+     */
     public static void ask(String world, String secret, Runnable proceed) {
         if (accepted(world, secret)) { proceed.run(); return; }
         if (acceptNext) { accept(world, secret); proceed.run(); return; }
@@ -46,15 +56,30 @@ public final class TrustWarning extends WarningScreen {
         client.execute(() -> client.setScreen(new TrustWarning(world, secret, proceed)));
     }
 
+    // The hosts accepted for a world, one hash of each proof per line, kept with this player's records for it.
+    private static Path acceptedHosts(String world) { return LocalState.world(world).resolve("trusted-hosts"); }
+
+    private static String hash(String secret) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8))); }
+        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
     private static boolean accepted(String world, String secret) {
-        try { return Files.exists(LocalState.joined(world, secret).resolve("trusted")); }
-        catch (IOException | IllegalArgumentException unknown) { return false; }
+        try {
+            var file = acceptedHosts(world);
+            if (Files.exists(file) && Files.readAllLines(file).contains(hash(secret))) return true;
+            // Earlier versions marked the one host accepted in joined/<id>.
+            var old = LocalState.root().resolve("joined").resolve(file.getParent().getFileName());
+            return Files.exists(old.resolve("trusted")) && Files.readString(old.resolve("host.pin")).strip().equals(hash(secret));
+        } catch (IOException | IllegalArgumentException unknown) { return false; }
     }
 
     private static void accept(String world, String secret) {
         acceptNext = false;
-        try { Files.writeString(LocalState.joined(world, secret).resolve("trusted"), ""); }
-        catch (IOException | IllegalArgumentException failed) { /* Asked again next time. */ }
+        try {
+            Files.createDirectories(acceptedHosts(world).getParent());
+            Files.writeString(acceptedHosts(world), hash(secret) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException | IllegalArgumentException failed) { /* Asked again next time. */ }
     }
 
     @Override protected Layout addFooterButtons() {

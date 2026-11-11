@@ -77,12 +77,6 @@ public final class TooManyAgentsClient {
     /** The name of the player whose world this is, or blank when unknown. */
     public static String hostName() { return JsonState.text(worldInfo(), "host"); }
 
-    /** The joined world's proof of its host, which keys this player's records for it; blank when not joined. */
-    public static String hostSecret() {
-        var joined = remote;
-        return joined == null ? "" : joined.hostSecret();
-    }
-
     /** This client has a world session, hosted or joined. */
     public static boolean inWorld() {
         var joined = remote;

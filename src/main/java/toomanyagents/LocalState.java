@@ -42,35 +42,54 @@ public final class LocalState {
             : FMLPaths.GAMEDIR.get().resolve("too-many-agents/local").toAbsolutePath();
     }
 
+    /**
+     * Everything this player keeps about a world, the same whether they host it or join it: agent records and the listen
+     * setting, screen pages, the hosts they accepted. A friend's copy of the world has the same id, so the same folder.
+     */
     public static Path world(String id) {
         return root().resolve("worlds").resolve(UUID.fromString(id).toString());
     }
 
     /**
-     * A joined world's records. A friend may host a copy of a world of your own, which has the same id, and any host may
-     * claim a world's id: the folder is pinned to the secret of the first host that proved itself, and a host with another
-     * secret gets a folder of its own, so it never sees or changes these records.
+     * This world's agent records. Earlier versions kept a joined world's records apart, in joined/<id>; they are taken in
+     * the first time. Where both have agents, both are kept, and an agent in both keeps the record made here, as does the
+     * listen setting. The old file stays beside, renamed as adopted.
      */
-    public static Path joined(String id, String secret) throws IOException {
-        if (!secret.matches("[0-9a-f]{64}")) throw new IOException("The host hasn't said which world it is yet.");
-        var base = root().resolve("joined");
+    public static Path agentRecords(String id) {
         String name = UUID.fromString(id).toString();
-        String pin;
-        try { pin = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
-        catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
-        var folder = base.resolve(name);
-        if (!pinned(folder, pin)) folder = base.resolve(name + "~" + pin.substring(0, 12));
-        if (!pinned(folder, pin)) throw new IOException("This world's records are kept for another host.");
-        return folder;
+        var records = world(id).resolve("agents.json");
+        var oldRecords = root().resolve("joined").resolve(name).resolve("agents.json");
+        if (!Files.exists(oldRecords)) return records;
+        var kept = read(records);
+        var adopted = read(oldRecords);
+        try {
+            // Records with no agents are only what opening the world made, and so is an empty workspace: the joined ones are this world's.
+            if (!(kept.get("agents") instanceof JsonArray agents) || agents.isEmpty()) {
+                kept = adopted;
+                var unused = root().resolve("workspaces").resolve(name);
+                if (Files.isDirectory(unused) && Files.isDirectory(root().resolve("joined-workspaces").resolve(name)))
+                    try (var files = Files.list(unused)) { if (files.findAny().isEmpty()) Files.delete(unused); }
+            } else if (adopted.get("agents") instanceof JsonArray more) {
+                var ids = new java.util.HashSet<String>();
+                for (var row : agents) if (row.isJsonObject()) ids.add(JsonState.text(row.getAsJsonObject(), "id"));
+                for (var row : more) if (!row.isJsonObject() || !ids.contains(JsonState.text(row.getAsJsonObject(), "id"))) agents.add(row);
+            }
+            if (kept.size() > 0) write(records, kept);
+            Files.move(oldRecords, oldRecords.resolveSibling("agents.json.adopted"));
+        } catch (IOException failure) { throw new IllegalStateException("Could not take in earlier records: " + oldRecords, failure); }
+        LOG.info("Took in the records kept for joining world {}", id);
+        return records;
     }
 
-    /** Whether folder belongs to pin: pins an unpinned folder to it. */
-    private static boolean pinned(Path folder, String pin) throws IOException {
-        var file = folder.resolve("host.pin");
-        if (Files.exists(file)) return Files.readString(file).strip().equals(pin);
-        Files.createDirectories(folder);
-        Files.writeString(file, pin);
-        return true;
+    /**
+     * The folder of this player's project for a world, hosted or joined. One an earlier version made for a joined world,
+     * in joined-workspaces, stays where its BB project points, unless this world has one here already.
+     */
+    public static Path workspace(String id) throws IOException {
+        String name = UUID.fromString(id).toString();
+        var folder = root().resolve("workspaces").resolve(name);
+        var old = root().resolve("joined-workspaces").resolve(name);
+        return !Files.exists(folder) && Files.isDirectory(old) ? old : Files.createDirectories(folder);
     }
 
     /** Only use on the server thread. Unresolved copies must not read the original's attachments. */
