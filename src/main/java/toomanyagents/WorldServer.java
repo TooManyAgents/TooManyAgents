@@ -634,14 +634,38 @@ final class WorldServer implements Link.Server {
     private JsonObject tags(MinecraftServer current) {
         var tags = new JsonObject();
         var host = current.getSingleplayerProfile();
-        if (guests.isEmpty() && departed.isEmpty() || host == null) return tags;
-        addTags(current, tags, host.getId(), host.getName(), hostTags.get(), false);
-        guests.forEach((uuid, guest) -> {
-            var player = current.getPlayerList().getPlayer(uuid);
-            if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags, false);
-        });
-        departed.forEach((uuid, gone) -> addTags(current, tags, uuid, gone.name(), gone.tags(), true));
+        if (host == null) return tags;
+        if (!guests.isEmpty() || !departed.isEmpty()) {
+            addTags(current, tags, host.getId(), host.getName(), hostTags.get(), false);
+            guests.forEach((uuid, guest) -> {
+                var player = current.getPlayerList().getPlayer(uuid);
+                if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags, false);
+            });
+            departed.forEach((uuid, gone) -> addTags(current, tags, uuid, gone.name(), gone.tags(), true));
+        }
+        addWaiting(current, tags);
         return tags;
+    }
+
+    /**
+     * Bodies of players who aren't here and left no tags behind, as after the world was closed and opened again:
+     * they still say whose they are and that their player is away.
+     */
+    private void addWaiting(MinecraftServer current, JsonObject tags) {
+        AgentLocations.get(current).entries.forEach((id, location) -> {
+            if (location.owner().isBlank() || tags.has(id.toString())) return;
+            UUID owner;
+            try { owner = UUID.fromString(location.owner()); } catch (IllegalArgumentException invalid) { return; }
+            if (current.getPlayerList().getPlayer(owner) != null) return;
+            for (var level : current.getAllLevels()) {
+                if (!(level.getEntity(id) instanceof net.minecraft.world.entity.Mob mob) || !owner.equals(game.ownerId(mob))) continue;
+                var name = current.getProfileCache() == null ? java.util.Optional.<com.mojang.authlib.GameProfile>empty() : current.getProfileCache().get(owner);
+                var tag = JsonState.object("name", mob.getName().getString(), "owner", owner.toString(),
+                    "ownerName", name.map(com.mojang.authlib.GameProfile::getName).orElse(""));
+                tag.addProperty("away", true);
+                tags.add(id.toString(), tag);
+            }
+        });
     }
 
     /**

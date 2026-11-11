@@ -131,11 +131,21 @@ public final class Screens {
     static boolean owned(ScreenEntity screen) { return owned(screen.owner()); }
 
     /** Another player's name as this client knows it: null is the host. */
+    private static final Map<UUID, String> away = new java.util.concurrent.ConcurrentHashMap<>();
     static String ownerName(UUID owner) {
         if (owner == null) return toomanyagents.ui.Players.host("The host");
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);
-        return info != null ? info.getProfile().getName() : "Another player";
+        if (info != null) { away.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
+        // Someone who isn't here now: as last seen, by the name they had when this player chose how to hear them, or as
+        // the host's world remembers them. Looked up once; labels ask every frame.
+        return away.computeIfAbsent(owner, id -> {
+            String known = toomanyagents.TooManyAgentsClientSettings.get().listenPlayers().get(id);
+            if (known != null && !known.isBlank()) return known;
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(id).orElse(null);
+            return cached != null ? cached.getName() : "Another player";
+        });
     }
 
     /** What this client's own screen shows, by id, or blank: other players' pages aren't known here. */

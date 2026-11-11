@@ -39,7 +39,7 @@ Development-world controls (require the dev flag and the guarded world):
 Each test client is its own player, named after the client. To put `beta` in `alpha`'s world:
 
 - `tools/game --client alpha ui dev_open_lan --json '{"port":25599}'` opens alpha's development world to this computer only, without account checks.
-- `tools/game --client beta ui dev_leave`, then `ui dev_join --json '{"port":25599}'` from the title screen. `ui dev_disconnect` returns beta to the title screen.
+- `tools/game --client beta ui dev_leave`, then `ui dev_join --json '{"port":25599}'` from the title screen. `ui dev_disconnect` returns beta to the title screen. `ui dev_respawn` respawns a dead test player.
 - Drive and observe each side with its own `--client`. Alpha's `command "tp beta alpha"` brings the guest over.
 
 ## Dedicated server

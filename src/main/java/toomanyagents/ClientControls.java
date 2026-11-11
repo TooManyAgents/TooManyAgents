@@ -381,6 +381,13 @@ public final class ClientControls {
                     result.complete(new JsonObject());
                     return;
                 }
+                if ("dev_respawn".equals(action)) {
+                    if (!DevelopmentWorld.ENABLED || client.player == null) throw new IllegalStateException("Not in a test world");
+                    client.player.respawn();
+                    client.setScreen(null);
+                    result.complete(new JsonObject());
+                    return;
+                }
                 if ("dev_disconnect".equals(action)) {
                     if (!DevelopmentWorld.ENABLED || client.level == null || client.hasSingleplayerServer())
                         throw new IllegalStateException("Not in a joined test world");
