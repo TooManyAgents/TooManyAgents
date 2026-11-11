@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.Map;
 import java.util.UUID;
@@ -24,8 +25,45 @@ public final class OverheadAgentCards {
     static final float SCALE = 2F / 3F;
     private static final int TITLE_Y = 11, MAX_WIDTH = 110;
     private static final float TITLE_SCALE = 0.65F;
-    /** interaction: the id of the approval or question the speech asks, otherwise empty. scripted: its idle script is running. */
-    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText, boolean speechMore, String interaction, boolean scripted) {}
+    /**
+     * interaction: the id of the approval or question the speech asks, otherwise empty. scripted: its idle script is running.
+     * other: whose it is when it's another player's agent, otherwise null.
+     */
+    public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText,
+                          boolean speechMore, String interaction, boolean scripted, Other other) {
+        public NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText,
+                       boolean speechMore, String interaction, boolean scripted) {
+            this(name, providerId, projectColor, title, speechKind, speechText, speechMore, interaction, scripted, null);
+        }
+
+        /**
+         * Another player's agent from the host's public tag row. Its owner's name captions the card. Hosts that don't send
+         * away or takesMessages yet read as present and taking messages, so the world decides; hearsYou only words a refusal.
+         */
+        public static NameTag other(JsonObject row) {
+            var other = new Other(AgentModels.text(row, "owner"), AgentModels.text(row, "ownerName"), AgentModels.flag(row, "away"),
+                !row.has("takesMessages") || AgentModels.flag(row, "takesMessages"), row.has("hearsYou") ? AgentModels.flag(row, "hearsYou") : null);
+            String whose = (other.ownerName().isBlank() ? "Another player" : other.ownerName()) + "'s agent";
+            return new NameTag(AgentModels.text(row, "name"), AgentModels.text(row, "provider"), AgentModels.text(row, "color"),
+                other.away() ? whose + " - away" : whose, AgentModels.text(row, "speechKind"), AgentModels.text(row, "speechText"),
+                false, "", AgentModels.flag(row, "scripted"), other);
+        }
+
+        /** As another player sees it: the rest of its message is in its owner's chat, not theirs, so its bubble has no folded corner. */
+        public NameTag unfolded() {
+            return speechMore ? new NameTag(name, providerId, projectColor, title, speechKind, speechText, false, interaction, scripted, other) : this;
+        }
+    }
+
+    /** Whose another player's agent is, whether they're away (its body frozen), and whether it takes your messages and hears you (null: unknown). */
+    public record Other(String owner, String ownerName, boolean away, boolean takesMessages, Boolean hearsYou) {
+        /** For another player's tag built without its row. */
+        public static final Other UNKNOWN = new Other("", "", false, true, null);
+        /** Whose another player's agent's tag says it is. */
+        public static Other of(NameTag tag) { return tag.other() == null ? UNKNOWN : tag.other(); }
+        /** "beta", or "its player" when the host didn't say. */
+        public String who() { return ownerName.isBlank() ? "its player" : ownerName; }
+    }
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private final SpeechBubbles speech;
     private Map<UUID, NameTag> agents = Map.of();

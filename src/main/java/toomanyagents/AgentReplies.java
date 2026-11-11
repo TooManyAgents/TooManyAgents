@@ -18,7 +18,8 @@ import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.OverheadAgentCards;
 
 /**
- * Replies, questions and approvals from agents in this world as they arrive: a line in chat, and read aloud when you'd want to hear it.
+ * Replies, questions and approvals from your agents in this world as they arrive: a line in chat, and read aloud when you'd want to hear it.
+ * Other players' agents answer you only in their speech bubbles.
  * An agent you talked to by voice answers aloud; agents within earshot read out their questions and approvals.
  * Only one agent reads at a time, and talking cuts it off.
  */
@@ -39,6 +40,18 @@ final class AgentReplies {
     AgentReplies(Supplier<AgentService> service) {
         this.service = service;
         NeoForge.EVENT_BUS.addListener(this::tick);
+    }
+
+    /**
+     * Another player's message reached one of your agents: a grey line in your chat, "beta -> Hazel: text", so you know
+     * why it is working. Only this client sees it. Any thread.
+     */
+    static void told(String speaker, String agentName, String text) {
+        var client = Minecraft.getInstance();
+        client.execute(() -> {
+            if (client.player != null)
+                client.gui.getChat().addMessage(Component.literal(speaker + " -> " + agentName + ": " + text).withStyle(ChatFormatting.GRAY));
+        });
     }
 
     /** The agent's next reply answers your voice, so it is read aloud. */

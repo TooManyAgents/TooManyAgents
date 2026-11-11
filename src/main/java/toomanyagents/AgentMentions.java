@@ -9,18 +9,26 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.neoforged.neoforge.client.event.ClientChatEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
+import toomanyagents.ui.OverheadAgentCards.Other;
 
 /** Explicit player addresses: mentions typed in vanilla chat, and speech. Ambient and incoming chat never enter this path. */
 final class AgentMentions {
+    // The world refuses longer messages to another player's agent.
+    private static final int OTHERS_LIMIT = 256;
     private final Supplier<AgentService> service;
     private ChatScreen chat;
     private AgentService openedService;
@@ -33,8 +41,14 @@ final class AgentMentions {
     private int selected;
     private int replaceEnd;
 
-    private record Candidate(JsonObject agent, String name, String token) {}
-    private record Address(String name, String idPrefix, int end) {}
+    /** owner: whose agent it is by name, this player's for their own. other: set for another player's agent. */
+    private record Candidate(JsonObject agent, String name, String token, String owner, Other other) {
+        String id() { return agent.get("id").getAsString(); }
+    }
+    /** qualifier: what follows # in a mention, an owner's name or the start of an id. */
+    private record Address(String name, String qualifier, int end) {}
+    /** A typed or spoken message and where it goes, or why it can't. */
+    private record Resolved(Candidate candidate, String body, String problem) {}
 
     AgentMentions(Supplier<AgentService> service) {
         this.service = service;
@@ -72,29 +86,37 @@ final class AgentMentions {
     private List<Candidate> candidates() { return candidates(openedService); }
 
     private static List<Candidate> candidates(AgentService service) {
-        List<JsonObject> agents = new ArrayList<>();
-        for (var value : service.worldAgents()) agents.add(value.getAsJsonObject());
+        var player = Minecraft.getInstance().player;
+        String me = player == null ? "" : player.getGameProfile().getName();
+        List<Candidate> all = new ArrayList<>();
+        for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null));
         // Other players' agents, by body; their owners decide whether they take your messages.
-        service.others().forEach((body, tag) -> agents.add(JsonState.object("id", body.toString(), "name", tag.name(),
-            "projectColor", tag.projectColor(), "other", true)));
-        agents.sort(Comparator.comparing(a -> name(a).toLowerCase(Locale.ROOT)));
+        service.others().forEach((body, tag) -> {
+            var agent = JsonState.object("id", body.toString(), "name", tag.name(), "projectColor", tag.projectColor());
+            var other = Other.of(tag);
+            all.add(new Candidate(agent, name(agent), "", other.ownerName(), other));
+        });
+        all.sort(Comparator.comparing(c -> c.name.toLowerCase(Locale.ROOT)));
         List<Candidate> result = new ArrayList<>();
-        for (var agent : agents) {
-            String name = name(agent);
-            String token = "@" + (name.matches("[\\p{L}\\p{N}_-]+") ? name : new JsonPrimitive(name));
-            if (agents.stream().filter(a -> name(a).equalsIgnoreCase(name)).count() > 1) {
-                String id = agent.get("id").getAsString();
-                int length = Math.min(8, id.length());
-                while (length < id.length()) {
-                    String prefix = id.substring(0, length);
-                    if (agents.stream().filter(a -> a.get("id").getAsString().startsWith(prefix)).count() == 1) break;
-                    length++;
-                }
-                token += "#" + id.substring(0, length);
-            }
-            result.add(new Candidate(agent, name, token));
+        for (var candidate : all) {
+            String token = "@" + (candidate.name.matches("[\\p{L}\\p{N}_-]+") ? candidate.name : new JsonPrimitive(candidate.name));
+            var same = all.stream().filter(c -> c.name.equalsIgnoreCase(candidate.name)).toList();
+            // A name several players' agents share goes by its owner's; only one player's same-named agents need ids.
+            if (same.size() > 1) token += "#" + (!candidate.owner.isBlank()
+                && same.stream().filter(c -> c.owner.equalsIgnoreCase(candidate.owner)).count() == 1 ? candidate.owner : idPrefix(candidate.id(), all));
+            result.add(new Candidate(candidate.agent, candidate.name, token, candidate.owner, candidate.other));
         }
         return result;
+    }
+
+    private static String idPrefix(String id, List<Candidate> all) {
+        int length = Math.min(8, id.length());
+        while (length < id.length()) {
+            String prefix = id.substring(0, length);
+            if (all.stream().filter(c -> c.id().startsWith(prefix)).count() == 1) break;
+            length++;
+        }
+        return id.substring(0, length);
     }
 
     private static String name(JsonObject agent) {
@@ -108,7 +130,7 @@ final class AgentMentions {
         if (value.equals(completedValue) && cursor == completedCursor) {
             var available = candidates();
             matches = matches.stream().filter(c -> available.stream()
-                .anyMatch(a -> a.token.equals(c.token) && a.agent.get("id").equals(c.agent.get("id")))).toList();
+                .anyMatch(a -> a.token.equals(c.token) && a.id().equals(c.id()))).toList();
             selected = matches.isEmpty() ? 0 : Math.min(selected, matches.size() - 1);
             return;
         }
@@ -136,6 +158,15 @@ final class AgentMentions {
         if (edit == null) return;
         refresh(edit);
         int key = event.getKeyCode();
+        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && edit.getValue().startsWith("@")) {
+            // A message that can't go stays in the box, with the reason above it.
+            String problem = resolve(edit.getValue().trim()).problem;
+            if (problem != null) {
+                error(problem);
+                event.setCanceled(true);
+                return;
+            }
+        }
         if (matches.isEmpty()) {
             // An unknown @address must not turn into a vanilla player completion.
             if (key == GLFW.GLFW_KEY_TAB && edit.getValue().startsWith("@")
@@ -174,7 +205,19 @@ final class AgentMentions {
     private int popupY() { return chat.height - 16 - rows() * 12; }
     private int popupWidth() {
         var font = Minecraft.getInstance().font;
-        return Math.min(chat.width - 8, matches.stream().mapToInt(c -> font.width(c.token) + 8).max().orElse(0));
+        return Math.min(chat.width - 8, matches.stream().mapToInt(c -> font.width(row(c)) + 8).max().orElse(0));
+    }
+
+    /** A popup row: the mention, then for another player's agent whose it is, and why it won't take your message. */
+    private static Component row(Candidate candidate) {
+        var other = candidate.other;
+        if (other == null) return Component.literal(candidate.token).withColor(0xE1E7DF);
+        boolean blocked = other.away() || !other.takesMessages();
+        var row = Component.literal(candidate.token).withColor(blocked ? 0x8A8A8A : 0xE1E7DF)
+            .append(Component.literal(" - " + other.who() + "'s").withColor(0x8A8A8A));
+        if (blocked) row.append(Component.literal(" - " + (other.away() ? "away" : Boolean.FALSE.equals(other.hearsYou())
+            ? "doesn't hear you" : "doesn't take your messages")).withColor(0x6A6A6A));
+        return row;
     }
 
     private void render(ScreenEvent.Render.Post event) {
@@ -193,8 +236,8 @@ final class AgentMentions {
         for (int row = 0; row < rows(); row++) {
             int index = firstRow() + row;
             if (index == selected) graphics.fill(3, y + row * 12, 3 + width, y + (row + 1) * 12, 0xFF505050);
-            graphics.drawString(font, font.plainSubstrByWidth(matches.get(index).token, width - 8), 7, y + row * 12 + 2,
-                0xFFE1E7DF, false);
+            var text = Language.getInstance().getVisualOrder(font.substrByWidth(row(matches.get(index)), width - 8));
+            graphics.drawString(font, text, 7, y + row * 12 + 2, 0xFFE1E7DF, false);
         }
         graphics.pose().popPose();
     }
@@ -235,56 +278,93 @@ final class AgentMentions {
             while (end < value.length() && !Character.isWhitespace(value.charAt(end)) && value.charAt(end) != '#') end++;
             name = value.substring(1, end);
         }
-        String id = "";
+        String qualifier = "";
         if (end < value.length() && value.charAt(end) == '#') {
             int start = ++end;
             while (end < value.length() && !Character.isWhitespace(value.charAt(end))) end++;
-            id = value.substring(start, end);
-            if (id.isEmpty()) return null;
+            qualifier = value.substring(start, end);
+            if (qualifier.isEmpty()) return null;
         }
         if (end < value.length() && !Character.isWhitespace(value.charAt(end))) return null;
-        return new Address(name, id, end);
+        return new Address(name, qualifier, end);
     }
 
     private void send(ClientChatEvent event) {
         var client = Minecraft.getInstance();
         if (!active(client.screen) || !event.getMessage().startsWith("@")) return;
         event.setCanceled(true);
-        Address address = address(event.getMessage());
-        if (address == null) { error("Use Tab to complete an agent mention."); return; }
-        var found = candidates().stream().filter(c -> c.name.equalsIgnoreCase(address.name)
-            && (address.idPrefix.isEmpty() || c.agent.get("id").getAsString().startsWith(address.idPrefix))).toList();
-        if (found.size() != 1) {
-            error(found.isEmpty() ? "No matching agent in this world. Use Tab to choose one." : "That name matches several agents. Use Tab to choose one.");
-            return;
+        var resolved = resolve(event.getMessage());
+        if (resolved.problem != null) error(resolved.problem, event.getMessage());
+        else deliver(openedService, resolved.candidate, resolved.body);
+    }
+
+    /** Where a typed message goes, or why it can't. */
+    private Resolved resolve(String message) {
+        Address address = address(message);
+        if (address == null) return refused("Use Tab to complete an agent mention.");
+        var found = candidates().stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
+        if (!address.qualifier.isEmpty()) {
+            var owned = found.stream().filter(c -> c.owner.equalsIgnoreCase(address.qualifier)).toList();
+            found = !owned.isEmpty() ? owned : found.stream().filter(c -> c.id().startsWith(address.qualifier)).toList();
         }
-        String body = event.getMessage().substring(address.end).trim();
-        if (body.isBlank()) { error("Add a message after the agent mention."); return; }
-        deliver(openedService, found.getFirst(), body);
+        if (found.size() != 1)
+            return refused(found.isEmpty() ? "No matching agent in this world. Use Tab to choose one." : "That name matches several agents. Use Tab to choose one.");
+        String body = message.substring(address.end).trim();
+        if (body.isBlank()) return refused("Add a message after the agent mention.");
+        return checked(found.getFirst(), body);
+    }
+
+    private static Resolved refused(String problem) { return new Resolved(null, "", problem); }
+
+    /** Whether another player's agent will take this message; your own always do. */
+    private static Resolved checked(Candidate candidate, String body) {
+        var other = candidate.other;
+        if (other == null) return new Resolved(candidate, body, null);
+        // As the world takes it: one line of plain text.
+        body = body.replaceAll("[\\p{Cntrl}\\s]+", " ").replace("§", "").strip();
+        String problem = other.away() ? candidate.name + " is " + other.who() + "'s agent. It waits until " + other.who() + " is back."
+            : !other.takesMessages() ? refusal(candidate)
+            : body.length() > OTHERS_LIMIT ? "Messages to other players' agents can be up to " + OTHERS_LIMIT + " characters; this one has " + body.length() + "."
+            : null;
+        return new Resolved(candidate, body, problem);
+    }
+
+    /** Why another player's agent didn't take your message, and who can change that. */
+    private static String refusal(Candidate candidate) {
+        var other = candidate.other;
+        if (Boolean.FALSE.equals(other.hearsYou()))
+            return other.who() + "'s agents don't hear you yet - ask " + other.who() + " to change it in Too Many Agents settings.";
+        return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears your chat but doesn't take messages from you" : " doesn't take messages from you")
+            + " - " + other.who() + " can allow it in Too Many Agents settings.";
     }
 
     /** Spoken words for an agent, delivered as if typed as its mention. */
     void say(String agentId, String body) {
         var current = service.get();
         if (current == null) return;
-        candidates(current).stream().filter(c -> c.agent.get("id").getAsString().equals(agentId)).findFirst()
-            .ifPresentOrElse(c -> deliver(current, c, body), () -> error("That agent is no longer in this world."));
+        var candidate = candidates(current).stream().filter(c -> c.id().equals(agentId)).findFirst().orElse(null);
+        if (candidate == null) { error("That agent is no longer in this world.", body); return; }
+        var resolved = checked(candidate, body);
+        if (resolved.problem != null) error(resolved.problem, candidate.token + " " + body);
+        else deliver(current, candidate, resolved.body);
     }
 
     private static void deliver(AgentService current, Candidate candidate, String body) {
         var client = Minecraft.getInstance();
-        if (JsonState.flag(candidate.agent, "other")) {
-            // Shown once its owner took it; a refusal comes from the world.
-            current.tell(candidate.agent.get("id").getAsString(), body).whenComplete((delivered, failure) -> client.execute(() -> {
-                if (failure != null) error("Agent message was not delivered: " + failure.getMessage());
+        String typed = candidate.token + " " + body;
+        if (candidate.other != null) {
+            // Shown once its owner took it.
+            current.tell(candidate.id(), body).whenComplete((delivered, failure) -> client.execute(() -> {
+                if (failure != null) error("Agent message was not delivered: " + failure.getMessage(), typed);
                 else if (delivered) echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
+                else error(refusal(candidate), typed);
             }));
             return;
         }
         echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
-        current.sendMention(candidate.agent.get("id").getAsString(), body)
+        current.sendMention(candidate.id(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
-                if(failure!=null)error("Agent message was not delivered: " + failure.getMessage());
+                if(failure!=null)error("Agent message was not delivered: " + failure.getMessage(), typed);
             }));
     }
 
@@ -300,6 +380,24 @@ final class AgentMentions {
         if (player != null) player.displayClientMessage(Component.literal(message), false);
     }
 
+    /** A message that didn't go, then what was said: clicking it puts it back in the chat box. */
+    private static void error(String message, String said) {
+        var player = Minecraft.getInstance().player;
+        if (player == null) return;
+        MutableComponent line = Component.literal(message + " You said: ");
+        line.append(Component.literal(said).withStyle(style -> style.withColor(ChatFormatting.GRAY).withUnderlined(true)
+            .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, said))
+            .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Put it back in the chat box")))));
+        player.displayClientMessage(line, false);
+    }
+
+    /** How to address the agent in this body in chat, or null when it isn't one you can see. */
+    String mention(java.util.UUID body) {
+        var current = service.get();
+        if (current == null) return null;
+        return candidates(current).stream().filter(c -> c.other != null && c.id().equals(body.toString())).map(c -> c.token).findFirst().orElse(null);
+    }
+
     /** The live popup, for diagnostics driving the actual vanilla screen. */
     JsonObject diagnostics(Screen screen) {
         var result = new JsonObject();
@@ -309,8 +407,9 @@ final class AgentMentions {
         var suggestions = new JsonArray();
         for (var candidate : matches) {
             var entry = new JsonObject();
-            entry.addProperty("agentId", candidate.agent.get("id").getAsString());
+            entry.addProperty("agentId", candidate.id());
             entry.addProperty("mention", candidate.token);
+            entry.addProperty("row", row(candidate).getString());
             suggestions.add(entry);
         }
         result.add("suggestions", suggestions);
