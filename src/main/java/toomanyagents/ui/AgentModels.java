@@ -234,7 +234,11 @@ public final class AgentModels {
         java.util.Map.entry("agent_body_removal_pending", "That agent's body is being removed."),
         java.util.Map.entry("body_world_mismatch", "That agent's body is in another world."),
         java.util.Map.entry("spawn_rejected", "The world didn't let the body appear there. Try another spot."),
-        java.util.Map.entry("body_exists_elsewhere", "That agent's body is still somewhere in the world."));
+        java.util.Map.entry("body_exists_elsewhere", "That agent's body is still somewhere in the world."),
+        java.util.Map.entry("no_clear_spawn_space_near_player", "There's no clear space for a body near you."),
+        java.util.Map.entry("no_clear_spawn_space_near_target", "There's no clear space for a body there."),
+        java.util.Map.entry("no_clear_spawn_space_near_agent", "There's no clear space for a body near that agent."),
+        java.util.Map.entry("no_clear_spawn_space_in_station_area", "There's no clear space for a body in the station's area."));
 
     /**
      * A message as a player reads it. One that is a code, "some_code" or "some_code: detail", becomes a sentence: a known
@@ -245,6 +249,9 @@ public final class AgentModels {
         var code = java.util.regex.Pattern.compile("([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::\\s*(.*))?", java.util.regex.Pattern.DOTALL).matcher(message.strip());
         if (!code.matches()) return message;
         String known = SENTENCES.get(code.group(1));
+        // The world's detail on a spawn is written for an agent; it comes only in a world the player joined.
+        if (known != null && code.group(1).startsWith("no_clear_spawn_space") && code.group(2) != null)
+            return known + " In a world you joined, a body appears only in sight, never behind a wall.";
         if (known != null) return known;
         String words = code.group(1).replace('_', ' ');
         String detail = code.group(2) == null ? "" : code.group(2).strip();

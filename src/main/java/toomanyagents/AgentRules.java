@@ -22,12 +22,14 @@ public final class AgentRules {
         GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
+    static final int DEFAULT_WORKING_DISTANCE = 48;
+    static final boolean DEFAULT_UNDO = true;
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
     public static final GameRules.Key<GameRules.IntegerValue> WORKING_DISTANCE =
-        GameRules.register("agentWorkingDistance", GameRules.Category.MISC, GameRules.IntegerValue.create(48));
+        GameRules.register("agentWorkingDistance", GameRules.Category.MISC, GameRules.IntegerValue.create(DEFAULT_WORKING_DISTANCE));
     /** Whether the blocks creative agents change are kept in memory, so a turn can be undone. */
     public static final GameRules.Key<GameRules.BooleanValue> UNDO =
-        GameRules.register("undoAgentEdits", GameRules.Category.MISC, GameRules.BooleanValue.create(true));
+        GameRules.register("undoAgentEdits", GameRules.Category.MISC, GameRules.BooleanValue.create(DEFAULT_UNDO));
 
     /** The working distance in blocks, whatever the rule was set to. */
     public static int workingDistance(MinecraftServer server) {

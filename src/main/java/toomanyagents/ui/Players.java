@@ -100,6 +100,11 @@ public final class Players {
         return owner == null ? "no one" : "another player";
     }
 
+    /** Whether a published station or ward row is no one's: it records no owner, and the world has none. */
+    public static boolean ownerless(JsonObject row) {
+        return AgentModels.text(row, "owner").isBlank() && TooManyAgentsClient.worldOwner() == null;
+    }
+
     /** Other players in this world now, then those you set a level for before, by name. */
     public static List<Known> known() {
         var client = Minecraft.getInstance();

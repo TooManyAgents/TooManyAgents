@@ -61,8 +61,12 @@ final class ScreenMining {
         if (ScreenViews.owned(screen) || mc.getSingleplayerServer() != null || mc.player.hasPermissions(2)) return null;
         // A dedicated server has no host, only operators.
         String owner = ScreenViews.ownerName(screen.owner()), host = toomanyagents.ui.Players.host("");
-        String who = (host.isBlank() || host.equals(owner) ? owner : owner + ", " + host) + " or an operator";
-        return "This screen is " + owner + "'s - only " + who + " can break it.";
+        // As the host says it: no one's screen is only the host's or an operator's to break.
+        var who = new java.util.ArrayList<String>();
+        if (screen.owner() != null || toomanyagents.TooManyAgentsClient.worldOwner() != null) who.add(owner);
+        if (!host.isBlank() && !host.equals(owner)) who.add(host);
+        String names = who.isEmpty() ? "an operator" : String.join(", ", who) + " or an operator";
+        return "This screen is " + owner + "'s - only " + names + " can break it.";
     }
 
     /** The crack stage to draw on a screen, 0 to 9, or -1 while it isn't being mined. */

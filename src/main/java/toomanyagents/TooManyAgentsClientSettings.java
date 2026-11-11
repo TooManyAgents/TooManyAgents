@@ -41,7 +41,12 @@ public final class TooManyAgentsClientSettings {
     private boolean onlySelectedBodies = true;
     // Whether world agents may send scripting API bug reports to the developers.
     private boolean sendBugReports = true;
-    // Whether the blocks world agents change are kept in memory so their turns can be undone.
+    // The working distance and undo, as they were kept here for every world before each world had them as gamerules.
+    // Null when never set. Kept as written, so each world its own player opens takes them once (giveOldWorldRules).
+    private Integer oldWorkingDistance;
+    private Boolean oldUndo;
+    // The ids of the worlds that took them.
+    private JsonArray worldsGivenOldRules = new JsonArray();
     private JsonArray defaultBodies;
     private JsonArray defaultNames;
     private JsonObject providerBodies = new JsonObject();
@@ -90,6 +95,9 @@ public final class TooManyAgentsClientSettings {
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
             if (json.get("listens") instanceof JsonObject saved) listens = saved;
+            if (json.has("agentWorkingDistance")) oldWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
+            if (json.has("undoAgentEdits")) oldUndo = json.get("undoAgentEdits").getAsBoolean();
+            if (json.get("worldsGivenOldRules") instanceof JsonArray saved) worldsGivenOldRules = saved;
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
         }
@@ -256,7 +264,26 @@ public final class TooManyAgentsClientSettings {
         return result;
     }
 
-    private void save() {
+    /**
+     * Server thread, as a world starts: a world its own player opens takes the working distance and undo they set before
+     * these were the world's gamerules, once, for each rule still at its default.
+     */
+    public synchronized void giveOldWorldRules(net.minecraft.server.MinecraftServer server) {
+        int distance = oldWorkingDistance == null ? AgentRules.DEFAULT_WORKING_DISTANCE : oldWorkingDistance;
+        boolean undo = oldUndo == null ? AgentRules.DEFAULT_UNDO : oldUndo;
+        if (distance == AgentRules.DEFAULT_WORKING_DISTANCE && undo == AgentRules.DEFAULT_UNDO) return;
+        var host = toomanyagents.stations.Stations.host(server);
+        if (host == null || !host.equals(WorldState.owner(server))) return;
+        var world = WorldState.resolvedId(server);
+        if (world == null || worldsGivenOldRules.contains(new com.google.gson.JsonPrimitive(world))) return;
+        var rules = server.getGameRules();
+        if (rules.getInt(AgentRules.WORKING_DISTANCE) == AgentRules.DEFAULT_WORKING_DISTANCE) rules.getRule(AgentRules.WORKING_DISTANCE).set(distance, server);
+        if (rules.getBoolean(AgentRules.UNDO) == AgentRules.DEFAULT_UNDO) rules.getRule(AgentRules.UNDO).set(undo, server);
+        worldsGivenOldRules.add(world);
+        save();
+    }
+
+    private synchronized void save() {
         try {
             Files.createDirectories(path.getParent());
             var json = new JsonObject();
@@ -289,6 +316,9 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
             json.add("listens", listens);
+            if (oldWorkingDistance != null) json.addProperty("agentWorkingDistance", oldWorkingDistance);
+            if (oldUndo != null) json.addProperty("undoAgentEdits", oldUndo);
+            if (!worldsGivenOldRules.isEmpty()) json.add("worldsGivenOldRules", worldsGivenOldRules);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n");
             try {

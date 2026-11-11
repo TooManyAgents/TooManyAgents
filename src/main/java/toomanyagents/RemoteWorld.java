@@ -46,8 +46,11 @@ final class RemoteWorld implements World {
     private volatile boolean paused;
     private volatile Map<String, JsonObject> bodies = Map.of();
     private final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
-    // Agents whose spawn got no answer. The host may have made their bodies, which no record here knows.
-    private final Set<String> unanswered = ConcurrentHashMap.newKeySet();
+    // Agents whose spawn got no answer, with how often the host was asked to discard it. The host may have made their
+    // bodies, which no record here knows. One ask at a time each, and only a few: past that, the host offers them as unowned.
+    private final Map<String, Integer> unanswered = new ConcurrentHashMap<>();
+    private final Set<String> discarding = ConcurrentHashMap.newKeySet();
+    private static final int DISCARD_TRIES = 5;
     // Client thread only.
     private long helloAt, discardAt;
     private String sentOwner, ownerSession, sentTags, sentProjects;
@@ -130,8 +133,13 @@ final class RemoteWorld implements World {
         long now = System.currentTimeMillis();
         if (session != null && !unanswered.isEmpty() && now - discardAt >= 2000) {
             discardAt = now;
-            for (String agentId : unanswered)
-                Link.request("discardSpawn", args("agentId", agentId), REQUEST_MILLIS).thenRun(() -> unanswered.remove(agentId));
+            for (String agentId : unanswered.keySet()) {
+                if (!discarding.add(agentId)) continue;
+                Link.request("discardSpawn", args("agentId", agentId), REQUEST_MILLIS).whenComplete((done, failure) -> {
+                    discarding.remove(agentId);
+                    if (failure == null || unanswered.merge(agentId, 1, Integer::sum) >= DISCARD_TRIES) unanswered.remove(agentId);
+                });
+            }
         }
         if (session != null || refusal != null || !Link.connected() || now - helloAt < 1000) return;
         helloAt = now;
@@ -513,7 +521,7 @@ final class RemoteWorld implements World {
                 if (failure != null) {
                     var cause = failure;
                     while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
-                    if (!(cause instanceof Link.Failure answer) || answer.kind.equals("disconnected")) unanswered.add(agentId);
+                    if (!(cause instanceof Link.Failure answer) || answer.kind.equals("disconnected")) unanswered.put(agentId, 0);
                     result.completeExceptionally(failure(failure));
                     return;
                 }
@@ -526,7 +534,7 @@ final class RemoteWorld implements World {
                     remember.accept(body, WorldServer.spawnPoint(row.get("spawnPoint")));
                     result.complete(body);
                 } catch (RuntimeException unrecorded) {
-                    if (body != null) unanswered.add(agentId);
+                    if (body != null) unanswered.put(agentId, 0);
                     result.completeExceptionally(unrecorded);
                 }
             });

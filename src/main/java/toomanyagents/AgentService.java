@@ -1159,7 +1159,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     var providers=providers(request); String key=text(request,"key"), value=text(request,"value");
                     // Body lists accept the mobs the settings screen offers, found on the server thread.
                     var bodies=key.equals("defaultBodies") || key.startsWith("providerBodies.") ? game.bodies() : CompletableFuture.completedFuture(new JsonArray());
-                    return bodies.thenCompose(mobs -> net.minecraft.client.Minecraft.getInstance().submit(() -> ModSettings.set(providers,mobs,key,value)));
+                    return bodies.thenCompose(mobs -> net.minecraft.client.Minecraft.getInstance().submit(() -> ModSettings.set(providers,mobs,key,value))).thenCompose(row -> row);
                 }
                 case "station.configure": return allowBody(text(obj(request,"settings"),"body"))
                     .thenCompose(ok -> game.configureStation(text(request,"station"),obj(request,"settings"),session,expiresAt));
