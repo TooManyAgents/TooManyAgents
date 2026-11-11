@@ -204,7 +204,7 @@ public final class Stations {
         var station = block.station();
         String who = by == null ? "someone" : ownerName(server, by), occupant = occupantName(level, block);
         String name = station.name().isBlank() ? "your station" : "your station " + station.name();
-        index.tell(owner, new StationIndex.News("", who + " broke " + name + " while you were away"
+        index.tell(owner, new StationIndex.News("", capitalized(who) + " broke " + name + " while you were away"
             + (station.occupied() ? " - " + (occupant.isEmpty() ? "its agent" : occupant) + " no longer has a station." : "."), ""));
         if (station.occupied()) index.tell(owner, new StationIndex.News(station.agentId(), "",
             "While your player was away, " + who + " broke " + name + ". You no longer have a station."));

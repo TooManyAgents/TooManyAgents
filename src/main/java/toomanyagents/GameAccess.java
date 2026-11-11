@@ -2500,7 +2500,7 @@ final class GameAccess implements World {
             }
         String who = profile != null ? profile.getName() : name;
         if (now + later + freed > 0) {
-            stations.tell(player, new StationIndex.News("", by + " removed your agents from this world while you were away"
+            stations.tell(player, new StationIndex.News("", toomanyagents.stations.Stations.capitalized(by) + " removed your agents from this world while you were away"
                 + (freed > 0 ? ", and freed their stations" : "") + ". Each comes back beside you when you open its chat.", ""));
             var stationed = owned.stream().map(entry -> entry.station().agentId()).collect(java.util.stream.Collectors.toSet());
             for (var agent : agents) stations.tell(player, new StationIndex.News(agent, "", "While your player was away, " + by
