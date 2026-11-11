@@ -25,6 +25,7 @@ The host's world decides what a guest may do; nothing relies on the guest's clie
 - A request naming an agent must name one of the sender's own, from the records it publishes. A new agent's id may not be one another owner's records or any body in the world already uses.
 - A body runs only on its owner's published state. An agent gets no higher a game mode than its owner's own, unless the owner is an operator. This holds for every owner, the host included, and needs no host player, so a dedicated server can apply it. The owner's side applies the same cap (`BodySettings.cap`): pickers grey out higher modes, spawns and changes above it are refused, and a recorded mode above it is lowered, so the panel shows what the body does.
 - One guest can make the host hold at most 16 unfinished messages of 4 MiB.
+- A screen call's thread must be its agent's, as the guest published it, and no other owner's. A guest's call holds the screen's lease no longer than the longest call, even if its client never says it ended.
 
 Still trusted: restoring a stored body spawns the entity data the guest's client kept.
 
@@ -44,7 +45,9 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 - Project block and rod: a project reference resolves only against the BB of whoever uses it. Dipping a rod resolves the block's project in the dipper's BB.
 - World project: one per player, in that player's BB, keyed by the world's id.
 - Ward: applies to every agent, whoever owns it. Placer, host or op configures it.
-- Screen: its page exists only on the owner's client and its address is not sent to others. A screen links to a station of the same owner.
+- Screen: its page exists only on the owner's client. Its address, who opened it and its threads are never sent to anyone; a guest's are kept under `joined/<world id>` on its own computer. Everyone else sees a blank, inert panel with its name, and the name of the agent holding its lease.
+- Screen: only its owner places, names, navigates and powers it off, and only the owner's agents use it. The host keeps where it is, its name and its lease; a guest's agents' calls are resolved and leased on the host and carried out on the guest's client. A screen links only to a station of the same owner.
+- Breaking a screen: its owner, the host or an op, as for a station.
 
 ## Who an agent listens to
 
@@ -60,9 +63,8 @@ Always owner-only: the agent's panel and history, approvals and questions, the b
 
 ## Left out
 
-- A guest's own screens. Screens work for the host only; a guest sees the host's as blank panels and can't place one. The page address still reaches guests in the entity's synced data.
-
 - Watching each other's screens. Wanted, later.
+- A screen still pops off when anyone breaks the block it hangs on, like a painting.
 - Packaging for a dedicated server.
 - World-owned or always-on agents, and anything for public servers. A separate project.
 
