@@ -95,8 +95,9 @@ public final class TooManyAgentsClient {
     /** The player whose things carry no owner in this world, or null when it has none (Stations.owner). */
     public static UUID worldOwner() { return worldOwner; }
 
-    // Read from the world info each tick, so labels drawn every frame don't copy it.
+    // Read from the world info as it changes, so labels drawn every frame don't copy it. Client thread: the info it was read from.
     private static volatile UUID worldOwner;
+    private static JsonObject worldOwnerSource;
 
     // Read from this client's own player each tick.
     private static volatile BodySettings.Mode modeCap;
@@ -395,8 +396,12 @@ public final class TooManyAgentsClient {
         TooManyAgents.paused = paused;
         TooManyAgents.game.clientTick();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
-        String owner = mc.level == null ? "" : JsonState.text(worldInfo(), "owner");
-        worldOwner = owner.isBlank() ? null : UUID.fromString(owner);
+        var info = mc.level == null ? null : hostedSession() == null && remote.session() != null ? remote.worldVersion() : TooManyAgents.game.worldVersion();
+        if (info != worldOwnerSource) {
+            worldOwnerSource = info;
+            String owner = info == null ? "" : JsonState.text(info, "owner");
+            worldOwner = owner.isBlank() ? null : UUID.fromString(owner);
+        }
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);

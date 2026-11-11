@@ -505,7 +505,7 @@ final class GameAccess implements World {
     public JsonObject worldInfo() { return view(worldInfo.deepCopy(), actor()); }
 
     /** The world info as published, only to compare: it is replaced, never changed, whenever anything in it changes. */
-    Object worldVersion() { return worldInfo; }
+    JsonObject worldVersion() { return worldInfo; }
 
     /** The world info as one player gets it, with their unowned bodies. */
     private JsonObject view(JsonObject info, UUID actor) {

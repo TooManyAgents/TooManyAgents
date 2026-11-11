@@ -90,9 +90,12 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return world;
   }
 
-  /** Whether other players share the world, or have: this player joined it, it's open to others, or another player placed something in it. */
+  /**
+   * Whether other players share the world, or have: this player joined it, it's open to others, someone ever joined it
+   * (shared), or another player placed something in it.
+   */
   function shared(world: ObjectValue) {
-    if (world.joined === true || world.published === true) return true;
+    if (world.joined === true || world.published === true || world.shared === true) return true;
     const rows = ["stations", "wards", "screenLinks"].flatMap((key) => Array.isArray(world[key]) ? world[key] : []);
     return rows.some((row) => { const owner = object(row).owner; return typeof owner === "string" && owner !== "" && owner !== world.playerId; });
   }

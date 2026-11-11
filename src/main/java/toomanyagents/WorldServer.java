@@ -732,7 +732,8 @@ final class WorldServer implements Link.Server {
             });
             departed.forEach((uuid, gone) -> addTags(current, tags, uuid, gone.name(), gone.tags(), true));
         }
-        addWaiting(current, tags);
+        // A world no one ever joined holds only its own player's bodies.
+        if (WorldState.shared(current)) addWaiting(current, tags);
         return tags;
     }
 

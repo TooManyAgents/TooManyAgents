@@ -396,6 +396,9 @@ final class RemoteWorld implements World {
 
     public JsonObject worldInfo() { return world.deepCopy(); }
 
+    /** The world info as the host last sent it, only to read: it is replaced, never changed. */
+    JsonObject worldVersion() { return world; }
+
     public String stationId(String agentId) { return GameAccess.stationId(world, agentId); }
 
     /** Null, rather than GameAccess's errors, for a world the host must first resolve or a newer format: the host sees those. */
