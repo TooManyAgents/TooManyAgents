@@ -1,12 +1,10 @@
 package toomanyagents;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.NeoForge;
@@ -15,7 +13,6 @@ import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,8 +28,8 @@ import toomanyagents.GameAccess.AgentState;
 import toomanyagents.GameAccess.Body;
 import toomanyagents.GameAccess.BodyRecords;
 import toomanyagents.GameAccess.Operation;
-import toomanyagents.GameAccess.Respawn;
 import toomanyagents.GameAccess.SpawnPoint;
+import toomanyagents.stations.Station;
 
 /**
  * The world as guests reach it: each guest's RemoteWorld calls arrive here and run as that player. On a dedicated server
@@ -125,7 +122,7 @@ final class WorldServer {
         // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
         toomanyagents.stations.SummoningOrb.landed = (caster, spawn, pos) -> {
             if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
-            else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", json(pos)));
+            else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", Link.json(pos)));
         };
     }
 
@@ -148,8 +145,8 @@ final class WorldServer {
         var uuid = player.getUUID();
         var guest = new Guest(game.as(uuid));
         guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
-            (agentId, body) -> { if (!body.equals(guest.observed.put(agentId, body))) send(uuid, "body.observed", JsonState.object("agentId", agentId, "body", json(body))); },
-            (body, died) -> send(uuid, "body.lost", JsonState.object("body", json(body), "died", died)));
+            (agentId, body) -> { if (!body.equals(guest.observed.put(agentId, body))) send(uuid, "body.observed", JsonState.object("agentId", agentId, "body", Link.json(body))); },
+            (body, died) -> send(uuid, "body.lost", JsonState.object("body", Link.json(body), "died", died)));
         // Who said what: the guest checks it takes their messages, and writes who said it itself.
         guest.owner.told = (agentId, from, name, text) -> send(uuid, "told", JsonState.object("agentId", agentId, "from", from.toString(), "name", name, "text", text));
         guests.put(uuid, guest);
@@ -310,9 +307,9 @@ final class WorldServer {
             switch (op) {
                 case "owner" -> {
                     // Checked whole before any of it is used.
-                    var records = bodyRecords(data.get("records"));
+                    var records = Link.bodyRecords(data.get("records"));
                     var states = new HashMap<String, AgentState>();
-                    for (var entry : JsonState.obj(data, "states").entrySet()) states.put(agentId(entry.getKey()), agentState(entry.getValue().getAsJsonObject()));
+                    for (var entry : JsonState.obj(data, "states").entrySet()) states.put(Link.agentId(entry.getKey()), Link.agentState(entry.getValue().getAsJsonObject()));
                     guest.records = records;
                     guest.states = Map.copyOf(states);
                     guest.owner.others = GameAccess.Owner.others(JsonState.text(data, "others"));
@@ -329,7 +326,7 @@ final class WorldServer {
                             if (limit == null || !(field.getValue() instanceof JsonPrimitive value)) continue;
                             if (limit == 0 && value.isBoolean()) flat.add(field.getKey(), value);
                             else if (limit > 0 && value.isString())
-                                flat.addProperty(field.getKey(), clip(value.getAsString(), limit, field.getKey().equals("speechText")));
+                                flat.addProperty(field.getKey(), Station.printable(value.getAsString(), limit, field.getKey().equals("speechText")));
                         }
                         rows.add(entry.getKey(), flat);
                     }
@@ -345,8 +342,8 @@ final class WorldServer {
                     if (scope != null) scope.close(JsonState.string(data, "reason"));
                 }
                 case "requestActionStop" -> onServer(current, uuid, guest.world, data, world ->
-                    world.requestActionStop(body(data.get("body")), JsonState.string(data, "session"), JsonState.string(data, "scriptId")));
-                case "forgetDimension" -> onServer(current, uuid, guest.world, data, world -> world.forgetDimension(body(data.get("body"))));
+                    world.requestActionStop(Link.body(data.get("body")), JsonState.string(data, "session"), JsonState.string(data, "scriptId")));
+                case "forgetDimension" -> onServer(current, uuid, guest.world, data, world -> world.forgetDimension(Link.body(data.get("body"))));
                 case "releaseScreenLeases" -> {
                     // Only the guest's own threads, each by name: none named means all of them, never everyone's.
                     String thread = JsonState.text(data, "thread");
@@ -370,7 +367,7 @@ final class WorldServer {
                 case "screen.place" -> {
                     var dimension = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                         net.minecraft.resources.ResourceLocation.parse(JsonState.text(data, "dimension")));
-                    var pos = blockPos(data.get("pos"));
+                    var pos = Link.blockPos(data.get("pos"));
                     var facing = net.minecraft.core.Direction.byName(JsonState.text(data, "facing"));
                     var up = net.minecraft.core.Direction.byName(JsonState.text(data, "up"));
                     int width = data.get("width").getAsInt(), height = data.get("height").getAsInt(), slot = data.get("slot").getAsInt();
@@ -480,7 +477,7 @@ final class WorldServer {
             // Through the world's queue as a turn of its own, in the guest's share of it.
             case "call" -> {
                 var turn = world.newToolScope(session);
-                yield world.callInTurn(turn, body(a.get("body")), operation(a), JsonState.obj(a, "args"), expiresAt)
+                yield world.callInTurn(turn, Link.body(a.get("body")), operation(a), JsonState.obj(a, "args"), expiresAt)
                     .whenComplete((result, failure) -> turn.close("tool_finished")).thenApply(result -> result);
             }
             case "screen.begin" -> screenBegin(from, guest, a, expiresAt);
@@ -499,28 +496,28 @@ final class WorldServer {
             case "blockUi" -> world.blockUi(JsonState.obj(a, "request"), session).thenApply(result -> result);
             case "configureStation" -> world.configureStation(JsonState.string(a, "idOrName"), JsonState.obj(a, "fields"), session, expiresAt).thenApply(result -> result);
             case "worldCommand" -> world.worldCommand(JsonState.obj(a, "request"), session).thenApply(result -> result);
-            case "openInventory" -> done(world.openInventory(body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.string(a, "name")));
-            case "inventory" -> world.inventory(body(a.get("body")), session).thenApply(result -> result);
+            case "openInventory" -> done(world.openInventory(Link.body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.string(a, "name")));
+            case "inventory" -> world.inventory(Link.body(a.get("body")), session).thenApply(result -> result);
             // With the body as it now is, which the guest's next push would only bring later.
-            case "updateSettings" -> world.updateSettings(body(a.get("body")), session, JsonState.obj(a, "settings")).thenApply(updated -> {
+            case "updateSettings" -> world.updateSettings(Link.body(a.get("body")), session, JsonState.obj(a, "settings")).thenApply(updated -> {
                 var result = new JsonObject();
-                result.add("body", json(updated));
+                result.add("body", Link.json(updated));
                 result.add("cached", game.cached(updated));
                 return result;
             });
             case "bodies" -> world.bodies().thenApply(result -> result);
             case "spawn" -> spawned(remember -> world.spawn(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "agentId"),
-                blockPos(a.get("target")), session, expiresAt, remember));
+                Link.blockPos(a.get("target")), session, expiresAt, remember));
             case "spawnNear" -> spawned(remember -> world.spawnNear(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "agentId"),
-                body(a.get("parent")), blockPos(a.get("target")), session, scope, expiresAt, remember));
+                Link.body(a.get("parent")), Link.blockPos(a.get("target")), session, scope, expiresAt, remember));
             case "spawnAtStation" -> spawned(remember -> world.spawnAtStation(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "fallbackType"),
                 JsonState.string(a, "agentId"), JsonState.string(a, "projectId"), JsonState.string(a, "stationId"), session, scope, expiresAt, remember));
-            case "recoverBody" -> world.recoverBody(body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
-            case "respawnBody" -> world.respawnBody(body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
-            case "archiveBody" -> done(world.archiveBody(body(a.get("body")), session));
-            case "unarchiveBody" -> world.unarchiveBody(body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(WorldServer::json);
-            case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
-            case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, JsonState.string(a, "summary")));
+            case "recoverBody" -> world.recoverBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(Link::json);
+            case "respawnBody" -> world.respawnBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(Link::json);
+            case "archiveBody" -> done(world.archiveBody(Link.body(a.get("body")), session));
+            case "unarchiveBody" -> world.unarchiveBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(Link::json);
+            case "removeAgent" -> done(world.removeAgent(Link.body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
+            case "announceCommunication" -> done(world.announceCommunication(Link.body(a.get("sender")), Link.body(a.get("recipient")), session, JsonState.string(a, "summary")));
             case "discardSpawn" -> {
                 String agentId = JsonState.string(a, "agentId");
                 var player = from.getUUID();
@@ -558,7 +555,7 @@ final class WorldServer {
             // Its agent's body's name labels the screen for everyone while it holds the lease: the name over that body, not one the guest makes up.
             String name = "an agent";
             if (body != null) for (var level : current.getAllLevels()) if (level.getEntity(body) instanceof net.minecraft.world.entity.Mob mob) name = mob.getName().getString();
-            var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, clip(name, 64), clip(JsonState.string(a, "projectId"), 128),
+            var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, Station.printable(name, 64, false), Station.printable(JsonState.string(a, "projectId"), 128, false),
                 body, Map.copyOf(threads));
             var begun = toomanyagents.screens.ScreenServer.begin(current, uuid, caller, tool, args);
             var reply = begun.reply();
@@ -583,17 +580,9 @@ final class WorldServer {
         return operation.equals("camera") ? CAMERA : 1;
     }
 
-    /** Text a guest sent, without control characters or formatting codes, and at most length long. */
-    private static String clip(String text, int length) { return clip(text, length, false); }
-
-    /** Multiline text keeps its line breaks. */
-    private static String clip(String text, int length, boolean multiline) {
-        return toomanyagents.stations.Station.printable(text, length, multiline);
-    }
-
     /** A script stream's frames go to the guest as they come, all before the reply. */
     private CompletableFuture<JsonElement> callInTurn(ServerPlayer from, World world, World.Scope scope, ScriptStream stream, JsonObject a, long expiresAt) {
-        var body = body(a.get("body"));
+        var body = Link.body(a.get("body"));
         var operation = operation(a);
         var args = JsonState.obj(a, "args");
         if (stream == null) return world.callInTurn(scope, body, operation, args, expiresAt).thenApply(result -> result);
@@ -652,8 +641,8 @@ final class WorldServer {
         var point = new AtomicReference<SpawnPoint>();
         return spawn.apply((body, at) -> point.set(at)).thenApply(body -> {
             var result = new JsonObject();
-            result.add("body", json(body));
-            result.add("spawnPoint", json(point.get()));
+            result.add("body", Link.json(body));
+            result.add("spawnPoint", Link.json(point.get()));
             return result;
         });
     }
@@ -748,7 +737,7 @@ final class WorldServer {
 
     private static List<Body> bodies(JsonObject args) {
         var bodies = new ArrayList<Body>();
-        for (var key : BODY_KEYS) if (body(args.get(key)) instanceof Body body) bodies.add(body);
+        for (var key : BODY_KEYS) if (Link.body(args.get(key)) instanceof Body body) bodies.add(body);
         return bodies;
     }
 
@@ -757,115 +746,4 @@ final class WorldServer {
     private static CompletableFuture<JsonElement> failed(String message) { return CompletableFuture.failedFuture(new IllegalStateException(message)); }
 
     private static Operation operation(JsonObject args) { return Operation.valueOf(JsonState.text(args, "operation")); }
-
-    // The wire shapes, shared with RemoteWorld.
-
-    static JsonElement json(Body body) {
-        if (body == null) return JsonNull.INSTANCE;
-        return JsonState.object("entityUuid", body.entityUuid(), "world", body.world(), "dimension", body.dimension());
-    }
-
-    static Body body(JsonElement value) {
-        if (!(value instanceof JsonObject row)) return null;
-        var body = new Body(JsonState.string(row, "entityUuid"), JsonState.string(row, "world"), JsonState.string(row, "dimension"));
-        // The server thread parses these; a malformed one must stop here.
-        if (body.world() == null || body.dimension() == null) throw new IllegalArgumentException("invalid_body");
-        UUID.fromString(body.entityUuid());
-        return body;
-    }
-
-    static JsonElement json(SpawnPoint point) {
-        if (point == null) return JsonNull.INSTANCE;
-        return JsonState.object("dimension", point.dimension(), "x", point.x(), "y", point.y(), "z", point.z(), "yaw", point.yaw());
-    }
-
-    static SpawnPoint spawnPoint(JsonElement value) {
-        if (!(value instanceof JsonObject row)) return null;
-        return new SpawnPoint(JsonState.string(row, "dimension"), row.get("x").getAsDouble(), row.get("y").getAsDouble(), row.get("z").getAsDouble(), row.get("yaw").getAsFloat());
-    }
-
-    static JsonElement json(BlockPos pos) {
-        if (pos == null) return JsonNull.INSTANCE;
-        var xyz = new JsonArray();
-        xyz.add(pos.getX());
-        xyz.add(pos.getY());
-        xyz.add(pos.getZ());
-        return xyz;
-    }
-
-    static BlockPos blockPos(JsonElement value) {
-        if (!(value instanceof JsonArray xyz)) return null;
-        return new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt());
-    }
-
-    static JsonElement json(Respawn respawn) {
-        if (respawn == null) return JsonNull.INSTANCE;
-        var row = new JsonObject();
-        row.add("body", json(respawn.body()));
-        row.addProperty("notice", respawn.notice());
-        return row;
-    }
-
-    static Respawn respawn(JsonElement value) {
-        if (!(value instanceof JsonObject row)) return null;
-        // The host words this and the agent reads it: one short line.
-        return new Respawn(body(row.get("body")), clip(JsonState.string(row, "notice"), 300));
-    }
-
-    static JsonElement json(BodyRecords records) {
-        if (records == null) return JsonNull.INSTANCE;
-        var row = new JsonObject();
-        var retained = new JsonArray();
-        records.retained().forEach(retained::add);
-        var known = new JsonArray();
-        records.known().forEach(known::add);
-        row.add("retained", retained);
-        row.add("known", known);
-        return row;
-    }
-
-    /** A guest's records, as agent ids. Throws when malformed, so they are used whole or not at all. */
-    static BodyRecords bodyRecords(JsonElement value) {
-        if (!(value instanceof JsonObject row)) return null;
-        var retainedRows = JsonState.array(row, "retained");
-        var knownRows = JsonState.array(row, "known");
-        var retained = new HashSet<String>();
-        for (var id : retainedRows) retained.add(agentId(id.getAsString()));
-        var known = new HashSet<String>();
-        for (var id : knownRows) known.add(agentId(id.getAsString()));
-        return new BodyRecords(Set.copyOf(retained), Set.copyOf(known));
-    }
-
-    /** Agents are named by UUID. */
-    private static String agentId(String id) { return UUID.fromString(id).toString(); }
-
-    static JsonObject json(AgentState state) {
-        var row = new JsonObject();
-        row.addProperty("projectId", state.projectId());
-        row.addProperty("activity", state.activity());
-        row.addProperty("minecraftAccess", state.minecraftAccess());
-        row.addProperty("finishedAt", state.finishedAt());
-        row.add("body", json(state.body()));
-        row.addProperty("threadId", state.threadId());
-        row.addProperty("active", state.active());
-        row.addProperty("mode", state.mode().id);
-        row.addProperty("behavior", state.behavior());
-        row.add("behaviors", state.behaviors() == null ? new JsonObject() : state.behaviors());
-        return row;
-    }
-
-    /** A guest's agent state, bounded, with only the behaviors and settings the world knows. */
-    static AgentState agentState(JsonObject row) {
-        String behavior = JsonState.text(row, "behavior");
-        return new AgentState(bounded(row, "projectId", 200), bounded(row, "activity", 64), JsonState.flag(row, "minecraftAccess"),
-            row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
-            BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
-            toomanyagents.stations.Station.knownBehaviors(row.get("behaviors")));
-    }
-
-    private static String bounded(JsonObject row, String key, int length) {
-        String text = JsonState.text(row, key);
-        if (text.length() > length) throw new IllegalArgumentException(key + " too long");
-        return text;
-    }
 }

@@ -153,9 +153,9 @@ final class RemoteWorld implements World {
         String current = session;
         if (current == null) return;
         var rows = new JsonObject();
-        states.forEach((id, state) -> rows.add(id, WorldServer.json(state)));
+        states.forEach((id, state) -> rows.add(id, Link.json(state)));
         var data = new JsonObject();
-        data.add("records", WorldServer.json(records));
+        data.add("records", Link.json(records));
         data.add("states", rows);
         data.addProperty("others", others);
         String text = data.toString();
@@ -184,12 +184,12 @@ final class RemoteWorld implements World {
                 for (var entry : data.entrySet()) next.put(entry.getKey(), entry.getValue().getAsJsonObject());
                 bodies = Map.copyOf(next);
             }
-            case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), WorldServer.body(data.get("body")));
-            case "body.lost" -> lost.accept(WorldServer.body(data.get("body")), JsonState.flag(data, "died"));
+            case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), Link.body(data.get("body")));
+            case "body.lost" -> lost.accept(Link.body(data.get("body")), JsonState.flag(data, "died"));
             case "rod.landed" -> {
                 // Only a cast this client sent comes back: the host names it by the nonce sent with it.
                 String spawn = toomanyagents.ui.RodCasting.landed(JsonState.text(data, "nonce"));
-                if (spawn != null) toomanyagents.stations.SummoningOrb.summon.accept(spawn, WorldServer.blockPos(data.get("pos")));
+                if (spawn != null) toomanyagents.stations.SummoningOrb.summon.accept(spawn, Link.blockPos(data.get("pos")));
             }
             case "tags" -> tags.accept(data);
             case "told" -> {
@@ -284,7 +284,7 @@ final class RemoteWorld implements World {
 
     public CompletableFuture<JsonObject> callInTurn(World.Scope turn, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream) {
         var scope = own(turn);
-        var message = args("scope", scope.id, "session", scope.session, "body", WorldServer.json(body), "operation", operation.name(),
+        var message = args("scope", scope.id, "session", scope.session, "body", Link.json(body), "operation", operation.name(),
             "args", args == null ? new JsonObject() : args, "expiresAt", left(expiresAt));
         scope.named = true;
         if (stream == null) return scope.track(() -> request("callInTurn", message, CALL_MILLIS, JsonElement::getAsJsonObject));
@@ -302,7 +302,7 @@ final class RemoteWorld implements World {
     }
 
     public CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args) {
-        return request("call", args("body", WorldServer.json(body), "session", expectedSession, "operation", operation.name(),
+        return request("call", args("body", Link.json(body), "session", expectedSession, "operation", operation.name(),
             "args", args == null ? new JsonObject() : args), CALL_MILLIS, JsonElement::getAsJsonObject);
     }
 
@@ -343,7 +343,7 @@ final class RemoteWorld implements World {
 
     public void requestActionStop(Body body, String expectedSession, String scriptId) {
         if (body == null || expectedSession == null || !expectedSession.equals(session)) return;
-        GuestLink.publish("requestActionStop", args("body", WorldServer.json(body), "session", expectedSession, "scriptId", scriptId));
+        GuestLink.publish("requestActionStop", args("body", Link.json(body), "session", expectedSession, "scriptId", scriptId));
     }
 
     public JsonObject cached(Body body) {
@@ -449,17 +449,17 @@ final class RemoteWorld implements World {
     }
 
     public CompletableFuture<Void> openInventory(Body ref, String expectedSession, String agentId, String name) {
-        return done("openInventory", args("body", WorldServer.json(ref), "session", expectedSession, "agentId", agentId, "name", name));
+        return done("openInventory", args("body", Link.json(ref), "session", expectedSession, "agentId", agentId, "name", name));
     }
 
     public CompletableFuture<JsonObject> inventory(Body ref, String expectedSession) {
-        return object("inventory", args("body", WorldServer.json(ref), "session", expectedSession));
+        return object("inventory", args("body", Link.json(ref), "session", expectedSession));
     }
 
     public CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings) {
-        return request("updateSettings", args("body", WorldServer.json(initialRef), "session", expectedSession, "settings", settings), REQUEST_MILLIS, value -> {
+        return request("updateSettings", args("body", Link.json(initialRef), "session", expectedSession, "settings", settings), REQUEST_MILLIS, value -> {
             var row = value.getAsJsonObject();
-            var updated = WorldServer.body(row.get("body"));
+            var updated = Link.body(row.get("body"));
             // The caller reads the body's settings back at once; the host's next push would be too late for it.
             var next = new HashMap<>(bodies);
             var cached = next.containsKey(updated.entityUuid()) ? next.get(updated.entityUuid()).deepCopy() : new JsonObject();
@@ -474,14 +474,14 @@ final class RemoteWorld implements World {
 
     public CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                          BiConsumer<Body, SpawnPoint> remember) {
-        return spawned("spawn", args("name", name, "entityType", entityType, "agentId", agentId, "target", WorldServer.json(target),
+        return spawned("spawn", args("name", name, "entityType", entityType, "agentId", agentId, "target", Link.json(target),
             "session", expectedSession, "expiresAt", left(expiresAt)), null, remember);
     }
 
     public CompletableFuture<Body> spawnNear(String name, String entityType, String agentId, Body parent, BlockPos target,
                                              String expectedSession, World.Scope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
-        return spawned("spawnNear", args("name", name, "entityType", entityType, "agentId", agentId, "parent", WorldServer.json(parent),
-            "target", WorldServer.json(target), "session", expectedSession, "expiresAt", left(expiresAt)), own(callerScope), remember);
+        return spawned("spawnNear", args("name", name, "entityType", entityType, "agentId", agentId, "parent", Link.json(parent),
+            "target", Link.json(target), "session", expectedSession, "expiresAt", left(expiresAt)), own(callerScope), remember);
     }
 
     public CompletableFuture<Body> spawnAtStation(String name, String entityType, String fallbackType, String agentId, String projectId,
@@ -506,10 +506,10 @@ final class RemoteWorld implements World {
                 Body body = null;
                 try {
                     var row = value.getAsJsonObject();
-                    body = WorldServer.body(row.get("body"));
+                    body = Link.body(row.get("body"));
                     // The turn that asked may have closed while the host was spawning.
                     if (result.isDone()) throw new IllegalStateException("turn_closed");
-                    remember.accept(body, WorldServer.spawnPoint(row.get("spawnPoint")));
+                    remember.accept(body, Link.spawnPoint(row.get("spawnPoint")));
                     result.complete(body);
                 } catch (RuntimeException unrecorded) {
                     if (body != null) unanswered.put(agentId, 0);
@@ -525,31 +525,31 @@ final class RemoteWorld implements World {
     }
 
     public CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
-        return request("recoverBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession),
-            REQUEST_MILLIS, WorldServer::body);
+        return request("recoverBody", args("body", Link.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession),
+            REQUEST_MILLIS, Link::body);
     }
 
     public CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
-        return request("respawnBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession),
-            REQUEST_MILLIS, WorldServer::respawn);
+        return request("respawnBody", args("body", Link.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession),
+            REQUEST_MILLIS, Link::respawn);
     }
 
     public CompletableFuture<Void> archiveBody(Body ref, String session) {
-        return done("archiveBody", args("body", WorldServer.json(ref), "session", session));
+        return done("archiveBody", args("body", Link.json(ref), "session", session));
     }
 
     /** What an older version saved on this computer stays here: the host has nothing to vouch for it. */
     public CompletableFuture<Body> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
-        return request("unarchiveBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", session),
-            REQUEST_MILLIS, WorldServer::body);
+        return request("unarchiveBody", args("body", Link.json(ref), "agentId", agentId, "settings", settings, "session", session),
+            REQUEST_MILLIS, Link::body);
     }
 
     public CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved) {
-        return done("removeAgent", args("body", WorldServer.json(ref), "session", expectedSession, "agentId", agentId, "knownRemoved", knownRemoved));
+        return done("removeAgent", args("body", Link.json(ref), "session", expectedSession, "agentId", agentId, "knownRemoved", knownRemoved));
     }
 
     public CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
-        return done("announceCommunication", args("sender", WorldServer.json(sender), "recipient", WorldServer.json(recipient),
+        return done("announceCommunication", args("sender", Link.json(sender), "recipient", Link.json(recipient),
             "session", session, "summary", summary));
     }
 
@@ -558,6 +558,6 @@ final class RemoteWorld implements World {
     }
 
     public void forgetDimension(Body previous) {
-        if (previous != null) GuestLink.publish("forgetDimension", args("body", WorldServer.json(previous)));
+        if (previous != null) GuestLink.publish("forgetDimension", args("body", Link.json(previous)));
     }
 }
