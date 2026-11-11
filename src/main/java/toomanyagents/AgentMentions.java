@@ -160,7 +160,7 @@ final class AgentMentions {
         if (edit == null) return;
         refresh(edit);
         int key = event.getKeyCode();
-        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && edit.getValue().startsWith("@")) {
+        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
             // A message that can't go stays in the box, with the reason above it.
             String problem = resolve(edit.getValue().trim()).problem;
             if (problem != null) {
@@ -295,14 +295,20 @@ final class AgentMentions {
         var client = Minecraft.getInstance();
         if (!active(client.screen) || !event.getMessage().startsWith("@")) return;
         // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
-        var address = address(event.getMessage());
-        if (address != null && address.qualifier.isEmpty() && client.getConnection() != null
-            && candidates().stream().noneMatch(c -> c.name.equalsIgnoreCase(address.name))
-            && client.getConnection().getOnlinePlayers().stream().anyMatch(p -> p.getProfile().getName().equalsIgnoreCase(address.name))) return;
+        if (toPlayer(event.getMessage())) return;
         event.setCanceled(true);
         var resolved = resolve(event.getMessage());
         if (resolved.problem != null) error(resolved.problem, event.getMessage());
         else deliver(openedService, resolved.candidate, resolved.body);
+    }
+
+    /** Whether a line addresses a player by name and no agent has that name. */
+    private boolean toPlayer(String message) {
+        var connection = Minecraft.getInstance().getConnection();
+        var address = address(message);
+        return address != null && address.qualifier.isEmpty() && connection != null
+            && candidates().stream().noneMatch(c -> c.name.equalsIgnoreCase(address.name))
+            && connection.getOnlinePlayers().stream().anyMatch(p -> p.getProfile().getName().equalsIgnoreCase(address.name));
     }
 
     /** Where a typed message goes, or why it can't. */
