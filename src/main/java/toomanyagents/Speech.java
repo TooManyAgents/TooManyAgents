@@ -12,6 +12,8 @@ import org.commonmark.ext.autolink.AutolinkExtension;
 import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.ext.task.list.items.TaskListItemsExtension;
 import org.commonmark.node.*;
+// Not this package's own Link.
+import org.commonmark.node.Link;
 import org.commonmark.parser.Parser;
 
 /**
