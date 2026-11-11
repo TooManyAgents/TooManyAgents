@@ -489,7 +489,7 @@ final class RemoteWorld implements World {
 
     /** The body exists on the host before the owner records it here. Whenever it isn't recorded, the host is asked to remove it again. */
     private CompletableFuture<Body> spawned(String op, JsonObject args, Scope scope, BiConsumer<Body, SpawnPoint> remember) {
-        String session = JsonState.string(args, "session"), agentId = JsonState.string(args, "agentId");
+        String agentId = JsonState.string(args, "agentId");
         var result = new CompletableFuture<Body>();
         Supplier<CompletableFuture<Body>> send = () -> {
             GuestLink.request(op, args, SPAWN_MILLIS).whenComplete((value, failure) -> {
