@@ -216,6 +216,16 @@ public final class ScreenCalls {
         };
     }
 
+    /** Runs a call once resolved, bounded overall. Once its result is in, ended runs, then the call's waits and lease end. */
+    public static CompletableFuture<JsonObject> run(CompletableFuture<Call> resolved, Runnable ended) {
+        var run = resolved.thenCompose(Call::run).orTimeout(ScreenTools.CALL_SECONDS, TimeUnit.SECONDS);
+        resolved.thenAccept(call -> run.whenComplete((done, failure) -> {
+            ended.run();
+            call.finish();
+        }));
+        return run;
+    }
+
     /** Turns a finished call into the tool's result, on the settling thread. A ScreenError becomes an error result. */
     public static CompletableFuture<JsonObject> settle(CompletableFuture<JsonObject> call) {
         return call.handleAsync((value, failure) -> {

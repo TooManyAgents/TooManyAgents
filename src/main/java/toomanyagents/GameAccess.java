@@ -401,12 +401,8 @@ final class GameAccess {
         });
         // Bounded overall, even if a game thread stalls before a step starts. Once the result is in, the scope closes,
         // so no step still queued can run, and the call's waits and lease end.
-        var result = resolved.thenCompose(ScreenCalls.Call::run).orTimeout(ScreenTools.CALL_SECONDS, TimeUnit.SECONDS);
+        var result = ScreenCalls.run(resolved, () -> scope.close("tool_finished"));
         var closed = result.whenComplete((done, failure) -> scope.close("tool_finished"));
-        resolved.thenAccept(call -> result.whenComplete((done, failure) -> {
-            scope.close("tool_finished");
-            call.finish();
-        }));
         synchronized (queueLock) {
             if (scope.closed != null) result.completeExceptionally(error(scope.closed));
             else scope.waits.add(result);

@@ -326,10 +326,7 @@ final class RemoteWorld implements World {
                     if (handle != null) GuestLink.publish("screen.end", args("handle", handle));
                 });
             });
-            // Bounded overall, like the host's own calls. Once the result is in, the call's waits and lease end.
-            var run = resolved.thenCompose(ScreenCalls.Call::run).orTimeout(ScreenTools.CALL_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
-            resolved.thenAccept(call -> run.whenComplete((done, failure) -> call.finish()));
-            return run;
+            return ScreenCalls.run(resolved, () -> {});
         });
         return ScreenCalls.settle(result.whenComplete((done, failure) -> scope.close("tool_finished")));
     }
