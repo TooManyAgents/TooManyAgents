@@ -481,7 +481,7 @@ public final class TooManyAgents {
         paused = mc.isPaused();
         if (game != null) game.clientTick();
         localPlayer = mc.player == null ? null : mc.player.getUUID();
-        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.player.hasPermissions(2));
+        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
         if (agents != null) agents.ownerCap(modeCap);
         if (!mc.isLocalServer()) remote.tick();
         String joined = session.get() == null ? remote.session() : null;

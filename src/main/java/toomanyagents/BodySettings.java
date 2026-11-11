@@ -56,8 +56,10 @@ public final class BodySettings {
     }
 
     /** The most an owner's agents get: no more than the owner's own game mode, unless the owner is an operator. */
-    public static Mode cap(net.minecraft.world.level.GameType own, boolean operator) {
+    public static Mode cap(net.minecraft.world.level.GameType own, net.minecraft.world.level.GameType before, boolean operator) {
         if (operator) return Mode.CREATIVE_COMMANDS;
+        // Spectating passes, after a death or a look around: agents keep what their player had before it.
+        if (own == net.minecraft.world.level.GameType.SPECTATOR && before != null) own = before;
         return switch (own) {
             case ADVENTURE, SPECTATOR -> Mode.ADVENTURE;
             case SURVIVAL -> Mode.SURVIVAL;

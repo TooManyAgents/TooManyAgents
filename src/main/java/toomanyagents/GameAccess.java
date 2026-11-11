@@ -1784,7 +1784,7 @@ final class GameAccess implements World {
         // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
         var player = mob.getServer().getPlayerList().getPlayer(ownerId(mob));
         if (player == null) return state;
-        var cap = BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.hasPermissions(2));
+        var cap = BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), player.hasPermissions(2));
         return !state.mode().above(cap) ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
             state.body(), state.threadId(), state.active(), cap, state.behavior(), state.follows(), state.behaviors());
     }
