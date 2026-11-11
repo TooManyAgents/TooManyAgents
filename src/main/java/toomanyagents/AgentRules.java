@@ -1,6 +1,7 @@
 package toomanyagents;
 
 import java.util.Optional;
+import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -26,31 +27,30 @@ public final class AgentRules {
     static final boolean DEFAULT_UNDO = true;
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
     public static final GameRules.Key<GameRules.IntegerValue> WORKING_DISTANCE =
-        GameRules.register("agentWorkingDistance", GameRules.Category.MISC, GameRules.IntegerValue.create(DEFAULT_WORKING_DISTANCE));
+        number("agentWorkingDistance", DEFAULT_WORKING_DISTANCE, blocks -> Math.clamp(blocks / 16 * 16, 16, 96));
     /** Whether the blocks creative agents change are kept in memory, so a turn can be undone. */
     public static final GameRules.Key<GameRules.BooleanValue> UNDO =
         GameRules.register("undoAgentEdits", GameRules.Category.MISC, GameRules.BooleanValue.create(DEFAULT_UNDO));
 
     /** The most of each of these one player may have in this world, the same for every player: 1 to 1024. */
-    public static final GameRules.Key<GameRules.IntegerValue> BODIES = perPlayer("agentBodiesPerPlayer", 64);
-    public static final GameRules.Key<GameRules.IntegerValue> STATIONS = perPlayer("agentStationsPerPlayer", 64);
-    public static final GameRules.Key<GameRules.IntegerValue> SCREENS = perPlayer("agentScreensPerPlayer", 64);
+    private static final IntUnaryOperator PER_PLAYER = most -> Math.clamp(most, 1, 1024);
+    public static final GameRules.Key<GameRules.IntegerValue> BODIES = number("agentBodiesPerPlayer", 64, PER_PLAYER);
+    public static final GameRules.Key<GameRules.IntegerValue> STATIONS = number("agentStationsPerPlayer", 64, PER_PLAYER);
+    public static final GameRules.Key<GameRules.IntegerValue> SCREENS = number("agentScreensPerPlayer", 64, PER_PLAYER);
     /** Archived agents' bodies kept per player; past this the oldest is forgotten, and its agent gets a fresh body. */
-    public static final GameRules.Key<GameRules.IntegerValue> ARCHIVED_BODIES = perPlayer("agentArchivedBodiesPerPlayer", 128);
+    public static final GameRules.Key<GameRules.IntegerValue> ARCHIVED_BODIES = number("agentArchivedBodiesPerPlayer", 128, PER_PLAYER);
 
-    private static GameRules.Key<GameRules.IntegerValue> perPlayer(String name, int value) {
-        return GameRules.register(name, GameRules.Category.MISC, GameRules.IntegerValue.create(value));
+    /** A number rule that takes the nearest value in its range when set to one outside it, so /gamerule shows what holds. */
+    private static GameRules.Key<GameRules.IntegerValue> number(String name, int value, IntUnaryOperator range) {
+        return GameRules.register(name, GameRules.Category.MISC, GameRules.IntegerValue.create(value, (server, rule) -> {
+            int kept = range.applyAsInt(rule.get());
+            if (kept != rule.get()) rule.set(kept, server);
+        }));
     }
 
-    /** A per-player limit, whatever its rule was set to. */
-    public static int limit(MinecraftServer server, GameRules.Key<GameRules.IntegerValue> rule) {
-        return Math.clamp(server.getGameRules().getInt(rule), 1, 1024);
-    }
+    public static int limit(MinecraftServer server, GameRules.Key<GameRules.IntegerValue> rule) { return server.getGameRules().getInt(rule); }
 
-    /** The working distance in blocks, whatever the rule was set to. */
-    public static int workingDistance(MinecraftServer server) {
-        return Math.clamp(server.getGameRules().getInt(WORKING_DISTANCE) / 16 * 16, 16, 96);
-    }
+    public static int workingDistance(MinecraftServer server) { return server.getGameRules().getInt(WORKING_DISTANCE); }
 
     /**
      * Whether an entity is an agent's body. On the server, only one this world made counts: its record names the same agent
