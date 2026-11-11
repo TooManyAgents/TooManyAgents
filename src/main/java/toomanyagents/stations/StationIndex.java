@@ -118,8 +118,14 @@ public final class StationIndex extends SavedData {
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
-    private record Published(MinecraftServer server, JsonObject snapshot) {}
+    /** Agent id -> the station it occupies, the first in entries; built from entries, and dropped whenever they change. */
+    private Map<String, Entry> occupants;
+
+    /** What is published: the snapshot, and the chunks holding stations by dimension, for the chunk-load listener on any thread. */
+    private record Published(MinecraftServer server, JsonObject snapshot, Map<String, Set<Long>> chunks) {}
     private static volatile Published published;
+    /** Bumped with every publish, so what is built from the stations is built again only when they changed. */
+    private static volatile long version;
 
     public static StationIndex get(MinecraftServer server) {
         var index = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, StationIndex::load), FILE);
@@ -135,7 +141,21 @@ public final class StationIndex extends SavedData {
         return current != null && current.server == server ? current.snapshot.deepCopy() : null;
     }
 
+    public static long version() { return version; }
+
+    /** Any thread: whether a station may be in this chunk; true before this server's stations are published. */
+    static boolean mayHold(ServerLevel level, ChunkPos chunk) {
+        var current = published;
+        if (current == null || current.server != level.getServer()) return true;
+        var chunks = current.chunks.get(level.dimension().location().toString());
+        return chunks != null && chunks.contains(chunk.toLong());
+    }
+
     public Collection<Entry> entries() { return entries.values(); }
+
+    private void put(Entry entry) { entries.put(entry.station.id(), entry); occupants = null; }
+
+    private void drop(String id) { entries.remove(id); occupants = null; }
 
     /** A station by UUID, or by name ignoring capitalization. */
     public Entry find(String idOrName) { return find(idOrName, null); }
@@ -169,7 +189,7 @@ public final class StationIndex extends SavedData {
             normalized = normalized.withName(availableName(normalized.name(), id));
         }
         block.adopt(normalized);
-        entries.put(normalized.id(), new Entry(normalized, dimension, block.getBlockPos()));
+        put(new Entry(normalized, dimension, block.getBlockPos()));
         changed(block.server());
     }
 
@@ -191,7 +211,7 @@ public final class StationIndex extends SavedData {
         var station = block.station();
         var existing = entries.get(station.id());
         if (station.id().isEmpty() || existing != null && !existing.pos.equals(block.getBlockPos())) return;
-        entries.put(station.id(), new Entry(station, block.dimension(), block.getBlockPos()));
+        put(new Entry(station, block.dimension(), block.getBlockPos()));
         changed(block.server());
     }
 
@@ -200,7 +220,7 @@ public final class StationIndex extends SavedData {
         residentStationBlocks.remove(block);
         var existing = entries.get(block.station().id());
         if (existing == null || !existing.pos.equals(block.getBlockPos()) || !existing.dimension.equals(block.dimension())) return;
-        entries.remove(block.station().id());
+        drop(block.station().id());
         owners.remove(block.station().id());
         changed(block.server());
     }
@@ -211,7 +231,7 @@ public final class StationIndex extends SavedData {
         var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && new ChunkPos(entry.pos).equals(chunk)
             && level.isLoaded(entry.pos) && !level.getBlockState(entry.pos).is(Stations.STATION.get())).toList();
         if (gone.isEmpty()) return;
-        gone.forEach(entry -> { entries.remove(entry.station.id()); owners.remove(entry.station.id()); });
+        gone.forEach(entry -> { drop(entry.station.id()); owners.remove(entry.station.id()); });
         changed(level.getServer());
     }
 
@@ -229,7 +249,7 @@ public final class StationIndex extends SavedData {
                 throw new IllegalArgumentException("That agent already has a station.");
         }
         var updated = new Entry(entry.station.withIdentity(id, agentId), entry.dimension, entry.pos);
-        entries.put(id, updated);
+        put(updated);
         var level = level(server, entry);
         if (level != null && level.isLoaded(entry.pos) && level.getBlockEntity(entry.pos) instanceof StationBlockEntity block
             && block.station().id().equals(id)) block.adopt(updated.station);
@@ -246,7 +266,11 @@ public final class StationIndex extends SavedData {
     /** The station an agent occupies, or null. */
     public Entry occupiedBy(String agentId) {
         if (agentId.isEmpty()) return null;
-        return entries.values().stream().filter(entry -> entry.station.agentId().equals(agentId)).findFirst().orElse(null);
+        if (occupants == null) {
+            occupants = new java.util.HashMap<>();
+            for (var entry : entries.values()) if (entry.station.occupied()) occupants.putIfAbsent(entry.station.agentId(), entry);
+        }
+        return occupants.get(agentId);
     }
 
     /**
@@ -356,7 +380,8 @@ public final class StationIndex extends SavedData {
     }
 
     private boolean loadAttachments() {
-        if (server == null) return false;
+        // A world's local folder never changes once it is resolved, so the file is found once per server.
+        if (server == null || attachmentFile != null) return false;
         var directory = LocalState.world(server);
         Path file = directory == null ? null : directory.resolve("stations.json");
         if (java.util.Objects.equals(file, attachmentFile)) return false;
@@ -381,7 +406,7 @@ public final class StationIndex extends SavedData {
         for (var entry : java.util.List.copyOf(entries.values())) {
             var station = resolve(entry.station);
             if (station.projectId().equals(entry.station.projectId())) continue;
-            entries.put(station.id(), new Entry(station, entry.dimension, entry.pos));
+            put(new Entry(station, entry.dimension, entry.pos));
             for (var block : residentStationBlocks)
                 if (!block.isRemoved() && block.station().id().equals(station.id())) block.adopt(station);
         }
@@ -477,7 +502,9 @@ public final class StationIndex extends SavedData {
 
     private void publish(MinecraftServer server) {
         var stations = new JsonArray();
+        var chunks = new java.util.HashMap<String, Set<Long>>();
         for (var entry : entries.values()) {
+            chunks.computeIfAbsent(entry.dimension, dimension -> new java.util.HashSet<>()).add(ChunkPos.asLong(entry.pos));
             var row = entry.json();
             // Who placed it; blank is the host.
             var owner = owners.get(entry.station.id());
@@ -488,7 +515,8 @@ public final class StationIndex extends SavedData {
         }
         var result = new JsonObject();
         result.add("stations", stations);
-        published = new Published(server, result);
+        published = new Published(server, result, chunks);
+        version++;
     }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
@@ -538,7 +566,7 @@ public final class StationIndex extends SavedData {
             var station = Station.CODEC.parse(NbtOps.INSTANCE, row.get("station")).result().orElse(null);
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (station == null || pos == null || station.id().isEmpty()) continue;
-            index.entries.put(station.id(), new Entry(station, row.getString("dimension"), pos));
+            index.put(new Entry(station, row.getString("dimension"), pos));
             if (row.hasUUID("owner")) index.owners.put(station.id(), row.getUUID("owner"));
         }
         for (var item : tag.getList("departed", Tag.TAG_COMPOUND)) {

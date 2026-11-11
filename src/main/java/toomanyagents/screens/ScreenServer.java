@@ -11,7 +11,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
 import toomanyagents.LocalState;
-import toomanyagents.stations.StationIndex;
 import toomanyagents.stations.Stations;
 
 /**
@@ -126,12 +125,12 @@ public final class ScreenServer {
 
     /** The player's own screens, for their client, which keeps their pages: where each is, and its station and its agent. */
     public static JsonObject rows(MinecraftServer server, UUID player) {
-        var stations = StationIndex.get(server);
+        var linked = ScreenTools.linkedStations(server);
         var screens = new JsonArray();
         for (var entry : ScreenIndex.get(server).entries()) {
             if (!Stations.owns(server, player, entry.owner())) continue;
             var row = entry.json();
-            var station = ScreenTools.linked(server, stations, entry);
+            var station = linked.get(entry.screen().id());
             row.addProperty("station", station == null ? "" : station.station().id());
             row.addProperty("agent", station == null ? "" : station.station().agentId());
             row.addProperty("awake", ScreenIndex.awake(server, entry.entity()));

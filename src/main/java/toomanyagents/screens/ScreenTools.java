@@ -634,9 +634,8 @@ public final class ScreenTools {
             this.server = server;
             this.caller = caller;
             this.index = index;
-            var stationIndex = StationIndex.get(server);
-            var stations = stationIndex.entries();
-            station = caller.agentId().isBlank() ? null : stations.stream().filter(entry -> entry.station().agentId().equals(caller.agentId())).findFirst().orElse(null);
+            var linked = linkedStations(server);
+            station = caller.agentId().isBlank() ? null : StationIndex.get(server).occupiedBy(caller.agentId());
             var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
             Entity body = null;
             if (caller.body() != null) for (var level : server.getAllLevels()) if ((body = level.getEntity(caller.body())) != null) break;
@@ -646,7 +645,7 @@ public final class ScreenTools {
                     continue;
                 }
                 var center = panel(entry).getCenter();
-                var row = new Row(entry, linked(server, stationIndex, entry), distance(player, entry, center), distance(body, entry, center));
+                var row = new Row(entry, linked.get(entry.screen().id()), distance(player, entry, center), distance(body, entry, center));
                 // A linked screen is its station's occupant's alone; a free station's screens are no one's.
                 if (row.station == null || row.station == station) rows.add(row);
                 else foreign.add(row);
@@ -742,14 +741,34 @@ public final class ScreenTools {
     public record Link(String screenId, String screenName, String stationId, UUID owner) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */
-    public static List<Link> links(MinecraftServer server) {
+    public static List<Link> links(MinecraftServer server) { return linking(server).links; }
+
+    /** Server thread: each linked screen's station, by screen id. */
+    static Map<String, StationIndex.Entry> linkedStations(MinecraftServer server) { return linking(server).stations; }
+
+    /** Which station each screen links to, worked out from the stations and screens as they were published. */
+    private record Linking(MinecraftServer server, long version, Map<UUID, ScreenIndex.Entry> screens,
+                           Map<String, StationIndex.Entry> stations, List<Link> links) {}
+    // Server thread: worked out again only when a station or a screen changes.
+    private static Linking linking;
+
+    private static Linking linking(MinecraftServer server) {
         var stations = StationIndex.get(server);
+        var index = ScreenIndex.get(server);
+        long version = StationIndex.version();
+        var screens = ScreenIndex.visibleRecords(server);
+        var known = linking;
+        if (known != null && known.server == server && known.version == version && known.screens.equals(screens)) return known;
+        var linked = new java.util.HashMap<String, StationIndex.Entry>();
         var links = new ArrayList<Link>();
-        for (var entry : ScreenIndex.get(server).entries()) {
+        for (var entry : index.entries()) {
             var station = linked(server, stations, entry);
-            if (station != null) links.add(new Link(entry.screen().id(), entry.screen().name(), station.station().id(), entry.owner()));
+            if (station == null) continue;
+            linked.put(entry.screen().id(), station);
+            links.add(new Link(entry.screen().id(), entry.screen().name(), station.station().id(), entry.owner()));
         }
-        return links;
+        linking = new Linking(server, version, screens, Map.copyOf(linked), List.copyOf(links));
+        return linking;
     }
 
     /**
