@@ -301,7 +301,12 @@ final class Building {
             // The second half of a door, bed or tall plant goes in with the first.
             if (second(want)) return "pair";
             var other = pair(pos, want);
-            if (other != null && toomanyagents.wards.Wards.locked(level, other)) return "protected";
+            if (other != null) {
+                // The other half's cell is built on too, so it answers to the same rules.
+                var there = level.getBlockState(other);
+                if (protectedBlock(there) || !level.mayInteract(hands, other) || toomanyagents.wards.Wards.locked(level, other)) return "protected";
+                if (!clearable(there, want)) return "blocked";
+            }
             if (!creative && hands.getInventory().countItem(item(want) == null ? Items.AIR : item(want)) < count(want)) return "materials";
             boolean against = false;
             for (var side : Direction.values())
@@ -328,7 +333,10 @@ final class Building {
             if (pair == null) set(level, hands, pos, Block.updateFromNeighbourShapes(want, level, pos), creative);
             else {
                 set(level, hands, pos, want, creative);
-                level.setBlock(pair, pending.containsKey(pair) ? pending.remove(pair) : paired(want), Block.UPDATE_ALL);
+                // Only this block's own other half goes in with it; anything else the plan wants there waits its turn.
+                var planned = pending.get(pair);
+                boolean half = planned != null && planned.getBlock() == want.getBlock() && second(planned);
+                level.setBlock(pair, half ? pending.remove(pair) : paired(want), Block.UPDATE_ALL);
             }
             loadData(pos);
             placed++;

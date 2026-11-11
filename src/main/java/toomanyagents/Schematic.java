@@ -58,13 +58,16 @@ final class Schematic {
 
     // Files
 
-    static Schematic read(byte[] bytes, HolderLookup<Block> blocks, DataFixer fixer) {
+    /** limit: the most the file may unpack to, in bytes. It is read on the server thread, in the server's memory. */
+    static Schematic read(byte[] bytes, HolderLookup<Block> blocks, DataFixer fixer, long limit) {
         CompoundTag root;
         try {
-            var accounter = NbtAccounter.create(256L * 1024 * 1024);
+            var accounter = NbtAccounter.create(limit);
             root = bytes.length > 1 && bytes[0] == (byte) 0x1f && bytes[1] == (byte) 0x8b
                 ? NbtIo.readCompressed(new ByteArrayInputStream(bytes), accounter)
                 : NbtIo.read(new DataInputStream(new ByteArrayInputStream(bytes)), accounter);
+        } catch (net.minecraft.nbt.NbtAccounterException large) {
+            throw new IllegalStateException("schematic_too_large: it unpacks to more than " + limit / (1024 * 1024) + " MB");
         } catch (IOException | RuntimeException unreadable) {
             throw new IllegalStateException("schematic_unreadable: not an NBT file (.schem, .litematic or .nbt)");
         }

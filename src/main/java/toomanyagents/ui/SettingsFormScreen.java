@@ -207,7 +207,8 @@ public abstract class SettingsFormScreen extends Screen {
         labels.set(first,new Text(title.value(),title.offset(),title.color(),false,false,left,contentWidth-Checkbox.getBoxSize(font)-6));
         var widget=Checkbox.builder(Component.empty(),font).pos(left+contentWidth-Checkbox.getBoxSize(font),0).selected(checked)
             .onValueChange((box,v)->change.accept(v)).build();
-        widget.active=enabled;return place(widget,y+1);
+        // One that can't be changed is dimmed, as vanilla's own stays bright.
+        widget.active=enabled;if(!enabled)widget.setAlpha(0.45F);return place(widget,y+1);
     }
     /** One button per value. The chosen one looks like a button and the rest look disabled, though they stay clickable. */
     protected void segments(String label,String description,List<String> values,int selected,java.util.function.IntConsumer change) {
