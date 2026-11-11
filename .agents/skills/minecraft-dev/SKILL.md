@@ -34,6 +34,14 @@ Development-world controls (require the dev flag and the guarded world):
 - `ui dev_key --json '{"key":71}'` - Minecraft's own keyboard handler, for keybinds.
 - `ui dev_switch_world` toggles between the guarded world and the flat `too-many-agents-development-other`; `ui dev_open_world --json '{"name":"too-many-agents-development"}'` opens either from the title screen. Use these for persistence and world-isolation.
 
+## Two players in one world
+
+Each test client is its own player, named after the client. To put `beta` in `alpha`'s world:
+
+- `tools/game --client alpha ui dev_open_lan --json '{"port":25599}'` opens alpha's development world to this computer only, without account checks.
+- `tools/game --client beta ui dev_leave`, then `ui dev_join --json '{"port":25599}'` from the title screen. `ui dev_disconnect` returns beta to the title screen.
+- Drive and observe each side with its own `--client`. Alpha's `command "tp beta alpha"` brings the guest over.
+
 ## Previewing without an agent
 
 `tools/fixtures/chat.py --client alpha` opens a fixture conversation in the real agent view (dimmed workspace, sidebar, details, composer). It covers every timeline row and work kind, a finished and a live turn, every approval kind, questions and forms, queued messages, mentions, attachments, and the Markdown in `tools/fixtures/chat/reply.md`. Use it to check chat rendering or restyle it without running an agent; then `ui screenshot`.

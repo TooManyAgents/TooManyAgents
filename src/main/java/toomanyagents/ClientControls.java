@@ -301,6 +301,27 @@ public final class ClientControls {
                     result.complete(new JsonObject());
                     return;
                 }
+                if ("dev_join".equals(action)) {
+                    if (!DevelopmentWorld.ENABLED || client.level != null || !(client.screen instanceof TitleScreen))
+                        throw new IllegalStateException("Joining a test world requires the development title screen");
+                    // Loopback only: a test client joins another test client on this computer.
+                    int port = request.get("port").getAsInt();
+                    net.minecraft.client.gui.screens.ConnectScreen.startConnecting(client.screen, client,
+                        new net.minecraft.client.multiplayer.resolver.ServerAddress("127.0.0.1", port),
+                        new net.minecraft.client.multiplayer.ServerData("Test world", "127.0.0.1:" + port,
+                            net.minecraft.client.multiplayer.ServerData.Type.OTHER), false, null);
+                    result.complete(new JsonObject());
+                    return;
+                }
+                if ("dev_disconnect".equals(action)) {
+                    if (!DevelopmentWorld.ENABLED || client.level == null || client.hasSingleplayerServer())
+                        throw new IllegalStateException("Not in a joined test world");
+                    client.level.disconnect();
+                    client.disconnect();
+                    client.setScreen(new TitleScreen());
+                    result.complete(new JsonObject());
+                    return;
+                }
                 var agents = service.get();
                 boolean setupScreen = client.screen instanceof TooManyAgentsSettingsScreen;
                 boolean setupInput = DevelopmentWorld.ENABLED && client.level == null && client.getSingleplayerServer() == null
@@ -355,6 +376,16 @@ public final class ClientControls {
                         client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                         client.setScreen(new TitleScreen());
                         DevelopmentWorld.open(next, null);
+                    }
+                    case "dev_open_lan" -> {
+                        var server = client.getSingleplayerServer();
+                        String world = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
+                        if (!DevelopmentWorld.ENABLED || !DevelopmentWorld.guarded(world))
+                            throw new IllegalStateException("Opening to LAN requires a development world");
+                        // Test clients have no Minecraft account for the host to verify.
+                        server.setUsesAuthentication(false);
+                        if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), true, request.get("port").getAsInt()))
+                            throw new IllegalStateException("Could not open the world to LAN");
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
                     case "quick_card" -> { result.complete(toomanyagents.ui.AgentQuickCard.currentDiagnostics()); return; }

@@ -282,6 +282,9 @@ class Supervisor:
                    f'-Dtoo_many_agents.devClient={self.c.id}', f'-Dtoo_many_agents.devPluginId={self.c.plugin_id}',
                    f'-Dtoo_many_agents.devWorld={str(self.c.test).lower()}',
                    '-cp', os.pathsep.join(launch['classpath']), launch['mainClass'], '@' + launch['programArgsFile']]
+        # Test clients are distinct players, so one can join another's world.
+        if self.c.test:
+            command += ['--username', self.c.id]
         env = {key: value for key, value in os.environ.items() if not key.startswith('BB_') and key != 'ELECTRON_RUN_AS_NODE'}
         log = self.c.state_dir / 'game.log'
         if log.exists():
