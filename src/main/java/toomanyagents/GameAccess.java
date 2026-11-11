@@ -1037,10 +1037,10 @@ final class GameAccess {
                                                           String stationId, String session, Scope scope, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
                 return game.spawnAtStation(player, name, entityType, fallbackType, agentId, projectId, stationId, session, scope, expiresAt, remember);
             }
-            public CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String session) { return game.recoverBody(player, ref, agentId, settings, session); }
+            public CompletableFuture<Respawn> recoverBody(Body ref, String agentId, JsonObject settings, String session) { return game.recoverBody(player, ref, agentId, settings, session); }
             public CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String session) { return game.respawnBody(player, ref, agentId, settings, session); }
             public CompletableFuture<Void> archiveBody(Body ref, String session) { return game.archiveBody(player, ref, session); }
-            public CompletableFuture<Body> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
+            public CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
                 return game.unarchiveBody(player, ref, agentId, settings, saved, session);
             }
             public CompletableFuture<Void> removeAgent(Body ref, String session, String agentId, boolean knownRemoved) {
@@ -1582,13 +1582,13 @@ final class GameAccess {
         for (var call : rejected) call.result.completeExceptionally(error("body_dimension_changed"));
     }
 
-    /** The body the agent has now: the lost one made again, or a fresh one when this world no longer records it. */
-    CompletableFuture<Body> recoverBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
+    /** The body the agent has now: the lost one made again, or another when this world no longer records it (freshBody). */
+    CompletableFuture<Respawn> recoverBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
         var saved = settings.deepCopy();
         return schedule(expectedSession, current -> {
             if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
             if (!reusable(current, actor, UUID.fromString(ref.entityUuid()), agentId))
-                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "body", 200));
+                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "body", 200), "lost");
             // Reusing the UUID also makes recovery safe if its last save was interrupted.
             for (var level : current.getAllLevels()) {
                 var existing = level.getEntity(UUID.fromString(ref.entityUuid()));
@@ -1596,7 +1596,7 @@ final class GameAccess {
                     if (!(existing instanceof Mob mob) || !mob.isAlive() || !agentId.equals(mob.getPersistentData().getString("too_many_agents_agent")))
                         throw error("body_recovery_conflict");
                     cacheBody(ref, mob);
-                    return ref;
+                    return new Respawn(ref, "");
                 }
             }
             requireRoom(current, actor);
@@ -1611,26 +1611,26 @@ final class GameAccess {
             if (!addNewBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
-            return ref;
+            return new Respawn(ref, "");
         });
     }
 
     /**
-     * Server thread: a new body beside the player for an agent whose old one this world no longer records, as when a
-     * player's oldest are forgotten. Its id is chosen here, never by the owner. One made before, whose answer never
-     * reached its owner, is given again.
+     * Server thread: for an agent whose old body (lost or archived, the kind) this world no longer records, the body this
+     * world has for it, as one a copy of the world made or one whose answer never reached its owner, or else a new one
+     * beside the player, chosen here, never by the owner. Only a new one has something to tell its agent.
      */
-    private Body freshBody(MinecraftServer current, UUID actor, String agentId, String name, String type) {
+    private Respawn freshBody(MinecraftServer current, UUID actor, String agentId, String name, String type, String kind) {
         var locations = AgentLocations.get(current);
         if (locations.body(agentId, actor) instanceof UUID made)
-            return new Body(made.toString(), world(current), locations.entries.get(made).dimension());
+            return new Respawn(new Body(made.toString(), world(current), locations.entries.get(made).dimension()), "");
         requireRoom(current, actor);
         var player = player(current, actor);
         var mob = createBody(player.serverLevel(), player, null, name, type, agentId, actor);
         if (!addNewBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
         var ref = ref(mob);
         cacheBody(ref, mob);
-        return ref;
+        return new Respawn(ref, "This world no longer kept your " + kind + " body, so you have a new one beside your player. Your ender chest, experience and health start over.");
     }
 
     CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args) {
@@ -2382,7 +2382,7 @@ final class GameAccess {
      * The body an archived agent has now: its archived one back as it was, or a fresh one beside its player when this world
      * no longer keeps it. saved is the body as an older version kept it on its owner's computer, blank for none.
      */
-    CompletableFuture<Body> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String saved, String session) {
+    CompletableFuture<Respawn> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String saved, String session) {
         var id = UUID.fromString(ref.entityUuid());
         var named = settings.deepCopy();
         return schedule(session, current -> {
@@ -2403,7 +2403,7 @@ final class GameAccess {
                 mob.getPersistentData().remove("too_many_agents_removing");
                 locations.unarchive(id);
                 cacheBody(ref, mob);
-                return ref;
+                return new Respawn(ref, "");
             }
             for (var other : current.getAllLevels()) if (other.getEntity(id) != null) throw error("body_exists_elsewhere");
             var tag = locations.archived.get(id);
@@ -2415,7 +2415,7 @@ final class GameAccess {
             if (tag == null) {
                 // The old record goes only once the fresh body is made: a refusal changes nothing.
                 locations.remove(id);
-                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "body", 200)); }
+                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "body", 200), "archived"); }
                 catch (RuntimeException refused) {
                     if (location != null) locations.keep(id, location);
                     throw refused;
@@ -2430,7 +2430,7 @@ final class GameAccess {
             if (!addBody(level, mob)) throw error("body_restore_rejected");
             locations.unarchive(id);
             restoreBody(mob); cacheBody(ref, mob);
-            return ref;
+            return new Respawn(ref, "");
         }));
     }
 
@@ -2845,7 +2845,7 @@ final class GameAccess {
     /** Server thread: whether this lost body died as a mortal body, so it respawns. */
     boolean died(Body ref) { return deaths.containsKey(UUID.fromString(ref.entityUuid())); }
 
-    /** A respawned body's reference, which may be in another dimension, and what to tell its agent. */
+    /** A body given back, respawned, recovered or restored, which may be in another dimension, and what to tell its agent: blank for nothing. */
     record Respawn(Body body, String notice) {}
 
     /** Brings a dead body back right away: next to its owner, or at its spawn point or the world spawn (AgentRules). */

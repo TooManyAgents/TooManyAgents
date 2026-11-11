@@ -61,8 +61,8 @@ interface World {
                                       String expectedSession, Scope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember);
     CompletableFuture<Body> spawnAtStation(String name, String entityType, String fallbackType, String agentId, String projectId,
                                            String stationId, String expectedSession, Scope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember);
-    /** The body the agent has now: its lost one again, or a fresh one the host chose when it no longer records the old. */
-    CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession);
+    /** The body the agent has now: its lost one again, or another the host chose when it no longer records the old, with a notice only if it is new. */
+    CompletableFuture<Respawn> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession);
     CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession);
     /** Drops what the body carries and keeps the rest of it in the world's data, until unarchiveBody. */
     CompletableFuture<Void> archiveBody(Body ref, String session);
@@ -70,7 +70,7 @@ interface World {
      * As recoverBody, for an archived agent: its archived body back as it was. saved is the body as an older version kept
      * it on this computer, blank for none; only the world this game runs takes it, since nothing vouches for it elsewhere.
      */
-    CompletableFuture<Body> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session);
+    CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session);
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved);
     CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary);
     CompletableFuture<Boolean> tell(String body, String text, String expectedSession);
