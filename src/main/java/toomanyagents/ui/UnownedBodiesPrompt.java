@@ -33,11 +33,10 @@ public final class UnownedBodiesPrompt {
         if (session.isEmpty() || session.equals(asked) || count == 0) return;
         asked = session;
         // Only ever this player's own agents: other players' bodies are never offered.
-        String message = !Players.guest()
-            ? (count == 1 ? "1 of your agents in this world has" : count + " of your agents in this world have")
-                + " no records on this computer. Remove them and their inventories? Until then they stay frozen."
-            : (count == 1 ? "1 of your agents in " + Players.hostsWorld() + " has" : count + " of your agents in " + Players.hostsWorld() + " have")
-                + " no records on this computer - maybe you played them from another computer. Remove them and what they carry? Until then they stay frozen.";
+        String message = (count == 1 ? "1 of your agents" : count + " of your agents") + " in "
+            + (Players.guest() ? Players.hostsWorld() : "this world") + (count == 1 ? " has" : " have")
+            + " no records on this computer - maybe you played them from another computer. They stay frozen until you"
+            + " remove them, and removing them destroys what they carry.";
         client.setScreen(new Prompt(remove -> {
             client.setScreen(null);
             if (!remove) return;
@@ -60,5 +59,11 @@ public final class UnownedBodiesPrompt {
 
         /** World commands are rejected while paused, and the bodies are frozen anyway. */
         @Override public boolean isPauseScreen() { return false; }
+
+        /** Keeping them comes first, as Escape does: removal is never the first choice. */
+        @Override protected void addButtons(int y) {
+            addExitButton(net.minecraft.client.gui.components.Button.builder(noButton, button -> callback.accept(false)).bounds(width / 2 - 155, y, 150, 20).build());
+            addExitButton(net.minecraft.client.gui.components.Button.builder(yesButton, button -> callback.accept(true)).bounds(width / 2 - 155 + 160, y, 150, 20).build());
+        }
     }
 }

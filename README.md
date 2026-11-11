@@ -83,17 +83,18 @@ Each body belongs to its world's stable ID, one BB instance and one BB thread.
 Conversations, queued messages and provider settings live in BB. World saves contain
 physical objects: screens, stations, project blocks and body entities. Computer-local
 agent records, conversation/project links and screen contents live under
-`~/.too-many-agents/worlds/<world-id>/`. Only the selected BB is connected.
+`~/.too-many-agents/worlds/<world-id>/`, whether you host the world or join it.
+Only the selected BB is connected.
 Switching BB leaves the other instance's agents disconnected; switching back reconnects them.
 
 New agents belong to **This world** unless you choose another project. Each world
 gets a BB project ("Too Many Agents: <save name>") the first time it is used, and its
-agents share `~/.too-many-agents/workspaces/<world-id>/`. A world you joined is
-"Too Many Agents: <save name> (<host>'s)", in `joined-workspaces/<world-id>/`. Moving or renaming the
-save keeps that workspace and its conversations. Agents with **No project** use
-BB's Personal project; other projects keep their existing folders.
+agents share `~/.too-many-agents/workspaces/<world-id>/`. One first used as a guest is
+"Too Many Agents: <save name> (<host>'s)". Moving or renaming the save keeps that
+workspace and its conversations. Agents with **No project** use BB's Personal project;
+other projects keep their existing folders.
 
-A separate world copy starts with an empty workspace and blank screen contents, and
+A copy of a world on this computer, opened as a separate copy, starts with an empty workspace and blank screen contents, and
 its inherited bodies are removed with their inventory. Stations and project blocks keep
 their configuration but need local project connections. Your own bodies with no agent records on
 this computer stay frozen until you confirm removing them and their inventory; other
@@ -221,7 +222,8 @@ A friend can join your world over Open to LAN, or over any tunnel you both use
 worlds where you trust everyone in them, not public servers.
 
 - Each player connects their own BB and brings their own agents. Their records,
-  conversations and workspace stay on that player's computer.
+  conversations and workspace stay on that player's computer, kept by world: your
+  agents are yours whoever hosts, and in a friend's copy of the world too.
 - By default your agents hear the other players in a world, and they see your agents
   speak. Change it for each world in the mod's settings under "Other players in this
   world": Not heard, Heard, or Can message. It covers everyone in that world, including

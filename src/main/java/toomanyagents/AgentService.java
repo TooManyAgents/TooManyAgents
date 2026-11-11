@@ -220,7 +220,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(null,"world_session_changed");
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
-        records=(game.joined() ? LocalState.joined(worldId,game.hostSecret()) : LocalState.world(worldId)).resolve("agents.json");
+        records=LocalState.agentRecords(worldId);
         var saved=LocalState.read(records);
         otherPlayers=GameAccess.Owner.others(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk");
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
@@ -460,8 +460,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if (agent == null || agent.removed() || agent.archived() || agent.body == null
                 || !observed.world().equals(loadedWorldId)
                 || !observed.world().equals(agent.body.world())
-                || !observed.entityUuid().equals(agent.body.entityUuid())
-                || observed.equals(agent.body)) return;
+                || !observed.entityUuid().equals(agent.body.entityUuid())) return;
+            // Seen here, a body lost while its agent was in another world with this id (GameAccess.reconcile) is back.
+            boolean found = agent.bodyState == BodyState.LOST;
+            if (found) agent.bodyState = BodyState.PRESENT;
+            if (observed.equals(agent.body)) { if (found) save(); return; }
             previous = agent.body;
             agent.body = observed;
             save();
@@ -1118,12 +1121,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return applyBodyState(agent,text(request,"state"),flag(request,"running"),session).thenApply(done -> new JsonObject());
                 }
                 case "world.workspace": {
-                    // A joined world's workspace is this host's alone, like its records: another host claiming the world's id gets another.
-                    boolean joined=game.joined(); String secret=joined ? game.hostSecret() : "", world=loadedWorldId;
-                    return CompletableFuture.supplyAsync(() -> { try {
-                        Path path=joined ? LocalState.root().resolve("joined-workspaces").resolve(LocalState.joined(world,secret).getFileName().toString())
-                            : LocalState.root().resolve("workspaces").resolve(world);
-                        return object("path",Files.createDirectories(path).toString()); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
+                    String world=loadedWorldId;
+                    return CompletableFuture.supplyAsync(() -> { try { return object("path",LocalState.workspace(world).toString()); }
+                        catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
                 case "world.project": {
                     synchronized(this) { if(instance.equals(connectedInstance)) worldProjectId=text(request,"projectId"); }

@@ -2165,13 +2165,16 @@ final class GameAccess {
     /**
      * Server thread: what owners' agents name that the world knows otherwise. A lost body's owner is told once per
      * connection while their agents name it (see bodyLeft); a body the world last saw in another dimension is reported there,
-     * so an owner who missed that while away doesn't keep the old one.
+     * so an owner who missed that while away doesn't keep the old one. A body this world never made, as one made in another
+     * copy of it, is lost here: its agent gets back the body this world made for it, or a new one (recoverBody).
      */
     private void reconcile(MinecraftServer current, AgentLocations locations, Map<Owner, Map<String, AgentState>> byOwner, Map<Owner, UUID> players) {
+        String world = world(current);
         byOwner.forEach((owner, own) -> own.forEach((agentId, state) -> {
             var body = state.body();
             var id = body == null ? null : UUID.fromString(body.entityUuid());
             var location = id == null ? null : locations.entries.get(id);
+            if (location == null && id != null && body.world().equals(world) && !died(body)) { if (owner.toldLost.add(id)) owner.lost.accept(body, false); return; }
             if (location == null || !location.agent().equals(agentId) || !location.ownedBy(players.get(owner)) || !location.world().equals(body.world())) return;
             if (locations.lost.contains(id)) { if (owner.toldLost.add(id)) owner.lost.accept(body, died(body)); }
             else if (!location.dimension().equals(body.dimension()) && !locations.archived.containsKey(id))
