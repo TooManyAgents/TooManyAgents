@@ -322,12 +322,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** Whether the agent is one of this player's. Any thread. */
     synchronized boolean owns(String id) { return agents.containsKey(id); }
 
-    /** Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each. */
+    /**
+     * Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each.
+     * An agent of another world waits until that world is loaded again.
+     */
     private synchronized void tellLoweredModes() {
         for(var it=loweredModes.iterator(); it.hasNext();) {
             var agent=agents.get(it.next());
+            if(agent==null) continue;
             // An agent without a conversation is told its mode when it starts.
-            if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
+            if(agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
             // Telling an archived agent would wake it; it is told once restored.
             if(!connected || !ownsConnection(agent) || agent.archived()) continue;
             it.remove();
@@ -339,7 +343,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var it=notices.entrySet().iterator(); it.hasNext();) {
             var entry=it.next();
             var agent=agents.get(entry.getKey());
-            if(agent==null || agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
+            if(agent==null) continue;
+            if(agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
             if(!ownsConnection(agent)) continue;
             it.remove();
             String id=agent.id;
