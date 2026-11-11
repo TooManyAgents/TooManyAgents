@@ -990,6 +990,8 @@ final class GameAccess implements World {
                     && player.equals(ownerId(mob))) bodies.add(mob);
             for (var mob : bodies) removeBody(mob, current, false);
         }
+        // Its station too, though its body may be unloaded.
+        release(current, player, agentId, false);
     }
 
     /**
