@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
-import toomanyagents.Link;
+import toomanyagents.GuestLink;
 import toomanyagents.LocalState;
 
 /**
@@ -156,7 +156,7 @@ public final class GuestScreens {
         var request = new JsonObject();
         request.addProperty("screen", id);
         request.addProperty("name", name);
-        return Link.request("screen.rename", request, RENAME_MILLIS).handle((reply, failure) -> {
+        return GuestLink.request("screen.rename", request, RENAME_MILLIS).handle((reply, failure) -> {
             if (failure != null) throw new ScreenTools.ScreenError("unavailable", toomanyagents.ui.Players.hostsWorld(true) + " didn't answer, so the screen keeps its name.");
             if (reply instanceof JsonObject answer && answer.get("error") instanceof JsonObject error) throw ScreenTools.failure(error);
             return null;
@@ -167,7 +167,7 @@ public final class GuestScreens {
     static void release(String id) {
         var data = new JsonObject();
         data.addProperty("screen", id);
-        Link.publish("screen.release", data);
+        GuestLink.publish("screen.release", data);
     }
 
     /** Archiving an agent closes the built-in pages on this guest's screens linked to its station, as the host does its own. */

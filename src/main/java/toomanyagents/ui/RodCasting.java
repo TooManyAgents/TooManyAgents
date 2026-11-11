@@ -211,6 +211,30 @@ public final class RodCasting {
             client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.AMETHYST_BLOCK_CHIME, 1.2F, 0.9F));
     }
 
+    // A guest's casts in flight, by nonce, newest last: their spawn requests never leave this client. Any thread.
+    private static final java.util.LinkedHashMap<String, String> CASTS = new java.util.LinkedHashMap<>();
+
+    /**
+     * A guest's client: asks the host to cast the rod in hand. Only a nonce goes with the cast, and only a landing that
+     * names it summons, so the host can't make this client summon what it didn't cast.
+     */
+    private static void castFromGuest(InteractionHand hand, String spawn) {
+        String nonce = java.util.UUID.randomUUID().toString();
+        synchronized (CASTS) {
+            CASTS.put(nonce, spawn);
+            while (CASTS.size() > 16) CASTS.remove(CASTS.keySet().iterator().next());
+        }
+        var message = new com.google.gson.JsonObject();
+        message.addProperty("hand", hand.name());
+        message.addProperty("nonce", nonce);
+        toomanyagents.GuestLink.publish("castRod", message);
+    }
+
+    /** A guest's client: the spawn request of its own cast that landed, once, or null for any other. */
+    public static String landed(String nonce) {
+        synchronized (CASTS) { return CASTS.remove(nonce); }
+    }
+
     private void release(LivingEntityUseItemEvent.Stop event) {
         var client = Minecraft.getInstance();
         var player = client.player;
@@ -240,7 +264,7 @@ public final class RodCasting {
         String spawn = request.toString();
         var server = client.getSingleplayerServer();
         // A guest asks the host to cast as it.
-        if (server == null) SummoningRod.castFromGuest(hand, spawn);
+        if (server == null) castFromGuest(hand, spawn);
         else server.execute(() -> {
             var caster = server.getPlayerList().getPlayer(id);
             if (caster != null) SummoningRod.cast(caster, hand, spawn);

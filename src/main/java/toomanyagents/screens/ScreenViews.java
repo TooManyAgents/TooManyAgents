@@ -230,7 +230,7 @@ public final class ScreenViews {
         if (server == null) {
             var data = new com.google.gson.JsonObject();
             data.addProperty("screen", id.toString());
-            toomanyagents.Link.publish("screen.mine", data);
+            toomanyagents.GuestLink.publish("screen.mine", data);
             return;
         }
         long deadline = System.nanoTime() + EXPIRY_NANOS;

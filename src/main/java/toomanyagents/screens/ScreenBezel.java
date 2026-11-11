@@ -21,7 +21,7 @@ import net.minecraft.resources.ResourceLocation;
  * bezel pixels from the screen's top-left corner; depths are in page space, where -z comes toward the viewer.
  */
 final class ScreenBezel {
-    private static final double PX = ScreenView.PX;
+    private static final double PX = ScreenEntity.PX;
     /** The page glass, the bezel's front, a raised key's face and the wall behind. */
     static final double GLASS = 0, FRONT = -PX, BACK = PX;
     private static final int LIGHT = LightTexture.FULL_BRIGHT;

@@ -181,7 +181,7 @@ final class ScreenPlacement {
             data.addProperty("width", width);
             data.addProperty("height", height);
             data.addProperty("slot", slot);
-            toomanyagents.Link.publish("screen.place", data);
+            toomanyagents.GuestLink.publish("screen.place", data);
             // Building a screen yourself is consent to load pages in this world.
             Trust.allowHere();
             return;

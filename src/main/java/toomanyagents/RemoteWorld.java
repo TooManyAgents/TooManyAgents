@@ -29,6 +29,7 @@ import toomanyagents.GameAccess.Operation;
 import toomanyagents.GameAccess.Respawn;
 import toomanyagents.GameAccess.SpawnPoint;
 import toomanyagents.screens.GuestScreens;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 
 /** A guest's world: the host's, reached over Link. Its getters answer from what the host last pushed. */
@@ -78,7 +79,7 @@ final class RemoteWorld implements World {
                 failing = new ArrayList<>(pending);
                 pending.clear();
             }
-            Link.publish("scope.close", JsonState.object("scope", id, "reason", closed));
+            GuestLink.publish("scope.close", JsonState.object("scope", id, "reason", closed));
             for (var call : failing) call.completeExceptionally(new IllegalStateException(closed));
         }
 
@@ -100,7 +101,7 @@ final class RemoteWorld implements World {
         this.lost = lost;
         this.tags = tags;
         this.told = told;
-        Link.listen(this::event);
+        GuestLink.listen(this::event);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> clear());
     }
 
@@ -132,16 +133,16 @@ final class RemoteWorld implements World {
             discardAt = now;
             for (String agentId : unanswered.keySet()) {
                 if (!discarding.add(agentId)) continue;
-                Link.request("discardSpawn", args("agentId", agentId), REQUEST_MILLIS).whenComplete((done, failure) -> {
+                GuestLink.request("discardSpawn", args("agentId", agentId), REQUEST_MILLIS).whenComplete((done, failure) -> {
                     discarding.remove(agentId);
                     if (failure == null || unanswered.merge(agentId, 1, Integer::sum) >= DISCARD_TRIES) unanswered.remove(agentId);
                 });
             }
         }
         // Asked until answered, in case the host's own hello went out before this client's channel opened.
-        if (introduced || !Link.connected() || now - helloAt < 1000) return;
+        if (introduced || !GuestLink.connected() || now - helloAt < 1000) return;
         helloAt = now;
-        Link.request("hello", new JsonObject(), 10_000).whenComplete((value, failure) -> {
+        GuestLink.request("hello", new JsonObject(), 10_000).whenComplete((value, failure) -> {
             if (failure != null || !(value instanceof JsonObject hello)) return;
             introduced = true;
             welcome(hello);
@@ -162,7 +163,7 @@ final class RemoteWorld implements World {
         if (current.equals(ownerSession) && text.equals(sentOwner)) return;
         ownerSession = current;
         sentOwner = text;
-        Link.publish("owner", data);
+        GuestLink.publish("owner", data);
     }
 
     /** Client thread: what other players see of this owner's agents, when it changed. */
@@ -172,7 +173,7 @@ final class RemoteWorld implements World {
         String text = current + "\n" + tags;
         if (text.equals(sentTags)) return;
         sentTags = text;
-        Link.publish("tags", tags);
+        GuestLink.publish("tags", tags);
     }
 
     // Link's thread.
@@ -188,7 +189,7 @@ final class RemoteWorld implements World {
             case "body.lost" -> lost.accept(WorldServer.body(data.get("body")), JsonState.flag(data, "died"));
             case "rod.landed" -> {
                 // Only a cast this client sent comes back: the host names it by the nonce sent with it.
-                String spawn = toomanyagents.stations.SummoningRod.landed(JsonState.text(data, "nonce"));
+                String spawn = toomanyagents.ui.RodCasting.landed(JsonState.text(data, "nonce"));
                 if (spawn != null) toomanyagents.stations.SummoningOrb.summon.accept(spawn, WorldServer.blockPos(data.get("pos")));
             }
             case "tags" -> tags.accept(data);
@@ -208,7 +209,7 @@ final class RemoteWorld implements World {
 
     private void welcome(JsonObject data) {
         // One still on its way when this client left.
-        if (!Link.connected()) return;
+        if (!GuestLink.connected()) return;
         // A host that can't prove which world it is isn't joined: this player's records stay apart from it.
         String secret = JsonState.text(data, "hostSecret");
         if (!secret.matches("[0-9a-f]{64}")) return;
@@ -226,7 +227,7 @@ final class RemoteWorld implements World {
 
     private <T> CompletableFuture<T> request(String op, JsonObject args, long timeout, Function<JsonElement, T> decode) {
         var result = new CompletableFuture<T>();
-        Link.request(op, args, timeout).whenComplete((value, failure) -> {
+        GuestLink.request(op, args, timeout).whenComplete((value, failure) -> {
             if (failure != null) {
                 result.completeExceptionally(failure(failure));
                 return;
@@ -299,7 +300,7 @@ final class RemoteWorld implements World {
         future.whenComplete((done, failure) -> streams.remove(id));
         // A reader that left or fell too far behind: the host stops the script, as it would its own.
         stream.completion.whenComplete((done, failure) -> {
-            if (failure != null && !future.isDone()) Link.publish("stream.close", args("request", id));
+            if (failure != null && !future.isDone()) GuestLink.publish("stream.close", args("request", id));
         });
         return future;
     }
@@ -324,29 +325,31 @@ final class RemoteWorld implements World {
             "body", caller.body() == null ? null : caller.body().toString(), "tool", tool, "args", arguments, "session", scope.session,
             "expiresAt", left(expiresAt));
         var result = scope.track(() -> {
+            try { ScreenCalls.check(tool, arguments); }
+            catch (RuntimeException invalid) { return CompletableFuture.<JsonObject>failedFuture(invalid); }
             var resolved = request("screen.begin", message, REQUEST_MILLIS, JsonElement::getAsJsonObject).thenApply(begun -> {
                 String handle = WorldServer.string(begun, "handle");
-                return ScreenTools.remote(begun, caller, tool, arguments, live, () -> {
-                    if (handle != null) Link.publish("screen.end", args("handle", handle));
+                return ScreenCalls.remote(begun, caller, tool, arguments, live, () -> {
+                    if (handle != null) GuestLink.publish("screen.end", args("handle", handle));
                 });
             });
             // Bounded overall, like the host's own calls. Once the result is in, the call's waits and lease end.
-            var run = resolved.thenCompose(ScreenTools.Call::run).orTimeout(ScreenTools.CALL_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            var run = resolved.thenCompose(ScreenCalls.Call::run).orTimeout(ScreenTools.CALL_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
             resolved.thenAccept(call -> run.whenComplete((done, failure) -> call.finish()));
             return run;
         });
-        return ScreenTools.settle(result.whenComplete((done, failure) -> scope.close("tool_finished")));
+        return ScreenCalls.settle(result.whenComplete((done, failure) -> scope.close("tool_finished")));
     }
 
     public void releaseScreenLeases(String thread, String expectedSession) {
-        Link.publish("releaseScreenLeases", args("thread", thread, "session", expectedSession));
+        GuestLink.publish("releaseScreenLeases", args("thread", thread, "session", expectedSession));
     }
 
     public void requestActionStop(Body body, String expectedSession) { requestActionStop(body, expectedSession, null); }
 
     public void requestActionStop(Body body, String expectedSession, String scriptId) {
         if (body == null || expectedSession == null || !expectedSession.equals(session)) return;
-        Link.publish("requestActionStop", args("body", WorldServer.json(body), "session", expectedSession, "scriptId", scriptId));
+        GuestLink.publish("requestActionStop", args("body", WorldServer.json(body), "session", expectedSession, "scriptId", scriptId));
     }
 
     public JsonObject cached(Body body) {
@@ -413,7 +416,7 @@ final class RemoteWorld implements World {
         String text = current + "\n" + data;
         if (text.equals(sentProjects)) return;
         sentProjects = text;
-        Link.publish("projects", data);
+        GuestLink.publish("projects", data);
     }
 
     public CompletableFuture<JsonObject> worldMetadata(String expectedSession, long expiresAt) {
@@ -498,7 +501,7 @@ final class RemoteWorld implements World {
         String session = WorldServer.string(args, "session"), agentId = WorldServer.string(args, "agentId");
         var result = new CompletableFuture<Body>();
         Supplier<CompletableFuture<Body>> send = () -> {
-            Link.request(op, args, SPAWN_MILLIS).whenComplete((value, failure) -> {
+            GuestLink.request(op, args, SPAWN_MILLIS).whenComplete((value, failure) -> {
                 if (failure != null) {
                     var cause = failure;
                     while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
@@ -563,6 +566,6 @@ final class RemoteWorld implements World {
     }
 
     public void forgetDimension(Body previous) {
-        if (previous != null) Link.publish("forgetDimension", args("body", WorldServer.json(previous)));
+        if (previous != null) GuestLink.publish("forgetDimension", args("body", WorldServer.json(previous)));
     }
 }

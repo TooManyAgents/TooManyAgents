@@ -10,6 +10,7 @@ import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.AgentUiAccess;
 import toomanyagents.ui.OverheadAgentCards.NameTag;
 import static toomanyagents.JsonState.*;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 
 /** Minecraft owns agents and bodies; BB owns conversations, providers, projects and queues. */
@@ -1171,12 +1172,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "screen": {
                     // Screen tools are for every agent, with or without a body or Minecraft access.
                     // Refusals are lifecycle failures, which the agent reads as screen errors.
-                    if(GameAccess.expired(expiresAt)) return ScreenTools.settle(failed("expired_before_execution"));
+                    if(GameAccess.expired(expiresAt)) return ScreenCalls.settle(failed("expired_before_execution"));
                     var agent=require(text(request,"agentId"));
                     if(agent.archived() || agent.deleted() || agent.threadId.isBlank() || !agent.threadId.equals(text(request,"threadId")))
-                        return ScreenTools.settle(failed("conversation_unavailable"));
+                        return ScreenCalls.settle(failed("conversation_unavailable"));
                     UUID.fromString(requestId);
-                    if(cancelled.remove(requestId) || scopes.containsKey(requestId)) return ScreenTools.settle(failed("tool_cancelled"));
+                    if(cancelled.remove(requestId) || scopes.containsKey(requestId)) return ScreenCalls.settle(failed("tool_cancelled"));
                     var scope=game.newToolScope(session);
                     scopes.put(requestId,scope); scopeAgents.put(requestId,agent.id); screenScopes.add(requestId);
                     return game.screen(scope,screenCaller(agent),text(request,"tool"),obj(request,"arguments"),expiresAt)

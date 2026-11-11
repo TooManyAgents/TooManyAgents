@@ -53,6 +53,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 import toomanyagents.stations.StationIndex;
 
@@ -413,11 +414,11 @@ final class GameAccess implements World {
             BooleanSupplier live = () -> {
                 synchronized (queueLock) { return scope.closed == null && server.get() == current && Objects.equals(scope.session, worldSession.get()); }
             };
-            return ScreenTools.begin(current, actor, caller, tool, arguments, live);
+            return ScreenCalls.begin(current, actor, caller, tool, arguments, live);
         });
         // Bounded overall, even if a game thread stalls before a step starts. Once the result is in, the scope closes,
         // so no step still queued can run, and the call's waits and lease end.
-        var result = resolved.thenCompose(ScreenTools.Call::run).orTimeout(ScreenTools.CALL_SECONDS, TimeUnit.SECONDS);
+        var result = resolved.thenCompose(ScreenCalls.Call::run).orTimeout(ScreenTools.CALL_SECONDS, TimeUnit.SECONDS);
         var closed = result.whenComplete((done, failure) -> scope.close("tool_finished"));
         resolved.thenAccept(call -> result.whenComplete((done, failure) -> {
             scope.close("tool_finished");
@@ -429,7 +430,7 @@ final class GameAccess implements World {
         }
         result.whenComplete((done, failure) -> { synchronized (queueLock) { scope.waits.remove(result); } });
         // Settled only after the scope is closed, so nothing of the call runs after its answer.
-        return ScreenTools.settle(closed);
+        return ScreenCalls.settle(closed);
     }
 
     /** Ends a thread's screen leases early, or, when thread is null, those of every thread that isn't another owner's. */

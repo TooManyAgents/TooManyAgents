@@ -34,7 +34,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
-import toomanyagents.screens.ScreenTools;
+import toomanyagents.screens.ScreenCalls;
 import toomanyagents.ui.TooManyAgentsSettingsScreen;
 
 /**
@@ -131,7 +131,7 @@ public final class TooManyAgentsClient {
         });
         toomanyagents.mobs.MobRenderers.register(modBus);
         toomanyagents.screens.ScreenViews.register(modBus);
-        Link.registerClient();
+        GuestLink.register();
         toomanyagents.stations.SummoningRod.clientPlaced = placer -> {
             var player = Minecraft.getInstance().player;
             return player != null && player.getUUID().equals(placer == null ? worldOwner() : placer);
@@ -176,9 +176,9 @@ public final class TooManyAgentsClient {
                     agents.worldClosed(session);
                     serverSnapshot = null;
                 };
-                ScreenTools.environments(agents::environment);
-                ScreenTools.screenFolders(agents::screenFolder);
-                ScreenTools.terminals(agents::terminal, agents::bbConnected);
+                ScreenCalls.environments(agents::environment);
+                ScreenCalls.screenFolders(agents::screenFolder);
+                ScreenCalls.terminals(agents::terminal, agents::bbConnected);
                 var bridge = new LocalBridge(directory, () -> snapshot, this::command, this::agentRoute);
                 agents.bridgeConnection(bridge.url(),bridge.token());
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {

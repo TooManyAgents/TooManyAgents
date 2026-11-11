@@ -5,8 +5,6 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -15,7 +13,6 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -35,16 +32,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/** JSON requests and events between a guest's client and the world it joined, hosted by a player or a dedicated server, split into parts. */
+/**
+ * JSON requests and events between a guest's client and the world it joined, hosted by a player or a dedicated server,
+ * split into parts. This is the channel and the host's end; the guest's is GuestLink, on its client.
+ */
 public final class Link {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final int TO_SERVER_PART = 24_000;
+    static final int TO_SERVER_PART = 24_000;
     private static final int TO_CLIENT_PART = 500_000;
     // What a guest sends is small: requests, its agents' states, a stored body. What the host sends can be a script's world.
-    private static final int MAX_TO_SERVER = 4 << 20, MAX_TO_CLIENT = 32 << 20;
+    static final int MAX_TO_SERVER = 4 << 20, MAX_TO_CLIENT = 32 << 20;
     private static final int MAX_PARTIALS = 16;
     // Gson reads any depth, but copying or printing a value recurses: one deeply nested message would overflow the stack.
     private static final int MAX_DEPTH = 64;
@@ -87,23 +86,22 @@ public final class Link {
     }
 
     /** A message being reassembled from its parts. */
-    private static final class Partial {
+    static final class Partial {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         int next;
     }
 
     private static final AtomicLong ids = new AtomicLong();
     private static final Map<UUID, Map<Long, Partial>> serverPartials = new ConcurrentHashMap<>();
-    private static final Map<Long, Partial> clientPartials = new ConcurrentHashMap<>();
-    private static final Map<Long, CompletableFuture<JsonElement>> pending = new ConcurrentHashMap<>();
-    // Encodes what the host sends and runs what a guest receives, in order, off the server and network threads.
+    // Encodes what the host sends, in order, off the server and network threads.
     private static final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "too_many_agents-link");
         thread.setDaemon(true);
         return thread;
     });
     private static volatile Server server;
-    private static volatile BiConsumer<String, JsonObject> listener;
+    /** Takes each part the host sends, on a guest's client (GuestLink). */
+    static volatile Consumer<Part> fromHost = part -> {};
     // Problems logged per peer this minute: when it started, and how many.
     private static final Map<Object, long[]> logged = new ConcurrentHashMap<>();
 
@@ -121,19 +119,6 @@ public final class Link {
             logged.remove(event.getEntity().getUUID());
         });
     }
-
-    /** The client half: leaving a world fails what still waits on it. */
-    static void registerClient() {
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
-            clientPartials.clear();
-            for (Long id : pending.keySet()) {
-                CompletableFuture<JsonElement> future = pending.remove(id);
-                if (future != null) future.completeExceptionally(new Failure("disconnected", "disconnected"));
-            }
-        });
-    }
-
-    // Server side
 
     static void serve(Server handler) {
         server = handler;
@@ -209,85 +194,13 @@ public final class Link {
         toClient(to, message);
     }
 
-    // Client side
-
-    static boolean connected() {
-        ClientPacketListener connection = Minecraft.getInstance().getConnection();
-        return connection != null && connection.hasChannel(Part.TYPE);
-    }
-
-    /** Fails with kind "not_sent" when nothing reached the host, so nothing ran there. */
-    public static CompletableFuture<JsonElement> request(String op, JsonObject args, long timeoutMillis) {
-        if (!connected()) return CompletableFuture.failedFuture(new Failure("not_sent", "not connected"));
-        long id = ids.incrementAndGet();
-        CompletableFuture<JsonElement> future = new CompletableFuture<>();
-        pending.put(id, future);
-        future.whenComplete((value, failure) -> pending.remove(id, future));
-        // Timed out on this link's worker, like every other answer, never on the JDK's shared timer thread. By id, so the
-        // waiting task doesn't keep an answered request's reply, which can be large, until the timeout.
-        CompletableFuture.delayedExecutor(timeoutMillis, TimeUnit.MILLISECONDS, worker).execute(() -> {
-            CompletableFuture<JsonElement> waiting = pending.remove(id);
-            if (waiting != null) waiting.completeExceptionally(new java.util.concurrent.TimeoutException());
-        });
-        JsonObject message = new JsonObject();
-        message.addProperty("k", "req");
-        message.addProperty("id", id);
-        message.addProperty("op", op);
-        message.add("args", args);
-        // The connection can close between the check above and here. The host drops a message missing its last part.
-        try { toServer(message); }
-        catch (Failure refused) { future.completeExceptionally(refused); }
-        catch (RuntimeException e) { future.completeExceptionally(new Failure("not_sent", "the connection closed")); }
-        return future;
-    }
-
-    public static void publish(String op, JsonObject data) {
-        if (!connected()) return;
-        JsonObject message = new JsonObject();
-        message.addProperty("k", "evt");
-        message.addProperty("op", op);
-        message.add("data", data);
-        // The connection can close between the check above and here.
-        try { toServer(message); }
-        catch (Failure refused) { LOG.warn("Link didn't publish {}: {}", op, refused.getMessage()); }
-        catch (RuntimeException e) { LOG.debug("Link couldn't publish {}", op, e); }
-    }
-
-    static void listen(BiConsumer<String, JsonObject> events) {
-        listener = events;
-    }
-
-    /** Throws a "not_sent" Failure for a message larger than the host takes, which it would drop unanswered. */
-    private static void toServer(JsonObject message) {
-        byte[] bytes = bytes(message);
-        if (bytes.length > MAX_TO_SERVER) throw new Failure("not_sent", "the message is %.1f MiB, more than the %d MiB the host takes"
-            .formatted(bytes.length / (double) (1 << 20), MAX_TO_SERVER >> 20));
-        split(bytes, TO_SERVER_PART, PacketDistributor::sendToServer);
-    }
-
-    private static void onClient(JsonObject message) {
-        String kind = string(message, "k");
-        if ("evt".equals(kind)) {
-            BiConsumer<String, JsonObject> events = listener;
-            if (events != null) events.accept(string(message, "op"), object(message, "data"));
-        } else if ("res".equals(kind)) {
-            CompletableFuture<JsonElement> future = pending.remove(message.get("id").getAsLong());
-            if (future == null) return;
-            if (message.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
-                future.complete(message.get("result"));
-            } else {
-                future.completeExceptionally(new Failure(string(message, "kind"), string(message, "code"), string(message, "message")));
-            }
-        }
-    }
-
     // Parts
 
-    private static byte[] bytes(JsonObject message) {
+    static byte[] bytes(JsonObject message) {
         return message.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static void split(byte[] bytes, int size, Consumer<Part> out) {
+    static void split(byte[] bytes, int size, Consumer<Part> out) {
         long id = ids.incrementAndGet();
         int index = 0;
         for (int start = 0; ; start += size, index++) {
@@ -298,24 +211,17 @@ public final class Link {
     }
 
     private static void receive(Part part, IPayloadContext context) {
+        if (context.flow() == PacketFlow.CLIENTBOUND) {
+            fromHost.accept(part);
+            return;
+        }
+        if (!(context.player() instanceof ServerPlayer player)) return;
         try {
-            if (context.flow() == PacketFlow.SERVERBOUND) {
-                if (!(context.player() instanceof ServerPlayer player)) return;
-                Map<Long, Partial> partials = serverPartials.computeIfAbsent(player.getUUID(), uuid -> new ConcurrentHashMap<>());
-                JsonObject message = assemble(partials, part, MAX_TO_SERVER, player.getUUID());
-                if (message != null) onServer(player, message);
-            } else {
-                JsonObject message = assemble(clientPartials, part, MAX_TO_CLIENT, "host");
-                // A script's frames go straight to its stream, which merges them when its reader is behind; queued here they would pile up.
-                if (message != null && "stream".equals(string(message, "op"))) onClient(message);
-                else if (message != null) worker.execute(() -> {
-                    try { onClient(message); }
-                    catch (RuntimeException e) { if (mayLog("host")) LOG.warn("Link dropped a message", e); }
-                });
-            }
+            Map<Long, Partial> partials = serverPartials.computeIfAbsent(player.getUUID(), uuid -> new ConcurrentHashMap<>());
+            JsonObject message = assemble(partials, part, MAX_TO_SERVER, player.getUUID());
+            if (message != null) onServer(player, message);
         } catch (RuntimeException e) {
-            Object from = context.player() instanceof ServerPlayer player ? player.getUUID() : "host";
-            if (mayLog(from)) LOG.warn("Link dropped a message", e);
+            if (mayLog(player.getUUID())) LOG.warn("Link dropped a message", e);
         }
     }
 
@@ -352,7 +258,7 @@ public final class Link {
     }
 
     /** Adds a part, returning the whole message once its last part arrives. */
-    private static JsonObject assemble(Map<Long, Partial> partials, Part part, int max, Object peer) {
+    static JsonObject assemble(Map<Long, Partial> partials, Part part, int max, Object peer) {
         Partial partial = partials.get(part.message());
         if (partial == null) {
             if (part.index() != 0) return null; // rest of a message already dropped
@@ -380,12 +286,12 @@ public final class Link {
         return parse(partial.bytes.toString(StandardCharsets.UTF_8));
     }
 
-    private static String string(JsonObject object, String key) {
+    static String string(JsonObject object, String key) {
         JsonElement value = object.get(key);
         return value == null || value.isJsonNull() ? null : value.getAsString();
     }
 
-    private static JsonObject object(JsonObject object, String key) {
+    static JsonObject object(JsonObject object, String key) {
         JsonElement value = object.get(key);
         return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
     }

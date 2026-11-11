@@ -1,5 +1,10 @@
 package toomanyagents.screens;
 
+import static toomanyagents.screens.ScreenEntity.PX;
+import static toomanyagents.screens.ScreenEntity.chinPixels;
+import static toomanyagents.screens.ScreenEntity.pageHeight;
+import static toomanyagents.screens.ScreenEntity.viewport;
+
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -26,10 +31,6 @@ import org.lwjgl.system.MemoryUtil;
 
 /** One screen on the client: its browser and the textures its frames land in. Render thread only. */
 final class ScreenView implements ScreenBrowser.View {
-    /** One texel of the bezel, in blocks: screens are laid out on Minecraft's 16-per-block pixel grid. */
-    static final double PX = 1 / 16.0;
-    static final int PIXELS_PER_BLOCK = 256;
-    static final int MAX_PIXELS = 1920 * 1080;
     private static int nextId;
 
     /** The entity this view draws; replaced when the same screen is tracked again. */
@@ -164,21 +165,6 @@ final class ScreenView implements ScreenBrowser.View {
         layout();
         topLeft = Vec3.atCenterOf(entry.pos()).add(normal.scale(-0.5 + ScreenEntity.DEPTH - PX))
             .add(rightVector.scale(-0.5 + PX)).add(upVector.scale(blocksHigh - 0.5 - PX));
-    }
-
-    /** The chin grows a pixel each time the screen's shorter side doubles, from 3 to 7. */
-    static int chinPixels(int blocksWide, int blocksHigh) {
-        int shorter = Math.min(blocksWide, blocksHigh);
-        return Math.min(3 + 31 - Integer.numberOfLeadingZeros(shorter), 7);
-    }
-
-    static double pageHeight(int blocksHigh, int chinPixels) { return blocksHigh - (1 + chinPixels) * PX; }
-
-    /** The page's size in pixels for a screen this many blocks across and high. */
-    static int[] viewport(int blocksWide, int blocksHigh) {
-        double width = blocksWide - 2 * PX, height = pageHeight(blocksHigh, chinPixels(blocksWide, blocksHigh));
-        double scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height * PIXELS_PER_BLOCK * PIXELS_PER_BLOCK)));
-        return new int[] {(int) Math.round(width * PIXELS_PER_BLOCK * scale), (int) Math.round(height * PIXELS_PER_BLOCK * scale)};
     }
 
     boolean matches(ScreenEntity other) {
@@ -408,7 +394,7 @@ final class ScreenView implements ScreenBrowser.View {
         if (granting != null) return;
         Trust.allowHere();
         fileError = "";
-        var request = ScreenTools.startFolder(entry.screen().id());
+        var request = ScreenCalls.startFolder(entry.screen().id());
         granting = request;
         request.whenComplete((folder, failure) -> onRender(() -> {
             if (granting != request) return;
@@ -518,11 +504,11 @@ final class ScreenView implements ScreenBrowser.View {
         boolean page = HtmlPages.location(target);
         String files = page ? HtmlPages.files(target) : target;
         // Like a terminal, a location on another machine waits for BB before it is granted.
-        if (owner.isEmpty() && !RemoteFiles.machine(files).isEmpty() && !ScreenTools.bbConnected.getAsBoolean()) {
+        if (owner.isEmpty() && !RemoteFiles.machine(files).isEmpty() && !ScreenCalls.bbConnected.getAsBoolean()) {
             if (takeover) fileError = "Minecraft is not connected to BB yet.";
             return CompletableFuture.failedFuture(new IllegalStateException("Minecraft is not connected to BB yet."));
         }
-        var agent = owner.isEmpty() ? null : ScreenTools.agentFiles(owner, environment -> files);
+        var agent = owner.isEmpty() ? null : ScreenCalls.agentFiles(owner, environment -> files);
         if (!owner.isEmpty() && agent == null) return CompletableFuture.failedFuture(new IllegalStateException("This view's owner is unavailable."));
         var request = (agent == null ? FilePages.submit(() -> FilePages.grant(files)) : agent.thenApply(opened -> {
             String granted = opened.remote() != null ? opened.remote().path() : opened.root().path();
@@ -898,7 +884,7 @@ final class ScreenView implements ScreenBrowser.View {
         if (picker != null) throw new ScreenTools.ScreenError("view_only", "The file picker is view-only. Use screen_screenshot to see it.");
         if (browser == null) throw new ScreenTools.ScreenError("unavailable", "Open a page on the screen first.");
         if (browser.builtin) throw new ScreenTools.ScreenError("view_only", "Built-in pages are view-only. Use screen_screenshot to see them.");
-        ScreenTools.refuseUnsafe(method, com.google.gson.JsonParser.parseString(params));
+        ScreenCalls.refuseUnsafe(method, com.google.gson.JsonParser.parseString(params));
         agentInput();
         var result = track(new CompletableFuture<String>());
         commands.add(result);
