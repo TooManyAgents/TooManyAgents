@@ -124,10 +124,19 @@ final class ScreenIndex extends SavedData {
     private static volatile Published published;
 
     static ScreenIndex get(MinecraftServer server) {
-        var index = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, ScreenIndex::load), FILE);
+        var index = saved(server);
         index.loadContents(server);
         if (published == null || published.server != server) index.publish(server);
         return index;
+    }
+
+    private static ScreenIndex saved(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, ScreenIndex::load), FILE);
+    }
+
+    /** Server thread: the players recorded as placing screens, read without loading pages, as the world's owner is decided. */
+    static java.util.List<UUID> placers(MinecraftServer server) {
+        return saved(server).entries.values().stream().map(Entry::owner).filter(java.util.Objects::nonNull).toList();
     }
 
     /** The latest snapshot for this server, safe to read from any thread. */
@@ -328,7 +337,7 @@ final class ScreenIndex extends SavedData {
     }
 
     private void changed(MinecraftServer server) {
-        saveContents();
+        saveContents(server);
         setDirty();
         publish(server);
     }
@@ -358,12 +367,16 @@ final class ScreenIndex extends SavedData {
         return row.get(key) != null && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
     }
 
-    /** Only placed screens keep a page. A guest's never has one here. */
-    private void saveContents() {
+    /**
+     * Only placed screens keep a page. A guest's never has one here. One this computer saved for a screen it doesn't show
+     * now, as when another of its players' accounts hosts the world, stays saved for them.
+     */
+    private void saveContents(MinecraftServer server) {
         if (contentFile == null) return;
         var next = new JsonObject();
         for (var entry : entries.values()) {
             var screen = entry.screen;
+            if (!hosts(server, entry) && contents.get(screen.id()) instanceof JsonObject kept) { next.add(screen.id(), kept); continue; }
             if (screen.url().isEmpty()) continue;
             var row = new JsonObject();
             row.addProperty("url", screen.url());

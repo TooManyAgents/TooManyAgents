@@ -1193,10 +1193,12 @@ final class AgentActions {
         }
     }
 
-    /** Whether the body's player is online and an operator, as vanilla requires for game master blocks. */
+    /**
+     * Whether the body's player hosts the world or is an operator online, as vanilla requires for game master blocks and
+     * operator-only block data. The host counts with cheats off too, as GameAccess.operator does: it is their world.
+     */
     private boolean operator() {
-        var owner = player.get();
-        return owner != null && owner.hasPermissions(2);
+        return toomanyagents.stations.Stations.operates(mob.getServer(), hands.owner());
     }
 
     /**
@@ -1570,7 +1572,7 @@ final class AgentActions {
             if (toomanyagents.wards.Wards.locked(level, cell)) { lift = -1; throw error("block_is_warded: " + at(cell) + " is inside a ward"); }
             if (block.getBlock() instanceof net.minecraft.world.level.block.GameMasterBlock && !(hands.mode().creative && operator())) {
                 lift = -1;
-                throw error("game_master_block: only a creative body whose player is an operator places it, as for players");
+                throw error("game_master_block: only a creative body whose player hosts the world or is an operator places it");
             }
             mob.swing(InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);

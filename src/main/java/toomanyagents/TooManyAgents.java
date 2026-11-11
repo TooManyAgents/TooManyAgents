@@ -109,6 +109,11 @@ public final class TooManyAgents {
             if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.RegisterCommandsEvent event) -> game.registerCommands(event));
+        // A world anyone joins from another client is shared from then on.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
+            var server = event.getEntity().getServer();
+            if (server != null && !toomanyagents.stations.Stations.isHost(server, event.getEntity().getUUID())) WorldState.joined(server);
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent event) -> {
             if (!event.getEntity().level().isClientSide) game.bodyJumped(event.getEntity());
         });

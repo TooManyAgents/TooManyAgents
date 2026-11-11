@@ -54,6 +54,8 @@ final class RemoteWorld implements World {
     // Client thread only.
     private long helloAt, discardAt;
     private String sentOwner, ownerSession, sentTags, sentProjects;
+    // Whether the host answered this connection's hello, which tells it this client's version.
+    private volatile boolean introduced;
     // This owner's BB projects, as AgentService last listed them.
     private volatile JsonObject projects = JsonState.object("instanceId", "", "rows", new JsonArray());
 
@@ -113,6 +115,7 @@ final class RemoteWorld implements World {
     private void clear() {
         session = null;
         refusal = null;
+        introduced = false;
         hostSecret = "";
         world = new JsonObject();
         paused = false;
@@ -141,10 +144,13 @@ final class RemoteWorld implements World {
                 });
             }
         }
-        if (session != null || refusal != null || !Link.connected() || now - helloAt < 1000) return;
+        // Asked until answered, even when the host's own hello came first, so the host learns this client's version.
+        if (introduced || !Link.connected() || now - helloAt < 1000) return;
         helloAt = now;
-        Link.request("hello", new JsonObject(), 10_000).whenComplete((value, failure) -> {
-            if (failure == null && value instanceof JsonObject hello) welcome(hello);
+        Link.request("hello", JsonState.object("version", Link.version()), 10_000).whenComplete((value, failure) -> {
+            if (failure != null || !(value instanceof JsonObject hello)) return;
+            introduced = true;
+            welcome(hello);
         });
     }
 
@@ -259,23 +265,16 @@ final class RemoteWorld implements World {
     /** The host's failure as GameAccess would have raised it. */
     private static RuntimeException failure(Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
-        if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException(toomanyagents.stations.Stations.capitalized(hostsWorld()) + " didn't answer in time; the outcome is unknown.");
+        if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException(toomanyagents.ui.Players.hostsWorld(true) + " didn't answer in time; the outcome is unknown.");
         if (!(failure instanceof Link.Failure link)) return failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure);
         return switch (link.kind) {
             case "stale" -> new AgentService.StaleSessionException();
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
-            case "disconnected" -> new IllegalStateException("The connection to " + hostsWorld() + " closed; the outcome is unknown.");
-            case "not_sent" -> new IllegalStateException("Not connected to " + hostsWorld() + "; nothing was done.");
+            case "disconnected" -> new IllegalStateException("The connection to " + toomanyagents.ui.Players.hostsWorld() + " closed; the outcome is unknown.");
+            case "not_sent" -> new IllegalStateException("Not connected to " + toomanyagents.ui.Players.hostsWorld() + "; nothing was done.");
             default -> new IllegalStateException(link.getMessage());
         };
-    }
-
-    /** "alpha's world", or "this server" on one no player hosts, or "the host's world" before the world says. */
-    private static String hostsWorld() {
-        String name = TooManyAgentsClient.hostName();
-        if (!name.isBlank()) return name + "'s world";
-        return TooManyAgentsClient.worldInfo().has("id") ? "this server" : "the host's world";
     }
 
     private static Scope own(World.Scope scope) {
@@ -395,6 +394,9 @@ final class RemoteWorld implements World {
     }
 
     public JsonObject worldInfo() { return world.deepCopy(); }
+
+    /** The world info as the host last sent it, only to read: it is replaced, never changed. */
+    JsonObject worldVersion() { return world; }
 
     public String stationId(String agentId) { return GameAccess.stationId(world, agentId); }
 

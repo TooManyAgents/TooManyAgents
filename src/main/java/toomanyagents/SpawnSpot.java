@@ -23,7 +23,9 @@ public final class SpawnSpot {
      * given, otherwise from a few blocks in front of the anchor, never touching it.
      */
     static boolean find(Level level, Entity anchor, BlockPos target, Mob mob, BodyBox confined) {
-        return find(level, anchor, target, mob, confined, true) || find(level, anchor, target, mob, confined, false);
+        // A spot in sight first, then any. Without a point to see from, as in a station's area, the first search is the only one.
+        boolean sighted = confined == null && (anchor != null && anchor != mob || target != null);
+        return find(level, anchor, target, mob, confined, true) || sighted && find(level, anchor, target, mob, confined, false);
     }
 
     /**

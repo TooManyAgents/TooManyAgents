@@ -65,8 +65,9 @@ final class WorldServer implements Link.Server {
     private static final int HEAVY = 50, CAMERA = 20;
     // Script operations that search, scan or build much on the server thread.
     private static final Set<String> HEAVY_SCRIPT = Set.of("findPath", "begin", "schematic", "diff", "schematicFile");
-    // Requests that scan every entity, load a body's area or make one.
-    private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "removeAgent", "discardSpawn",
+    // Requests that load a body's area, or make, save or remove one. Discarding a spawn that never arrived is light: it
+    // only looks among the bodies, and is retried until it's done.
+    private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "removeAgent",
         "saveBody", "suspendBody", "restoreSavedBody", "recoverBody", "respawnBody");
     // The public fields of an agent's tag, with the longest text each may have; 0 for true or false.
     private static final Map<String, Integer> TAG_FIELDS = Map.of("name", 80, "provider", 64, "color", 32, "speechKind", 32,
@@ -90,6 +91,8 @@ final class WorldServer implements Link.Server {
         String madeTags;
         // Their proof of this world (see hello), with the key it was made with. Any thread.
         volatile Secret secret;
+        // Set when their client said, in hello, that it runs another version of the mod. Any thread.
+        volatile String otherVersion;
         final Map<String, Body> observed = new HashMap<>();
         // What other players may see of this guest's agents, as it last sent them.
         volatile JsonObject tags = new JsonObject();
@@ -308,7 +311,7 @@ final class WorldServer implements Link.Server {
         var uuid = from.getUUID();
         var guest = guests.get(uuid);
         var current = server.get();
-        if (guest == null || current == null) return;
+        if (guest == null || current == null || guest.otherVersion != null) return;
         if (!guest.take(1)) {
             if (Link.mayLog(uuid)) LOG.warn("Ignored world events from {}: too many at once", from.getName().getString());
             return;
@@ -446,7 +449,17 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         if (guest == null) return failed("Not joined to this world yet.");
         if (!guest.take(cost(op, args))) return failed("Too many requests from you at once. Wait a moment and try again.");
-        if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid, guest, game.isPaused()));
+        if (op.equals("hello")) {
+            // Another version's requests and fields differ: its player is told once, and nothing else of theirs is taken.
+            String version = JsonState.text(args, "version");
+            if (!version.equals(Link.version()) && guest.otherVersion == null) {
+                guest.otherVersion = "This world runs Too Many Agents " + Link.version() + " - you have "
+                    + (version.isBlank() ? "an older version" : version) + ". Use the same version to bring your agents.";
+                current.execute(() -> from.sendSystemMessage(net.minecraft.network.chat.Component.literal(guest.otherVersion)));
+            }
+            return CompletableFuture.completedFuture(hello(uuid, guest, game.isPaused()));
+        }
+        if (guest.otherVersion != null) return failed(guest.otherVersion);
         if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
             guest.inFlight.decrementAndGet();
             return failed("Too many requests at once.");
@@ -597,10 +610,7 @@ final class WorldServer implements Link.Server {
     /** Server thread: tells a returning guest, and their agents, what happened to their stations and agents while they were away. */
     private void tellNews(MinecraftServer current, UUID player) {
         var news = toomanyagents.stations.StationIndex.get(current).takeNews(player);
-        if (news.isEmpty()) return;
-        var rows = new JsonArray();
-        for (var item : news) rows.add(JsonState.object("agentId", item.agentId(), "line", item.line(), "notice", item.notice()));
-        send(player, "news", JsonState.object("news", rows));
+        if (!news.isEmpty()) send(player, "news", JsonState.object("news", news));
     }
 
     /** Text a guest sent, without control characters or formatting codes, and at most length long. */
@@ -732,7 +742,8 @@ final class WorldServer implements Link.Server {
             });
             departed.forEach((uuid, gone) -> addTags(current, tags, uuid, gone.name(), gone.tags(), true));
         }
-        addWaiting(current, tags);
+        // A world no one ever joined holds only its own player's bodies.
+        if (WorldState.shared(current)) addWaiting(current, tags);
         return tags;
     }
 
@@ -742,9 +753,10 @@ final class WorldServer implements Link.Server {
      */
     private void addWaiting(MinecraftServer current, JsonObject tags) {
         AgentLocations.get(current).entries.forEach((id, location) -> {
-            if (location.owner().isBlank() || tags.has(id.toString())) return;
-            UUID owner;
-            try { owner = UUID.fromString(location.owner()); } catch (IllegalArgumentException invalid) { return; }
+            if (tags.has(id.toString())) return;
+            // The world's owner's carry no owner, and are theirs too when someone else hosts.
+            UUID owner = location.owner().isBlank() ? WorldState.owner(current) : null;
+            if (owner == null) try { owner = UUID.fromString(location.owner()); } catch (IllegalArgumentException invalid) { return; }
             if (current.getPlayerList().getPlayer(owner) != null) return;
             for (var level : current.getAllLevels()) {
                 if (!(level.getEntity(id) instanceof net.minecraft.world.entity.Mob mob) || !owner.equals(game.ownerId(mob))) continue;
@@ -789,14 +801,12 @@ final class WorldServer implements Link.Server {
     /** Only for bodies this world made for that owner, and that aren't now someone else's. */
     private void addTags(MinecraftServer current, JsonObject tags, UUID owner, String ownerName, JsonObject rows, boolean away) {
         var locations = AgentLocations.get(current);
-        var recorded = toomanyagents.stations.Stations.recorded(current, owner);
-        String key = recorded == null ? "" : recorded.toString();
         next: for (var entry : rows.entrySet()) {
             UUID id;
             try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
             if (!(entry.getValue() instanceof JsonObject row)) continue;
             var location = locations.entries.get(id);
-            if (location == null || !location.owner().equals(key)) continue;
+            if (location == null || !location.ownedBy(current, owner)) continue;
             for (var level : current.getAllLevels()) {
                 var entity = level.getEntity(id);
                 if (entity != null && !owner.equals(game.ownerId(entity))) continue next;

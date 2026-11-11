@@ -107,13 +107,16 @@ public final class Stations {
                 // Another mod's machine breaks what anyone may, as before stations had owners; never an occupied station.
                 if (!machine(event.getPlayer())) refusal = breakRefusal(level, event.getPos(), actor);
                 if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), actor);
-                if (refusal == null) brokenWhileAway(level, event.getPos(), actor);
             }
             if (refusal == null) return;
             event.setCanceled(true);
             // A creative client already predicted the break; resend the block and its occupant.
             if (event.getLevel() instanceof Level level) level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
             event.getPlayer().displayClientMessage(Component.literal(refusal), true);
+        });
+        // Last, so a break any listener refuses is never news.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, (BlockEvent.BreakEvent event) -> {
+            if (event.getLevel() instanceof ServerLevel level) brokenWhileAway(level, event.getPos(), actor(event.getPlayer()));
         });
         // A player who may not break one is told at the first hit, and it never cracks (mayMine).
         NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.LeftClickBlock event) -> {
@@ -122,10 +125,10 @@ public final class Stations {
             String refusal = breakRefusal(level, event.getPos(), player.getUUID());
             if (refusal == null) refusal = occupiedRefusal(level, event.getPos(), player.getUUID());
             if (refusal == null) return;
-            long now = level.getGameTime();
+            long now = System.nanoTime();
             Long before = told.get(player.getUUID());
-            if (before != null && now - before < 60) return;
-            told.values().removeIf(at -> now - at >= 60);
+            if (before != null && now - before < TELL_AGAIN_NANOS) return;
+            told.values().removeIf(at -> now - at >= TELL_AGAIN_NANOS);
             told.put(player.getUUID(), now);
             player.displayClientMessage(Component.literal(refusal), true);
         });
@@ -161,8 +164,10 @@ public final class Stations {
         return entity instanceof net.neoforged.neoforge.common.util.FakePlayer && !(entity instanceof toomanyagents.AgentHands);
     }
 
-    // When each player was last told they may not break something, in game ticks, so holding attack doesn't repeat it. Server thread.
+    // When each player was last told they may not break something, so holding attack doesn't repeat it. In real time,
+    // which goes on from one world to the next as game time doesn't. Server thread.
     private static final java.util.Map<UUID, Long> told = new java.util.HashMap<>();
+    private static final long TELL_AGAIN_NANOS = 3_000_000_000L;
 
     /** The most stations and wards each a player who isn't the host or an operator may have placed in a world. */
     public static final int MAX_PLACED = 64;
@@ -204,9 +209,10 @@ public final class Stations {
         UUID owner = owner(server, index.owner(block.station().id()));
         if (owner == null || owner.equals(by) || server.getPlayerList().getPlayer(owner) != null) return;
         var station = block.station();
-        String who = by == null ? "someone" : ownerName(server, by), occupant = occupantName(level, block);
+        // No one acts for a machine: another mod's block breaker.
+        String who = by == null ? "a machine" : ownerName(server, by), occupant = occupantName(level, block);
         String name = station.name().isBlank() ? "your station" : "your station " + station.name();
-        index.tell(owner, new StationIndex.News("", capitalized(who) + " broke " + name + " while you were away"
+        index.tell(owner, new StationIndex.News("", atStart(who) + " broke " + name + " while you were away"
             + (station.occupied() ? " - " + (occupant.isEmpty() ? "its agent" : occupant) + " no longer has a station." : "."), ""));
         if (station.occupied()) index.tell(owner, new StationIndex.News(station.agentId(), "",
             "While your player was away, " + who + " broke " + name + ". You no longer have a station."));
@@ -329,7 +335,7 @@ public final class Stations {
         if (owns(server, player, owner)) return "Archive this station's agent before breaking it.";
         if (operates(server, player) && !isHost(server, owner) && (owner == null || server.getPlayerList().getPlayer(owner) == null)) return null;
         String name = ownerName(server, owner), occupant = occupantName(level, block);
-        return capitalized(name) + "'s agent" + (occupant.isEmpty() ? "" : " " + occupant) + " works here; " + name + " must archive it first.";
+        return atStart(name) + "'s agent" + (occupant.isEmpty() ? "" : " " + occupant) + " works here; " + name + " must archive it first.";
     }
 
     /** The occupant's name from its body when it is loaded nearby, else blank. */
@@ -342,9 +348,12 @@ public final class Stations {
         return "";
     }
 
-    /** Text with its first letter capitalized, for a name that starts a sentence. */
-    public static String capitalized(String text) {
-        return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    /**
+     * A name that starts a sentence. A player's keeps its case; the words used for none, such as "no one", "another
+     * player" or "an operator", get a capital. No player's name has a space.
+     */
+    public static String atStart(String name) {
+        return name.indexOf(' ') < 0 ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     /**
