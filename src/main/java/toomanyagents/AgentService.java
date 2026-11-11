@@ -275,7 +275,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      */
     private synchronized void lowerModes(BodySettings.Mode cap) {
         if(!currentSession(loadedSession)) return;
-        boolean lowered=false, restored=false;
+        boolean lowered=false, restored=false, partly=false;
         for(var agent:agents.values()) {
             if(agent.deleted() || !agent.settings.has("mode")) continue;
             var mode=BodySettings.mode(agent.settings);
@@ -289,11 +289,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 if(!chosen.above(cap)) agent.chosenMode="";
                 if(back==mode) continue;
                 agent.settings.addProperty("mode",back.id);
-                loweredModes.add(agent.id); restored=true;
+                loweredModes.add(agent.id); restored=true; partly|=back!=chosen;
             }
         }
         if(!lowered && !restored) return;
         AgentReplies.line(lowered ? "Your agents' game modes were lowered to " + cap.label + " to match yours. They go back when yours allows it."
+            : partly ? "Your agents' game modes were raised to " + cap.label + ", as far as yours allows. They get the rest of what you chose when yours allows it."
             : "Your agents' game modes are back to what you chose.");
         save();
         tellLoweredModes();
@@ -793,14 +794,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         validateBody(physical);
         // Only a change is refused: the record may still hold an old mode that is about to be lowered.
         var cap=modeCap;
-        if(physical.has("mode") && !physical.get("mode").equals(agent.settings.get("mode"))
-            && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
+        // Renaming sends the recorded mode too, which may be one lowered from what the player chose.
+        boolean modeChanged=physical.has("mode") && !physical.get("mode").equals(agent.settings.get("mode"));
+        if(modeChanged && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
         return game.updateSettings(agent.body,session,physical).thenCompose(body -> {
             synchronized(this) {
                 requireCurrent(agent,session); agent.body=body;
                 for(var entry:physical.entrySet()) agent.settings.add(entry.getKey(),entry.getValue());
                 // A mode the player picks now is the one they chose.
-                if(physical.has("mode")) agent.chosenMode="";
+                if(modeChanged) agent.chosenMode="";
                 adopt(agent,game.settings(body));
                 agent.name=text(agent.settings,"name");
             }
@@ -818,18 +820,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         save();
     }
-    private final Map<String,Long> diedAt=new HashMap<>();
+    // Each death is told once: bodyLost acts only on a present body, so a second report of one death finds it lost already.
     private void respawn(Agent a) {
         String session=loadedSession;
         settle(a,() -> game.respawnBody(a.body,a.id,a.settings,session).thenCompose(respawned -> {
-            boolean tell;
-            synchronized(this) {
-                requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT;
-                // Dying over and over is told once: each telling can start a turn.
-                long now=System.nanoTime(); Long before=diedAt.put(a.id,now);
-                tell=before==null || now-before>30_000_000_000L;
-            }
-            if(tell) notice(a.id,respawned.notice());
+            synchronized(this) { requireCurrent(a,session); a.body=respawned.body(); a.bodyState=BodyState.PRESENT; }
+            notice(a.id,respawned.notice());
             return save();
         })).exceptionally(failure -> {
             com.mojang.logging.LogUtils.getLogger().warn("Could not respawn agent {}",a.id,failure);

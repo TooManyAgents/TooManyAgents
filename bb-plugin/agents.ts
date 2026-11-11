@@ -246,17 +246,25 @@ export function minecraftAgents(
     for (const key of ["model", "reasoningLevel", "serviceTier", "permissionMode"])
       if (message[key]) send[key] = message[key];
     if (!agent.threadId) return start(live, agent, send);
-    const waiting = await bb.storage.kv.get<string>(`notice:${agent.agentId}`);
-    if (waiting) {
-      input.unshift(gameText([waiting]));
-      await bb.storage.kv.delete(`notice:${agent.agentId}`);
-    }
-    return threads.withImages(agent.projectId, send, (prepared) =>
+    return withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
       bb.sdk.threads.send({
         ...prepared,
         threadId: agent.threadId,
       } as Args<Sdk["threads"]["send"]>),
-    );
+    ));
+  }
+
+  /**
+   * Sends input to an agent's conversation, after what waited for its next message (quietNotice). What waited is
+   * forgotten once sent, unless a newer one took its place meanwhile.
+   */
+  async function withWaiting<T>(agent: Agent, input: ObjectValue[], send: () => Promise<T>) {
+    const key = `notice:${agent.threadId}`;
+    const waiting = await bb.storage.kv.get<string>(key);
+    if (waiting) input.unshift(gameText([waiting]));
+    const sent = await send();
+    if (waiting && (await bb.storage.kv.get<string>(key)) === waiting) await bb.storage.kv.delete(key);
+    return sent;
   }
 
   // Each agent's notices go out one at a time, in the order given, whether or not anyone waits for them.
@@ -266,7 +274,8 @@ export function minecraftAgents(
   function notice(agent: Agent, texts: string[], mode: "steer-if-active" | "queue-if-active"): Promise<void> {
     if (!agent.threadId || !texts.length) return Promise.resolve();
     const sent = (noticing.get(agent.agentId) ?? Promise.resolve()).catch(() => undefined).then(async () => {
-      await bb.sdk.threads.send({ threadId: agent.threadId, input: [gameText(texts)], mode } as Args<Sdk["threads"]["send"]>);
+      const input: ObjectValue[] = [gameText(texts)];
+      await withWaiting(agent, input, () => bb.sdk.threads.send({ threadId: agent.threadId, input, mode } as Args<Sdk["threads"]["send"]>));
     });
     noticing.set(agent.agentId, sent);
     const forget = () => { if (noticing.get(agent.agentId) === sent) noticing.delete(agent.agentId); };
@@ -274,12 +283,21 @@ export function minecraftAgents(
     return sent;
   }
 
-  /** A change not worth a turn of its own: a working agent hears it now, an idle one with its next message. Only the latest waits. */
+  /**
+   * A change not worth a turn of its own: a working agent hears it now; an idle one with whatever next starts its turn
+   * from the game, its player's message or a notice. Only the latest waits.
+   */
   async function quietNotice(agent: Agent, text: string) {
     if (!agent.threadId) return;
-    if ((await bb.sdk.threads.get({ threadId: agent.threadId })).status === "active") return notice(agent, [text], "steer-if-active");
-    await bb.storage.kv.set(`notice:${agent.agentId}`, text);
+    const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
+    // As the game counts a turn as running.
+    if (!["active", "pending", "starting", "stopping"].includes(status))
+      return bb.storage.kv.set(`notice:${agent.threadId}`, text);
+    // What waited is out of date.
+    await bb.storage.kv.delete(`notice:${agent.threadId}`);
+    return notice(agent, [text], "steer-if-active");
   }
+  bb.events.on("thread.deleted", ({ thread }) => bb.storage.kv.delete(`notice:${thread.id}`));
 
   /** self: the agent changed itself, so it needs no notice. */
   async function settings(live: Session, agent: Agent, request: ObjectValue, self = false) {
@@ -293,8 +311,9 @@ export function minecraftAgents(
       );
     if (Object.keys(settings).length) {
       await worlds.callback(live, "body.settings", { agentId: agent.agentId, settings });
-      // What waited to be said about its game mode is out of date now.
-      if (settings.mode != null) await bb.storage.kv.delete(`notice:${agent.agentId}`);
+      // What waited to be said about its game mode is out of date once the mode changes; a rename sends the same mode.
+      if (settings.mode != null && settings.mode !== agent.settings.mode && agent.threadId)
+        await bb.storage.kv.delete(`notice:${agent.threadId}`);
       // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
       // It reaches a working agent mid-turn: its body has already changed. The change is done without waiting for BB to deliver it.
       if (agent.minecraftAccess && !self)
