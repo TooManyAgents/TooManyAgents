@@ -134,6 +134,11 @@ public final class AgentHands extends FakePlayer {
 
     Mob visibleBody() { return body; }
     String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
+    /** The player whose agent this is, or null for the host's. */
+    public UUID owner() {
+        String tag = body.getPersistentData().getString("too_many_agents_owner");
+        return tag.isBlank() ? null : UUID.fromString(tag);
+    }
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }
 

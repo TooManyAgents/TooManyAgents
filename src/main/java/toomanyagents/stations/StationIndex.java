@@ -70,6 +70,8 @@ public final class StationIndex extends SavedData {
     }
 
     private final Map<String, Entry> entries = new LinkedHashMap<>();
+    /** Station id -> the player who placed it. A station without one, from before owners, is the host's. */
+    private final Map<String, UUID> owners = new java.util.HashMap<>();
     /** Portable project references resolve only through this computer's BB attachments. */
     private JsonObject attachments = new JsonObject();
     private Path attachmentFile;
@@ -78,7 +80,8 @@ public final class StationIndex extends SavedData {
     private Map<String, String> projects = Map.of();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
-    private boolean orphansReleased;
+    /** Owners whose orphaned stations were freed this world session. */
+    private final Set<UUID> orphansReleased = new java.util.HashSet<>();
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
@@ -133,6 +136,16 @@ public final class StationIndex extends SavedData {
         changed(block.server());
     }
 
+    /** A player placed the block: it joins the index, as theirs. */
+    void placed(StationBlockEntity block, UUID owner) {
+        added(block);
+        owners.put(block.station().id(), owner);
+        setDirty();
+    }
+
+    /** The player who placed a station, or null for the host's. */
+    public UUID owner(String stationId) { return owners.get(stationId); }
+
     /** The block's record changed. */
     void update(StationBlockEntity block) {
         var station = block.station();
@@ -148,6 +161,7 @@ public final class StationIndex extends SavedData {
         var existing = entries.get(block.station().id());
         if (existing == null || !existing.pos.equals(block.getBlockPos()) || !existing.dimension.equals(block.dimension())) return;
         entries.remove(block.station().id());
+        owners.remove(block.station().id());
         changed(block.server());
     }
 
@@ -157,7 +171,7 @@ public final class StationIndex extends SavedData {
         var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && new ChunkPos(entry.pos).equals(chunk)
             && level.isLoaded(entry.pos) && !level.getBlockState(entry.pos).is(Stations.STATION.get())).toList();
         if (gone.isEmpty()) return;
-        gone.forEach(entry -> entries.remove(entry.station.id()));
+        gone.forEach(entry -> { entries.remove(entry.station.id()); owners.remove(entry.station.id()); });
         changed(level.getServer());
     }
 
@@ -219,14 +233,14 @@ public final class StationIndex extends SavedData {
     }
 
     /**
-     * Once per world session, after the world's agent records load: frees stations whose occupant has no body, e.g.
-     * a spawn interrupted before its body was saved. Later occupants are only ever set with a body.
+     * Once per owner and world session, after that owner's agent records load: frees the owner's stations whose occupant
+     * has no body, e.g. a spawn interrupted before its body was saved. Later occupants are only ever set with a body.
      */
-    public void releaseOrphans(MinecraftServer server, Set<String> bodies) {
-        if (orphansReleased) return;
-        orphansReleased = true;
+    public void releaseOrphans(MinecraftServer server, UUID owner, UUID host, Set<String> bodies) {
+        if (!orphansReleased.add(owner)) return;
         for (var entry : java.util.List.copyOf(entries.values()))
-            if (entry.station.occupied() && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
+            if (owner.equals(owners.getOrDefault(entry.station.id(), host)) && entry.station.occupied()
+                && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
     /** Blank, or a project from the connected BB. Never a world project. Bindings only change while BB is connected. */
@@ -397,6 +411,8 @@ public final class StationIndex extends SavedData {
             Station.CODEC.encodeStart(NbtOps.INSTANCE, entry.station).ifSuccess(value -> row.put("station", value));
             row.putString("dimension", entry.dimension);
             row.put("pos", NbtUtils.writeBlockPos(entry.pos));
+            var owner = owners.get(entry.station.id());
+            if (owner != null) row.putUUID("owner", owner);
             list.add(row);
         }
         tag.put("stations", list);
@@ -413,6 +429,7 @@ public final class StationIndex extends SavedData {
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (station == null || pos == null || station.id().isEmpty()) continue;
             index.entries.put(station.id(), new Entry(station, row.getString("dimension"), pos));
+            if (row.hasUUID("owner")) index.owners.put(station.id(), row.getUUID("owner"));
         }
         return index;
     }

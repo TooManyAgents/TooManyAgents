@@ -125,8 +125,14 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     /** The block takes its id and name now, rather than when it first ticks. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block)
-            StationIndex.get(level.getServer()).added(block);
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
+            var index = StationIndex.get(level.getServer());
+            // An agent places a station for its owner.
+            var owner = placer instanceof toomanyagents.AgentHands hands ? hands.owner()
+                : placer instanceof net.minecraft.world.entity.player.Player player ? player.getUUID() : null;
+            if (owner != null) index.placed(block, owner);
+            else index.added(block);
+        }
     }
 
     // Like a shulker box: creative breaking would otherwise drop nothing and lose the settings.

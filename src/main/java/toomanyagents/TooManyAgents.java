@@ -38,7 +38,6 @@ import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import org.slf4j.Logger;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.Optional;
 import java.util.ArrayDeque;
 import java.util.Comparator;
@@ -200,6 +199,8 @@ public final class TooManyAgents {
                 var directory = FMLPaths.GAMEDIR.get().resolve("too-many-agents");
                 game = new GameAccess(this::currentServer, this::currentSession, () -> localPlayer, () -> paused);
                 agents = new AgentService(game, this::currentSession);
+                game.host(new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
+                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost));
                 ScreenTools.environments(agents::environment);
                 ScreenTools.screenFolders(agents::screenFolder);
                 ScreenTools.terminals(agents::terminal, agents::bbConnected);
@@ -234,9 +235,7 @@ public final class TooManyAgents {
     }
 
     private void entityLeft(EntityLeaveLevelEvent event) {
-        if (game == null || agents == null) return;
-        var body = game.destroyedBody(event.getEntity());
-        if (body != null) agents.bodyLost(body, game.died(body));
+        if (game != null) game.bodyLeft(event.getEntity());
     }
 
     private void entityChangingDimension(EntityTravelToDimensionEvent event) {
@@ -385,9 +384,7 @@ public final class TooManyAgents {
     }
 
     private void serverTick(ServerTickEvent.Post event) {
-        if (game != null && !event.getServer().isDedicatedServer()) game.tick(event.getServer(), agents == null ? null : agents::bodyRecords,
-            agents == null ? Map::of : agents::agentStates,
-            (id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); });
+        if (game != null && !event.getServer().isDedicatedServer()) game.tick(event.getServer());
         if (DevelopmentWorld.ENABLED) DevelopmentChecks.tick(event.getServer());
         var current = session.get();
         if (current == null || current.server() != event.getServer() || event.getServer().getTickCount() % 5 != 0) return;
