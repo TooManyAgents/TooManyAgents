@@ -32,7 +32,7 @@ Development-world controls (require the dev flag and the guarded world):
 - `ui dev_pause`, `ui dev_resume`, `ui dev_leave` - vanilla pause and save-and-disconnect.
 - `ui dev_gui_scale --json '{"scale":3}'` - layout at another GUI scale.
 - `ui dev_key --json '{"key":71}'` - Minecraft's own keyboard handler, for keybinds.
-- `ui dev_switch_world` toggles between the guarded world and the flat `too-many-agents-development-other`; `ui dev_open_world --json '{"name":"too-many-agents-development"}'` opens either from the title screen. Use these for persistence and world-isolation.
+- `ui dev_switch_world` toggles between the guarded world and the flat `too-many-agents-development-other`; `ui dev_open_world --json '{"name":"too-many-agents-development"}'` opens either from the title screen; `"plain":true` makes a world that doesn't exist yet survival with cheats off. Use these for persistence and world-isolation.
 
 ## Two players in one world
 

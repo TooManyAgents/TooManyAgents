@@ -266,11 +266,11 @@ public final class DevelopmentClient {
         mc.options.pauseOnLostFocus = false;
         mc.options.renderDistance().set(6);
         mc.options.simulationDistance().set(5);
-        open(DevelopmentWorld.NAME, null);
+        open(DevelopmentWorld.NAME, null, false);
     }
 
-    /** Opens a guarded world, creating it if missing; only the eval world takes a seed. */
-    static void open(String name, Long seed) {
+    /** Opens a guarded world, creating it if missing; only the eval world takes a seed. A plain new world is survival with cheats off. */
+    static void open(String name, Long seed, boolean plain) {
         if (!DevelopmentWorld.ENABLED || !DevelopmentWorld.guarded(name))
             throw new IllegalStateException("Only the development and eval worlds may be opened");
         boolean eval = DevelopmentWorld.EVAL_NAME.equals(name);
@@ -281,8 +281,8 @@ public final class DevelopmentClient {
         } else {
             if (eval == (seed == null)) throw new IllegalArgumentException("Only a new eval world takes a seed, and it needs one");
             var rules = new GameRules();
-            var settings = new LevelSettings("Too Many Agents development", GameType.CREATIVE, false,
-                Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
+            var settings = new LevelSettings("Too Many Agents development", plain ? GameType.SURVIVAL : GameType.CREATIVE, false,
+                Difficulty.PEACEFUL, !plain, rules, WorldDataConfiguration.DEFAULT);
             flows.createFreshLevel(name, settings, new WorldOptions(eval ? seed : 17L, false, false),
                 registries -> registries.registryOrThrow(Registries.WORLD_PRESET)
                     .getHolderOrThrow(eval ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions(), new TitleScreen());

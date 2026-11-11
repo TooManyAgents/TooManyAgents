@@ -347,7 +347,8 @@ public final class ClientControls {
                 if ("dev_open_world".equals(action)) {
                     if(!DevelopmentWorld.ENABLED || client.getSingleplayerServer()!=null || !(client.screen instanceof TitleScreen))
                         throw new IllegalStateException("Opening a test world requires the development title screen");
-                    DevelopmentClient.open(JsonState.text(request,"name"), request.has("seed") ? request.get("seed").getAsLong() : null);
+                    DevelopmentClient.open(JsonState.text(request,"name"), request.has("seed") ? request.get("seed").getAsLong() : null,
+                        request.has("plain") && request.get("plain").getAsBoolean());
                     result.complete(new JsonObject());
                     return;
                 }
@@ -435,7 +436,7 @@ public final class ClientControls {
                         client.level.disconnect();
                         client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                         client.setScreen(new TitleScreen());
-                        DevelopmentClient.open(next, null);
+                        DevelopmentClient.open(next, null, false);
                     }
                     case "dev_open_lan" -> {
                         var server = client.getSingleplayerServer();
