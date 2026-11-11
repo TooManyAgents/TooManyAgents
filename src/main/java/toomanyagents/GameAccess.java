@@ -218,7 +218,7 @@ final class GameAccess {
         }
     }
 
-    public boolean isPaused() { return paused.getAsBoolean(); }
+    boolean isPaused() { return paused.getAsBoolean(); }
 
     /** Nanoseconds the game has run unpaused. */
     static long activeNanos() {
@@ -243,7 +243,7 @@ final class GameAccess {
         throw new IllegalArgumentException("Not a scope of this game.");
     }
 
-    public ToolScope newToolScope(UUID actor, String expectedSession) {
+    ToolScope newToolScope(UUID actor, String expectedSession) {
         synchronized (queueLock) {
             var scope = new ToolScope(expectedSession, server.get(), actor);
             if (scope.current == null || expectedSession == null || !expectedSession.equals(worldSession.get())) {
@@ -253,7 +253,7 @@ final class GameAccess {
         }
     }
 
-    public CompletableFuture<JsonObject> callInTurn(World.Scope turn, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream) {
+    CompletableFuture<JsonObject> callInTurn(World.Scope turn, Body body, Operation operation, JsonObject args, long expiresAt, ScriptStream stream) {
         var scope = own(turn);
         var arguments = args == null ? new JsonObject() : args.deepCopy();
         // A script keeps its lease and can finish while the game is paused; neither moves anything.
@@ -391,7 +391,7 @@ final class GameAccess {
      * A screen tool call: resolved and leased on the server, carried out on the client, and settled off both threads.
      * Closing the scope fails the wait; work already handed to a page can't be recalled, and its lease still ends.
      */
-    public CompletableFuture<JsonObject> screen(UUID actor, World.Scope turn, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt) {
+    CompletableFuture<JsonObject> screen(UUID actor, World.Scope turn, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt) {
         var scope = own(turn);
         var arguments = args == null ? new JsonObject() : args.deepCopy();
         var resolved = schedule(scope.session, expiresAt, true, current -> {
@@ -416,7 +416,7 @@ final class GameAccess {
     }
 
     /** Ends a thread's screen leases early, or, when thread is null, those of every thread that isn't another owner's. */
-    public void releaseScreenLeases(UUID actor, String thread, String expectedSession) {
+    void releaseScreenLeases(UUID actor, String thread, String expectedSession) {
         var current = server.get();
         if (current == null || expectedSession == null || !expectedSession.equals(worldSession.get())) return;
         current.execute(() -> {
@@ -430,7 +430,7 @@ final class GameAccess {
     }
 
     /** Stop is accepted even while paused, and applied before the next action controller tick. */
-    public void requestActionStop(Body body, String expectedSession, String scriptId) {
+    void requestActionStop(Body body, String expectedSession, String scriptId) {
         if (body != null && expectedSession != null && expectedSession.equals(worldSession.get())) {
             actionStops.add(new ActionStop(body, expectedSession, scriptId));
         }
@@ -444,10 +444,10 @@ final class GameAccess {
         }
     }
 
-    public JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
+    JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
 
     /** A body's dimension and position, its top when loaded; an unloaded body has only its last chunk's x and z. */
-    public JsonObject position(Body body) { var value = bodyPositions.get(body.entityUuid()); return value == null ? null : value.deepCopy(); }
+    JsonObject position(Body body) { var value = bodyPositions.get(body.entityUuid()); return value == null ? null : value.deepCopy(); }
 
     private static JsonObject position(AgentLocations.Location location, Entity entity) {
         var result = new JsonObject();
@@ -459,14 +459,14 @@ final class GameAccess {
         return result;
     }
 
-    public JsonObject settings(Body body) {
+    JsonObject settings(Body body) {
         var state = cached(body);
         state.remove("action");
         return state;
     }
 
     /** World identity published by the server thread, safe for UI and HTTP readers, as the acting player may see it. */
-    public JsonObject worldInfo(UUID actor) { return view(worldInfo.deepCopy(), actor); }
+    JsonObject worldInfo(UUID actor) { return view(worldInfo.deepCopy(), actor); }
 
     /** The world info as published, only to compare: it is replaced, never changed, whenever anything in it changes. */
     JsonObject worldVersion() { return worldInfo; }
@@ -490,7 +490,7 @@ final class GameAccess {
     }
 
     /** Read just the occupant from the published snapshot, without copying the world for each agent. */
-    public String stationId(String agentId) { return stationId(worldInfo, agentId); }
+    String stationId(String agentId) { return stationId(worldInfo, agentId); }
 
     static String stationId(JsonObject world, String agentId) {
         for (var row : JsonState.array(world, "stations")) {
@@ -501,7 +501,7 @@ final class GameAccess {
     }
 
     /** Read after a completed world edit, without waiting for the next tick's published snapshot. */
-    public CompletableFuture<JsonObject> worldMetadata(UUID actor, String expectedSession, long expiresAt) {
+    CompletableFuture<JsonObject> worldMetadata(UUID actor, String expectedSession, long expiresAt) {
         return schedule(expectedSession, expiresAt, true, current -> {
             worldInfo = worldSnapshot(current);
             return view(worldInfo.deepCopy(), actor);
@@ -568,7 +568,7 @@ final class GameAccess {
     }
 
     /** BB's projects, as AgentService last synced them. Stations and project blocks may name any but a world project. */
-    public void stationProjects(UUID actor, String instanceId, JsonArray rows) {
+    void stationProjects(UUID actor, String instanceId, JsonArray rows) {
         boolean guest = guest(actor);
         // A guest's BB that isn't connected yet says nothing: their stations keep the projects they last had.
         if (guest && (instanceId.isBlank() || instanceId.length() > 200)) return;
@@ -586,12 +586,12 @@ final class GameAccess {
     }
 
     /** Frees the agent's station, if any. Archiving, deleting and removing a body all end its occupancy. */
-    public CompletableFuture<Void> releaseStation(UUID actor, String agentId, String expectedSession) {
+    CompletableFuture<Void> releaseStation(UUID actor, String agentId, String expectedSession) {
         return schedule(expectedSession, current -> { release(current, actor, agentId, false); return null; });
     }
 
     /** Close the archived occupant's built-in pages before its station loses that association. */
-    public CompletableFuture<Void> releaseArchivedStation(UUID actor, String agentId, String expectedSession) {
+    CompletableFuture<Void> releaseArchivedStation(UUID actor, String agentId, String expectedSession) {
         return schedule(expectedSession, current -> {
             // An archived agent's turns can't be undone.
             if (madeFor(current, actor, agentId)) AgentEdits.forget(agentId);
@@ -617,19 +617,19 @@ final class GameAccess {
     /** How a body's owner is saved on it, and keys their share of loaded terrain: their id, or blank for no one. */
     private static String ownerKey(UUID player) { return player == null ? "" : player.toString(); }
 
-    public int undoable(String agentId) { return AgentEdits.undoable(agentId); }
+    int undoable(String agentId) { return AgentEdits.undoable(agentId); }
 
     /** Puts back the blocks the agent changed in its latest turn. */
-    public CompletableFuture<JsonObject> undo(String agentId, String expectedSession) {
+    CompletableFuture<JsonObject> undo(String agentId, String expectedSession) {
         return schedule(expectedSession, current -> AgentEdits.undo(current, agentId));
     }
 
     /** A BB project was removed: its stations and project blocks become blank. */
-    public CompletableFuture<Void> projectRemoved(UUID actor, String projectId, String expectedSession) {
+    CompletableFuture<Void> projectRemoved(UUID actor, String projectId, String expectedSession) {
         return schedule(expectedSession, current -> { StationIndex.get(current).projectRemoved(current, actor, projectId); return null; });
     }
     /** Player block screens: owning-thread edits and native inventory menus, bounded to this world session. */
-    public CompletableFuture<JsonObject> blockUi(UUID actor, JsonObject request, String session) {
+    CompletableFuture<JsonObject> blockUi(UUID actor, JsonObject request, String session) {
         return schedule(session, activeNanos() + TimeUnit.SECONDS.toNanos(5), current -> {
             var viewer=player(current, actor);
             var xyz=request.getAsJsonArray("pos");
@@ -683,7 +683,7 @@ final class GameAccess {
     }
 
     /** Configures a station by id or name, anywhere in the world, as the station screen saves it. */
-    public CompletableFuture<JsonObject> configureStation(UUID actor, String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
+    CompletableFuture<JsonObject> configureStation(UUID actor, String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
         return schedule(expectedSession, expiresAt, true, current -> {
             var entry = StationIndex.get(current).find(idOrName, actor);
             if (entry == null) throw error("Unknown station: " + idOrName + ". Run bb tma stations for the list.");
@@ -711,7 +711,7 @@ final class GameAccess {
         }));
     }
 
-    public CompletableFuture<JsonObject> worldCommand(UUID actor, JsonObject request, String expectedSession) {
+    CompletableFuture<JsonObject> worldCommand(UUID actor, JsonObject request, String expectedSession) {
         return schedule(expectedSession, current -> {
             var state = WorldState.get(current);
             JsonObject result;
@@ -736,7 +736,7 @@ final class GameAccess {
         });
     }
 
-    public String currentWorldId(UUID actor) {
+    String currentWorldId(UUID actor) {
         var current = publishedWorld;
         if (JsonState.flag(worldInfo,"newerFormat")) throw new IllegalStateException(TooManyAgents.NEWER_FORMAT);
         if (worldInfo.has("needsDecision") && worldInfo.get("needsDecision").getAsBoolean()) throw new IllegalStateException(guest(actor)
@@ -755,14 +755,14 @@ final class GameAccess {
         return Objects.equals(saved,current);
     }
 
-    public boolean belongsToCurrentWorld(Body body) {
+    boolean belongsToCurrentWorld(Body body) {
         var current = publishedWorld;
         return body != null && current != null && current.session() != null && server.get() != null
             && Objects.equals(current.session(), worldSession.get()) && worldMatches(body.world(),current.path());
     }
 
     /** Inspect existing hands only: opening a view never creates or changes an action controller. */
-    public CompletableFuture<Void> openInventory(UUID actor, Body ref, String expectedSession, String agentId, String name) {
+    CompletableFuture<Void> openInventory(UUID actor, Body ref, String expectedSession, String agentId, String name) {
         return schedule(expectedSession, current -> {
             var viewer = player(current, actor);
             requireInReach(current, ref, viewer, name);
@@ -813,7 +813,7 @@ final class GameAccess {
         if (distance > 8) throw error(name + " is about " + Math.round(distance) + " blocks away. Move within eight blocks to exchange items.");
     }
 
-    public CompletableFuture<JsonObject> inventory(Body ref, String expectedSession) {
+    CompletableFuture<JsonObject> inventory(Body ref, String expectedSession) {
         return prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(expectedSession, current -> {
             var mob = body(current, ref);
             // The area may have loaded this tick, before the world tick creates the body's controller.
@@ -882,7 +882,7 @@ final class GameAccess {
         return controller;
     }
 
-    public CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings) {
+    CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings) {
         var values = settings.deepCopy();
         return prepareBody(initialRef, expectedSession, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(expectedSession, current -> {
             Body ref = initialRef;
@@ -1218,7 +1218,7 @@ final class GameAccess {
     private record BodyTypes(String session, JsonArray types) {}
     private volatile BodyTypes bodyTypes;
 
-    public CompletableFuture<JsonArray> bodies(UUID actor) {
+    CompletableFuture<JsonArray> bodies(UUID actor) {
         var current = server.get();
         var known = bodyTypes;
         String session = worldSession.get();
@@ -1252,7 +1252,7 @@ final class GameAccess {
     }
 
     /** Spawns beside the player: at target when given, such as where their rod's cast landed, otherwise where they look. */
-    public CompletableFuture<Body> spawn(UUID actor, String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
+    CompletableFuture<Body> spawn(UUID actor, String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                          BiConsumer<Body, SpawnPoint> remember) {
         return schedule(expectedSession, expiresAt, current -> {
             var player = player(current, actor);
@@ -1304,7 +1304,7 @@ final class GameAccess {
     }
 
     /** Spawns beside the calling agent: near target when given, which must be within its navigation radius, otherwise in front of it. */
-    public CompletableFuture<Body> spawnNear(UUID actor, String name, String entityType, String agentId, Body parent, BlockPos target,
+    CompletableFuture<Body> spawnNear(UUID actor, String name, String entityType, String agentId, Body parent, BlockPos target,
                                              String expectedSession, World.Scope turn, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
         var callerScope = own(turn);
         var ready = prepareBody(parent, expectedSession, callerScope, expiresAt, target == null ? 16 : 0);
@@ -1338,7 +1338,7 @@ final class GameAccess {
      * can't be added leaves the station free. Prepare its terrain before claiming it. A blank entity type uses the station's body,
      * then the given fallback.
      */
-    public CompletableFuture<Body> spawnAtStation(UUID actor, String name, String entityType, String fallbackType, String agentId, String projectId,
+    CompletableFuture<Body> spawnAtStation(UUID actor, String name, String entityType, String fallbackType, String agentId, String projectId,
                                                   String stationId, String expectedSession, World.Scope turn, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
         var callerScope = own(turn);
         return schedule(expectedSession, expiresAt, current -> {
@@ -1560,7 +1560,7 @@ final class GameAccess {
     }
 
     /** Server thread only. Revoke old-reference work without running completion callbacks under queueLock. */
-    public void forgetDimension(Body previous) {
+    void forgetDimension(Body previous) {
         var controller = drop(previous);
         if (controller != null) controller.close("body_dimension_changed");
         bodySnapshots.remove(previous);
@@ -1578,7 +1578,7 @@ final class GameAccess {
     }
 
     /** The body the agent has now: the lost one made again, or a fresh one when this world no longer records it. */
-    public CompletableFuture<Body> recoverBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
+    CompletableFuture<Body> recoverBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
         var saved = settings.deepCopy();
         return schedule(expectedSession, current -> {
             if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
@@ -1628,7 +1628,7 @@ final class GameAccess {
         return ref;
     }
 
-    public CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args) {
+    CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args) {
         // Do not allow callers to mutate queued arguments after validation.
         var arguments = args == null ? new JsonObject() : args.deepCopy();
         return schedule(expectedSession, current -> prepareOperation(current, body, operation, arguments,
@@ -2359,7 +2359,7 @@ final class GameAccess {
      * Archives a body: what it carries drops where it stands, and the rest of it (its ender chest, experience, health,
      * place) is kept in the world's data until its agent is restored. Asking again changes nothing.
      */
-    public CompletableFuture<Void> archiveBody(UUID actor, Body ref, String session) {
+    CompletableFuture<Void> archiveBody(UUID actor, Body ref, String session) {
         return prepareBody(ref, session, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(session, current -> {
             if (AgentLocations.get(current).archived.containsKey(UUID.fromString(ref.entityUuid()))) return null;
             var mob = body(current, ref);
@@ -2374,7 +2374,7 @@ final class GameAccess {
      * The body an archived agent has now: its archived one back as it was, or a fresh one beside its player when this world
      * no longer keeps it. saved is the body as an older version kept it on its owner's computer, blank for none.
      */
-    public CompletableFuture<Body> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String saved, String session) {
+    CompletableFuture<Body> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String saved, String session) {
         var id = UUID.fromString(ref.entityUuid());
         var named = settings.deepCopy();
         return schedule(session, current -> {
@@ -2446,7 +2446,7 @@ final class GameAccess {
     }
 
     /** Remove a loaded agent body, retaining every remaining inventory stack as a world item. */
-    public CompletableFuture<Void> removeAgent(UUID actor, Body ref, String expectedSession, String agentId, boolean knownRemoved) {
+    CompletableFuture<Void> removeAgent(UUID actor, Body ref, String expectedSession, String agentId, boolean knownRemoved) {
         AgentEdits.forget(agentId);
         var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0);
         return ready.thenCompose(ignored -> schedule(expectedSession, current -> {
@@ -2539,17 +2539,6 @@ final class GameAccess {
             inventory.setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
             hands.save();
         }
-    }
-
-    /** Roll back a newly created body when agent creation fails. */
-    CompletableFuture<Void> remove(Body body, String expectedSession) {
-        return schedule(expectedSession, current -> {
-            var controller = drop(body);
-            if (controller != null) controller.close("body_removed");
-            bodySnapshots.remove(body);
-            body(current, body).discard();
-            return null;
-        });
     }
 
     private <T> CompletableFuture<T> schedule(String expectedSession, Function<MinecraftServer, T> work) {
@@ -2852,7 +2841,7 @@ final class GameAccess {
     record Respawn(Body body, String notice) {}
 
     /** Brings a dead body back right away: next to its owner, or at its spawn point or the world spawn (AgentRules). */
-    public CompletableFuture<Respawn> respawnBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
+    CompletableFuture<Respawn> respawnBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
         var saved = settings.deepCopy();
         var uuid = UUID.fromString(ref.entityUuid());
         // Removal calls this on the server thread, where schedule runs at once; queue it so vanilla frees the UUID first.
@@ -2926,7 +2915,7 @@ final class GameAccess {
     }
 
     /** The acting player's message to another player's agent, by body. False when its owner doesn't take their messages. */
-    public CompletableFuture<Boolean> tell(UUID actor, String body, String text, String expectedSession) {
+    CompletableFuture<Boolean> tell(UUID actor, String body, String text, String expectedSession) {
         return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
             if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
             var speaker = player(current, actor);
@@ -3074,7 +3063,7 @@ final class GameAccess {
     }
 
     /** Tells the sender's owner. Only the host's messages follow this client's setting. */
-    public CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
+    CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
         return schedule(session, current -> {
             var from = body(current, sender);
             var to = body(current, recipient);
