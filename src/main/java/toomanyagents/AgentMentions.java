@@ -399,7 +399,7 @@ final class AgentMentions {
         if (candidate.other != null) {
             // Shown once its owner took it.
             current.tell(candidate.id(), body).whenComplete((delivered, failure) -> client.execute(() -> {
-                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.AgentModels.error(failure), typed);
+                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure), typed);
                 else if (delivered) echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
                 else error(refused(current, candidate), typed);
             }));
@@ -408,7 +408,7 @@ final class AgentMentions {
         echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
         current.sendMention(candidate.id(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {
-                if(failure!=null)error(candidate.name + " didn't get it: " + toomanyagents.ui.AgentModels.error(failure), typed);
+                if(failure!=null)error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure), typed);
             }));
     }
 

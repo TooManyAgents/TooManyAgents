@@ -45,7 +45,7 @@ public final class UnownedBodiesPrompt {
             request.addProperty("operation", "world-remove-unowned");
             current.projectCommand(request).whenComplete((done, error) -> client.execute(() -> {
                 if (error != null && client.player != null)
-                    client.player.displayClientMessage(Component.literal(AgentModels.error(error)), false);
+                    client.player.displayClientMessage(Component.literal(Errors.sentence(error)), false);
             }));
         }, Component.literal("Agents without records"),
             Component.literal(message),

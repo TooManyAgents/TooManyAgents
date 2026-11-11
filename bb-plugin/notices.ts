@@ -44,7 +44,7 @@ export function explain(message: string) {
     return "body_world_mismatch: your body belongs to another world than the one open now, so it can't act here.";
   if (message === "entity_is_not_your_agent_body")
     return "entity_is_not_your_agent_body: that body isn't yours; it may be another player's agent. Act only through your own body.";
-  if (message === "That agent belongs to another player.") return `${message} You can only act on your player's own agents.`;
+  if (message === "not_your_agent") return "not_your_agent: that agent belongs to another player. You can only act on your player's own agents.";
   if (message.endsWith("the outcome is unknown.")) return `${message} Check the world before acting again; never just repeat it.`;
   return message;
 }

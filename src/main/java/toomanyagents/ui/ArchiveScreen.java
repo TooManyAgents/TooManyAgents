@@ -39,7 +39,7 @@ public final class ArchiveScreen extends SettingsFormScreen {
         rebuildForm();
         access.archiveConversation(id, false).whenComplete((done, failure) -> minecraft.execute(() -> {
             busy = false;
-            feedback = failure == null ? "" : "Could not restore: " + AgentModels.error(failure);
+            feedback = failure == null ? "" : "Could not restore: " + Errors.sentence(failure);
             rebuildForm();
         }));
     }

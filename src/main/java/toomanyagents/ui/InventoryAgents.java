@@ -476,7 +476,7 @@ public final class InventoryAgents {
             if (failure != null) {
                 net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client.getToasts(),
                     net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-                    net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(AgentModels.error(failure)));
+                    net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(Errors.sentence(failure)));
                 if (overlay()) parent.onClose();
                 return;
             }

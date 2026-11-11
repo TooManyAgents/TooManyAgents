@@ -174,7 +174,7 @@ public final class StationScreen extends SettingsFormScreen {
         }).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
-            else feedback = "Choices unavailable: " + AgentModels.error(error);
+            else feedback = "Choices unavailable: " + Errors.sentence(error);
             if (minecraft != null && (docked() || minecraft.screen == this)) rebuildForm();
         }));
     }
@@ -188,7 +188,7 @@ public final class StationScreen extends SettingsFormScreen {
         var xyz = new JsonArray(); xyz.add(pos.getX()); xyz.add(pos.getY()); xyz.add(pos.getZ()); request.add("pos", xyz);
         request.add("fields", fields);
         access.blockAction(request).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
-            busy = false; feedback = error == null ? "" : AgentModels.error(error);
+            busy = false; feedback = error == null ? "" : Errors.sentence(error);
             if (error == null) { for (String key : FIELDS) if (result.has(key)) draft.add(key, result.get(key).deepCopy()); saved = fields(); done.run(); }
             else cancelClose();
             if (docked() || minecraft.screen == this) rebuildForm();

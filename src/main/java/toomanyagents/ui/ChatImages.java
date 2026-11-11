@@ -79,7 +79,7 @@ final class ChatImages implements AutoCloseable {
             pending--;
             if (generation != requestedGeneration) return;
             target.loading = false;
-            if (failure != null) { target.error = AgentModels.error(failure); trim(target); return; }
+            if (failure != null) { target.error = Errors.sentence(failure); trim(target); return; }
             try {
                 var nativeImage = new NativeImage(pixels.width(), pixels.height(), false);
                 try {
@@ -95,7 +95,7 @@ final class ChatImages implements AutoCloseable {
                     liveTextures++;liveBytes+=(long)target.width*target.height*4;
                 } catch (Throwable error) { nativeImage.close(); throw error; }
                 trim(target);
-            } catch (Exception error) { target.error = "Could not upload image: " + AgentModels.error(error); }
+            } catch (Exception error) { target.error = "Could not upload image: " + Errors.sentence(error); }
         }));
         return image;
     }

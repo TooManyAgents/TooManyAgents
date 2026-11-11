@@ -211,7 +211,7 @@ final class AgentRequest {
             sending = false;
             // Kept, answered, until the agent's view drops it, so neither view starts it over meanwhile.
             if (failure == null) sent = true;
-            else error = AgentModels.error(failure);
+            else error = Errors.sentence(failure);
             changed.run();
         }));
     }

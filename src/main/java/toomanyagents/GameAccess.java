@@ -1093,7 +1093,7 @@ final class GameAccess {
         var stations = StationIndex.get(current);
         var station = stations.occupiedBy(agentId);
         theirs |= station != null && !toomanyagents.stations.Stations.owns(player, station.owner());
-        if (theirs) throw error("That agent belongs to another player.");
+        if (theirs) throw error("not_your_agent");
     }
 
     /** Whether an agent of some owner other than this player runs in the thread. */

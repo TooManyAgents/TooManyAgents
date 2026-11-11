@@ -82,7 +82,7 @@ public final class WardScreen extends SettingsFormScreen {
         request.add("fields", fields);
         access.blockAction(request).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             var client = Minecraft.getInstance();
-            if (error != null && client.player != null) client.player.displayClientMessage(Component.literal("Ward not saved: " + AgentModels.error(error)), true);
+            if (error != null && client.player != null) client.player.displayClientMessage(Component.literal("Ward not saved: " + Errors.sentence(error)), true);
             if (client.screen == this) leave(null);
         }));
     }

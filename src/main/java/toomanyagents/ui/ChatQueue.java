@@ -272,7 +272,7 @@ final class ChatQueue {
             }
             if (failure != null) {
                 // Already on its way to the agent; nothing left to edit.
-                fail.accept(AgentModels.error(failure));
+                fail.accept(Errors.sentence(failure));
                 closeEditor(false);
                 relayout.run();
                 return;
@@ -323,7 +323,7 @@ final class ChatQueue {
                 if (editing == null || !id(editing).equals(id)) return;
                 saving = false;
                 if (failure != null) {
-                    String message = AgentModels.error(failure);
+                    String message = Errors.sentence(failure);
                     error = message.contains("changed since editing") ? "Changed elsewhere - Esc and edit it again" : message;
                     return;
                 }
@@ -394,7 +394,7 @@ final class ChatQueue {
         deleting = id;
         store.cancel(id).whenComplete((unused, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             deleting = "";
-            if (failure != null) fail.accept(AgentModels.error(failure));
+            if (failure != null) fail.accept(Errors.sentence(failure));
         }));
     }
 

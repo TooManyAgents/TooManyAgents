@@ -383,7 +383,7 @@ public final class AgentChatScreen extends Screen {
         openingSide=true;
         access.createSideChat(agentId,anchor,sourceSeqEnd).whenComplete((created,failure)->executeUi(()->{
             openingSide=false;
-            if(failure!=null){fail("Could not start side chat: "+AgentModels.error(failure));return;}
+            if(failure!=null){fail("Could not start side chat: "+Errors.sentence(failure));return;}
             if(sideChat!=null)sideChat.removed();
             var fork=new SideChatAccess(access,agentId,AgentModels.text(created,"threadId"));
             sideChat=new AgentChatScreen(fork,agentId,anchor,this,this::closeSideChat);
@@ -875,7 +875,7 @@ public final class AgentChatScreen extends Screen {
         if (bodyChecked || !state.has("currentWorld") || !state.get("currentWorld").getAsBoolean()) return;
         bodyChecked = true;
         access.checkBody(agentId).whenComplete((unused, failure) -> executeUi(() -> {
-            if (failure != null) fail(AgentModels.error(failure));
+            if (failure != null) fail(Errors.sentence(failure));
         }));
     }
 
@@ -1094,7 +1094,7 @@ public final class AgentChatScreen extends Screen {
         savingIdentity++;
         access.updateSettings(agentId, changes).whenComplete((unused, failure) -> executeUi(() -> {
             savingIdentity--;
-            if (failure != null) fail("Could not save: " + AgentModels.error(failure));
+            if (failure != null) fail("Could not save: " + Errors.sentence(failure));
             if (savingIdentity == 0 && !controls.behaviorsOpen) behaviors = null;
         }));
     }
@@ -1131,7 +1131,7 @@ public final class AgentChatScreen extends Screen {
             return copies;
         }).whenComplete((copies,failure)->executeUi(()->{
             importingImages=false;
-            if(failure!=null)fail(AgentModels.error(failure));
+            if(failure!=null)fail(Errors.sentence(failure));
             else {images().addAll(copies);note("");}
             transcriptKey=""; rebuildTranscript(); refreshButtons();
         }));
@@ -1160,7 +1160,7 @@ public final class AgentChatScreen extends Screen {
                 }
             }
             else if(!clipboard.isEmpty()) composer.insertText(clipboard);
-            else fail(failure!=null?AgentModels.error(failure):"No image or text on clipboard. Try dropping the file.");
+            else fail(failure!=null?Errors.sentence(failure):"No image or text on clipboard. Try dropping the file.");
             transcriptKey="";rebuildTranscript();refreshButtons();
         }));
     }
@@ -1201,7 +1201,7 @@ public final class AgentChatScreen extends Screen {
             if (version != catalogVersion) return;
             loadingModels = false;
             if (!provider.equals(AgentModels.text(state, "providerId"))) return;
-            if (failure != null) modelsError = "Model list unavailable: " + AgentModels.error(failure);
+            if (failure != null) modelsError = "Model list unavailable: " + Errors.sentence(failure);
             else {
                 this.catalog = result;
                 catalogProvider = provider;
@@ -1402,7 +1402,7 @@ public final class AgentChatScreen extends Screen {
             spawn.apply(creation).whenComplete((id, failure) -> executeUi(() -> {
                 if (failure != null) {
                     sending = false;
-                    fail("Could not create agent: " + AgentModels.error(failure));
+                    fail("Could not create agent: " + Errors.sentence(failure));
                     refreshButtons();
                     return;
                 }
@@ -1436,7 +1436,7 @@ public final class AgentChatScreen extends Screen {
         request.add("images", images);
         dismissForReply().thenCompose(unused -> access.send(agentId, request)).whenComplete((unused, failure) -> executeUi(() -> {
             sending = false;
-            if (failure != null) fail("Send failed: " + AgentModels.error(failure));
+            if (failure != null) fail("Send failed: " + Errors.sentence(failure));
             else {
                 if (draft.equals(message)) {
                     draft = "";
@@ -1507,7 +1507,7 @@ public final class AgentChatScreen extends Screen {
         archiving = true;
         access.archiveConversation(agentId, true).whenComplete((unused, failure) -> executeUi(() -> {
             archiving = false;
-            if (failure != null) fail(AgentModels.error(failure));
+            if (failure != null) fail(Errors.sentence(failure));
             // ClientControls clears the selection and closes the chat.
             else archived = agentId;
         }));
@@ -1519,7 +1519,7 @@ public final class AgentChatScreen extends Screen {
         undoing = true;
         access.undo(agentId).whenComplete((result, failure) -> executeUi(() -> {
             undoing = false;
-            if (failure != null) fail(AgentModels.error(failure));
+            if (failure != null) fail(Errors.sentence(failure));
             else if (minecraft != null && minecraft.player != null) {
                 int left = result.get("left").getAsInt();
                 minecraft.player.displayClientMessage(Component.literal("Put back " + blocks(result.get("undone").getAsInt())
@@ -1538,7 +1538,7 @@ public final class AgentChatScreen extends Screen {
     private void finish(CompletableFuture<Void> operation, Runnable complete) {
         operation.whenComplete((unused, failure) -> executeUi(() -> {
             complete.run();
-            if (failure == null) note(""); else fail(AgentModels.error(failure));
+            if (failure == null) note(""); else fail(Errors.sentence(failure));
             refreshButtons();
         }));
     }
@@ -1562,7 +1562,7 @@ public final class AgentChatScreen extends Screen {
         access.transcript(agentId,query).whenComplete((result,failure)->executeUi(()->{
             transcriptLoading=false;
             if(!thread.equals(AgentModels.text(state, "threadId")))return;
-            if(failure!=null){historyError="History unavailable: "+AgentModels.error(failure);nextTranscriptPoll=System.currentTimeMillis()+2000;return;}
+            if(failure!=null){historyError="History unavailable: "+Errors.sentence(failure);nextTranscriptPoll=System.currentTimeMillis()+2000;return;}
             historyError="";
             boolean delta = result.has("delta");
             if (delta) deltaTranscriptReads++; else fullTranscriptReads++;
@@ -1627,7 +1627,7 @@ public final class AgentChatScreen extends Screen {
             loadingEarlier = false;
             if (!thread.equals(transcriptThread) || !anchor.equals(AgentModels.text(olderCursor(), "anchorSeq"))) return;
             if (failure != null) {
-                earlierError = "Earlier history unavailable: " + AgentModels.error(failure);
+                earlierError = "Earlier history unavailable: " + Errors.sentence(failure);
                 nextEarlierRequest = System.currentTimeMillis() + 2000;
                 return;
             }
@@ -1997,7 +1997,7 @@ public final class AgentChatScreen extends Screen {
     /** Queues a side chat reply in the agent's own conversation, from this side chat. */
     private void sendToMain(String text) {
         side.access().sendToMain(text.strip()).whenComplete((unused,failure)->executeUi(()->{
-            if(failure!=null){fail("Could not send to main thread: "+AgentModels.error(failure));return;}
+            if(failure!=null){fail("Could not send to main thread: "+Errors.sentence(failure));return;}
             note("Sent to main thread");
             feedbackUntil=System.currentTimeMillis()+3000;
         }));
@@ -2223,7 +2223,7 @@ public final class AgentChatScreen extends Screen {
             if(!id.equals(detailsLoading))return;
             detailsLoading="";
             if(!id.equals(expandedGroup))return;
-            if(failure!=null)fail(AgentModels.error(failure));
+            if(failure!=null)fail(Errors.sentence(failure));
             else turnDetails=result;
             transcriptKey="";rebuildTranscript();
         }));
@@ -2405,7 +2405,7 @@ public final class AgentChatScreen extends Screen {
                 if(preview!=null){note("Would open in BB: "+target);return;}
                 note("Opening in BB…");
                 access.openChatLink(agentId,target).whenComplete((ignored,failure)->executeUi(()->{
-                    if(failure==null)note("Opened in BB"); else fail("Could not open link: "+AgentModels.error(failure));
+                    if(failure==null)note("Opened in BB"); else fail("Could not open link: "+Errors.sentence(failure));
                 }));
             } else fail("Unsupported link: "+target);
         } catch(java.net.URISyntaxException failure) { fail("Invalid link"); }

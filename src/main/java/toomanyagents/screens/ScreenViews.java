@@ -207,7 +207,7 @@ public final class ScreenViews {
                 ScreenIndex.get(server).edit(server, id, editor, change);
             } catch (ScreenTools.ScreenError error) {
                 var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.AgentModels.sentence(error.getMessage())), false);
+                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(error.getMessage())), false);
             }
         });
     }
@@ -215,7 +215,7 @@ public final class ScreenViews {
     private static void tell(Throwable failure) {
         while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) failure = failure.getCause();
         var player = Minecraft.getInstance().player;
-        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.AgentModels.sentence(failure.getMessage())), false);
+        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(failure.getMessage())), false);
     }
 
     /** Breaks a screen the player finished mining. The server checks the player can still reach it and may break it, and only once. */

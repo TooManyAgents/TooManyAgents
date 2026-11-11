@@ -318,7 +318,7 @@ public final class RodCasting {
             player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.8F, 0.8F, false);
             player.displayClientMessage(Component.literal("Archived " + name), true);
             agents.get().archiveConversation(id, true).whenComplete((unused, error) -> {
-                if (error != null) client.execute(() -> player.displayClientMessage(Component.literal("Could not archive: " + AgentModels.error(error)), true));
+                if (error != null) client.execute(() -> player.displayClientMessage(Component.literal("Could not archive: " + Errors.sentence(error)), true));
             });
         }
     }
