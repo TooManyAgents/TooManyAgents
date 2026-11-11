@@ -37,18 +37,30 @@ public final class ScreenServer {
         }
         var stack = player.getMainHandItem();
         if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return false;
-        // The player may step back to see a large preview whole, but places only near where they are.
-        if (ScreenEntity.bounds(pos, facing, up, width, height).distanceToSqr(player.getEyePosition()) > ScreenEntity.MAX_SIZE * ScreenEntity.MAX_SIZE) return false;
         var level = player.serverLevel();
-        // As for a block: not inside spawn protection, and only where the player can see.
-        var bounds = ScreenEntity.bounds(pos, facing, up, width, height);
-        var eye = player.getEyePosition();
-        var nearest = new net.minecraft.world.phys.Vec3(Math.clamp(eye.x, bounds.minX, bounds.maxX), Math.clamp(eye.y, bounds.minY, bounds.maxY),
-            Math.clamp(eye.z, bounds.minZ, bounds.maxZ));
-        var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, nearest, net.minecraft.world.level.ClipContext.Block.COLLIDER,
-            net.minecraft.world.level.ClipContext.Fluid.NONE, player));
-        boolean seen = hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK || hit.getLocation().distanceToSqr(nearest) < 0.25;
-        if (!level.mayInteract(player, pos) || !seen) return false;
+        // As for a block: not inside spawn protection.
+        if (!level.mayInteract(player, pos)) {
+            player.displayClientMessage(Component.literal("You can't place a screen here."), true);
+            return false;
+        }
+        // A guest places only near where they are, where they can see; they may step back to see a large preview whole.
+        // The host and operators place anywhere, as in singleplayer.
+        if (!Stations.operates(server, playerId)) {
+            var bounds = ScreenEntity.bounds(pos, facing, up, width, height);
+            var eye = player.getEyePosition();
+            if (bounds.distanceToSqr(eye) > ScreenEntity.MAX_SIZE * ScreenEntity.MAX_SIZE) {
+                player.displayClientMessage(Component.literal("Too far away - a screen goes within " + ScreenEntity.MAX_SIZE + " blocks of you."), true);
+                return false;
+            }
+            var nearest = new net.minecraft.world.phys.Vec3(Math.clamp(eye.x, bounds.minX, bounds.maxX), Math.clamp(eye.y, bounds.minY, bounds.maxY),
+                Math.clamp(eye.z, bounds.minZ, bounds.maxZ));
+            var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, nearest, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getLocation().distanceToSqr(nearest) >= 0.25) {
+                player.displayClientMessage(Component.literal("You can't see that spot - a screen goes where you can see it."), true);
+                return false;
+            }
+        }
         // Every player's screens are walked for the world's info, so a guest hangs only so many.
         if (!Stations.operates(server, playerId) && ScreenIndex.get(server).entries().stream()
             .filter(entry -> Stations.owns(server, playerId, entry.owner())).count() >= Stations.MAX_PLACED) {
