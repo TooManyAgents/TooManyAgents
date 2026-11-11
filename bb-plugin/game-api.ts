@@ -157,11 +157,11 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
-      // settings: Minecraft lowered the agent's game mode to its player's own.
+      // settings: Minecraft lowered the agent's game mode to its player's own, or brought it back; that waits for an idle agent's next message.
       case "agent.notice":
         // "queue": news that can wait behind a running turn.
-        return agents.notice(requireAgent(), [data.settings ? lowered(object(data.settings)) : string(data.text, "text")],
-          data.delivery === "queue" ? "queue-if-active" : "steer-if-active");
+        if (data.settings) return agents.quietNotice(requireAgent(), lowered(object(data.settings)));
+        return agents.notice(requireAgent(), [string(data.text, "text")], data.delivery === "queue" ? "queue-if-active" : "steer-if-active");
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

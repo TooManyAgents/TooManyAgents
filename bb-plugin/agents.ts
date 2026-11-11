@@ -240,6 +240,11 @@ export function minecraftAgents(
     for (const key of ["model", "reasoningLevel", "serviceTier", "permissionMode"])
       if (message[key]) send[key] = message[key];
     if (!agent.threadId) return start(live, agent, send);
+    const waiting = await bb.storage.kv.get<string>(`notice:${agent.agentId}`);
+    if (waiting) {
+      input.unshift(gameText([waiting]));
+      await bb.storage.kv.delete(`notice:${agent.agentId}`);
+    }
     return threads.withImages(agent.projectId, send, (prepared) =>
       bb.sdk.threads.send({
         ...prepared,
@@ -254,6 +259,13 @@ export function minecraftAgents(
     await bb.sdk.threads.send({ threadId: agent.threadId, input: [gameText(texts)], mode } as Args<Sdk["threads"]["send"]>);
   }
 
+  /** A change not worth a turn of its own: a working agent hears it now, an idle one with its next message. Only the latest waits. */
+  async function quietNotice(agent: Agent, text: string) {
+    if (!agent.threadId) return;
+    if ((await bb.sdk.threads.get({ threadId: agent.threadId })).status === "active") return notice(agent, [text], "steer-if-active");
+    await bb.storage.kv.set(`notice:${agent.agentId}`, text);
+  }
+
   /** self: the agent changed itself, so it needs no notice. */
   async function settings(live: Session, agent: Agent, request: ObjectValue, self = false) {
     for (const key of ["role", "minecraftAccess", "notifyInChat", "stationId"])
@@ -266,6 +278,8 @@ export function minecraftAgents(
       );
     if (Object.keys(settings).length) {
       await worlds.callback(live, "body.settings", { agentId: agent.agentId, settings });
+      // What waited to be said about its game mode is out of date now.
+      if (settings.mode != null) await bb.storage.kv.delete(`notice:${agent.agentId}`);
       // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
       // It reaches a working agent mid-turn: its body has already changed.
       if (agent.minecraftAccess && !self)
@@ -314,6 +328,6 @@ export function minecraftAgents(
     }));
     return { projects: rows };
   }
-  return { get, create, send, notice, settings, archive, sync, projectDefaults, station };
+  return { get, create, send, notice, quietNotice, settings, archive, sync, projectDefaults, station };
 }
 export type MinecraftAgents = ReturnType<typeof minecraftAgents>;
