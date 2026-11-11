@@ -174,6 +174,7 @@ final class CameraCapture {
     /** One body's camera image, copied now on the server thread and drawn in request order. */
     static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Camera images are copied on the server thread");
+        if (ClientAssets.off()) return CompletableFuture.failedFuture(new IllegalStateException(ClientAssets.OFF));
         var entity = level.getEntity(body);
         if (entity == null || entity.isRemoved() || !entity.isAlive()) return CompletableFuture.failedFuture(new IllegalStateException("The NPC body is not loaded."));
         String owner = String.valueOf(AgentHands.owner(entity));

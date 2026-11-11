@@ -258,7 +258,7 @@ whitelist.
 - Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting
   `downloadMinecraftClient = true` in `config/too_many_agents-server.toml` lets the mod
   download the Minecraft client from Mojang for them; that means you, the server's
-  operator, accept Minecraft's EULA. Until then agents get no camera images there.
+  operator, accept Minecraft's EULA. While it is off, agents get no camera images there.
 
 ## Development
 

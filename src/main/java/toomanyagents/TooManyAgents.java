@@ -178,7 +178,7 @@ public final class TooManyAgents {
 
     private static void serverStarted(ServerStartedEvent event) {
         session.set(new WorldSession(event.getServer(), UUID.randomUUID().toString()));
-        if (event.getServer().isDedicatedServer() && !ClientAssets.available()) LOG.warn(ClientAssets.OFF);
+        if (ClientAssets.off()) LOG.warn(ClientAssets.OFF);
         else CameraCapture.prepare(event.getServer().overworld());
     }
 

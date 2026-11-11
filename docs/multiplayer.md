@@ -79,7 +79,7 @@ Not rules about guests; these keep the world's records honest and the host runni
 A dedicated server is only a host: it runs the world side and no agents, BB, local bridge or browser. Every player joins as a guest and brings their own agents. Nothing the server loads names a client class.
 
 - There is no host player. The world settings are set with `/gamerule`.
-- Agents' camera images need Minecraft's own textures and models, which a server doesn't have. `config/too_many_agents-server.toml` has `downloadMinecraftClient`, off by default. Turning it on is the operator accepting Minecraft's EULA: the mod then downloads that version's client from Mojang, checked against Mojang's checksum, and reads its assets from there. Until then a camera call answers that the camera is off and where to turn it on.
+- Agents' camera images need Minecraft's own textures and models, which a server doesn't have. `config/too_many_agents-server.toml` has `downloadMinecraftClient`, off by default. Turning it on is the operator accepting Minecraft's EULA: the mod then downloads that version's client from Mojang, checked against Mojang's checksum, and reads its assets from there. While it is off, a camera call answers that the camera is off and where to turn it on.
 - Who may join is the server's own business: keep `online-mode=true` and use a whitelist.
 
 ## Left out
