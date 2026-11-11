@@ -59,11 +59,13 @@ interface World {
                                       String expectedSession, Scope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember);
     CompletableFuture<Body> spawnAtStation(String name, String entityType, String fallbackType, String agentId, String projectId,
                                            String stationId, String expectedSession, Scope callerScope, long expiresAt, BiConsumer<Body, SpawnPoint> remember);
-    CompletableFuture<Void> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession);
+    /** The body the agent has now: its lost one again, or a fresh one the host chose when it no longer records the old. */
+    CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession);
     CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession);
     CompletableFuture<String> saveBody(Body ref, String session);
     CompletableFuture<Void> suspendBody(Body ref, String saved, String session);
-    CompletableFuture<Void> restoreSavedBody(Body ref, String saved, String session);
+    /** As recoverBody, for an archived agent's stored body. */
+    CompletableFuture<Body> restoreSavedBody(Body ref, String saved, String session);
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved);
     CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary);
     CompletableFuture<Boolean> tell(String body, String text, String expectedSession);

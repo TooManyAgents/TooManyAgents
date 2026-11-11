@@ -180,12 +180,25 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         tellLoweredModes();
         if(agent.bodyState==BodyState.STORED) {
-            return game.restoreSavedBody(agent.body,agent.storedBody,session).thenCompose(done -> {
-                synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; agent.despawned=false; }
+            return game.restoreSavedBody(agent.body,agent.storedBody,session).thenCompose(body -> {
+                synchronized(this) { requireCurrent(agent,session); returned(agent,body,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; agent.despawned=false; }
                 return save();
             });
         }
         return CompletableFuture.completedFuture(null);
+    }
+
+    /**
+     * The body an agent's restore or recovery gave it. A new one means the world no longer kept its archived or lost body:
+     * its player is told in a line, and the agent in its next notice.
+     */
+    private synchronized void returned(Agent agent,GameAccess.Body body,String kind) {
+        boolean fresh=!body.entityUuid().equals(agent.body.entityUuid());
+        agent.body=body;
+        if(!fresh) return;
+        AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" body, so "+agent.name+" has a new one beside you - its ender chest, experience and health start over.");
+        news.computeIfAbsent(agent.id,key -> new ArrayList<>()).add("This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
+        tellLoweredModes();
     }
 
     /** BB deleted the conversation, so its body goes too. */
@@ -850,7 +863,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 // Only an active agent gets its lost body back.
                 if(a.bodyState!=BodyState.LOST || a.conversation!=Conversation.ACTIVE) return CompletableFuture.completedFuture(null);
             }
-            return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(done -> { synchronized(this) { requireCurrent(a,session); a.bodyState=BodyState.PRESENT; } return save(); });
+            return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(body -> { synchronized(this) { requireCurrent(a,session); returned(a,body,"lost"); a.bodyState=BodyState.PRESENT; } return save(); });
         });
     }); }
     /** Your @mention in chat. A lost body comes back first, as when you open the agent's chat; the message goes either way. */

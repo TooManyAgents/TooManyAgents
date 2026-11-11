@@ -547,8 +547,9 @@ final class RemoteWorld implements World {
         return scope.track(send);
     }
 
-    public CompletableFuture<Void> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
-        return done("recoverBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession));
+    public CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
+        return request("recoverBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession),
+            REQUEST_MILLIS, WorldServer::body);
     }
 
     public CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
@@ -565,8 +566,8 @@ final class RemoteWorld implements World {
         return done("suspendBody", args("body", WorldServer.json(ref), "saved", saved, "session", session));
     }
 
-    public CompletableFuture<Void> restoreSavedBody(Body ref, String saved, String session) {
-        return done("restoreSavedBody", args("body", WorldServer.json(ref), "saved", saved, "session", session));
+    public CompletableFuture<Body> restoreSavedBody(Body ref, String saved, String session) {
+        return request("restoreSavedBody", args("body", WorldServer.json(ref), "saved", saved, "session", session), REQUEST_MILLIS, WorldServer::body);
     }
 
     public CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved) {

@@ -62,13 +62,15 @@ final class WorldServer implements Link.Server {
     private static final int MAX_AGENTS = 256, MAX_RECORDS = 4096, MAX_PLAYERS = 256;
     // Requests and events a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
     private static final double BURST = 600, RATE = 200;
-    private static final int HEAVY = 50, CAMERA = 20;
+    // Archiving costs little enough that a guest's every body can be archived at once, each a save, a suspend and its
+    // station's release, within the burst; so can they all be restored or removed.
+    private static final int HEAVY = 50, CAMERA = 20, ARCHIVE = 4;
     // Script operations that search, scan or build much on the server thread.
     private static final Set<String> HEAVY_SCRIPT = Set.of("findPath", "begin", "schematic", "diff", "schematicFile");
-    // Requests that load a body's area, or make, save or remove one. Discarding a spawn that never arrived is light: it
-    // only looks among the bodies, and is retried until it's done.
-    private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "removeAgent",
-        "saveBody", "suspendBody", "restoreSavedBody", "recoverBody", "respawnBody");
+    // Requests that make a body, finding it a place. Discarding a spawn that never arrived is light: it only looks among
+    // the bodies, and is retried until it's done.
+    private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "recoverBody", "respawnBody");
+    private static final Set<String> ARCHIVE_REQUESTS = Set.of("saveBody", "suspendBody", "restoreSavedBody", "removeAgent");
     // The public fields of an agent's tag, with the longest text each may have; 0 for true or false.
     private static final Map<String, Integer> TAG_FIELDS = Map.of("name", 80, "provider", 64, "color", 32, "speechKind", 32,
         "speechText", 2048, "speechMore", 0, "scripted", 0);
@@ -538,12 +540,12 @@ final class WorldServer implements Link.Server {
                 body(a.get("parent")), blockPos(a.get("target")), session, scope, expiresAt, remember));
             case "spawnAtStation" -> spawned(remember -> world.spawnAtStation(string(a, "name"), string(a, "entityType"), string(a, "fallbackType"),
                 string(a, "agentId"), string(a, "projectId"), string(a, "stationId"), session, scope, expiresAt, remember));
-            case "recoverBody" -> done(world.recoverBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session));
+            case "recoverBody" -> world.recoverBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
             case "respawnBody" -> world.respawnBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
             case "saveBody" -> world.saveBody(body(a.get("body")), session)
                 .thenApply(saved -> saved == null ? JsonNull.INSTANCE : new JsonPrimitive(sign(from.getUUID(), body(a.get("body")), saved)));
             case "suspendBody" -> done(world.suspendBody(body(a.get("body")), saved(from.getUUID(), a), session));
-            case "restoreSavedBody" -> done(world.restoreSavedBody(body(a.get("body")), saved(from.getUUID(), a), session));
+            case "restoreSavedBody" -> world.restoreSavedBody(body(a.get("body")), saved(from.getUUID(), a), session).thenApply(WorldServer::json);
             case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
             case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, string(a, "summary")));
             case "discardSpawn" -> {
@@ -601,6 +603,7 @@ final class WorldServer implements Link.Server {
     /** What a request costs a guest's rate limit: heavy work on the server thread costs more. */
     private static int cost(String op, JsonObject args) {
         if (HEAVY_REQUESTS.contains(op)) return HEAVY;
+        if (ARCHIVE_REQUESTS.contains(op)) return ARCHIVE;
         if (!op.equals("callInTurn") && !op.equals("call")) return 1;
         String operation = JsonState.text(JsonState.obj(args, "args"), "operation");
         if (HEAVY_SCRIPT.contains(operation)) return HEAVY;

@@ -1627,12 +1627,14 @@ final class GameAccess implements World {
         for (var call : rejected) call.result.completeExceptionally(error("body_dimension_changed"));
     }
 
-    public CompletableFuture<Void> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
+    /** The body the agent has now: the lost one made again, or a fresh one when this world no longer records it. */
+    public CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
         var saved = settings.deepCopy();
         var actor = actor();
         return schedule(expectedSession, current -> {
             if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
-            requireReusable(current, actor, UUID.fromString(ref.entityUuid()), agentId);
+            if (!reusable(current, actor, UUID.fromString(ref.entityUuid()), agentId))
+                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "body", 200));
             // Reusing the UUID also makes recovery safe if its last save was interrupted.
             for (var level : current.getAllLevels()) {
                 var existing = level.getEntity(UUID.fromString(ref.entityUuid()));
@@ -1640,7 +1642,7 @@ final class GameAccess implements World {
                     if (!(existing instanceof Mob mob) || !mob.isAlive() || !agentId.equals(mob.getPersistentData().getString("too_many_agents_agent")))
                         throw error("body_recovery_conflict");
                     cacheBody(ref, mob);
-                    return null;
+                    return ref;
                 }
             }
             requireRoom(current, actor);
@@ -1655,8 +1657,26 @@ final class GameAccess implements World {
             if (!addBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
-            return null;
+            return ref;
         });
+    }
+
+    /**
+     * Server thread: a new body beside the player for an agent whose old one this world no longer records, as when a
+     * player's oldest are forgotten. Its id is chosen here, never by the owner. One made before, whose answer never
+     * reached its owner, is given again.
+     */
+    private Body freshBody(MinecraftServer current, UUID actor, String agentId, String name, String type) {
+        var locations = AgentLocations.get(current);
+        if (locations.body(agentId, actor) instanceof UUID made)
+            return new Body(made.toString(), world(current), locations.entries.get(made).dimension());
+        requireRoom(current, actor);
+        var player = player(current, actor);
+        var mob = createBody(player.serverLevel(), player, null, name, type, agentId, actor);
+        if (!addBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
+        var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
+        cacheBody(ref, mob);
+        return ref;
     }
 
     public CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args) {
@@ -1673,17 +1693,18 @@ final class GameAccess implements World {
 
     /**
      * Server thread: a body made again under an old UUID may reuse only one this world recorded for this player's agent, or
-     * one whose death names them: any other entity's UUID would delete that entity, or lock a player out.
+     * one whose death names them: any other entity's UUID would delete that entity, or lock a player out. False for an id
+     * this world has no record of, whose agent gets a fresh body instead.
      */
-    private void requireReusable(MinecraftServer current, UUID player, UUID id, String agentId) {
+    private boolean reusable(MinecraftServer current, UUID player, UUID id, String agentId) {
         var location = AgentLocations.get(current).entries.get(id);
         var death = deaths.get(id);
-        if (location != null && location.agent().equals(agentId) && location.ownedBy(current, player)) return;
-        if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), player)) return;
+        if (location != null && location.agent().equals(agentId) && location.ownedBy(current, player)) return true;
+        if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), player)) return true;
+        if (location != null || death != null) throw error("That body was never this agent's.");
         // The world's owner's bodies from before these records, when they host it themselves: it is their world, their
         // game decides, and no entity has the id now (the callers check). Never for a guest, who could name any unloaded mob.
-        if (location == null && death == null && isHost(player) && ownerKey(player).isEmpty()) return;
-        throw error("That body was never this agent's.");
+        return isHost(player) && ownerKey(player).isEmpty();
     }
 
     static int workingRadius(MinecraftServer current) { return AgentRules.workingDistance(current); }
@@ -2436,7 +2457,8 @@ final class GameAccess implements World {
         });
     }
 
-    public CompletableFuture<Void> restoreSavedBody(Body ref, String saved, String session) {
+    /** The body the agent has now: the stored one, or a fresh one when this world no longer records it. */
+    public CompletableFuture<Body> restoreSavedBody(Body ref, String saved, String session) {
         var actor = actor();
         CompoundTag tag;
         try { tag = net.minecraft.nbt.TagParser.parseTag(saved); }
@@ -2458,7 +2480,7 @@ final class GameAccess implements World {
                 mob.getPersistentData().remove("too_many_agents_removing");
                 locations.stored(id, false);
                 cacheBody(ref,mob);
-                return null;
+                return ref;
             }
             // One body per agent: never a copy of one loaded anywhere, one still in the world, or one last seen in another dimension.
             boolean loaded = false;
@@ -2466,8 +2488,15 @@ final class GameAccess implements World {
             var location = locations.entries.get(id);
             if (loaded || location != null && (!locations.stored.contains(id) || !location.dimension().equals(ref.dimension())
                 || !location.ownedBy(current, actor))) throw error("body_exists_elsewhere");
-            // A guest's stored body comes back once, as this world recorded it. The world's own player keeps bodies stored before these records.
-            if (location == null && guest(actor)) throw error("This world no longer keeps that body.");
+            // A guest's stored body comes back once, as this world recorded it; one forgotten since gives its agent a fresh body,
+            // named and shaped as the saved one, which this world signed. The host restores its own as saved, whether stored before
+            // these records or forgotten since: it is their world, and nothing of a guest's is trusted for it.
+            if (location == null && guest(actor)) {
+                if (!(net.minecraft.world.entity.EntityType.create(tag, level).orElse(null) instanceof Mob old) || !old.getUUID().equals(id))
+                    throw error("invalid_saved_body");
+                return freshBody(current, actor, old.getPersistentData().getString("too_many_agents_agent"), old.getName().getString(),
+                    BuiltInRegistries.ENTITY_TYPE.getKey(old.getType()).toString());
+            }
             requireRoom(current, actor);
             var entity = net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, Function.identity());
             if (!(entity instanceof Mob mob) || !mob.getUUID().equals(id)) throw error("invalid_saved_body");
@@ -2478,7 +2507,7 @@ final class GameAccess implements World {
             locations.stored(id, false);
             locations.evicted(id, false);
             restoreBody(mob); cacheBody(ref,mob);
-            return null;
+            return ref;
         }));
     }
 
@@ -2935,10 +2964,9 @@ final class GameAccess implements World {
         deaths.put(mob.getUUID(), new Death(ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"),
             mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn, where,
             "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died")));
-        // A guest's oldest are forgotten past the limit; the world's owner and its host keep all of theirs.
+        // Each player's oldest are forgotten past the limit, the host's too.
         var owner = ownerId(mob);
-        if (!isHost(owner) && !Objects.equals(owner, WorldState.owner(level.getServer()))
-            && deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)
+        if (deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)
             deaths.entrySet().stream().filter(death -> Objects.equals(death.getValue().owner(), owner)).findFirst()
                 .ifPresent(oldest -> deaths.remove(oldest.getKey()));
     }
@@ -2963,7 +2991,7 @@ final class GameAccess implements World {
             });
         })).thenCompose(Function.identity()).thenCompose(Function.identity()).thenCompose(ready -> schedule(expectedSession, current -> {
             if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
-            requireReusable(current, actor, uuid, agentId);
+            if (!reusable(current, actor, uuid, agentId)) throw error("That body was never this agent's.");
             requireRoom(current, actor);
             var death = deaths.get(uuid);
             var respawn = death == null ? null : death.respawn();

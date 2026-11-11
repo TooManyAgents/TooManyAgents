@@ -28,10 +28,10 @@ final class AgentLocations extends SavedData {
     final Map<UUID, Location> entries = new LinkedHashMap<>();
     /** Bodies destroyed, until they exist again; their owners are told while their agents name them. */
     final java.util.Set<UUID> untold = new java.util.LinkedHashSet<>();
-    /** Bodies a guest keeps on their computer, which may come back into this world once. */
+    /** Bodies a player keeps on their computer, which may come back into this world once. */
     final java.util.Set<UUID> stored = new java.util.LinkedHashSet<>();
-    /** The most lost bodies one guest's agents keep recorded here. Stored ones have no limit: archiving is never refused, and each is only an id here. */
-    static final int MAX_LOST = 64;
+    /** The most lost and stored bodies one player's agents keep recorded here; past these the oldest are forgotten. */
+    static final int MAX_LOST = 64, MAX_STORED = 128;
     /** Bodies the host or an operator removed while unloaded, removed when they next load. */
     final java.util.Set<UUID> evicted = new java.util.HashSet<>();
     /** Bodies whose agents were removed while they were unloaded; they go, entry and all, when they next load. */
@@ -95,34 +95,48 @@ final class AgentLocations extends SavedData {
         return count;
     }
 
-    /** An owner's bodies among ids: lost ones, or stored ones. */
-    int count(java.util.Set<UUID> ids, UUID owner) {
-        int count = 0;
-        for (var id : ids) if (entries.get(id) instanceof Location location && location.ownedBy(server, owner)) count++;
-        return count;
+    /** The owner's agent's body in this world, if it has one: not lost, stored or gone. */
+    UUID body(String agent, UUID owner) {
+        for (var entry : entries.entrySet())
+            if (entry.getValue().agent.equals(agent) && entry.getValue().ownedBy(server, owner)
+                && !untold.contains(entry.getKey()) && !stored.contains(entry.getKey()) && !gone.contains(entry.getKey())) return entry.getKey();
+        return null;
     }
 
-    /**
-     * A body was lost, or exists again. A guest's oldest lost bodies are forgotten past MAX_LOST: they can't come back.
-     * The world's owner and its host keep all of theirs.
-     */
+    /** A body was lost, or exists again. */
     void untold(UUID id, boolean waiting) {
         if (!(waiting ? untold.add(id) : untold.remove(id))) return;
         setDirty();
+        if (waiting) limit(untold, id, MAX_LOST);
+    }
+
+    /** A body went to its owner's computer, or came back. */
+    void stored(UUID id, boolean away) {
+        if (!(away ? stored.add(id) : stored.remove(id))) return;
+        setDirty();
+        if (away) limit(stored, id, MAX_STORED);
+    }
+
+    /**
+     * Past max of one owner's bodies among ids, forgets their oldest, which then can't come back as it was: its agent gets
+     * a body again under a fresh id, or under the old one for the world's owner hosting it (GameAccess.reusable). The same
+     * for every player, the host's own included.
+     */
+    private void limit(java.util.Set<UUID> ids, UUID id, int max) {
         var location = entries.get(id);
-        if (!waiting || location == null || location.owner.isBlank()) return;
-        UUID owner = AgentHands.owner(server, location.owner);
-        if (owner.equals(WorldState.owner(server)) || toomanyagents.stations.Stations.isHost(server, owner) || count(untold, owner) <= MAX_LOST) return;
-        for (var old : java.util.List.copyOf(untold))
-            if (entries.get(old) instanceof Location lost && lost.owner.equals(location.owner)) {
-                untold.remove(old);
+        if (location == null) return;
+        int count = 0;
+        for (var other : ids) if (entries.get(other) instanceof Location kept && kept.owner.equals(location.owner)) count++;
+        if (count <= max) return;
+        for (var old : java.util.List.copyOf(ids))
+            if (entries.get(old) instanceof Location kept && kept.owner.equals(location.owner)) {
+                ids.remove(old);
                 entries.remove(old);
                 evicted.remove(old);
                 return;
             }
     }
 
-    void stored(UUID id, boolean away) { if (away ? stored.add(id) : stored.remove(id)) setDirty(); }
     void evicted(UUID id, boolean waiting) { if (waiting ? evicted.add(id) : evicted.remove(id)) setDirty(); }
 
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
