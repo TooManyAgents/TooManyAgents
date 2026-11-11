@@ -2498,8 +2498,16 @@ final class GameAccess implements World {
         return mob;
     }
 
+    private static boolean operator(MinecraftServer server, String owner) {
+        try { return toomanyagents.stations.Stations.operates(server, UUID.fromString(owner)); }
+        catch (IllegalArgumentException invalid) { return false; }
+    }
+
     static void placeNear(ServerLevel level, Entity anchor, BlockPos target, Mob mob, BodyBox confined) {
-        if (!SpawnSpot.find(level, anchor, target, mob, confined))
+        // Another player's body appears only where its player, its parent or its rod's landing can see: never through a wall.
+        String owner = mob.getPersistentData().getString(OWNER);
+        boolean limited = confined == null && !owner.isBlank() && level.getServer().isPublished() && !operator(level.getServer(), owner);
+        if (!(limited ? SpawnSpot.find(level, anchor, target, mob, null, true) : SpawnSpot.find(level, anchor, target, mob, confined)))
             throw error(confined != null ? "no_clear_spawn_space_in_station_area" : target != null ? "no_clear_spawn_space_near_target"
                 : anchor instanceof ServerPlayer ? "no_clear_spawn_space_near_player" : "no_clear_spawn_space_near_agent");
     }
