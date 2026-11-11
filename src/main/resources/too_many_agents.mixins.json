@@ -8,6 +8,7 @@
     "ServerLevelMixin",
     "ContainerOpenersCounterMixin",
     "EntityTeleportMixin",
+    "EntitySaveMixin",
     "LivingEntityTeleportMixin",
     "ServerChunkCacheMixin",
     "FakePlayerPresentationMixin",

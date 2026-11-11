@@ -237,6 +237,7 @@ final class Building {
             BlockPos best = null;
             double bestDistance = Double.MAX_VALUE;
             var centre = BlockPos.containing(eye);
+            var held = new HashMap<Item, Integer>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
                 if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
@@ -244,7 +245,7 @@ final class Building {
                 if (distance >= range * range) continue;
                 // Lowest first, so blocks go down before what stands on them.
                 double order = cell.getY() * 1000 + distance;
-                if (order < bestDistance && ready(cell.immutable(), want, null) == null) { best = cell.immutable(); bestDistance = order; }
+                if (order < bestDistance && ready(cell.immutable(), want, null, held) == null) { best = cell.immutable(); bestDistance = order; }
             }
             if (best != null && place) place(best);
             return best;
@@ -254,11 +255,12 @@ final class Building {
         BlockPos next(BlockPos from) {
             BlockPos best = null;
             double bestOrder = Double.MAX_VALUE;
+            var held = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
                 if (unreachable.containsKey(pos)) continue;
                 double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody()) == null) { best = pos; bestOrder = order; }
+                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody(), held) == null) { best = pos; bestOrder = order; }
             }
             if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
             return best;
@@ -291,7 +293,8 @@ final class Building {
             return null;
         }
 
-        private String ready(BlockPos pos, BlockState want, Entity except) {
+        // held: items counted so far in this pass over the cells, which never changes the inventory.
+        private String ready(BlockPos pos, BlockState want, Entity except, Map<Item, Integer> held) {
             var have = level.getBlockState(pos);
             if (matches(want, have)) return null;
             if (protectedBlock(have) || protectedBlock(want)) return "protected";
@@ -307,7 +310,7 @@ final class Building {
                 if (protectedBlock(there) || !level.mayInteract(hands, other) || toomanyagents.wards.Wards.locked(level, other)) return "protected";
                 if (!clearable(there, want)) return "blocked";
             }
-            if (!creative && hands.getInventory().countItem(item(want) == null ? Items.AIR : item(want)) < count(want)) return "materials";
+            if (!creative && held.computeIfAbsent(item(want) == null ? Items.AIR : item(want), hands.getInventory()::countItem) < count(want)) return "materials";
             boolean against = false;
             for (var side : Direction.values())
                 if (solid(level.getBlockState(pos.relative(side)))) { against = true; break; }
@@ -389,8 +392,9 @@ final class Building {
             refresh();
             var reasons = new TreeMap<String, List<BlockPos>>();
             var need = new HashMap<Item, Integer>();
+            var held = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
-                var reason = ready(entry.getKey(), entry.getValue(), hands.visibleBody());
+                var reason = ready(entry.getKey(), entry.getValue(), hands.visibleBody(), held);
                 if (reason == null) reason = unreachable.containsKey(entry.getKey()) ? "unreachable" : "ready";
                 if (reason.equals("pair")) continue;
                 reasons.computeIfAbsent(reason, key -> new ArrayList<>()).add(entry.getKey());

@@ -46,6 +46,10 @@ final class FlightRoute {
     // Above 1 trades a slightly longer route for a much smaller search around big obstacles.
     private static final double GREED = 3;
     private static final int[][] STEPS = steps();
+    // All bodies' searches share this much of a tick, so many planning at once can't stall the server.
+    private static final long TICK_NANOS = 10_000_000;
+    private static int searchedTick = -1;
+    private static long searched;
 
     /** Where a flight may end: exactly at the target, anywhere the box holds the target point, or the nearest point with room. */
     enum Arrival { EXACT, CELL, NEAR }
@@ -130,11 +134,25 @@ final class FlightRoute {
         return new Plan(straighten(route(closest)), false, at(BlockPos.of(closest)));
     }
 
-    /** Searches for up to this many more nanoseconds; null while unfinished. */
+    /** Searches for this body's share of the tick's flight search time, at most 4 ms; null while unfinished. */
+    Plan slice() { return search(Math.min(4_000_000, TICK_NANOS - searchedThisTick())); }
+
+    /** Searches for up to this many more nanoseconds, and always a little; null while unfinished. */
     Plan search(long nanos) {
-        long deadline = nanos == Long.MAX_VALUE ? Long.MAX_VALUE : System.nanoTime() + nanos;
+        long started = System.nanoTime();
+        try { return searchUntil(nanos == Long.MAX_VALUE ? Long.MAX_VALUE : started + nanos); }
+        finally { searched = searchedThisTick() + System.nanoTime() - started; }
+    }
+
+    private long searchedThisTick() {
+        int tick = level.getServer().getTickCount();
+        if (tick != searchedTick) { searchedTick = tick; searched = 0; }
+        return searched;
+    }
+
+    private Plan searchUntil(long deadline) {
         for (int n = 0; plan == null; n++) {
-            if ((n & 63) == 0 && System.nanoTime() > deadline) break;
+            if (n > 0 && (n & 63) == 0 && System.nanoTime() > deadline) break;
             var entry = queue.poll();
             if (entry == null || ++expanded > BUDGET) return plan = unfinished();
             long key = entry.node();

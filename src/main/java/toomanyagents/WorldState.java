@@ -18,6 +18,8 @@ public final class WorldState {
     private volatile JsonObject data;
     private String previousPath = "";
     private volatile boolean needsDecision;
+    // Parsed once: resolving a copy keeps the owner.
+    private final UUID owner;
     private boolean locationUnreadable, newerFormat;
 
     boolean needsDecision() { return needsDecision; }
@@ -32,10 +34,10 @@ public final class WorldState {
         data = JsonState.object("id",JsonState.text(record,"id"));
         UUID.fromString(id());
         // The first player to host the world owns what carries no owner: see Stations.owner.
-        String owner = JsonState.text(record,"owner");
+        String recorded = JsonState.text(record,"owner");
         var host = toomanyagents.stations.Stations.host(server);
-        if (owner.isBlank() && host != null) owner = host.toString();
-        if (!owner.isBlank()) data.addProperty("owner",UUID.fromString(owner).toString());
+        owner = !recorded.isBlank() ? UUID.fromString(recorded) : host;
+        if (owner != null) data.addProperty("owner",owner.toString());
         // A dedicated server's world.json is its identity: no one's local records follow it from folder to folder.
         if (server.isDedicatedServer()) { if (!newerFormat) JsonState.write(file,data); return; }
         var location = LocalState.world(id()).resolve("location.json");
@@ -73,10 +75,8 @@ public final class WorldState {
     String id() { return JsonState.text(data,"id"); }
 
     /** The player whose things carry no owner, or null when no one has hosted the world from their client. */
-    public static synchronized UUID owner(MinecraftServer server) {
-        if (server == null) return null;
-        String owner = JsonState.text(get(server).data,"owner");
-        return owner.isBlank() ? null : UUID.fromString(owner);
+    public static UUID owner(MinecraftServer server) {
+        return server == null ? null : get(server).owner;
     }
     String activeId() { return needsDecision ? "unresolved:" + folder : id(); }
     JsonObject snapshot() {

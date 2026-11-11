@@ -33,7 +33,10 @@ public final class RemoteChunks {
     private record Chunk(ServerLevel level, ChunkPos pos) {
         boolean ready() { return level.areEntitiesLoaded(pos.toLong()) && level.isPositionEntityTicking(pos.getWorldPosition()); }
     }
-    private record Need(String player, Set<Chunk> chunks, long until) {}
+    /** Which chunks an area covers, and the chunk it loads outward from. */
+    private record Bounds(ServerLevel level, int x0, int z0, int x1, int z1, ChunkPos middle) {}
+    /** bounds: the area as retain was given it, so an unchanged one is only refreshed; null for a prepared area. */
+    private record Need(String player, Set<Chunk> chunks, Bounds bounds, long until) {}
     private record Preparation(String owner, String player, Set<Chunk> chunks, BooleanSupplier valid,
                                long deadline, CompletableFuture<Void> result) {}
     private final Map<String, Need> needs = new LinkedHashMap<>();
@@ -56,16 +59,23 @@ public final class RemoteChunks {
 
     /** Refresh an area's demand. Minecraft shares actual chunks with player tickets and other owners. */
     public void retain(String owner, String player, ServerLevel level, BlockPos center, int radius) {
-        retain(owner, player, area(level, center, radius));
+        var bounds = bounds(level, center, radius);
+        var previous = needs.get(owner);
+        // All needs together always fit the limit, each checked as it was added, so the same area still does.
+        if (previous != null && bounds.equals(previous.bounds)) {
+            needs.put(owner, new Need(player, previous.chunks, bounds, GameAccess.activeNanos() + GRACE_NANOS));
+            return;
+        }
+        retain(owner, player, area(bounds), bounds);
     }
 
-    private void retain(String owner, String player, Set<Chunk> area) {
+    private void retain(String owner, String player, Set<Chunk> area, Bounds bounds) {
         if (!fits(owner, player, area)) {
             var previous = needs.get(owner);
-            if (previous != null) needs.put(owner, new Need(previous.player, previous.chunks, GameAccess.activeNanos() + GRACE_NANOS));
+            if (previous != null) needs.put(owner, new Need(previous.player, previous.chunks, previous.bounds, GameAccess.activeNanos() + GRACE_NANOS));
             throw new IllegalStateException("remote_chunk_limit: wait for another area to be released");
         }
-        needs.put(owner, new Need(player, area, GameAccess.activeNanos() + GRACE_NANOS));
+        needs.put(owner, new Need(player, area, bounds, GameAccess.activeNanos() + GRACE_NANOS));
     }
 
     /** Whether area fits under the limit, after taking room from players over their share when this player is within theirs. */
@@ -90,7 +100,7 @@ public final class RemoteChunks {
 
     /** Prepare before a mutation; never replay the mutation or block the server while generating terrain. */
     public CompletableFuture<Void> prepare(ServerLevel level, BlockPos center, int radius, String player, BooleanSupplier valid) {
-        return prepare(area(level, center, radius), player, valid);
+        return prepare(area(bounds(level, center, radius)), player, valid);
     }
 
     public CompletableFuture<Void> prepareBox(ServerLevel level, BlockPos min, BlockPos max, String player, BooleanSupplier valid) {
@@ -106,25 +116,29 @@ public final class RemoteChunks {
     private CompletableFuture<Void> prepare(Set<Chunk> area, String player, BooleanSupplier valid) {
         if (!valid.getAsBoolean()) return CompletableFuture.failedFuture(new IllegalStateException("world_request_cancelled"));
         String owner = "prepare:" + UUID.randomUUID();
-        retain(owner, player, area);
+        retain(owner, player, area, null);
         if (area.stream().allMatch(Chunk::ready)) return CompletableFuture.completedFuture(null);
         var result = new CompletableFuture<Void>();
         preparations.add(new Preparation(owner, player, area, valid, GameAccess.activeNanos() + PREPARE_NANOS, result));
         return result;
     }
 
-    private static Set<Chunk> area(ServerLevel level, BlockPos center, int radius) {
+    private static Bounds bounds(ServerLevel level, BlockPos center, int radius) {
         if (level == null || radius < 0 || radius > 128 || !level.getWorldBorder().isWithinBounds(center))
             throw new IllegalArgumentException("invalid_remote_area");
+        return new Bounds(level, Math.floorDiv(center.getX() - radius, 16), Math.floorDiv(center.getZ() - radius, 16),
+            Math.floorDiv(center.getX() + radius, 16), Math.floorDiv(center.getZ() + radius, 16), new ChunkPos(center));
+    }
+
+    private static Set<Chunk> area(Bounds bounds) {
         var result = new LinkedHashSet<Chunk>();
-        int x0 = Math.floorDiv(center.getX() - radius, 16), x1 = Math.floorDiv(center.getX() + radius, 16);
-        int z0 = Math.floorDiv(center.getZ() - radius, 16), z1 = Math.floorDiv(center.getZ() + radius, 16);
-        // Load the center first, then work outward.
-        var middle = new ChunkPos(center);
-        for (int ring = 0; ring <= (radius + 15) / 16 + 1; ring++)
-            for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
+        var middle = bounds.middle;
+        // Load the center first, then work outward to the farthest corner.
+        int rings = Math.max(Math.max(middle.x - bounds.x0, bounds.x1 - middle.x), Math.max(middle.z - bounds.z0, bounds.z1 - middle.z));
+        for (int ring = 0; ring <= rings; ring++)
+            for (int x = bounds.x0; x <= bounds.x1; x++) for (int z = bounds.z0; z <= bounds.z1; z++)
                 if (Math.max(Math.abs(x - middle.x), Math.abs(z - middle.z)) == ring)
-                    result.add(new Chunk(level, new ChunkPos(x, z)));
+                    result.add(new Chunk(bounds.level, new ChunkPos(x, z)));
         return result;
     }
 
@@ -141,7 +155,7 @@ public final class RemoteChunks {
                 finished.add(() -> request.result.completeExceptionally(new IllegalStateException(failure)));
                 return true;
             }
-            needs.put(request.owner, new Need(request.player, request.chunks, now + GRACE_NANOS));
+            needs.put(request.owner, new Need(request.player, request.chunks, null, now + GRACE_NANOS));
             if (!request.chunks.stream().allMatch(Chunk::ready)) return false;
             finished.add(() -> request.result.complete(null));
             return true;
