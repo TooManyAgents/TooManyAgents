@@ -160,9 +160,13 @@ public final class DevelopmentClient {
     public static JsonObject shutdown(JsonObject request, InventoryAgents panels) {
         requireRequest(request);
         var mc = Minecraft.getInstance();
-        if (mc.level != null && !mc.hasSingleplayerServer())
-            throw new IllegalStateException("Development reload supports singleplayer worlds only");
         DevelopmentWindow.save();
+        // A guest just leaves; the world it was in is its host's to resume.
+        if (mc.level != null && !mc.hasSingleplayerServer()) {
+            mc.level.disconnect();
+            mc.disconnect();
+            mc.setScreen(new TitleScreen());
+        }
         var server = mc.getSingleplayerServer();
         if (server != null) {
             String name = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
