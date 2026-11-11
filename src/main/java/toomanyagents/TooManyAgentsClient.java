@@ -64,6 +64,9 @@ public final class TooManyAgentsClient {
     /** This client's integrated server's session, while it hosts a world. */
     private static String hostedSession() { return TooManyAgents.session(); }
 
+    /** The joined world's session while this client is a guest, else null. */
+    private static String joined() { return hostedSession() == null ? remote.session() : null; }
+
     /** The world session this client's agents live in, hosted or joined. */
     private static String currentSession() {
         var hosted = hostedSession();
@@ -147,7 +150,7 @@ public final class TooManyAgentsClient {
                 var game = TooManyAgents.game;
                 // A guest's agents reach the host's world; everyone else's, this game's own.
                 var world = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class}, (proxy, method, args) -> {
-                    try { return method.invoke(hostedSession() == null && remote.session() != null ? remote : game, args); }
+                    try { return method.invoke(joined() != null ? remote : game, args); }
                     catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                 });
                 TooManyAgentsClient.world = world;
@@ -361,7 +364,7 @@ public final class TooManyAgentsClient {
             agents.ownerCap(modeCap);
         }
         if (!mc.isLocalServer()) remote.tick();
-        String joined = hostedSession() == null ? remote.session() : null;
+        String joined = joined();
         if (!java.util.Objects.equals(joined, joinedSession)) {
             // As serverStopping does for a hosted world.
             if (joinedSession != null) {
@@ -429,7 +432,7 @@ public final class TooManyAgentsClient {
     private LocalBridge.Reply command(JsonObject request) {
         String current = hostedSession();
         var server = TooManyAgents.server();
-        if (current == null && remote.session() != null) return LocalBridge.error(409, "commands_run_on_the_host_only");
+        if (joined() != null) return LocalBridge.error(409, "commands_run_on_the_host_only");
         if (current == null || server == null || !current.equals(request.get("session").getAsString())) {
             return LocalBridge.error(409, "world_changed");
         }
