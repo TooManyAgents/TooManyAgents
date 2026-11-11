@@ -200,13 +200,21 @@ public final class TooManyAgentsClientSettings {
         return (chosen.above(cap) ? cap : chosen).id;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }
-    /** "none", "talk" or "direct": what your agents take from this player. */
+    /** "none", "talk" or "direct": what your agents take from this player; the settings show them as Not heard, Heard and Can message. */
     public synchronized String listens(java.util.UUID player) {
         return player != null && listens.get(player.toString()) instanceof JsonObject row && row.has("level") ? row.get("level").getAsString() : "none";
     }
     public synchronized void setListens(java.util.UUID player, String name, String level) {
         listens.add(player.toString(), JsonState.object("name", name, "level", level));
         save();
+    }
+    /** Every player you have set a level for, by id, with the name they last had. */
+    public synchronized java.util.Map<java.util.UUID, String> listenPlayers() {
+        var result = new java.util.HashMap<java.util.UUID, String>();
+        for (var entry : listens.entrySet())
+            try { result.put(java.util.UUID.fromString(entry.getKey()), entry.getValue() instanceof JsonObject row ? JsonState.text(row, "name") : ""); }
+            catch (IllegalArgumentException ignored) {}
+        return result;
     }
     /** Every player your agents hear, by id, as their owner event sends it. */
     public synchronized JsonObject listenLevels() {

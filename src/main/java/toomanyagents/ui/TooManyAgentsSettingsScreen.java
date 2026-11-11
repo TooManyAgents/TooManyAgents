@@ -65,10 +65,12 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         toggle("Agent messages in chat", "Show a short preview in the game chat when one agent messages another.",
             settings.showAgentCommunication(), v -> { settings.setShowAgentCommunication(v); rebuildForm(); }, true);
         gap();
-        group("Agent replies", "Replies, questions and approvals from agents in this world.");
-        toggle("Speech bubbles", "", settings.speechBubbles(), v -> { settings.setSpeechBubbles(v); rebuildForm(); }, true);
-        toggle("In chat", "", settings.repliesInChat(), v -> { settings.setRepliesInChat(v); rebuildForm(); }, true);
-        dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: agents you talked to by voice answer aloud, and agents nearby read out their questions."),
+        group("Agent replies", "How agents' replies, questions and approvals reach you.");
+        toggle("Speech bubbles", "Over agents' heads: yours, and other players' agents whose players let you see them speak.",
+            settings.speechBubbles(), v -> { settings.setSpeechBubbles(v); rebuildForm(); }, true);
+        toggle("In chat", "Your own agents' replies, questions and approvals, as lines in chat.",
+            settings.repliesInChat(), v -> { settings.setRepliesInChat(v); rebuildForm(); }, true);
+        dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: your agents you talked to by voice answer aloud, and those nearby read out their questions."),
             settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);
         gap();
         listeners();
@@ -92,19 +94,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (smallest > 0) segments("Chat UI shrink", "How many steps below Minecraft's GUI scale the chat and sidebar text draw.",
             java.util.stream.IntStream.rangeClosed(0, smallest).mapToObj(Integer::toString).toList(), Math.min(settings.panelScaleStep(), smallest),
             steps -> { settings.setPanelScaleStep(steps); rebuildForm(); });
-        var distance = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(),
-                (settings.agentWorkingDistance() / 16.0 - 1) / 5) {
-            { updateMessage(); }
-            private int chunks() { return 1 + (int) Math.round(value * 5); }
-            @Override protected void updateMessage() {
-                setMessage(Component.literal(chunks() + (chunks() == 1 ? " chunk" : " chunks")));
-            }
-            @Override protected void applyValue() {
-                int blocks = chunks() * 16;
-                if (blocks != settings.agentWorkingDistance()) settings.setAgentWorkingDistance(blocks);
-            }
-        };
-        place(distance, row("World agent render distance", "Agents that can play Minecraft render their surroundings so they can see and take actions."));
+        // On a joined world, how far agents see, undo and the agent gamerules are the host's, shown below.
+        boolean guest = Players.guest();
+        if (!guest) place(distance(settings.agentWorkingDistance(), true),
+            row("World agent render distance", "Agents that can play Minecraft render their surroundings so they can see and take actions."));
         gap();
         group("World agent defaults", "Agents under the special project \"This world\" can play the game. Choose the default behavior and game mode for new ones.");
         dropdown(controlX, controlWidth, row("Behavior"), settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
@@ -114,11 +107,11 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
             java.util.stream.Stream.concat(java.util.stream.Stream.of(new Choice("world", "Match world")),
                 java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values())
-                    .map(m -> new Choice(m.id, m.label, !m.above(cap), toomanyagents.BodySettings.ABOVE_OWN_MODE))).toList(),
+                    .map(m -> new Choice(m.id, m.label, !m.above(cap), Composer.aboveOwnMode(cap)))).toList(),
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
         toggle("Send API bug reports", "Let agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
             settings.sendBugReports(), v -> { settings.setSendBugReports(v); rebuildForm(); }, true);
-        toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
+        if (!guest) toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
             settings.undoAgentEdits(), v -> { settings.setUndoAgentEdits(v); rebuildForm(); }, true);
         // Gamerules are the host's.
         var server = minecraft.getSingleplayerServer();
@@ -129,10 +122,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 v -> setRule(server, AgentRules.KEEP_INVENTORY, v), true);
             dropdown(controlX, controlWidth, row("Respawn", "Where an agent comes back after it dies."),
                 rule(server, AgentRules.RESPAWN_LIKE_PLAYERS) ? "spawn" : "beside_me",
-                options("beside_me", "Next to me", "spawn", "Bed or world spawn"), v -> setRule(server, AgentRules.RESPAWN_LIKE_PLAYERS, v.equals("spawn")), true);
+                options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> setRule(server, AgentRules.RESPAWN_LIKE_PLAYERS, v.equals("spawn")), true);
             toggle("Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", rule(server, AgentRules.HOSTILES_HUNT),
                 v -> setRule(server, AgentRules.HOSTILES_HUNT, v), true);
-        }
+        } else if (guest) hostSettings();
         gap();
         group("Project agent defaults", "These are regular agent threads without access to Minecraft. Choose the default behavior for new ones. Agents at a station follow the station-set behaviors instead.");
         for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
@@ -156,6 +149,41 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (!DevelopmentClient.enabled()) connectionDetails();
         feedback = settings.error();
         done();
+    }
+
+    /** How far agents see, in blocks, as a slider of whole chunks. */
+    private AbstractSliderButton distance(int blocks, boolean enabled) {
+        var slider = new AbstractSliderButton(controlX, 0, controlWidth, 20, Component.empty(), (blocks / 16.0 - 1) / 5) {
+            { updateMessage(); }
+            private int chunks() { return 1 + (int) Math.round(value * 5); }
+            @Override protected void updateMessage() {
+                setMessage(Component.literal(chunks() + (chunks() == 1 ? " chunk" : " chunks")));
+            }
+            @Override protected void applyValue() {
+                int blocks = chunks() * 16;
+                if (blocks != settings.agentWorkingDistance()) settings.setAgentWorkingDistance(blocks);
+            }
+        };
+        slider.active = enabled;
+        return slider;
+    }
+
+    /** A guest sees the host's settings for everyone's agents, as the host's world reports them, but can't change them. */
+    private void hostSettings() {
+        gap();
+        String setBy = Players.setByHost();
+        group("Agents in this world", setBy + ", for every player's agents.");
+        var world = access == null ? new com.google.gson.JsonObject() : AgentModels.object(access.projects(), "world");
+        if (!(world.get("hostSettings") instanceof com.google.gson.JsonObject host)) {
+            note("Undoing creative agents' turns, world agent render distance, keep inventory, respawn and hostile mobs are " + Players.host("the host") + "'s.");
+            return;
+        }
+        toggle("Undo creative agents' turns", setBy, AgentModels.flag(host, "undoAgentEdits"), v -> {}, false);
+        place(distance(host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48, false), row("World agent render distance", setBy));
+        toggle("Keep inventory", setBy, AgentModels.flag(host, "keepInventory"), v -> {}, false);
+        dropdown(controlX, controlWidth, row("Respawn", setBy), AgentModels.flag(host, "respawnLikePlayers") ? "spawn" : "beside_me",
+            options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> {}, false);
+        toggle("Hostile mobs hunt agents", setBy, AgentModels.flag(host, "hostilesHunt"), v -> {}, false);
     }
 
     private void defaultBodies() {
@@ -184,7 +212,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             bodiesDropdown(controlX, controlWidth, row(name.isBlank() ? id : name), settings.providerBodies(id), all, chosen -> settings.setProviderBodies(id, chosen)));
     }
 
-    // Each other player in this world, and what your agents take from them. You they always hear.
+    // Who was online when the listening rows were drawn. Your agents always hear you.
     private java.util.Set<java.util.UUID> shownPlayers = java.util.Set.of();
 
     private java.util.Set<java.util.UUID> onlinePlayers() {
@@ -192,17 +220,16 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         return connection == null ? java.util.Set.of() : java.util.Set.copyOf(connection.getOnlinePlayerIds());
     }
 
+    /** Every other player here, and everyone you set a level for before, so it can be changed while they're away. */
     private void listeners() {
-        var connection = minecraft.getConnection();
-        if (connection == null || minecraft.player == null) return;
         shownPlayers = onlinePlayers();
-        var players = connection.getOnlinePlayers().stream().map(p -> p.getProfile())
-            .filter(p -> !p.getId().equals(minecraft.player.getUUID())).sorted(java.util.Comparator.comparing(p -> p.getName().toLowerCase(java.util.Locale.ROOT))).toList();
+        var players = Players.known();
         if (players.isEmpty()) return;
-        group("Who your agents listen to", "Not heard - their chat never reaches your agents. Heard - your agents hear their chat, and they see your agents speak. Messages - they can also @mention your agents to message them.");
+        group("Who your agents listen to", Players.Listen.summary());
+        var levels = java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList();
         for (var player : players)
-            choice(player.getName(), settings.listens(player.getId()), options("none", "Not heard", "talk", "Heard", "direct", "Messages"),
-                v -> { settings.setListens(player.getId(), player.getName(), v); rebuildForm(); }, true);
+            choice(player.name() + (player.online() ? "" : " (offline)"), settings.listens(player.id()), levels,
+                v -> { settings.setListens(player.id(), player.name(), v); rebuildForm(); }, true);
         gap();
     }
 
