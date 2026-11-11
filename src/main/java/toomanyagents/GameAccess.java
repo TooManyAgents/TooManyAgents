@@ -2394,11 +2394,7 @@ final class GameAccess implements World {
 
     /** Drop belongings, then save the empty body for restoration after an archive. */
     public CompletableFuture<String> saveBody(Body ref, String session) {
-        var actor = actor();
         return prepareBody(ref, session, null, Long.MAX_VALUE, 0).thenCompose(ready -> schedule(session, current -> {
-            // Refused before anything changes: the body stays as it is.
-            if (guest(actor) && AgentLocations.get(current).count(AgentLocations.get(current).stored, actor) >=AgentLocations.MAX_STORED)
-                throw error("This world already keeps " + AgentLocations.MAX_STORED + " of your archived agents' bodies. Delete an archived agent first.");
             var mob = body(current, ref);
             var controller = actions(ref, mob);
             // Minecraft doesn't save a rider, and saves a vehicle with its riders, so the body goes alone.

@@ -30,8 +30,8 @@ final class AgentLocations extends SavedData {
     final java.util.Set<UUID> untold = new java.util.LinkedHashSet<>();
     /** Bodies a guest keeps on their computer, which may come back into this world once. */
     final java.util.Set<UUID> stored = new java.util.LinkedHashSet<>();
-    /** The most lost bodies one guest's agents keep recorded here, and stored ones, kept for archived agents. */
-    static final int MAX_LOST = 64, MAX_STORED = 128;
+    /** The most lost bodies one guest's agents keep recorded here. Stored ones have no limit: archiving is never refused, and each is only an id here. */
+    static final int MAX_LOST = 64;
     /** Bodies the host or an operator removed while unloaded, removed when they next load. */
     final java.util.Set<UUID> evicted = new java.util.HashSet<>();
     /** Bodies whose agents were removed while they were unloaded; they go, entry and all, when they next load. */
