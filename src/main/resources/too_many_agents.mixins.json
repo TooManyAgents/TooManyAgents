@@ -27,6 +27,7 @@
     "AgentTamesHorseMixin",
     "SunBurnMixin",
     "MobLootMixin",
+    "WitchPotionsMixin",
     "HandsGameModeMixin"
   ],
   "client": [
