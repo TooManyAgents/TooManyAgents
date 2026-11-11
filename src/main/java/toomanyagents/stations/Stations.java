@@ -109,7 +109,7 @@ public final class Stations {
         // Each player places only so many stations and wards, as the world's rules say.
         NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> {
             if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity() == null || machine(event.getEntity())) return;
-            String refusal = placeRefusal(level.getServer(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
+            String refusal = placeRefusal(level, event.getPos(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
             if (refusal == null) return;
             event.setCanceled(true);
             if (event.getEntity() instanceof Player player) player.displayClientMessage(Component.literal(refusal), true);
@@ -138,20 +138,27 @@ public final class Stations {
         return entity instanceof net.neoforged.neoforge.common.util.FakePlayer && !(entity instanceof toomanyagents.AgentHands);
     }
 
-    /** Null when player may place another of block, else why not, naming the rule's current value. */
-    private static String placeRefusal(MinecraftServer server, Block block, UUID player) {
+    /**
+     * Null when player may place block at pos, else why not, naming the rule's current value. The event comes after the
+     * block joined the index and the wards, so it doesn't count itself.
+     */
+    private static String placeRefusal(ServerLevel level, BlockPos pos, Block block, UUID player) {
         if (player == null) return null;
+        var server = level.getServer();
+        String dimension = level.dimension().location().toString();
         long placed;
         int most;
         String things, rule;
         if (block instanceof StationBlock) {
             var index = StationIndex.get(server);
-            placed = index.entries().stream().filter(entry -> owns(server, player, index.owner(entry.station().id()))).count();
+            placed = index.entries().stream().filter(entry -> !(entry.pos().equals(pos) && entry.dimension().equals(dimension))
+                && owns(server, player, index.owner(entry.station().id()))).count();
             most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.STATIONS);
             things = most == 1 ? "station" : "stations";
             rule = "agentStationsPerPlayer";
         } else if (block instanceof WardBlock) {
-            placed = Wards.all(server).stream().filter(ward -> owns(server, player, ward.owner())).count();
+            placed = Wards.all(server).stream().filter(ward -> !(ward.pos().equals(pos) && ward.dimension().equals(dimension))
+                && owns(server, player, ward.owner())).count();
             most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.WARDS);
             things = most == 1 ? "ward" : "wards";
             rule = "agentWardsPerPlayer";
