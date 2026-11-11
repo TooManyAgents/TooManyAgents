@@ -16,6 +16,7 @@ import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -103,7 +104,10 @@ public final class Stations {
             String refusal = placeRefusal(level, event.getPos(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
             if (refusal == null) return;
             event.setCanceled(true);
-            if (event.getEntity() instanceof Player player) player.displayClientMessage(Component.literal(refusal), true);
+            if (!(event.getEntity() instanceof ServerPlayer player)) return;
+            player.displayClientMessage(Component.literal(refusal), true);
+            // The client already took the station from its hand; the server's count never changed, so send it again.
+            player.containerMenu.sendAllDataToRemote();
         });
         // Only chunks that hold a station: players exploring load many.
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
