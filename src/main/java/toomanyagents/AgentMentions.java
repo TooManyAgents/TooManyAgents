@@ -20,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.neoforged.neoforge.client.event.ClientChatEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
@@ -40,6 +41,9 @@ final class AgentMentions {
     private List<Candidate> matches = List.of();
     private int selected;
     private int replaceEnd;
+    // This tick's candidates, and the service they came from.
+    private List<Candidate> built;
+    private AgentService builtFor;
 
     /** owner: whose agent it is by name, this player's for their own. other: set for another player's agent. */
     private record Candidate(JsonObject agent, String name, String token, String owner, Other other) {
@@ -57,6 +61,7 @@ final class AgentMentions {
         NeoForge.EVENT_BUS.addListener(this::click);
         NeoForge.EVENT_BUS.addListener(this::render);
         NeoForge.EVENT_BUS.addListener(this::send);
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> built = null);
     }
 
     private void opening(ScreenEvent.Opening event) {
@@ -85,7 +90,16 @@ final class AgentMentions {
 
     private List<Candidate> candidates() { return candidates(openedService); }
 
-    private static List<Candidate> candidates(AgentService service) {
+    /** Built at most once a client tick: the popup asks every frame, and agents don't change faster than that. */
+    private List<Candidate> candidates(AgentService service) {
+        if (built == null || builtFor != service) {
+            built = build(service);
+            builtFor = service;
+        }
+        return built;
+    }
+
+    private static List<Candidate> build(AgentService service) {
         var player = Minecraft.getInstance().player;
         String me = player == null ? "" : player.getGameProfile().getName();
         List<Candidate> all = new ArrayList<>();

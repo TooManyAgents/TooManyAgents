@@ -53,6 +53,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private String cappedSession;
     // Agents whose game mode was lowered to the cap and who haven't been told yet.
     private final Set<String> loweredModes = new HashSet<>();
+    // The agent lists as last built, or null to build them when next read: once a client tick and after each saved change,
+    // rather than copying every agent's BB view for each of the panels that read them every tick.
+    private JsonArray listed, worldListed;
 
     /** Where an agent's body is. Present and lost bodies belong in the world; a stored one is saved here while archived. */
     enum BodyState { PRESENT, LOST, STORED, REMOVED }
@@ -294,6 +297,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
     }
     private synchronized CompletableFuture<Void> save() {
+        // A screen rebuilt once a change completes reads the lists as they are now.
+        listed=null; worldListed=null;
         if(records==null) return CompletableFuture.completedFuture(null);
         var rows=new JsonArray();
         for(var agent:agents.values()) rows.add(object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
@@ -431,8 +436,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             || !Set.of("idle","error").contains(text(view,"status")) || !view.has("observedAt")) return 0;
         return view.get("observedAt").getAsLong();
     }
-    @Override public synchronized JsonArray list() { var rows=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.deleted()) rows.add(snapshot(agent.id)); return rows; }
-    @Override public synchronized JsonArray worldAgents() { var rows=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.removed() && !agent.archived() && game.belongsToCurrentWorld(agent.body)) rows.add(snapshot(agent.id)); return rows; }
+    /** Client thread, each tick: the agent lists are built afresh when next read. */
+    synchronized void tick() { listed=null; worldListed=null; }
+    @Override public synchronized JsonArray list() {
+        if(listed==null) { listed=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.deleted()) listed.add(snapshot(agent.id)); }
+        return listed;
+    }
+    @Override public synchronized JsonArray worldAgents() {
+        if(worldListed==null) { worldListed=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.removed() && !agent.archived() && game.belongsToCurrentWorld(agent.body)) worldListed.add(snapshot(agent.id)); }
+        return worldListed;
+    }
     /** Each embodied agent by its body's entity id, so nearby entities resolve without a search each. */
     synchronized Map<UUID,String> bodies() {
         if (!currentSession(loadedSession)) return Map.of();

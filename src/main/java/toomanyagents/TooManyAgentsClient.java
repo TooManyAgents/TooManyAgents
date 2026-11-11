@@ -364,6 +364,7 @@ public final class TooManyAgentsClient {
         TooManyAgents.game.clientTick();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
         if (agents != null) {
+            agents.tick();
             var lowered = agents.ownerCap(modeCap);
             if (!lowered.isEmpty()) mc.gui.getChat().addMessage(net.minecraft.network.chat.Component.literal(
                 (lowered.size() == 1 ? lowered.get(0) + " is" : lowered.size() + " of your agents are") + " now in " + modeCap.label
