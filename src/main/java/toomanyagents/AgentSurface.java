@@ -47,8 +47,8 @@ final class AgentSurface {
         return found.operation();
     }
 
-    static CompletableFuture<JsonObject> call(boolean minecraft, GameAccess game, GameAccess.Body body, String session,
-                                             GameAccess.ToolScope scope, String tool, JsonObject arguments) {
+    static CompletableFuture<JsonObject> call(boolean minecraft, World game, GameAccess.Body body, String session,
+                                             World.Scope scope, String tool, JsonObject arguments) {
         var operation = operation(minecraft, tool);
         // Both delivery paths share routing; only their queue lifetime differs.
         return scope == null ? game.call(body, session, operation, arguments) : game.callInTurn(scope, body, operation, arguments);

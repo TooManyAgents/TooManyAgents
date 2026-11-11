@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""A slow loopback link between two test clients, to feel a tunnel's latency.
+
+tools/lag --listen 25600 --to 25599 --ms 60
+
+The guest joins --listen; bytes reach the host's --to port --ms later, each way.
+"""
+import argparse
+import asyncio
+
+
+async def pipe(reader, writer, delay):
+    loop = asyncio.get_running_loop()
+    queue = asyncio.Queue()
+
+    async def send():
+        while True:
+            due, data = await queue.get()
+            if data is None:
+                break
+            await asyncio.sleep(max(0, due - loop.time()))
+            writer.write(data)
+            await writer.drain()
+        writer.close()
+
+    sender = asyncio.create_task(send())
+    try:
+        while data := await reader.read(65536):
+            queue.put_nowait((loop.time() + delay, data))
+    except ConnectionError:
+        pass
+    queue.put_nowait((0, None))
+    await sender
+
+
+async def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--listen', type=int, required=True)
+    parser.add_argument('--to', type=int, required=True)
+    parser.add_argument('--ms', type=float, default=60, help='one-way delay')
+    args = parser.parse_args()
+
+    async def accept(reader, writer):
+        try:
+            up_reader, up_writer = await asyncio.open_connection('127.0.0.1', args.to)
+        except OSError:
+            writer.close()
+            return
+        await asyncio.gather(pipe(reader, up_writer, args.ms / 1000), pipe(up_reader, writer, args.ms / 1000),
+                             return_exceptions=True)
+
+    server = await asyncio.start_server(accept, '127.0.0.1', args.listen)
+    print(f'127.0.0.1:{args.listen} -> 127.0.0.1:{args.to}, {args.ms:g} ms each way', flush=True)
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == '__main__':
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

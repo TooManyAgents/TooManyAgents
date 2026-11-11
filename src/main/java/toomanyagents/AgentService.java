@@ -15,14 +15,14 @@ import toomanyagents.screens.ScreenTools;
 /** Minecraft owns agents and bodies; BB owns conversations, providers, projects and queues. */
 final class AgentService implements AgentUiAccess, AutoCloseable {
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
-    private final GameAccess game;
+    private final World game;
     private final Supplier<String> worldSession;
     private final BbClient bb;
     private final ScheduledExecutorService polling = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("minecraft-bb").factory());
     private final ExecutorService disk = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("minecraft-bodies").factory());
     private final Map<String,Agent> agents = new LinkedHashMap<>();
     // Physical tool calls in flight, by the plugin's request ID.
-    private final Map<String,GameAccess.ToolScope> scopes = new HashMap<>();
+    private final Map<String,World.Scope> scopes = new HashMap<>();
     private final Map<String,String> scopeAgents = new HashMap<>();
     private final Map<String,String> scopeScripts = new HashMap<>();
     // Agents running an idle script, with its script ID: a turn ending leaves it running.
@@ -75,7 +75,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private static String name(Enum<?> state) { return state.name().toLowerCase(Locale.ROOT); }
 
-    AgentService(GameAccess game, Supplier<String> worldSession) {
+    AgentService(World game, Supplier<String> worldSession) {
         this.game=game; this.worldSession=worldSession; bb=new BbClient();
         BbSetup.get().setAgents(this);
         // BB pushes changes; this slower sync re-attaches after a plugin restart and catches anything missed.
@@ -529,7 +529,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         catch(RuntimeException malformed) { return null; }
     }
 
-    private CompletableFuture<Agent> createBody(JsonObject request,Agent caller,String session,GameAccess.ToolScope scope,long expiresAt) {
+    private CompletableFuture<Agent> createBody(JsonObject request,Agent caller,String session,World.Scope scope,long expiresAt) {
         String id=UUID.randomUUID().toString(), stationId=text(request,"stationId"), requestedProject=text(request,"projectId");
         // "world" names this world's project only in requests; the plugin normally resolves it first.
         String projectId=requestedProject.equals("world") ? text(worldView(),"worldProjectId") : requestedProject;
@@ -776,7 +776,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         });
     }
 
-    private synchronized void screenFinished(String requestId,GameAccess.ToolScope scope) {
+    private synchronized void screenFinished(String requestId,World.Scope scope) {
         if(scopes.remove(requestId)!=null) scope.close("tool_finished");
         scopeAgents.remove(requestId); screenScopes.remove(requestId);
         localScreenScopes.remove(requestId);
