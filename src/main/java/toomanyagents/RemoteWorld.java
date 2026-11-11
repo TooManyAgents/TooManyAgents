@@ -391,11 +391,12 @@ final class RemoteWorld implements World {
 
     /** Kept for publishProjects, which sends them from the client thread once the host's world has answered. */
     public void stationProjects(String instanceId, JsonArray rows) {
-        // Only what stations need: which projects they may name, and their colors.
+        // Only what stations need: which projects they may name, their colors, and this player's references to them.
         var kept = new JsonArray();
         for (var value : rows) {
             var row = value.getAsJsonObject();
-            kept.add(JsonState.object("id", JsonState.text(row, "id"), "kind", JsonState.text(row, "kind"), "color", JsonState.text(row, "color")));
+            kept.add(JsonState.object("id", JsonState.text(row, "id"), "kind", JsonState.text(row, "kind"), "color", JsonState.text(row, "color"),
+                "ref", JsonState.text(row, "ref")));
         }
         projects = JsonState.object("instanceId", instanceId, "rows", kept);
     }

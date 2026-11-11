@@ -15,7 +15,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import toomanyagents.ProjectColor;
 
-/** A portable project marker. The BB project binding belongs to this computer. */
+/** A portable project marker. Its reference resolves through its owner's BB (StationIndex.Catalog). */
 public final class ProjectBlockEntity extends BlockEntity {
     private String id = "", projectRef = "", projectId = "", color = "";
     // Who placed it, as saved: read through owner().

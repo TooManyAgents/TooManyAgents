@@ -573,12 +573,15 @@ final class GameAccess {
         // A guest's BB that isn't connected yet says nothing: their stations keep the projects they last had.
         if (guest && (instanceId.isBlank() || instanceId.length() > 200)) return;
         var colors = new HashMap<String, String>();
+        var refs = new HashMap<String, String>();
         for (var value : rows) {
             var row = value.getAsJsonObject();
-            String id = JsonState.text(row, "id");
-            if (!JsonState.text(row, "kind").equals("world") && id.length() <= 200) colors.put(id, ProjectColor.of(row));
+            String id = JsonState.text(row, "id"), ref = JsonState.text(row, "ref");
+            if (JsonState.text(row, "kind").equals("world") || id.length() > 200) continue;
+            colors.put(id, ProjectColor.of(row));
+            if (!ref.isEmpty() && ref.length() <= 200) refs.put(ref, id);
         }
-        if (owner(actor) != null) catalogs.put(actor, new StationIndex.Catalog(instanceId, Map.copyOf(colors)));
+        if (owner(actor) != null) catalogs.put(actor, new StationIndex.Catalog(instanceId, Map.copyOf(colors), Map.copyOf(refs)));
     }
 
     private void stationCatalog(MinecraftServer server) {

@@ -42,6 +42,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** This world's project in the connected BB. BB's project list is the record; it is found by its workspace folder. */
     private volatile String worldProjectId = "";
     private Path records;
+    /**
+     * This player's portable references to their BB's projects in this world, saved with its records: reference ->
+     * {instanceId, projectId}. Their stations and project blocks keep a reference, which resolves through these whoever hosts.
+     */
+    private JsonObject projectRefs = new JsonObject();
     /** What these agents take from every other player in this world: "none", "talk" or "direct". Saved with the world's records. */
     private String otherPlayers = "talk";
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
@@ -215,6 +220,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
         records=LocalState.agentRecords(worldId);
+        projectRefs=obj(LocalState.read(LocalState.world(worldId).resolve("stations.json")),"projects").deepCopy();
         var saved=LocalState.read(records);
         otherPlayers=GameAccess.Owner.others(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk");
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
@@ -377,7 +383,30 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if (text(row, "kind").equals("world") && !id.equals("world")) worldProjectId = id;
         }
         projectLabels = Map.copyOf(labels);
-        game.stationProjects(rows.isEmpty() ? "" : connectedInstance,rows);
+        game.stationProjects(rows.isEmpty() ? "" : connectedInstance,withRefs(rows));
+    }
+    /** The rows, each of BB's projects with this player's reference to it in this world; a project without one gets one now. */
+    private JsonArray withRefs(JsonArray rows) {
+        if(rows.isEmpty() || loadedWorldId==null) return rows;
+        var refs=new HashMap<String,String>();
+        for(var entry:projectRefs.entrySet()) if(entry.getValue() instanceof JsonObject link && text(link,"instanceId").equals(connectedInstance))
+            refs.putIfAbsent(text(link,"projectId"),entry.getKey());
+        var result=new JsonArray(); boolean added=false;
+        for(var item:rows) {
+            var row=item.getAsJsonObject().deepCopy();
+            String id=text(row,"id");
+            if(!text(row,"kind").equals("world")) {
+                if(!refs.containsKey(id)) {
+                    refs.put(id,UUID.randomUUID().toString());
+                    projectRefs.add(refs.get(id),object("instanceId",connectedInstance,"projectId",id));
+                    added=true;
+                }
+                row.addProperty("ref",refs.get(id));
+            }
+            result.add(row);
+        }
+        if(added) LocalState.writeLater(LocalState.world(loadedWorldId).resolve("stations.json"),object("projects",projectRefs));
+        return result;
     }
     ProjectLabel projectLabel(String id) { return projectLabels.get(id); }
     /** Whether a project is this world's own project in the selected BB. */
