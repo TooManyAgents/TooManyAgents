@@ -426,6 +426,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         world.addProperty("player",user.getName());
         world.addProperty("playerId",player!=null ? player.getUUID().toString() : String.valueOf(user.getProfileId()));
         world.addProperty("joined",game.joined());
+        // Whether this player's world is open to others now.
+        var server=net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
+        world.addProperty("published",server!=null && server.isPublished());
         return world;
     }
     private synchronized Agent require(String id) {
