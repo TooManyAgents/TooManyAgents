@@ -546,7 +546,7 @@ final class WorldServer {
                 yield from.server.submit(() -> { game.discardSpawn(from.server, player, agentId); return (JsonElement) JsonNull.INSTANCE; });
             }
             case "tell" -> world.tell(JsonState.string(a, "body"), JsonState.string(a, "text"), session).thenApply(JsonPrimitive::new);
-            case "say" -> world.say(JsonState.string(a, "body"), JsonState.string(a, "text"), session).thenApply(done -> JsonNull.INSTANCE);
+            case "say" -> world.say(JsonState.string(a, "body"), JsonState.string(a, "text"), a.get("askedAgo").getAsLong(), session).thenApply(done -> JsonNull.INSTANCE);
             default -> failed("Unknown world request: " + op);
         };
     }

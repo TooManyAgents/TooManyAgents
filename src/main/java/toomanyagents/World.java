@@ -73,7 +73,7 @@ interface World {
     CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session);
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved);
     CompletableFuture<Boolean> tell(String body, String text, String expectedSession);
-    /** Your agent's reply to a mention, said in chat by its body. */
-    CompletableFuture<Void> say(String body, String text, String expectedSession);
+    /** Your agent's reply to a mention askedAgo milliseconds ago, said in chat by its body unless it has spoken there since. */
+    CompletableFuture<Void> say(String body, String text, long askedAgo, String expectedSession);
     void forgetDimension(Body previous);
 }

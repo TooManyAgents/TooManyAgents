@@ -131,6 +131,9 @@ final class AgentActions {
 
     // A world turn owns ambient motion from its first physical work until BB shows the turn finished.
     // The time is compared with BB's read times, so BB must share this machine's clock, as the local bridge does.
+    // When this body last spoke in chat.
+    long spokeAt;
+
     void holdBehavior() { holds.put(agentId(), System.currentTimeMillis()); }
     /** When the latest physical work began; a finished turn must be read after it. */
     long heldSince() { return holds.getOrDefault(agentId(), 0L); }

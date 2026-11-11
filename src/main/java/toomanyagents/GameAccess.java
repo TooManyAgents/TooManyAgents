@@ -1040,7 +1040,7 @@ final class GameAccess {
                 return game.removeAgent(player, ref, session, agentId, knownRemoved);
             }
             public CompletableFuture<Boolean> tell(String body, String text, String session) { return game.tell(player, body, text, session); }
-            public CompletableFuture<Void> say(String body, String text, String session) { return game.say(player, body, text, session); }
+            public CompletableFuture<Void> say(String body, String text, long askedAgo, String session) { return game.say(player, body, text, askedAgo, session); }
             public void forgetDimension(Body previous) { game.forgetDimension(previous); }
         };
     }
@@ -3024,15 +3024,24 @@ final class GameAccess {
         var record = chatRecord((ServerLevel) mob.level(), formatted, "chat", mob.getUUID());
         record.addProperty("verified", false); // Native body speech has no player signature.
         broadcastScriptChat(mob, record);
+        var controller = byMob.get(mob);
+        if (controller != null) controller.spokeAt = System.currentTimeMillis();
     }
 
-    /** The reply of the acting player's agent to a mention, said in chat by its body. */
-    CompletableFuture<Void> say(UUID actor, String body, String text, String expectedSession) {
+    /**
+     * The reply of the acting player's agent to a mention askedAgo milliseconds ago, said in chat by its body, unless
+     * the body has spoken in chat since: then it answered for itself.
+     */
+    CompletableFuture<Void> say(UUID actor, String body, String text, long askedAgo, String expectedSession) {
         return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
             if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
             var id = UUID.fromString(body);
             for (var level : current.getAllLevels())
-                if (level.getEntity(id) instanceof Mob mob && AgentRules.isAgent(mob) && actor.equals(ownerId(mob))) { chat(mob, text); return null; }
+                if (level.getEntity(id) instanceof Mob mob && AgentRules.isAgent(mob) && actor.equals(ownerId(mob))) {
+                    var controller = byMob.get(mob);
+                    if (controller == null || System.currentTimeMillis() - controller.spokeAt > askedAgo) chat(mob, text);
+                    return null;
+                }
             throw error("not_your_agent");
         });
     }

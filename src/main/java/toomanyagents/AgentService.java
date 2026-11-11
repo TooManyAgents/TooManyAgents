@@ -874,9 +874,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             .thenRun(() -> AgentReplies.mentioned(id))
             .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; });
     }
-    /** Your agent's reply to a mention, said in chat by its body, in one line. */
-    synchronized CompletableFuture<Void> say(String body,String text) {
-        return game.get().say(body,net.minecraft.util.StringUtil.trimChatMessage(text.replaceAll("[\\p{Cntrl}\\s§]+"," ").strip()),loadedSession);
+    /** Your agent's reply to a mention askedAgo milliseconds ago, said in chat by its body, in one line. */
+    synchronized CompletableFuture<Void> say(String body,String text,long askedAgo) {
+        return game.get().say(body,net.minecraft.util.StringUtil.trimChatMessage(text.replaceAll("[\\p{Cntrl}\\s§]+"," ").strip()),askedAgo,loadedSession);
     }
     /** Your message to another player's agent, by its body. False when its owner doesn't take your messages; the world told you why. */
     synchronized CompletableFuture<Boolean> tell(String body,String message) { return game.get().tell(body,message,loadedSession); }
