@@ -253,7 +253,6 @@ public final class ScreenCalls {
     /** The server described the screens; their pages, titles and whether they can show are known only on the owner's client. */
     private static Supplier<CompletableFuture<JsonObject>> list(Listing listing, Caller caller, BooleanSupplier live) {
         return () -> onClient(live, () -> {
-            boolean trusted = Trust.allowedHere();
             var records = ScreenViews.records();
             var screens = new JsonArray();
             for (var row : listing.rows()) {
@@ -264,7 +263,6 @@ public final class ScreenCalls {
                 json.addProperty("openedByYou", !page.openedBy().isBlank() && page.openedBy().equals(caller.threadId()));
                 var view = ScreenViews.existing(row.entity());
                 json.addProperty("title", view != null && !view.url.isBlank() ? view.title : "");
-                json.addProperty("available", trusted);
                 json.addProperty("awake", view != null && view.awake());
                 screens.add(json);
             }
@@ -539,7 +537,6 @@ public final class ScreenCalls {
         var mc = Minecraft.getInstance();
         String id = entry.screen().id();
         if (mc.level == null) throw notLoaded(id);
-        if (!Trust.allowedHere()) throw new ScreenError("unavailable", "Your player hasn't allowed pages in this world yet.");
         return ScreenViews.view(entry);
     }
 

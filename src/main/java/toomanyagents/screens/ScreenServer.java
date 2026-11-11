@@ -20,39 +20,38 @@ import toomanyagents.stations.Stations;
 public final class ScreenServer {
     private ScreenServer() {}
 
-    /** Hangs a screen the player placed, as theirs, after checking everything again. Whether it was placed. */
-    public static boolean place(MinecraftServer server, UUID playerId, ResourceKey<Level> dimension, BlockPos pos,
+    /** Hangs a screen the player placed, as theirs, after checking everything again. */
+    public static void place(MinecraftServer server, UUID playerId, ResourceKey<Level> dimension, BlockPos pos,
                                 Direction facing, Direction up, int width, int height, int slot) {
         var player = server.getPlayerList().getPlayer(playerId);
-        if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return false;
-        if (facing.getAxis() == up.getAxis() || width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE) return false;
+        if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return;
+        if (facing.getAxis() == up.getAxis() || width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE) return;
         if (LocalState.world(server) == null) {
             player.displayClientMessage(Component.literal(Stations.isHost(server, playerId)
                 ? "Choose whether this world was moved or copied before placing screens."
                 : Stations.hostName(server) + " has to choose how to open this world first."), false);
-            return false;
+            return;
         }
         var stack = player.getMainHandItem();
-        if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return false;
+        if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return;
         var level = player.serverLevel();
         // As vanilla does for a painting: not inside a dedicated server's spawn protection, unless an operator.
         if (!level.mayInteract(player, pos)) {
             player.displayClientMessage(Component.literal("You can't place a screen here."), true);
-            return false;
+            return;
         }
         int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
         if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(playerId, entry.owner())).count() >= most) {
             player.displayClientMessage(Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
-            return false;
+            return;
         }
         var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
-        if (!screen.survives()) return false;
+        if (!screen.survives()) return;
         screen.setOwner(playerId);
         screen.playPlacementSound();
         level.gameEvent(player, GameEvent.ENTITY_PLACE, screen.position());
         level.addFreshEntity(screen);
         if (!player.hasInfiniteMaterials()) stack.shrink(1);
-        return true;
     }
 
     /** Breaks a screen the player finished mining, if they can still reach it. Anyone may, as any block. */

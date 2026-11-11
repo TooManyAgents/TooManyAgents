@@ -24,8 +24,6 @@ public final class GuestScreens {
 
     /** The joined world's id, or null while not in one with screens. */
     private static String world;
-    /** The folder of this player's records for the world as this host's (LocalState.joined). */
-    private static String hosted;
     private static Path file;
     /** Pages as saved: screen id -> {url, openedBy}. */
     private static JsonObject saved = new JsonObject();
@@ -50,11 +48,9 @@ public final class GuestScreens {
         }
         if (!next.equals(world)) {
             clear();
-            // Pages are in the world's one file, which hosting it uses too. Trust is this host's, apart from any other's.
-            try {
-                hosted = LocalState.joined(next, toomanyagents.TooManyAgentsClient.hostSecret()).getFileName().toString();
-                file = LocalState.world(next).resolve("screens.json");
-            } catch (java.io.IOException | RuntimeException unavailable) { return; }
+            // Pages are in the world's one file, which hosting it uses too.
+            try { file = LocalState.world(next).resolve("screens.json"); }
+            catch (IllegalArgumentException invalid) { return; }
             world = next;
             saved = LocalState.read(file).get("screens") instanceof JsonObject screens ? screens : new JsonObject();
         }
@@ -83,7 +79,7 @@ public final class GuestScreens {
 
     /** Left the world. Its pages stay saved for next time. */
     public static synchronized void clear() {
-        world = hosted = null;
+        world = null;
         file = null;
         saved = new JsonObject();
         entries.clear();
@@ -97,9 +93,6 @@ public final class GuestScreens {
 
     /** The joined world's id, or null. */
     static synchronized String world() { return world; }
-
-    /** The joined world as this host's: another host claiming the same world id is another world to trust. */
-    static synchronized String hostedWorld() { return world == null ? null : hosted; }
 
     /** Every screen of this guest's, with its page, by entity. */
     static Map<UUID, ScreenIndex.Entry> records() { return published; }

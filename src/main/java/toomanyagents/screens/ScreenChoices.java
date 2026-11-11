@@ -153,7 +153,6 @@ public final class ScreenChoices {
             var screen = loaded(entry);
             if (screen == null) throw new IllegalStateException("That screen is too far away.");
             if (!ScreenViews.owned(screen)) throw new IllegalStateException("That screen is another player's.");
-            Trust.allowHere();
             try { return ScreenViews.view(screen).showPage(HtmlPages.url(file)); }
             catch (ScreenTools.ScreenError error) { throw new IllegalStateException(error.getMessage()); }
         }, mc).thenCompose(shown -> shown);

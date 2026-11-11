@@ -56,10 +56,9 @@ public final class ScreenViews {
         view.screen = screen;
         view.entry = records().getOrDefault(screen.getUUID(), entry(screen));
         view.owned = owned(view.entry.owner());
-        boolean trusted = view.owned && Trust.allowedHere();
-        view.sync(view.entry.screen(), trusted);
+        view.sync(view.entry.screen());
         // An idle screen, or one showing the native file picker, needs no browser, so it never starts Chromium.
-        if (trusted && !view.url.isBlank() && !FilePages.picker(view.url)) Chromium.start();
+        if (view.owned && !view.url.isBlank() && !FilePages.picker(view.url)) Chromium.start();
         view.lastSeen = System.nanoTime();
         return view;
     }
@@ -158,7 +157,7 @@ public final class ScreenViews {
         view.entry = entry;
         view.owned = true;
         if (!entry.screen().url().isBlank() && !FilePages.picker(entry.screen().url())) Chromium.start();
-        view.sync(entry.screen(), Trust.allowedHere());
+        view.sync(entry.screen());
         return view;
     }
 
@@ -273,7 +272,7 @@ public final class ScreenViews {
             view.entry = record;
             view.owned = owned(record.owner());
             // Pages change from elsewhere too, such as agents' calls; follow them even while the screen isn't drawn.
-            view.sync(record.screen(), view.owned && Trust.allowedHere());
+            view.sync(record.screen());
             view.setLive(tracked && distance <= LIVE_DISTANCE && now - view.lastSeen < 500_000_000L);
             if (pollPages) HtmlPages.poll(view);
         }
