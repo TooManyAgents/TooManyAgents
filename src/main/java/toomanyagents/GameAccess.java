@@ -1537,6 +1537,10 @@ final class GameAccess {
      */
     void bodyLeft(Entity entity) {
         if (destroyedBody(entity) != null) AgentLocations.get(entity.getServer()).lost(entity.getUUID(), true);
+        // A body that unloads, as one teleported where nothing is loaded, is recorded where it went.
+        else if (entity instanceof Mob mob && mob.level() instanceof ServerLevel level && AgentRules.isAgent(mob)
+            && (mob.getRemovalReason() == null || mob.getRemovalReason() == Entity.RemovalReason.UNLOADED_TO_CHUNK))
+            AgentLocations.get(level.getServer()).observe(mob);
     }
 
     /** Only destructive removal proves loss; chunk unloading and dimension changes do not. */
