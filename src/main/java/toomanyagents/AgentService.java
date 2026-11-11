@@ -1227,7 +1227,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var entry:settings.entrySet()) {
             var value=entry.getValue();
             boolean valid=switch(entry.getKey()) {
-                case "name" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
+                // Checked before any body is made, so a refused name leaves nothing behind.
+                case "name" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && GameAccess.bodyName(value.getAsString())!=null;
                 case "body" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
                 case "mode" -> {
                     if(!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) yield false;
