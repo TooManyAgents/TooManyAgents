@@ -91,8 +91,14 @@ public final class SummoningRod extends Item {
         if (!(level.getBlockEntity(context.getClickedPos()) instanceof ProjectBlockEntity block)) return InteractionResult.PASS;
         var stack = context.getItemInHand();
         var settings = settings(stack);
-        if (level instanceof ServerLevel)
-            stack.set(Stations.ROD_DATA.get(), new Settings(settings.providerId(), block.projectRef(), block.projectId(), block.color()));
+        if (level instanceof ServerLevel server) {
+            // The reference names a project in the holder's BB, which may not be the block owner's.
+            var index = StationIndex.get(server.getServer());
+            var holder = Stations.actor(context.getPlayer());
+            String projectId = index.project(holder, block.projectRef());
+            String indexed = index.color(holder, projectId);
+            stack.set(Stations.ROD_DATA.get(), new Settings(settings.providerId(), block.projectRef(), projectId, ProjectColor.valid(indexed) ? indexed : block.color()));
+        }
         level.playSound(context.getPlayer(), context.getClickedPos(), SoundEvents.DYE_USE, SoundSource.PLAYERS, 1.0F, block.projectRef().isEmpty() ? 0.7F : 1.0F);
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

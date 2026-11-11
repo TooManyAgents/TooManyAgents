@@ -83,6 +83,8 @@ public final class StationIndex extends SavedData {
     /** Each connected owner's BB. A station or project block resolves through its owner's; a change checks the acting player's. */
     private Catalog hostCatalog = Catalog.NONE;
     private Map<UUID, Catalog> guestCatalogs = Map.of();
+    /** The last BB of each guest who left this world session, so their stations and project blocks look as they did. */
+    private final Map<UUID, Catalog> departed = new java.util.HashMap<>();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     /** Owners whose orphaned stations were freed this world session. */
@@ -110,10 +112,14 @@ public final class StationIndex extends SavedData {
     public Collection<Entry> entries() { return entries.values(); }
 
     /** A station by UUID, or by name ignoring capitalization. */
-    public Entry find(String idOrName) {
+    public Entry find(String idOrName) { return find(idOrName, null); }
+
+    /** By id, else by name: that owner's station first (null: the host's), since two players may use one name. */
+    public Entry find(String idOrName, UUID owner) {
         var entry = entries.get(idOrName);
         if (entry != null) return entry;
-        return entries.values().stream().filter(row -> row.station.name().equalsIgnoreCase(idOrName.strip())).findFirst().orElse(null);
+        var named = entries.values().stream().filter(row -> row.station.name().equalsIgnoreCase(idOrName.strip())).toList();
+        return named.stream().filter(row -> java.util.Objects.equals(owners.get(row.station.id()), owner)).findFirst().orElse(named.isEmpty() ? null : named.get(0));
     }
 
     /**
@@ -220,8 +226,8 @@ public final class StationIndex extends SavedData {
      * Gives a free station in the agent's project to the agent, whose body will spawn there. The station's chunk
      * must be loaded, so its block and area are real.
      */
-    public Entry claim(MinecraftServer server, String idOrName, String agentId, String projectId) {
-        var entry = find(idOrName);
+    public Entry claim(MinecraftServer server, String idOrName, UUID owner, String agentId, String projectId) {
+        var entry = find(idOrName, owner);
         if (entry == null) throw new IllegalArgumentException("Unknown station: " + idOrName + ".");
         if (entry.station.projectId().isEmpty()) throw new IllegalArgumentException("Station " + entry.station.name() + " has no project yet.");
         if (!entry.station.projectId().equals(projectId))
@@ -250,9 +256,11 @@ public final class StationIndex extends SavedData {
                 && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
-    /** A player's BB, or none while it isn't connected. A null player is the host. */
+    /** A player's BB, or none while it isn't connected. A guest who left keeps their last until they return. A null player is the host. */
     private Catalog catalog(UUID owner) {
-        return server == null || Stations.isHost(server, owner) ? hostCatalog : guestCatalogs.getOrDefault(owner, Catalog.NONE);
+        if (server == null || Stations.isHost(server, owner)) return hostCatalog;
+        var guest = guestCatalogs.get(owner);
+        return guest != null ? guest : departed.getOrDefault(owner, Catalog.NONE);
     }
 
     /** Blank, or a project from the player's connected BB. Never a world project. Bindings only change while BB is connected. */
@@ -325,19 +333,18 @@ public final class StationIndex extends SavedData {
 
     private void refreshBindings() {
         if (server == null) return;
-        boolean changed = false;
         for (var entry : java.util.List.copyOf(entries.values())) {
             var station = resolve(entry.station);
             if (station.projectId().equals(entry.station.projectId())) continue;
             entries.put(station.id(), new Entry(station, entry.dimension, entry.pos));
             for (var block : residentStationBlocks)
                 if (!block.isRemoved() && block.station().id().equals(station.id())) block.adopt(station);
-            changed = true;
         }
         for (var block : java.util.List.copyOf(residentStationBlocks))
             if (!block.isRemoved()) block.refreshAppearance();
         for (var block : java.util.List.copyOf(loadedProjectBlocks)) if (!block.isRemoved()) resolve(block);
-        if (changed) publish(server);
+        // Colors may have changed with the projects.
+        publish(server);
     }
 
     void resolve(ProjectBlockEntity block) {
@@ -370,6 +377,8 @@ public final class StationIndex extends SavedData {
     public void catalogs(MinecraftServer server, Catalog host, Map<UUID, Catalog> guests) {
         boolean reloaded = loadAttachments();
         if (!reloaded && hostCatalog.equals(host) && guestCatalogs.equals(guests)) return;
+        for (var guest : guestCatalogs.entrySet()) if (!guests.containsKey(guest.getKey())) departed.put(guest.getKey(), guest.getValue());
+        guests.keySet().forEach(departed::remove);
         hostCatalog = host;
         guestCatalogs = Map.copyOf(guests);
         refreshBindings();
@@ -429,6 +438,8 @@ public final class StationIndex extends SavedData {
             // Who placed it; blank is the host.
             var owner = owners.get(entry.station.id());
             row.addProperty("owner", owner == null ? "" : owner.toString());
+            // Everyone sees a station's color, even where its project is hidden.
+            row.addProperty("color", color(entry.station));
             stations.add(row);
         }
         var result = new JsonObject();

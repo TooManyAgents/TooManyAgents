@@ -4,6 +4,7 @@ import toomanyagents.ui.AgentChatScreen;
 import toomanyagents.ui.AgentInventoryScreen;
 import toomanyagents.ui.TooManyAgentsSettingsScreen;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.nio.file.Files;
@@ -225,12 +226,11 @@ public final class ClientControls {
         var block=client.level.getBlockEntity(pos);
         String dimension=client.level.dimension().location().toString();
         if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
-            var ward=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream()
-                .map(row -> toomanyagents.wards.Wards.Ward.of(row.getAsJsonObject()))
-                .filter(w -> w.dimension().equals(dimension) && w.pos().equals(pos)).findFirst();
-            String refusal=ward.map(toomanyagents.ui.WardScreen::refusal).orElse(null);
+            var row=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream().map(JsonElement::getAsJsonObject)
+                .filter(r -> { var w=toomanyagents.wards.Wards.Ward.of(r); return w.dimension().equals(dimension) && w.pos().equals(pos); }).findFirst();
+            String refusal=row.map(toomanyagents.ui.WardScreen::refusal).orElse(null);
             if(refusal!=null) client.player.displayClientMessage(Component.literal(refusal),true);
-            else if(ward.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,ward.get()));
+            else if(row.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,toomanyagents.wards.Wards.Ward.of(row.get())));
         }
         else if(block instanceof toomanyagents.stations.StationBlockEntity station)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,station.station().id());
@@ -239,15 +239,23 @@ public final class ClientControls {
         else throw new IllegalArgumentException("No station or project block at that position.");
     }
 
+    // On the server, no player's click on any agent's body does what it would to a mob: no trading, riding, leashing,
+    // naming or opening it. Its owner's client opens its chat instead.
     private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        String agent = managed(event.getTarget());
-        if (agent == null) return;
+        String agent = event.getLevel().isClientSide ? managed(event.getTarget()) : null;
+        if (event.getLevel().isClientSide ? agent == null : !agentBody(event.getTarget())) return;
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
-        openChat(event, agent);
+        if (agent != null) openChat(event, agent);
     }
 
     private void interact(PlayerInteractEvent.EntityInteract event) {
+        if (!event.getLevel().isClientSide) {
+            if (!agentBody(event.getTarget())) return;
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            event.setCanceled(true);
+            return;
+        }
         String agent = managed(event.getTarget());
         if (agent == null) {
             if (event.getHand() == InteractionHand.MAIN_HAND) otherAgent(event.getEntity(), event.getTarget());
@@ -263,6 +271,12 @@ public final class ClientControls {
         // A dragon is hit and clicked through its parts.
         if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
         return agents == null ? null : agents.findByBody(entity.getUUID());
+    }
+
+    /** Whether an entity, or the dragon it is a part of, is any player's agent. */
+    public static boolean agentBody(Entity entity) {
+        if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
+        return entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living);
     }
 
     /** Another player's agent only says whose it is; the click or hit goes on as it would for any mob. */

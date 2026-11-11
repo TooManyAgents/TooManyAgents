@@ -46,6 +46,9 @@ final class WorldServer implements Link.Server {
     private final java.util.function.Consumer<JsonObject> hostClient;
     // Server thread only: what the host's own client was last given.
     private String sentTags;
+    // Signs the stored bodies guests keep. Read on the server thread before any guest can ask.
+    private volatile byte[] key = new byte[0];
+    private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_TAGS = 512;
 
     /** A joined player: what their own agent service last published, and what they opened here. */
     private static final class Guest {
@@ -53,6 +56,7 @@ final class WorldServer implements Link.Server {
         volatile Map<String, AgentState> states = Map.of();
         final Map<String, World.Scope> scopes = new ConcurrentHashMap<>();
         final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
         // Server thread only: what the last pushes held. The world reports every body every tick.
         String sentWorld, sentBodies, sentTags;
         final Map<String, Body> observed = new HashMap<>();
@@ -108,7 +112,10 @@ final class WorldServer implements Link.Server {
     private JsonObject hello(UUID player) {
         var data = new JsonObject();
         data.addProperty("worldSession", session.get());
-        data.add("world", game.as(player).worldInfo());
+        var world = game.as(player).worldInfo();
+        // A screen's page is its owner's alone.
+        for (var link : JsonState.array(world, "screenLinks")) if (link instanceof JsonObject row) row.remove("url");
+        data.add("world", world);
         data.addProperty("paused", game.isPaused());
         return data;
     }
@@ -123,6 +130,13 @@ final class WorldServer implements Link.Server {
     /** Server thread, every tick: each guest's world and bodies, and everyone's agent tags, when they changed. */
     void tick(MinecraftServer current) {
         if (current != server.get() || session.get() == null || current.getTickCount() % 5 != 0) return;
+        if (key.length == 0) key = AgentLocations.get(current).key();
+        // What guests publish is checked where it arrives, but nothing of theirs may stop the host's tick.
+        try { push(current); }
+        catch (RuntimeException failure) { LOG.warn("Could not publish the world to its players", failure); }
+    }
+
+    private void push(MinecraftServer current) {
         var tags = tags(current);
         var host = current.getSingleplayerProfile();
         var forHost = host == null ? tags : heard(tags, host.getId());
@@ -146,11 +160,14 @@ final class WorldServer implements Link.Server {
                 Link.send(player, "world", world);
             }
             var bodies = new JsonObject();
-            for (var state : guest.states.values()) {
-                if (state.body() == null) continue;
+            for (var entry : guest.states.entrySet()) {
+                var state = entry.getValue();
+                if (state.body() == null || game.othersBody(uuid, state.body())) continue;
                 var row = new JsonObject();
                 row.add("cached", game.cached(state.body()));
                 row.add("position", game.position(state.body()));
+                row.addProperty("agent", entry.getKey());
+                row.addProperty("undoable", game.undoable(entry.getKey()));
                 bodies.add(state.body().entityUuid(), row);
             }
             text = bodies.toString();
@@ -183,7 +200,21 @@ final class WorldServer implements Link.Server {
                     }
                     guest.owner.listens = Map.copyOf(levels);
                 }
-                case "tags" -> guest.tags = data;
+                case "tags" -> {
+                    // Only flat rows keyed by body: every player's client reads these.
+                    var rows = new JsonObject();
+                    for (var entry : data.entrySet()) {
+                        if (rows.size() >= MAX_TAGS || !(entry.getValue() instanceof JsonObject row)) continue;
+                        UUID.fromString(entry.getKey());
+                        var flat = new JsonObject();
+                        for (var field : row.entrySet()) {
+                            if (!(field.getValue() instanceof JsonPrimitive value)) continue;
+                            flat.add(field.getKey(), value.isString() && value.getAsString().length() > 2048 ? new JsonPrimitive(value.getAsString().substring(0, 2048)) : value);
+                        }
+                        rows.add(entry.getKey(), flat);
+                    }
+                    guest.tags = rows;
+                }
                 case "projects" -> game.as(uuid).stationProjects(JsonState.text(data, "instanceId"), JsonState.array(data, "rows"));
                 case "stream.close" -> {
                     var stream = guest.streams.get(JsonState.text(data, "request"));
@@ -199,7 +230,9 @@ final class WorldServer implements Link.Server {
                 case "releaseScreenLeases" -> {
                     // Without a thread it would end everyone's leases, the host's too.
                     String thread = JsonState.text(data, "thread");
-                    if (!thread.isBlank()) game.as(uuid).releaseScreenLeases(thread, string(data, "session"));
+                    boolean mine = guest.states.values().stream().anyMatch(state -> thread.equals(state.threadId()));
+                    // A guest can publish any thread id, so it must also be no one else's.
+                    if (mine && !game.othersThread(uuid, thread)) game.as(uuid).releaseScreenLeases(thread, string(data, "session"));
                 }
                 case "castRod" -> {
                     var hand = net.minecraft.world.InteractionHand.valueOf(JsonState.text(data, "hand"));
@@ -247,12 +280,30 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         if (guest == null) return failed("Not joined to this world yet.");
         if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid));
+        if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
+            guest.inFlight.decrementAndGet();
+            return failed("Too many requests at once.");
+        }
+        CompletableFuture<JsonElement> result;
+        try { result = answer(from, guest, current, op, args); }
+        catch (RuntimeException failure) { result = CompletableFuture.failedFuture(failure); }
+        return result.whenComplete((done, failure) -> guest.inFlight.decrementAndGet());
+    }
+
+    private CompletableFuture<JsonElement> answer(ServerPlayer from, Guest guest, MinecraftServer current, String op, JsonObject args) {
+        var uuid = from.getUUID();
         var world = game.as(uuid);
         // Found or made here, in arrival order, so a later scope.close always finds it.
         String scopeId = string(args, "scope");
+        if (scopeId != null && guest.scopes.size() >= MAX_SCOPES && !guest.scopes.containsKey(scopeId)) return failed("Too many turns at once.");
         var scope = scopeId == null ? null : guest.scopes.computeIfAbsent(scopeId, id -> world.newToolScope(string(args, "session")));
         var bodies = bodies(args);
-        var owned = bodies.isEmpty() ? CompletableFuture.<Void>completedFuture(null) : current.submit(() -> requireOwned(current, uuid, bodies));
+        String agentId = op.equals("discardSpawn") ? null : string(args, "agentId");
+        boolean making = op.startsWith("spawn") || op.equals("removeAgent");
+        var owned = bodies.isEmpty() && agentId == null ? CompletableFuture.<Void>completedFuture(null) : current.submit(() -> {
+            requireOwned(current, uuid, bodies);
+            if (agentId != null) game.requireAgent(current, uuid, agentId, making);
+        });
         return owned.thenCompose(ready -> call(from, guest, world, scope, op, args));
     }
 
@@ -275,7 +326,13 @@ final class WorldServer implements Link.Server {
             case "worldCommand" -> world.worldCommand(JsonState.obj(a, "request"), session).thenApply(result -> result);
             case "openInventory" -> done(world.openInventory(body(a.get("body")), session, string(a, "agentId"), string(a, "name")));
             case "inventory" -> world.inventory(body(a.get("body")), session).thenApply(result -> result);
-            case "updateSettings" -> world.updateSettings(body(a.get("body")), session, JsonState.obj(a, "settings")).thenApply(WorldServer::json);
+            // With the body as it now is, which the guest's next push would only bring later.
+            case "updateSettings" -> world.updateSettings(body(a.get("body")), session, JsonState.obj(a, "settings")).thenApply(updated -> {
+                var result = new JsonObject();
+                result.add("body", json(updated));
+                result.add("cached", game.cached(updated));
+                return result;
+            });
             case "bodies" -> world.bodies().thenApply(result -> result);
             case "spawn" -> spawned(remember -> world.spawn(string(a, "name"), string(a, "entityType"), string(a, "agentId"),
                 blockPos(a.get("target")), session, expiresAt, remember));
@@ -285,11 +342,17 @@ final class WorldServer implements Link.Server {
                 string(a, "agentId"), string(a, "projectId"), string(a, "stationId"), session, scope, expiresAt, remember));
             case "recoverBody" -> done(world.recoverBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session));
             case "respawnBody" -> world.respawnBody(body(a.get("body")), string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(WorldServer::json);
-            case "saveBody" -> world.saveBody(body(a.get("body")), session).thenApply(saved -> saved == null ? JsonNull.INSTANCE : new JsonPrimitive(saved));
-            case "suspendBody" -> done(world.suspendBody(body(a.get("body")), string(a, "saved"), session));
-            case "restoreSavedBody" -> done(world.restoreSavedBody(body(a.get("body")), string(a, "saved"), session));
+            case "saveBody" -> world.saveBody(body(a.get("body")), session)
+                .thenApply(saved -> saved == null ? JsonNull.INSTANCE : new JsonPrimitive(sign(from.getUUID(), body(a.get("body")), saved)));
+            case "suspendBody" -> done(world.suspendBody(body(a.get("body")), saved(from.getUUID(), a), session));
+            case "restoreSavedBody" -> done(world.restoreSavedBody(body(a.get("body")), saved(from.getUUID(), a), session));
             case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
             case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, string(a, "summary")));
+            case "discardSpawn" -> {
+                String agentId = string(a, "agentId");
+                var player = from.getUUID();
+                yield from.server.submit(() -> { game.discardSpawn(from.server, player, agentId); return (JsonElement) JsonNull.INSTANCE; });
+            }
             case "tell" -> world.tell(string(a, "body"), string(a, "text"), session).thenApply(JsonPrimitive::new);
             default -> failed("Unknown world request: " + op);
         };
@@ -316,7 +379,8 @@ final class WorldServer implements Link.Server {
                     var data = new JsonObject();
                     data.addProperty("request", request);
                     data.add("snapshot", snapshot);
-                    Link.send(from, "stream", data);
+                    // Encoded and handed over before the next frame is taken, so a backlog stays in the stream.
+                    Link.send(from, "stream", data).join();
                 });
             } catch (InterruptedException failure) {
                 Thread.currentThread().interrupt();
@@ -342,6 +406,25 @@ final class WorldServer implements Link.Server {
             });
         });
         return reply;
+    }
+
+    /** A stored body leaves for its owner's computer signed, and only comes back as this world saved it, for that player and body. */
+    private String sign(UUID player, Body body, String saved) {
+        try {
+            var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+            var signature = mac.doFinal((player + "\n" + body.entityUuid() + "\n" + saved).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(signature) + ":" + saved;
+        } catch (java.security.GeneralSecurityException failure) { throw new IllegalStateException(failure); }
+    }
+
+    private String saved(UUID player, JsonObject args) {
+        String signed = string(args, "saved");
+        int at = signed == null ? -1 : signed.indexOf(':');
+        var body = body(args.get("body"));
+        if (at < 0 || body == null || !java.security.MessageDigest.isEqual(sign(player, body, signed.substring(at + 1)).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            signed.getBytes(java.nio.charset.StandardCharsets.UTF_8))) throw new IllegalStateException("invalid_saved_body");
+        return signed.substring(at + 1);
     }
 
     private static CompletableFuture<JsonElement> spawned(Function<BiConsumer<Body, SpawnPoint>, CompletableFuture<Body>> spawn) {

@@ -33,7 +33,12 @@ final class ScriptStations {
                         if (Stations.refusal(level, block.getBlockPos(), owner) != null) Station.hide(row);
                         stations.add(row);
                     }
-                    else if (block instanceof ProjectBlockEntity project) projects.add(projectRow(project));
+                    else if (block instanceof ProjectBlockEntity project) {
+                        var row = projectRow(project);
+                        // Another player's project means nothing in this owner's BB.
+                        if (Stations.refusal(level, block.getBlockPos(), owner) != null) row.addProperty("projectId", "");
+                        projects.add(row);
+                    }
                 }
             }
         }

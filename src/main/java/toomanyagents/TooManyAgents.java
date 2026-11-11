@@ -111,6 +111,9 @@ public final class TooManyAgents {
         return hosted != null ? hosted : remote.session();
     }
 
+    /** The name of the player whose world this is, or blank when unknown. */
+    public static String hostName() { return JsonState.text(worldInfo(), "host"); }
+
     /** This client has a world session, hosted or joined. */
     public static boolean inWorld() {
         var joined = remote;

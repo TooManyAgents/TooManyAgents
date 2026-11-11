@@ -137,7 +137,9 @@ public final class AgentHands extends FakePlayer {
     /** The player whose agent this is, or null for the host's. */
     public UUID owner() {
         String tag = body.getPersistentData().getString("too_many_agents_owner");
-        return tag.isBlank() ? null : UUID.fromString(tag);
+        if (tag.isBlank()) return null;
+        // A tag that isn't a player id leaves the body no one's, as GameAccess.ownerId does.
+        try { return UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
     }
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }
@@ -152,8 +154,9 @@ public final class AgentHands extends FakePlayer {
     /** Who owns what this player tames: for an agent's hands, the player it works for, so vanilla handles the pet from then on. */
     public static Player tamer(Player tamer) {
         if (!(tamer instanceof AgentHands hands)) return tamer;
-        var host = hands.server.getSingleplayerProfile();
-        var player = host == null ? null : hands.server.getPlayerList().getPlayer(host.getId());
+        var id = hands.owner();
+        if (id == null) { var host = hands.server.getSingleplayerProfile(); id = host == null ? null : host.getId(); }
+        var player = id == null ? null : hands.server.getPlayerList().getPlayer(id);
         return player != null ? player : tamer;
     }
 

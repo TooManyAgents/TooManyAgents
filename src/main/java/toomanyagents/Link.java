@@ -43,8 +43,9 @@ public final class Link {
     private static final Logger LOG = LogUtils.getLogger();
     private static final int TO_SERVER_PART = 24_000;
     private static final int TO_CLIENT_PART = 500_000;
-    private static final int MAX_MESSAGE = 32 << 20;
-    private static final int MAX_PARTIALS = 64;
+    // What a guest sends is small: requests, its agents' states, a stored body. What the host sends can be a script's world.
+    private static final int MAX_TO_SERVER = 4 << 20, MAX_TO_CLIENT = 32 << 20;
+    private static final int MAX_PARTIALS = 16;
 
     record Part(long message, int index, boolean last, byte[] data) implements CustomPacketPayload {
         static final Type<Part> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("too_many_agents", "link"));
@@ -127,20 +128,21 @@ public final class Link {
         server = handler;
     }
 
-    static void send(ServerPlayer to, String op, JsonObject data) {
-        if (!to.connection.hasChannel(Part.TYPE)) return;
+    /** Completes once the message has been handed to the connection. */
+    static CompletableFuture<Void> send(ServerPlayer to, String op, JsonObject data) {
+        if (!to.connection.hasChannel(Part.TYPE)) return CompletableFuture.completedFuture(null);
         JsonObject message = new JsonObject();
         message.addProperty("k", "evt");
         message.addProperty("op", op);
         message.add("data", data);
-        toClient(to, message);
+        return toClient(to, message);
     }
 
-    private static void toClient(ServerPlayer to, JsonObject message) {
-        worker.execute(() -> {
+    private static CompletableFuture<Void> toClient(ServerPlayer to, JsonObject message) {
+        return CompletableFuture.runAsync(() -> {
             try { split(message, TO_CLIENT_PART, part -> PacketDistributor.sendToPlayer(to, part)); }
             catch (RuntimeException e) { LOG.warn("Link couldn't send to {}", to.getName().getString(), e); }
-        });
+        }, worker);
     }
 
     private static void onServer(ServerPlayer from, JsonObject message) {
@@ -189,7 +191,7 @@ public final class Link {
                     case "SpawnRejected" -> "spawn_rejected";
                     default -> "error";
                 });
-                if (!(error instanceof IllegalStateException)) LOG.warn("Link request {} failed", id, error);
+                if (!(error instanceof IllegalStateException || error instanceof IllegalArgumentException)) LOG.debug("Link request {} failed", id, error);
             }
             message.addProperty("message", error.getMessage() == null ? name : error.getMessage());
         }
@@ -226,7 +228,8 @@ public final class Link {
         message.addProperty("k", "evt");
         message.addProperty("op", op);
         message.add("data", data);
-        toServer(message);
+        // The connection can close between the check above and here.
+        try { toServer(message); } catch (RuntimeException e) { LOG.debug("Link couldn't publish {}", op, e); }
     }
 
     static void listen(BiConsumer<String, JsonObject> events) {
@@ -271,11 +274,13 @@ public final class Link {
             if (context.flow() == PacketFlow.SERVERBOUND) {
                 if (!(context.player() instanceof ServerPlayer player)) return;
                 Map<Long, Partial> partials = serverPartials.computeIfAbsent(player.getUUID(), uuid -> new ConcurrentHashMap<>());
-                JsonObject message = assemble(partials, part);
+                JsonObject message = assemble(partials, part, MAX_TO_SERVER);
                 if (message != null) onServer(player, message);
             } else {
-                JsonObject message = assemble(clientPartials, part);
-                if (message != null) worker.execute(() -> {
+                JsonObject message = assemble(clientPartials, part, MAX_TO_CLIENT);
+                // A script's frames go straight to its stream, which merges them when its reader is behind; queued here they would pile up.
+                if (message != null && "stream".equals(string(message, "op"))) onClient(message);
+                else if (message != null) worker.execute(() -> {
                     try { onClient(message); }
                     catch (RuntimeException e) { LOG.warn("Link dropped a message", e); }
                 });
@@ -286,7 +291,7 @@ public final class Link {
     }
 
     /** Adds a part, returning the whole message once its last part arrives. */
-    private static JsonObject assemble(Map<Long, Partial> partials, Part part) {
+    private static JsonObject assemble(Map<Long, Partial> partials, Part part, int max) {
         Partial partial = partials.get(part.message());
         if (partial == null) {
             if (part.index() != 0) return null; // rest of a message already dropped
@@ -302,9 +307,9 @@ public final class Link {
             LOG.warn("Link dropped message {}: part {} arrived out of order", part.message(), part.index());
             return null;
         }
-        if (partial.bytes.size() + part.data().length > MAX_MESSAGE) {
+        if (partial.bytes.size() + part.data().length > max) {
             partials.remove(part.message());
-            LOG.warn("Link dropped message {}: larger than {} bytes", part.message(), MAX_MESSAGE);
+            LOG.warn("Link dropped message {}: larger than {} bytes", part.message(), max);
             return null;
         }
         partial.bytes.writeBytes(part.data());

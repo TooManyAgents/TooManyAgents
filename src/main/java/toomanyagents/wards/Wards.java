@@ -37,7 +37,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  * Areas the user keeps world agents from changing. Inside an active ward, agents can look, walk and use doors, but can't
  * change one block into another. No agent may place or remove a ward, and the player is never affected.
  * Every placed ward, including unloaded ones, so an area stays protected while its ward's chunk is unloaded.
- * A ward applies to every agent, whoever placed it; only its placer or an operator configures or breaks it.
+ * A ward applies to every agent, whoever placed it; only its placer, the host or an operator configures or breaks it.
  */
 public final class Wards extends SavedData {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
@@ -87,8 +87,9 @@ public final class Wards extends SavedData {
     }
 
     private final Map<String, Ward> wards = new LinkedHashMap<>();
-    // Who is placing a ward that hasn't joined the index yet. Never saved.
-    private final Map<String, UUID> placers = new java.util.HashMap<>();
+    // Who is placing a ward that hasn't joined the index yet, and in which tick. Never saved.
+    private record Placing(UUID owner, long tick) {}
+    private final Map<String, Placing> placers = new java.util.HashMap<>();
 
     private record Published(MinecraftServer server, List<Ward> wards) {}
     private static volatile Published published;
@@ -126,16 +127,22 @@ public final class Wards extends SavedData {
     }
 
     void placed(ServerLevel level, BlockPos pos) {
-        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true, placers.remove(key(level, pos))));
+        // Only a placement confirmed in the tick it was made; a refused one leaves its placer behind.
+        var placing = placers.remove(key(level, pos));
+        var owner = placing != null && placing.tick() == level.getGameTime() ? placing.owner() : null;
+        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true, owner));
         changed(level.getServer());
     }
 
     /** A player placed it, after it appeared: it is theirs. The host's is unmarked, as for stations. */
     void placedBy(ServerLevel level, BlockPos pos, UUID owner) {
+        long now = level.getGameTime();
+        placers.values().removeIf(placing -> placing.tick() != now);
+        placers.remove(key(level, pos));
         if (toomanyagents.stations.Stations.isHost(level.getServer(), owner)) return;
         var ward = wards.get(key(level, pos));
         // A player's placement reaches placed() only after this, once NeoForge confirms it.
-        if (ward == null) { placers.put(key(level, pos), owner); return; }
+        if (ward == null) { placers.put(key(level, pos), new Placing(owner, now)); return; }
         wards.put(key(level, pos), new Ward(ward.dimension(), ward.pos(), ward.size(), ward.up(), ward.down(), ward.active(), owner));
         changed(level.getServer());
     }

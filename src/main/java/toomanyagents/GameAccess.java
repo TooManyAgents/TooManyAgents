@@ -97,6 +97,8 @@ final class GameAccess implements World {
         /** Loaded bodies of this owner without records, and the world session in which the owner chose to remove them. */
         volatile int unowned;
         String removeUnownedSession;
+        /** Agents whose bodies were just made here for a guest, until the guest's records have them: the answer is still on its way. */
+        final Set<String> making = ConcurrentHashMap.newKeySet();
         /** A guest's: who its agents hear besides it, by player, "talk" or "direct". The host's are its own client settings. */
         volatile Map<UUID, String> listens = Map.of();
         /** Gives one of this owner's agents (by id) a message another player addressed to it. Server thread. */
@@ -117,6 +119,8 @@ final class GameAccess implements World {
     /** Agent id -> when its latest physical work began, for this world session. */
     private final Map<String, Long> behaviorHolds = new HashMap<>();
     private Map<String, AgentState> agentStates = Map.of();
+    // Each connected owner's own agents, so a body only ever runs on its owner's state.
+    private Map<Owner, Map<String, AgentState>> ownerStates = Map.of();
     /** Projects stations may name, with their colors: the host's from its AgentService, and each joined guest's as it sends them. */
     private volatile StationIndex.Catalog stationCatalog = StationIndex.Catalog.NONE;
     private final Map<UUID, StationIndex.Catalog> guestCatalogs = new ConcurrentHashMap<>();
@@ -501,9 +505,16 @@ final class GameAccess implements World {
         }
         snapshot.add("screenLinks", links);
         var wards = new JsonArray();
-        for (var ward : toomanyagents.wards.Wards.all(current)) wards.add(ward.json());
+        for (var ward : toomanyagents.wards.Wards.all(current)) {
+            var row = ward.json();
+            // For a refusal that names its owner, online or not.
+            row.addProperty("ownerName", toomanyagents.stations.Stations.ownerName(current, ward.owner()));
+            wards.add(row);
+        }
         snapshot.add("wards", wards);
         snapshot.addProperty("defaultMode", BodySettings.forWorld(current).id);
+        var host = current.getSingleplayerProfile();
+        snapshot.addProperty("host", host == null ? "" : host.getName());
         return snapshot;
     }
 
@@ -517,7 +528,7 @@ final class GameAccess implements World {
         var catalog = new StationIndex.Catalog(instanceId, Map.copyOf(colors));
         var actor = actor();
         if (isHost(actor)) stationCatalog = catalog;
-        else guestCatalogs.put(actor, catalog);
+        else if (guests.containsKey(actor)) guestCatalogs.put(actor, catalog);
     }
 
     private void stationCatalog(MinecraftServer server) {
@@ -541,6 +552,8 @@ final class GameAccess implements World {
             return null;
         });
     }
+
+    public int undoable(String agentId) { return AgentEdits.undoable(agentId); }
 
     /** Puts back the blocks the agent changed in its latest turn. */
     public CompletableFuture<JsonObject> undo(String agentId, String expectedSession) {
@@ -611,8 +624,10 @@ final class GameAccess implements World {
     public CompletableFuture<JsonObject> configureStation(String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
         var actor = actor();
         return schedule(expectedSession, expiresAt, true, current -> {
-            var entry = StationIndex.get(current).find(idOrName);
+            var entry = StationIndex.get(current).find(idOrName, isHost(actor) ? null : actor);
             if (entry == null) throw error("Unknown station: " + idOrName + ". Run bb tma stations for the list.");
+            String refused = toomanyagents.stations.Stations.refusal(current, actor, StationIndex.get(current).owner(entry.station().id()), "station");
+            if (refused != null) throw error("That is " + refused + ".");
             var level = StationIndex.level(current, entry);
             if (level == null) throw error("That station's dimension no longer exists.");
             String id = entry.station().id();
@@ -789,7 +804,7 @@ final class GameAccess implements World {
         if (existing != null && existing.mob != mob) { existing.close("body_reloaded"); actions.remove(ref); }
         return actions.computeIfAbsent(ref, ignored -> {
             var controller = new AgentActions(mob, actionSession, behaviorHolds,
-                () -> player(mob.getServer(), ownerId(mob)), () -> agentState(mob).mode(),
+                () -> mob.getServer().getPlayerList().getPlayer(ownerId(mob)), () -> agentState(mob).mode(),
                 request -> scriptChat(mob, request), request -> tabComplete(mob, request));
             controller.hands.mortal = () -> mortal(mob);
             return controller;
@@ -896,8 +911,56 @@ final class GameAccess implements World {
         try { return UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
     }
 
+    /** Server thread. Removes a guest's loaded bodies for an agent its records don't know: a spawn whose answer never reached it. */
+    void discardSpawn(MinecraftServer current, UUID player, String agentId) {
+        var owner = guests.get(player);
+        var known = owner == null ? null : owner.records.get();
+        if (known == null) throw error("That player's records haven't arrived yet.");
+        owner.making.remove(agentId);
+        if (agentId == null || agentId.isBlank() || known.known().contains(agentId)) return;
+        for (var level : current.getAllLevels()) {
+            var bodies = new ArrayList<Mob>();
+            for (var entity : level.getAllEntities())
+                if (entity instanceof Mob mob && mob.getPersistentData().getString("too_many_agents_agent").equals(agentId) && player.equals(ownerId(mob))) bodies.add(mob);
+            for (var mob : bodies) removeBody(mob, current, false);
+        }
+    }
+
+    /**
+     * Server thread: stops a guest naming an agent that isn't theirs. Another owner's records, or a body in this world, may not
+     * have the id; unless the agent is only now being made, the guest's own records must.
+     */
+    void requireAgent(MinecraftServer current, UUID player, String agentId, boolean making) {
+        var mine = guests.get(player);
+        var known = mine == null ? null : mine.records.get();
+        boolean theirs = !making && (known == null || !known.known().contains(agentId));
+        var others = new ArrayList<Owner>(guests.values());
+        if (host != null) others.add(host);
+        others.remove(mine);
+        for (var other : others) theirs |= other.records.get() instanceof BodyRecords records && records.known().contains(agentId);
+        for (var location : AgentLocations.get(current).entries.values())
+            theirs |= location.agent().equals(agentId) && !location.owner().equals(player.toString());
+        if (theirs) throw error("That agent belongs to another player.");
+    }
+
+    private static UUID guestId(Map<UUID, Owner> connected, Owner guest) {
+        for (var entry : connected.entrySet()) if (entry.getValue() == guest) return entry.getKey();
+        return new UUID(0, 0);
+    }
+
+    /** Whether an agent of some owner other than this player runs in the thread. */
+    boolean othersThread(UUID player, String thread) {
+        var owners = new ArrayList<Owner>(guests.values());
+        if (host != null) owners.add(host);
+        owners.remove(owner(player));
+        for (var owner : owners) for (var state : owner.states.get().values()) if (thread.equals(state.threadId())) return true;
+        return false;
+    }
+
     /** Whether an agent of some owner other than this player has the body. */
     boolean othersBody(UUID player, Body body) {
+        var location = AgentLocations.get(server.get()).entries.get(UUID.fromString(body.entityUuid()));
+        if (location != null) return !location.owner().equals(player.toString());
         var owners = new ArrayList<Owner>(guests.values());
         if (host != null) owners.add(host);
         owners.remove(owner(player));
@@ -1101,7 +1164,7 @@ final class GameAccess implements World {
         var callerScope = own(turn);
         var actor = actor();
         return schedule(expectedSession, expiresAt, current -> {
-            var entry = StationIndex.get(current).find(stationId);
+            var entry = StationIndex.get(current).find(stationId, isHost(actor) ? null : actor);
             if (entry == null) throw error("Unknown station: " + stationId);
             String refusal = toomanyagents.stations.Stations.refusal(current, actor, StationIndex.get(current).owner(entry.station().id()), "station");
             if (refusal != null) throw error(refusal);
@@ -1119,7 +1182,7 @@ final class GameAccess implements World {
                 if (callerScope != null && callerScope.closed != null) throw error(callerScope.closed);
             }
             var index = StationIndex.get(current);
-            var entry = index.claim(current, stationId, agentId, projectId);
+            var entry = index.claim(current, stationId, isHost(actor) ? null : actor, agentId, projectId);
             try {
                 var level = StationIndex.level(current, entry);
                 String type = !entityType.isBlank() ? entityType : !entry.station().body().isBlank() ? entry.station().body() : fallbackType;
@@ -1159,7 +1222,10 @@ final class GameAccess implements World {
         mob.getPersistentData().putString("too_many_agents_agent", agentId);
         mob.getPersistentData().putString("too_many_agents_world",WorldState.get(level.getServer()).id());
         // Only a guest's body is tagged, so the host's stay theirs whatever account opens the world.
-        if (!isHost(owner)) mob.getPersistentData().putString(OWNER, owner.toString());
+        if (!isHost(owner)) {
+            mob.getPersistentData().putString(OWNER, owner.toString());
+            if (guests.get(owner) instanceof Owner guest) guest.making.add(agentId);
+        }
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().location().toString()));
         return mob;
@@ -1288,11 +1354,13 @@ final class GameAccess implements World {
         }
     }
 
-    /** Tells a destroyed body's owner, when connected, that it is lost. */
+    /** Tells a destroyed body's owner that it is lost: now, or when they are next here. */
     void bodyLeft(Entity entity) {
         var body = destroyedBody(entity);
-        var owner = body == null ? null : owner((Mob) entity);
+        if (body == null) return;
+        var owner = owner((Mob) entity);
         if (owner != null) owner.lost.accept(body, died(body));
+        else AgentLocations.get(entity.getServer()).untold(entity.getUUID(), true);
     }
 
     /** Only destructive removal proves loss; chunk unloading and dimension changes do not. */
@@ -1559,8 +1627,20 @@ final class GameAccess implements World {
 
     /** Server thread: the body's agent state, or idle with no project before AgentService has loaded. */
     AgentState agentState(Mob mob) {
-        var state = agentStates.get(mob.getPersistentData().getString("too_many_agents_agent"));
-        return state == null ? new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "", new JsonObject()) : state;
+        var owner = owner(mob);
+        var states = owner == null ? null : ownerStates.get(owner);
+        var state = states == null ? null : states.get(mob.getPersistentData().getString("too_many_agents_agent"));
+        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "", new JsonObject());
+        // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
+        var player = mob.getServer().getPlayerList().getPlayer(ownerId(mob));
+        if (player == null || player.hasPermissions(2)) return state;
+        var cap = switch (player.gameMode.getGameModeForPlayer()) {
+            case ADVENTURE, SPECTATOR -> BodySettings.Mode.ADVENTURE;
+            case SURVIVAL -> BodySettings.Mode.SURVIVAL;
+            case CREATIVE -> BodySettings.Mode.CREATIVE;
+        };
+        return state.mode().ordinal() <= cap.ordinal() ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
+            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.follows(), state.behaviors());
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -1600,17 +1680,29 @@ final class GameAccess implements World {
         var connected = new HashMap<UUID, Owner>(guests);
         var states = new HashMap<String, AgentState>();
         var records = new HashMap<Owner, BodyRecords>();
+        var byOwner = new HashMap<Owner, Map<String, AgentState>>();
         if (host != null) {
+            byOwner.put(host, host.states.get());
             states.putAll(host.states.get());
             var hostRecords = host.records.get();
             if (hostRecords != null) records.put(host, hostRecords);
         }
+        var untold = AgentLocations.get(current).untold;
         for (var guest : connected.values()) {
-            states.putAll(guest.states.get());
+            byOwner.put(guest, guest.states.get());
+            // An agent id another owner already uses stays theirs.
+            for (var entry : guest.states.get().entrySet()) {
+                states.putIfAbsent(entry.getKey(), entry.getValue());
+                var body = entry.getValue().body();
+                if (body == null || untold.isEmpty()) continue;
+                UUID id = UUID.fromString(body.entityUuid());
+                if (untold.contains(id) && !othersBody(guestId(connected, guest), body)) { AgentLocations.get(current).untold(id, false); guest.lost.accept(body, died(body)); }
+            }
             var guestRecords = guest.records.get();
             if (guestRecords != null) records.put(guest, guestRecords);
         }
         agentStates = states;
+        ownerStates = byOwner;
         ScreenTools.activeThreads(current, agentStates.values().stream().filter(AgentState::active)
             .map(AgentState::threadId).filter(id -> !id.isBlank()).collect(java.util.stream.Collectors.toSet()));
         worldInfo = worldSnapshot(current);
@@ -1639,6 +1731,12 @@ final class GameAccess implements World {
             if (state.body() == null || !state.body().world().equals(world)) continue;
             var location = locations.entries.get(UUID.fromString(state.body().entityUuid()));
             if (location == null || !location.world().equals(world)) continue;
+            // Only its owner's state keeps a body's area loaded.
+            Owner locationOwner = host;
+            if (!location.owner().isBlank()) {
+                try { locationOwner = guests.get(UUID.fromString(location.owner())); } catch (IllegalArgumentException invalid) { locationOwner = null; }
+            }
+            if (locationOwner == null || byOwner.get(locationOwner) == null || byOwner.get(locationOwner).get(location.agent()) != state) continue;
             var level = current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(location.dimension())));
             if (level == null) continue;
             var entity = level.getEntity(UUID.fromString(state.body().entityUuid()));
@@ -1667,17 +1765,19 @@ final class GameAccess implements World {
                 var ownerId = ownerId(mob);
                 var owner = ownerId == null || ownerId.equals(hostId) ? host : connected.get(ownerId);
                 var ownerRecords = owner == null ? null : records.get(owner);
-                if (world.startsWith("unresolved:") || ownerRecords == null) { mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
+                if (world.startsWith("unresolved:") || ownerRecords == null) { mob.setNoAi(true); mob.setInvulnerable(true); mob.setDeltaMovement(Vec3.ZERO); continue; }
                 var saved = mob.getPersistentData();
                 String agent = saved.getString("too_many_agents_agent");
                 // Without its owner's record, a body waits for the owner's confirmation before it is removed.
-                boolean copied = !saved.getString("too_many_agents_world").equals(world), known = ownerRecords.known().contains(agent);
+                owner.making.removeIf(ownerRecords.known()::contains);
+                boolean making = owner.making.contains(agent);
+                boolean copied = !saved.getString("too_many_agents_world").equals(world), known = making || ownerRecords.known().contains(agent);
                 if (!copied && !known && !Objects.equals(owner.removeUnownedSession, worldSession.get())) {
                     unowned.merge(owner, 1, Integer::sum);
                     mob.setNoAi(true); mob.setDeltaMovement(Vec3.ZERO);
                     continue;
                 }
-                if (copied || !ownerRecords.retained().contains(agent)) {
+                if (copied || !making && !ownerRecords.retained().contains(agent)) {
                     if (!failedBodyCleanup.contains(mob.getUUID())) {
                         // Records removed a known body while it was unloaded; it keeps its items like any removal.
                         try { removeBody(mob,current,known && !copied); }
@@ -1949,10 +2049,12 @@ final class GameAccess implements World {
     }
 
     public CompletableFuture<Void> suspendBody(Body ref, String saved, String session) {
+        var actor = actor();
         return schedule(session, current -> {
             var level = savedBodyLevel(current, ref, saved);
             var entity = level.getEntity(UUID.fromString(ref.entityUuid()));
             if (entity == null) return null;
+            requireBody(entity, actor);
             var controller = actions.remove(ref);
             if (controller != null) controller.close("thread_archived");
             entity.getPersistentData().putBoolean("too_many_agents_removing", true);
@@ -1968,6 +2070,7 @@ final class GameAccess implements World {
             var level = savedBodyLevel(current, ref, saved);
             var existing = level.getEntity(UUID.fromString(ref.entityUuid()));
             if (existing instanceof Mob mob) {
+                requireBody(mob, actor);
                 mob.getPersistentData().remove("too_many_agents_removing");
                 cacheBody(ref,mob);
                 return null;
@@ -1985,6 +2088,11 @@ final class GameAccess implements World {
         });
     }
 
+    /** The entity must be an agent body of the acting player's. */
+    private void requireBody(Entity entity, UUID actor) {
+        if (!(entity instanceof Mob body) || !AgentRules.isAgent(body) || !(isHost(actor) ? isHost(ownerId(entity)) : actor.equals(ownerId(entity)))) throw error("entity_is_not_your_agent_body");
+    }
+
     private ServerLevel savedBodyLevel(MinecraftServer current, Body ref, String saved) {
         if (!worldMatches(ref.world(),world(current))) throw error("body_world_mismatch");
         var key = ResourceKey.create(Registries.DIMENSION,ResourceLocation.parse(ref.dimension()));
@@ -2000,6 +2108,7 @@ final class GameAccess implements World {
     /** Remove a loaded agent body, retaining every remaining inventory stack as a world item. */
     public CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved) {
         AgentEdits.forget(agentId);
+        var actor = actor();
         var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0);
         return ready.thenCompose(ignored -> schedule(expectedSession, current -> {
             if (ref == null || !worldMatches(ref.world(), world(current))) throw error("body_world_mismatch");
@@ -2007,6 +2116,7 @@ final class GameAccess implements World {
             for (var level : current.getAllLevels()) for (var entity : level.getAllEntities()) {
                 if (entity instanceof Mob mob && !mob.isRemoved()
                     && agentId.equals(mob.getPersistentData().getString("too_many_agents_agent"))
+                    && (isHost(actor) ? isHost(ownerId(mob)) : actor.equals(ownerId(mob)))
                     && (mob.getPersistentData().getString("too_many_agents_world").isBlank()
                         || worldMatches(mob.getPersistentData().getString("too_many_agents_world"),world(current)))) bodies.add(mob);
             }
@@ -2439,8 +2549,11 @@ final class GameAccess implements World {
         });
     }
 
-    private void broadcastScriptChat(JsonObject message) {
-        for (var controller : actions.values()) controller.recordMessage(message);
+    /** An agent's speech reaches its owner's agents, and those of owners who hear its owner. */
+    private void broadcastScriptChat(Mob speaker, JsonObject message) {
+        var owner = ownerId(speaker);
+        for (var controller : actions.values())
+            if (!listens(ownerId(controller.mob), owner).equals("none")) controller.recordMessage(message);
     }
 
     private CompletableFuture<Suggestions> tabComplete(Mob mob, JsonObject args) {
@@ -2482,7 +2595,9 @@ final class GameAccess implements World {
         if (args.has("target")) {
             String target = string(args, "target", 256);
             var recipient = current.getPlayerList().getPlayerByName(target);
-            var matches = actions.values().stream().filter(a -> a.mob.getName().getString().equals(target) && a.mob.isAlive()).toList();
+            var speaker = ownerId(mob);
+            var matches = actions.values().stream().filter(a -> a.mob.getName().getString().equals(target) && a.mob.isAlive()
+                && !listens(ownerId(a.mob), speaker).equals("none")).toList();
             if (recipient == null && matches.size() != 1 || recipient != null && !matches.isEmpty()) throw error("whisper_target_missing_or_ambiguous");
             var incoming = Component.translatable("commands.message.display.incoming", mob.getName(), Component.literal(text));
             if (recipient != null) recipient.sendSystemMessage(incoming);
@@ -2499,10 +2614,14 @@ final class GameAccess implements World {
             return result;
         } else {
             var formatted = Component.translatable("chat.type.text", mob.getName(), Component.literal(text));
-            current.getPlayerList().broadcastSystemMessage(formatted, false);
+            // Like its speech bubble, an agent's chat reaches its owner and the players its owner lets hear it.
+            var speaker = ownerId(mob);
+            for (var player : current.getPlayerList().getPlayers())
+                if (!listens(speaker, player.getUUID()).equals("none")) player.sendSystemMessage(formatted);
+            current.sendSystemMessage(formatted);
             var record = chatRecord((ServerLevel) mob.level(), formatted, "chat", mob.getUUID());
             record.addProperty("verified", false); // Native body speech has no player signature.
-            broadcastScriptChat(record);
+            broadcastScriptChat(mob, record);
         }
         return JsonState.object("status", "sent");
     }
@@ -2545,7 +2664,6 @@ final class GameAccess implements World {
     public CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
         var actor = actor();
         return schedule(session, current -> {
-            if (isHost(actor) && !TooManyAgentsClientSettings.get().showAgentCommunication()) return null;
             var from = body(current, sender);
             var to = body(current, recipient);
             player(current, ownerId(from)).sendSystemMessage(Component.literal(from.getName().getString())

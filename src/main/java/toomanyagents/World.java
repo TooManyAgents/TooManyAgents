@@ -28,6 +28,10 @@ interface World {
     void requestActionStop(Body body, String expectedSession);
     void requestActionStop(Body body, String expectedSession, String scriptId);
     JsonObject cached(Body body);
+    /** How many of the agent's turns can be undone. */
+    int undoable(String agentId);
+    /** Whether this is another player's world, joined: its records are kept apart from those of the player's own worlds. */
+    default boolean joined() { return false; }
     JsonObject position(Body body);
     JsonObject settings(Body body);
     JsonObject worldInfo();

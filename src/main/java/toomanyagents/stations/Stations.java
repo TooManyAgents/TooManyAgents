@@ -37,7 +37,8 @@ import toomanyagents.wards.Wards;
 
 /**
  * Station and project blocks, their items, the summoning rod, and the rules for changing them: an occupied station
- * can't be broken, and only whoever placed a station, project block or ward, or an operator, changes or breaks it.
+ * can't be broken. Whoever placed a station, project block or ward, the host or an operator may break it; only its
+ * placer configures a station or project block.
  */
 public final class Stations {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
@@ -104,7 +105,7 @@ public final class Stations {
         });
         // Players and agents alike break blocks through this event, in every game mode.
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
-            String refusal = event.getLevel() instanceof ServerLevel level ? refusal(level, event.getPos(), actor(event.getPlayer())) : null;
+            String refusal = event.getLevel() instanceof ServerLevel level ? breakRefusal(level, event.getPos(), actor(event.getPlayer())) : null;
             if (refusal == null && StationBlock.occupied(event.getLevel(), event.getPos())) refusal = "Archive this station's agent before breaking it.";
             if (refusal == null) return;
             event.setCanceled(true);
@@ -128,19 +129,32 @@ public final class Stations {
     }
 
     /**
-     * Null when player may change what placer placed: their own, or anything with permission level 2. Otherwise whose
-     * it is, such as "beta's station". A null player or placer is the host.
+     * Configuring: null when player placed it, else whose it is, such as "beta's station". Only its placer configures a
+     * station or project block, since its project lives in their BB. A null player or placer is the host.
      */
     public static String refusal(MinecraftServer server, UUID player, UUID placer, String thing) {
         if (isHost(server, player) ? isHost(server, placer) : player.equals(placer)) return null;
-        var host = server.getSingleplayerProfile();
-        var id = player != null ? player : host != null ? host.getId() : null;
-        var online = id == null ? null : server.getPlayerList().getPlayer(id);
-        return online != null && online.hasPermissions(2) ? null : ownerName(server, placer) + "'s " + thing;
+        return ownerName(server, placer) + "'s " + thing;
     }
 
-    /** The same for the station, project block or ward at pos, or null for any other block. */
+    /**
+     * Configuring the station, project block or ward at pos, or null for any other block. A ward has no project, so the
+     * host or an operator may configure it too, as when breaking.
+     */
     public static String refusal(ServerLevel level, BlockPos pos, UUID player) {
+        return level.getBlockState(pos).getBlock() instanceof WardBlock ? breakRefusal(level, pos, player) : placerRefusal(level, pos, player);
+    }
+
+    /** Breaking the station, project block or ward at pos: its placer, the host (it is their world) or an operator. Null for any other block. */
+    public static String breakRefusal(ServerLevel level, BlockPos pos, UUID player) {
+        var server = level.getServer();
+        if (isHost(server, player)) return null;
+        var online = server.getPlayerList().getPlayer(player);
+        return online != null && online.hasPermissions(2) ? null : placerRefusal(level, pos, player);
+    }
+
+    /** Null when player placed the station, project block or ward at pos, or it is any other block; else whose it is. */
+    private static String placerRefusal(ServerLevel level, BlockPos pos, UUID player) {
         var server = level.getServer();
         var block = level.getBlockEntity(pos);
         if (block instanceof StationBlockEntity station) return refusal(server, player, StationIndex.get(server).owner(station.station().id()), "station");
@@ -149,7 +163,8 @@ public final class Stations {
         return null;
     }
 
-    private static String ownerName(MinecraftServer server, UUID owner) {
+    /** Whose a thing is, by name: the host's, an online player's, or one the server has seen. */
+    public static String ownerName(MinecraftServer server, UUID owner) {
         if (isHost(server, owner)) return server.getSingleplayerProfile() != null ? server.getSingleplayerProfile().getName() : "The host";
         var online = server.getPlayerList().getPlayer(owner);
         if (online != null) return online.getGameProfile().getName();

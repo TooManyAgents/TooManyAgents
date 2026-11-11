@@ -45,6 +45,11 @@ public final class LocalState {
         return root().resolve("worlds").resolve(UUID.fromString(id).toString());
     }
 
+    /** A joined world's records. A friend may host a copy of a world of your own, which has the same id. */
+    public static Path joined(String id) {
+        return root().resolve("joined").resolve(UUID.fromString(id).toString());
+    }
+
     /** Only use on the server thread. Unresolved copies must not read the original's attachments. */
     public static Path world(MinecraftServer server) {
         var state = WorldState.get(server);

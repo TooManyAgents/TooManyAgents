@@ -17,21 +17,20 @@ Working notes for the `multiplayer` branch. Delete when the work lands.
 - A request acts as the player who sent it. What is done for a body is done as that body's owner: the player it follows, the permissions its commands run with, who it respawns beside.
 - The owner's half must not depend on UI.
 
-## Not hardened
+## What the host checks
 
-This is for trusted worlds. The host checks that a request names the sender's own body, but:
+The host's world decides what a guest may do; nothing relies on the guest's client behaving.
 
-- Restoring a stored body spawns the entity data the guest's client sends.
-- Requests that name only an agent id (undo, releasing a station) aren't checked against an owner.
-- A body that isn't loaded is checked against what the other owners publish, not against the body itself.
-- One guest can hold a lot of the host's memory with unfinished messages (64 of 32 MiB).
+- A request naming a body must name the sender's own. A loaded body carries its owner; one that isn't loaded is checked against the owner saved with its last known place.
+- A request naming an agent must name one of the sender's own, from the records it publishes. A new agent's id may not be one another owner's records or any body in the world already uses.
+- A body runs only on its owner's published state. An agent gets no higher a game mode than its owner's own, unless the owner is an operator. This holds for every owner, the host included, and needs no host player, so a dedicated server can apply it.
+- One guest can make the host hold at most 16 unfinished messages of 4 MiB.
 
-## Known gaps
+Still trusted: restoring a stored body spawns the entity data the guest's client kept.
 
-- A body destroyed while its owner is offline isn't reported when they return; the record corrects itself when the body is next checked.
-- A guest whose spawn reply is lost leaves a body its records don't know, which is then offered for removal.
-- The settings screen doesn't rebuild its listening rows when a player joins or leaves while it is open.
-- A guest's refusal on the host's ward says "The host's ward", not the host's name.
+## The host's settings
+
+These are the host's, for every player's agents: how far agents see and keep terrain loaded, and whether creative turns can be undone. The world's tool queue and loaded-area limits are shared by all players.
 
 ## Ownership
 
@@ -39,18 +38,20 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 
 - Body: a guest's body is tagged with its owner's player id. The host's are untagged, so they stay the host's whatever account opens the world.
 - A body whose owner is offline stays in the world, frozen, and comes back to life when they rejoin. It is never offered for removal as unowned.
-- Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the owner's. The index records who placed each station; none recorded means the host.
-- Project block and rod: a project reference resolves only against the BB of whoever uses it.
+- Station: everyone sees the block, name, area, color and occupant. Settings, instructions, project link and spawning are the placer's alone, not the host's or an op's, since its project lives in the placer's BB. The index records who placed each station; none recorded means the host. While a guest is away, their stations keep the project and color they last had.
+- Project block: configured by its placer alone, like a station.
+- Breaking a station, project block or ward: its placer, the host (it's their world, and a guest may never return), or an op.
+- Project block and rod: a project reference resolves only against the BB of whoever uses it. Dipping a rod resolves the block's project in the dipper's BB.
 - World project: one per player, in that player's BB, keyed by the world's id.
-- Ward: applies to every agent, whoever owns it. Placer or op configures it.
+- Ward: applies to every agent, whoever owns it. Placer, host or op configures it.
 - Screen: its page exists only on the owner's client and its address is not sent to others. A screen links to a station of the same owner.
 
 ## Who an agent listens to
 
 Set by the owner on their own client, per player: none, talk, or direct. Default is the owner only. No filtering of signs or books.
 
-- none: their chat never reaches your agents, and they don't see your agents' speech bubbles. They still see the card and whose agent it is.
-- talk: your agents hear them, and they see the speech bubbles.
+- none: their chat never reaches your agents, nor does what their agents say; they don't see your agents' speech bubbles or chat. They still see the card and whose agent it is.
+- talk: your agents hear them and their agents, and they see your agents' speech bubbles and chat.
 - direct: they can also address one of your agents by name, which arrives in its conversation marked as theirs.
 
 The host applies the levels, from what each owner publishes.

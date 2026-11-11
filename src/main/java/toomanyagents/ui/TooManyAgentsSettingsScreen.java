@@ -182,9 +182,17 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     }
 
     // Each other player in this world, and what your agents take from them. You they always hear.
+    private java.util.Set<java.util.UUID> shownPlayers = java.util.Set.of();
+
+    private java.util.Set<java.util.UUID> onlinePlayers() {
+        var connection = minecraft.getConnection();
+        return connection == null ? java.util.Set.of() : java.util.Set.copyOf(connection.getOnlinePlayerIds());
+    }
+
     private void listeners() {
         var connection = minecraft.getConnection();
         if (connection == null || minecraft.player == null) return;
+        shownPlayers = onlinePlayers();
         var players = connection.getOnlinePlayers().stream().map(p -> p.getProfile())
             .filter(p -> !p.getId().equals(minecraft.player.getUUID())).sorted(java.util.Comparator.comparing(p -> p.getName().toLowerCase(java.util.Locale.ROOT))).toList();
         if (players.isEmpty()) return;
@@ -310,6 +318,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     @Override public void tick() {
         super.tick();
+        // The listening rows follow who is in the world.
+        var players = onlinePlayers();
+        if (!players.equals(shownPlayers)) { shownPlayers = players; rebuildForm(); }
         if (bbPathApplyAt != 0 && System.currentTimeMillis() >= bbPathApplyAt && !setup.view().busy()) useBbPath();
         var latest = setup.view();
         if (!latest.equals(bb)) {

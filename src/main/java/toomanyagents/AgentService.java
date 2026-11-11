@@ -191,7 +191,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(null,"world_session_changed");
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
-        records=LocalState.world(worldId).resolve("agents.json");
+        records=(game.joined() ? LocalState.joined(worldId) : LocalState.world(worldId)).resolve("agents.json");
         var saved=LocalState.read(records);
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
         // One invalid agent sets aside only its own record.
@@ -437,7 +437,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var physical=object("id",agent.id,"name",agent.name,"body",agent.body,"settings",agent.settings,"projectId",agent.projectId,
             "threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"connectionId",connectionId,"bodyState",name(agent.bodyState),"conversation",name(agent.conversation),
             "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"currentWorld",game.belongsToCurrentWorld(agent.body),
-            "bodyType",text(agent.settings,"body"),"gamePaused",game.isPaused(),"undoable",AgentEdits.undoable(agent.id));
+            "bodyType",text(agent.settings,"body"),"gamePaused",game.isPaused(),"undoable",game.undoable(agent.id));
         for(var entry:physical.entrySet()) state.add(entry.getKey(),entry.getValue());
         if(agent.threadId.isBlank()) { state.add("executionOptions",agent.spawn); state.addProperty("providerId",text(agent.spawn,"providerId")); }
         if(!state.has("status")) state.addProperty("status","idle");
@@ -673,7 +673,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** A died body respawns right away; any other lost body waits for checkBody. */
     synchronized void bodyLost(GameAccess.Body body,boolean died) {
         if(!currentSession(loadedSession)) return;
-        for(var a:agents.values()) if(Objects.equals(a.body,body) && a.bodyState==BodyState.PRESENT) {
+        for(var a:agents.values()) if(a.body!=null && a.body.entityUuid().equals(body.entityUuid()) && a.bodyState==BodyState.PRESENT) {
             a.bodyState=BodyState.LOST; closeScopes(a.id,"body_lost");
             if(died) respawn(a);
         }
@@ -955,7 +955,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return applyBodyState(agent,text(request,"state"),flag(request,"running"),session).thenApply(done -> new JsonObject());
                 }
                 case "world.workspace": {
-                    Path path=LocalState.root().resolve("workspaces").resolve(loadedWorldId);
+                    Path path=LocalState.root().resolve(game.joined() ? "joined-workspaces" : "workspaces").resolve(loadedWorldId);
                     return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); } catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
                 case "world.project": {
@@ -970,6 +970,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                         || !sender.threadId.equals(text(request,"senderThreadId")) || !recipient.threadId.equals(text(request,"recipientThreadId")))
                         return CompletableFuture.completedFuture(new JsonObject());
                     String preview=text(request,"message");
+                    if(!TooManyAgentsClientSettings.get().showAgentCommunication()) return CompletableFuture.completedFuture(new JsonObject());
                     return game.announceCommunication(sender.body,recipient.body,session,preview).thenApply(done -> new JsonObject());
                 }
                 case "cancel": {

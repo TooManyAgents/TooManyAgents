@@ -43,8 +43,10 @@ final class RemoteWorld implements World {
     private volatile boolean paused;
     private volatile Map<String, JsonObject> bodies = Map.of();
     private final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
+    // Agents whose spawn got no answer. The host may have made their bodies, which no record here knows.
+    private final Set<String> unanswered = ConcurrentHashMap.newKeySet();
     // Client thread only.
-    private long helloAt;
+    private long helloAt, discardAt;
     private String sentOwner, ownerSession, sentTags, sentProjects;
     // This owner's BB projects, as AgentService last listed them.
     private volatile JsonObject projects = JsonState.object("instanceId", "", "rows", new JsonArray());
@@ -115,6 +117,11 @@ final class RemoteWorld implements World {
         }
         publishProjects();
         long now = System.currentTimeMillis();
+        if (session != null && !unanswered.isEmpty() && now - discardAt >= 2000) {
+            discardAt = now;
+            for (String agentId : unanswered)
+                Link.request("discardSpawn", args("agentId", agentId), REQUEST_MILLIS).thenRun(() -> unanswered.remove(agentId));
+        }
         if (session != null || !Link.connected() || now - helloAt < 1000) return;
         helloAt = now;
         Link.request("hello", new JsonObject(), 10_000).whenComplete((value, failure) -> {
@@ -172,6 +179,8 @@ final class RemoteWorld implements World {
     }
 
     private void welcome(JsonObject data) {
+        // One still on its way when this client left.
+        if (!Link.connected()) return;
         String next = WorldServer.string(data, "worldSession");
         if (!Objects.equals(next, session)) bodies = Map.of();
         world = JsonState.obj(data, "world");
@@ -285,6 +294,13 @@ final class RemoteWorld implements World {
         return row != null && row.get("cached") instanceof JsonObject cached ? cached.deepCopy() : new JsonObject();
     }
 
+    public int undoable(String agentId) {
+        for (var row : bodies.values()) if (agentId.equals(JsonState.text(row, "agent"))) return row.get("undoable").getAsInt();
+        return 0;
+    }
+
+    public boolean joined() { return true; }
+
     public JsonObject position(Body body) {
         var row = bodies.get(body.entityUuid());
         return row != null && row.get("position") instanceof JsonObject position ? position.deepCopy() : null;
@@ -376,8 +392,17 @@ final class RemoteWorld implements World {
     }
 
     public CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings) {
-        return request("updateSettings", args("body", WorldServer.json(initialRef), "session", expectedSession, "settings", settings),
-            REQUEST_MILLIS, WorldServer::body);
+        return request("updateSettings", args("body", WorldServer.json(initialRef), "session", expectedSession, "settings", settings), REQUEST_MILLIS, value -> {
+            var row = value.getAsJsonObject();
+            var updated = WorldServer.body(row.get("body"));
+            // The caller reads the body's settings back at once; the host's next push would be too late for it.
+            var next = new HashMap<>(bodies);
+            var cached = next.containsKey(updated.entityUuid()) ? next.get(updated.entityUuid()).deepCopy() : new JsonObject();
+            cached.add("cached", row.get("cached"));
+            next.put(updated.entityUuid(), cached);
+            bodies = Map.copyOf(next);
+            return updated;
+        });
     }
 
     public CompletableFuture<JsonArray> bodies() { return request("bodies", new JsonObject(), REQUEST_MILLIS, JsonElement::getAsJsonArray); }
@@ -400,18 +425,34 @@ final class RemoteWorld implements World {
             "projectId", projectId, "stationId", stationId, "session", expectedSession, "expiresAt", left(expiresAt)), own(callerScope), remember);
     }
 
-    /** The body exists on the host before the owner records it here; if that fails, it is removed again. */
+    /** The body exists on the host before the owner records it here. Whenever it isn't recorded, the host is asked to remove it again. */
     private CompletableFuture<Body> spawned(String op, JsonObject args, Scope scope, BiConsumer<Body, SpawnPoint> remember) {
-        Supplier<CompletableFuture<Body>> send = () -> request(op, args, SPAWN_MILLIS, value -> {
-            var row = value.getAsJsonObject();
-            var body = WorldServer.body(row.get("body"));
-            try { remember.accept(body, WorldServer.spawnPoint(row.get("spawnPoint"))); }
-            catch (RuntimeException failure) {
-                removeAgent(body, WorldServer.string(args, "session"), WorldServer.string(args, "agentId"), false);
-                throw failure;
-            }
-            return body;
-        });
+        String session = WorldServer.string(args, "session"), agentId = WorldServer.string(args, "agentId");
+        var result = new CompletableFuture<Body>();
+        Supplier<CompletableFuture<Body>> send = () -> {
+            Link.request(op, args, SPAWN_MILLIS).whenComplete((value, failure) -> {
+                if (failure != null) {
+                    var cause = failure;
+                    while (cause instanceof CompletionException && cause.getCause() != null) cause = cause.getCause();
+                    if (!(cause instanceof Link.Failure answer) || answer.kind.equals("disconnected")) unanswered.add(agentId);
+                    result.completeExceptionally(failure(failure));
+                    return;
+                }
+                Body body = null;
+                try {
+                    var row = value.getAsJsonObject();
+                    body = WorldServer.body(row.get("body"));
+                    // The turn that asked may have closed while the host was spawning.
+                    if (result.isDone()) throw new IllegalStateException("turn_closed");
+                    remember.accept(body, WorldServer.spawnPoint(row.get("spawnPoint")));
+                    result.complete(body);
+                } catch (RuntimeException unrecorded) {
+                    if (body != null) unanswered.add(agentId);
+                    result.completeExceptionally(unrecorded);
+                }
+            });
+            return result;
+        };
         if (scope == null) return send.get();
         args.addProperty("scope", scope.id);
         return scope.track(send);

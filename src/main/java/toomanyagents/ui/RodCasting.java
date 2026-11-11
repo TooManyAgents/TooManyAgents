@@ -29,9 +29,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
@@ -102,6 +104,7 @@ public final class RodCasting {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::release);
         NeoForge.EVENT_BUS.addListener(this::hit);
+        NeoForge.EVENT_BUS.addListener(this::keyHit);
         SummoningOrb.summon = (spawn, pos) -> Minecraft.getInstance().execute(() -> summon(spawn, pos));
     }
 
@@ -216,7 +219,10 @@ public final class RodCasting {
         var plan = plans.get(key(rod));
         castAt = player.level().getGameTime();
         castArm = arm(player, player.getUsedItemHand());
-        if (player.getTicksUsingItem() < WIND) {
+        // A rod dipped in a project this player's BB doesn't have casts nothing.
+        boolean unknown = rod.hasProject() && rod.projectId().isBlank();
+        if (unknown && player.getTicksUsingItem() >= WIND) player.displayClientMessage(Component.literal("Unknown project"), true);
+        if (player.getTicksUsingItem() < WIND || unknown) {
             // Not wound up: the rod just comes down.
             cast = new Cast(plan, -1, color(rod), lift(player, 0), false, false);
             return;
@@ -245,19 +251,39 @@ public final class RodCasting {
         });
     }
 
-    /** Hitting an agent with the rod, or while holding the agent key, arms it, and a second hit soon after archives it. Neither hurts it. */
+    /** The rod never hurts an agent, whoever's. Hitting your own with it arms it. */
     private void hit(AttackEntityEvent event) {
-        if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningRod) && !AgentQuickCard.held()) return;
+        if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningRod)) return;
+        if (!event.getEntity().level().isClientSide) {
+            if (toomanyagents.ClientControls.agentBody(event.getTarget())) event.setCanceled(true);
+            return;
+        }
         String id = agentOf.apply(event.getTarget());
         if (id == null) return;
         event.setCanceled(true);
+        if (event.getEntity() == Minecraft.getInstance().player) archiveHit(id, event.getTarget());
+    }
+
+    /** An attack while holding the agent key, aimed at your own agent, arms it instead, and nothing reaches the server. */
+    private void keyHit(InputEvent.InteractionKeyMappingTriggered event) {
+        var client = Minecraft.getInstance();
+        if (!event.isAttack() || !AgentQuickCard.held() || !(client.hitResult instanceof EntityHitResult aimed)) return;
+        String id = agentOf.apply(aimed.getEntity());
+        if (id == null) return;
+        event.setCanceled(true);
+        // As an attack the server refused.
+        client.player.resetAttackStrengthTicker();
+        archiveHit(id, aimed.getEntity());
+    }
+
+    /** Hitting an agent with the rod, or while holding the agent key, arms it, and a second hit soon after archives it. Neither hurts it. */
+    private void archiveHit(String id, Entity body) {
         var client = Minecraft.getInstance();
         var player = client.player;
-        if (event.getEntity() != player || agents.get() == null) return;
+        if (agents.get() == null) return;
         var agent = agents.get().snapshot(id);
         if (AgentModels.text(agent, "conversation").equals("archived")) return;
         String name = AgentModels.text(agent, "name");
-        var body = event.getTarget();
         long now = player.level().getGameTime();
         if (AgentModels.text(agent, "activity").equals("working")) {
             armed = null;

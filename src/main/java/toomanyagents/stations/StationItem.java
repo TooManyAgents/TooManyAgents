@@ -30,7 +30,8 @@ public final class StationItem extends BlockItem {
         if (!(level instanceof ServerLevel server) || entity.tickCount % 20 != 0) return;
         var settings = stack.get(Stations.STATION_DATA.get());
         if (settings == null) return;
-        var resolved = StationIndex.get(server.getServer()).resolve(settings);
+        // Its project is the one the reference names in its holder's BB.
+        var resolved = settings.withProject(StationIndex.get(server.getServer()).project(Stations.actor(entity), settings.projectRef()));
         if (!resolved.projectId().equals(settings.projectId())) stack.set(Stations.STATION_DATA.get(), resolved);
     }
 

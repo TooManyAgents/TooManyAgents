@@ -46,7 +46,7 @@ public final class SurveyMode {
             .setLayeringState(RenderStateShard.VIEW_OFFSET_Z_LAYERING).setWriteMaskState(RenderStateShard.COLOR_WRITE)
             .setCullState(RenderStateShard.NO_CULL).createCompositeState(false));
 
-    record Box(JsonObject row, String projectId, String dimension, BlockPos min, BlockPos max) {
+    record Box(JsonObject row, int color, String dimension, BlockPos min, BlockPos max) {
         AABB area() { return new AABB(min.getX(), min.getY(), min.getZ(), max.getX() + 1, max.getY() + 1, max.getZ() + 1); }
     }
 
@@ -104,7 +104,7 @@ public final class SurveyMode {
         var world = data.has("world") ? data.getAsJsonObject("world") : new JsonObject();
         for (var item : AgentModels.array(world, "stations")) {
             var row = item.getAsJsonObject();
-            rows.add(new Box(row, AgentModels.text(row, "projectId"), AgentModels.text(row, "dimension"), pos(row.getAsJsonArray("min")), pos(row.getAsJsonArray("max"))));
+            rows.add(new Box(row, color(AgentModels.text(row, "color")), AgentModels.text(row, "dimension"), pos(row.getAsJsonArray("min")), pos(row.getAsJsonArray("max"))));
         }
         boxes = rows;
         wards = AgentModels.array(world, "wards").asList().stream().map(item -> Wards.Ward.of(item.getAsJsonObject())).toList();
@@ -116,14 +116,8 @@ public final class SurveyMode {
 
     private static BlockPos pos(JsonArray xyz) { return new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt()); }
 
-    private int color(String projectId) {
-        if (projectId.isBlank()) return 0x9A9A9A;
-        for (var item : AgentModels.array(data, "projects")) {
-            var project = item.getAsJsonObject();
-            if (AgentModels.text(project, "id").equals(projectId)) return ProjectColor.rgb(ProjectColor.of(project));
-        }
-        return ProjectColor.rgb("");
-    }
+    // Each station row carries its color, even where its project is someone else's; grey without one.
+    private static int color(String color) { return color.isBlank() ? 0x9A9A9A : ProjectColor.rgb(color); }
 
     private List<Box> visible() {
         var level = Minecraft.getInstance().level;
@@ -162,11 +156,11 @@ public final class SurveyMode {
         // Occupied stations get a soft fill; free ones stay as outlines.
         var faces = buffers.getBuffer(FACES);
         for (var box : shown)
-            if (!AgentModels.text(box.row(), "agentId").isBlank()) faces(pose, faces, box.area().inflate(0.004).move(camera.reverse()), color(box.projectId()), 0.10F);
+            if (!AgentModels.text(box.row(), "agentId").isBlank()) faces(pose, faces, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.10F);
         buffers.endBatch(FACES);
 
         var lines = buffers.getBuffer(LINES);
-        for (var box : shown) outline(pose, lines, box.area().inflate(0.004).move(camera.reverse()), color(box.projectId()), 0.85F);
+        for (var box : shown) outline(pose, lines, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.85F);
         // An inactive ward shows faintly.
         for (var ward : wards) outline(pose, lines, area(ward).inflate(0.004).move(camera.reverse()), WARD, ward.active() ? 0.85F : 0.3F);
         linkedScreens(pose,lines,camera,shown);
@@ -174,7 +168,7 @@ public final class SurveyMode {
 
         // Faint copies through blocks keep areas readable behind walls and floors.
         var ghosts = buffers.getBuffer(GHOST_LINES);
-        for (var box : shown) outline(pose, ghosts, box.area().inflate(0.004).move(camera.reverse()), color(box.projectId()), 0.18F);
+        for (var box : shown) outline(pose, ghosts, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.18F);
         for (var ward : wards) outline(pose, ghosts, area(ward).inflate(0.004).move(camera.reverse()), WARD, ward.active() ? 0.18F : 0.08F);
         buffers.endBatch(GHOST_LINES);
 
@@ -206,7 +200,7 @@ public final class SurveyMode {
                 var link=value.getAsJsonObject();if(!AgentModels.text(link,"screenId").equals(screen.record().id()))continue;
                 for(var station:shown) {
                     if(!AgentModels.text(link,"stationId").equals(AgentModels.text(station.row(),"id")))continue;
-                    int color=color(station.projectId());
+                    int color=station.color();
                     outline(pose,lines,screen.getBoundingBox().inflate(.025).move(camera.reverse()),color,1);
                     var from=station.area().getCenter().subtract(camera);var to=screen.getBoundingBox().getCenter().subtract(camera);
                     var normal=to.subtract(from).normalize();var matrix=pose.last();
@@ -219,7 +213,7 @@ public final class SurveyMode {
     }
 
     private Component title(Box box) {
-        MutableComponent text = Component.literal(AgentModels.text(box.row(), "name")).withColor(color(box.projectId()));
+        MutableComponent text = Component.literal(AgentModels.text(box.row(), "name")).withColor(box.color());
         var agent = agents.get(AgentModels.text(box.row(), "agentId"));
         if (agent != null) text.append(Component.literal(" - ").withColor(0x9A9A9A)).append(Component.literal(AgentModels.text(agent, "name")).withColor(0xDDDDDD));
         return text;
