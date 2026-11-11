@@ -1,8 +1,11 @@
 package toomanyagents.wards;
 
 import com.mojang.serialization.MapCodec;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -43,6 +46,13 @@ public final class WardBlock extends Block implements EntityBlock {
     @Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
         super.onPlace(state, level, pos, old, moved);
         if (level instanceof ServerLevel server && !old.is(this)) Wards.get(server.getServer()).placed(server, pos);
+    }
+
+    /** It belongs to whoever placed it. */
+    @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (level instanceof ServerLevel server && placer != null)
+            Wards.get(server.getServer()).placedBy(server, pos, toomanyagents.stations.Stations.actor(placer));
     }
 
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {

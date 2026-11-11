@@ -32,14 +32,14 @@ public final class StationBlockEntity extends BlockEntity {
 
     /**
      * Server: applies a configuration request. Names must be unique, and a project must be one of BB's, never a
-     * world project. Area and behaviors apply at once; the project can't change while occupied.
+     * world project of the player's BB. Area and behaviors apply at once; the project can't change while occupied.
      */
-    public Station configure(JsonObject request) {
+    public Station configure(java.util.UUID player, JsonObject request) {
         var updated = station.configure(request);
         if (request.has("name")) updated = updated.withName(index().requireName(updated.name(), station.id()));
         if (request.has("projectId") && (!updated.projectId().equals(station.projectId())
             || updated.projectId().isEmpty() && !station.projectRef().isEmpty()))
-            updated = updated.withProjectRef(index().attach(updated.projectId()));
+            updated = updated.withProjectRef(index().attach(player, updated.projectId()));
         if (!updated.equals(station)) {
             adopt(updated);
             index().update(this);
@@ -60,7 +60,7 @@ public final class StationBlockEntity extends BlockEntity {
 
     void refreshAppearance() {
         if (!(level instanceof ServerLevel) || !level.isLoaded(worldPosition)) return;
-        projectColor = index().color(station.projectId());
+        projectColor = index().color(station);
         var status = station.projectId().isEmpty() ? StationBlock.Status.UNLINKED
             : station.occupied() ? StationBlock.Status.OCCUPIED : StationBlock.Status.LINKED;
         var state = getBlockState();
@@ -106,9 +106,16 @@ public final class StationBlockEntity extends BlockEntity {
 
     @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); }
 
+    /** Others' clients get only what every player sees. The host's client gets the whole record while no one else can join. */
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        var tag = saveCustomOnly(registries);
-        tag.putString("projectId", station.projectId());
+        if (!server().isPublished()) {
+            var tag = saveCustomOnly(registries);
+            tag.putString("projectId", station.projectId());
+            tag.putString("projectColor", projectColor);
+            return tag;
+        }
+        var tag = new CompoundTag();
+        Station.CODEC.encodeStart(NbtOps.INSTANCE, station.shown()).ifSuccess(value -> tag.put("station", value));
         tag.putString("projectColor", projectColor);
         return tag;
     }

@@ -228,7 +228,9 @@ public final class ClientControls {
             var ward=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream()
                 .map(row -> toomanyagents.wards.Wards.Ward.of(row.getAsJsonObject()))
                 .filter(w -> w.dimension().equals(dimension) && w.pos().equals(pos)).findFirst();
-            if(ward.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,ward.get()));
+            String refusal=ward.map(toomanyagents.ui.WardScreen::refusal).orElse(null);
+            if(refusal!=null) client.player.displayClientMessage(Component.literal(refusal),true);
+            else if(ward.isPresent()) client.setScreen(new toomanyagents.ui.WardScreen(agents,ward.get()));
         }
         else if(block instanceof toomanyagents.stations.StationBlockEntity station)
             toomanyagents.ui.BlockScreen.open(agents,pos,dimension,station.station().id());
@@ -322,7 +324,9 @@ public final class ClientControls {
                     return;
                 }
                 if ("dev_join".equals(action)) {
-                    if (!DevelopmentWorld.ENABLED || client.level != null || !(client.screen instanceof TitleScreen))
+                    // The disconnected screen is where a guest lands when its host closes the world.
+                    if (!DevelopmentWorld.ENABLED || client.level != null || !(client.screen instanceof TitleScreen
+                        || client.screen instanceof net.minecraft.client.gui.screens.DisconnectedScreen))
                         throw new IllegalStateException("Joining a test world requires the development title screen");
                     // Loopback only: a test client joins another test client on this computer.
                     int port = request.get("port").getAsInt();
@@ -428,7 +432,8 @@ public final class ClientControls {
                     }
                     case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_voice_clip" -> {
                         var server = client.getSingleplayerServer();
-                        String developmentWorld = server == null ? "" : server.getWorldPath(LevelResource.ROOT)
+                        // A test client that joined another's world goes by the name its host reports.
+                        String developmentWorld = server == null ? JsonState.text(TooManyAgents.worldInfo(), "name") : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
                             || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui", "dev_window_size", "dev_render_distance").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {

@@ -74,6 +74,9 @@ final class AgentMentions {
     private static List<Candidate> candidates(AgentService service) {
         List<JsonObject> agents = new ArrayList<>();
         for (var value : service.worldAgents()) agents.add(value.getAsJsonObject());
+        // Other players' agents, by body; their owners decide whether they take your messages.
+        service.others().forEach((body, tag) -> agents.add(JsonState.object("id", body.toString(), "name", tag.name(),
+            "projectColor", tag.projectColor(), "other", true)));
         agents.sort(Comparator.comparing(a -> name(a).toLowerCase(Locale.ROOT)));
         List<Candidate> result = new ArrayList<>();
         for (var agent : agents) {
@@ -270,6 +273,14 @@ final class AgentMentions {
 
     private static void deliver(AgentService current, Candidate candidate, String body) {
         var client = Minecraft.getInstance();
+        if (JsonState.flag(candidate.agent, "other")) {
+            // Shown once its owner took it; a refusal comes from the world.
+            current.tell(candidate.agent.get("id").getAsString(), body).whenComplete((delivered, failure) -> client.execute(() -> {
+                if (failure != null) error("Agent message was not delivered: " + failure.getMessage());
+                else if (delivered) echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
+            }));
+            return;
+        }
         echo(candidate.token, JsonState.text(candidate.agent, "projectColor"), body);
         current.sendMention(candidate.agent.get("id").getAsString(), body)
             .whenComplete((unused,failure) -> client.execute(() -> {

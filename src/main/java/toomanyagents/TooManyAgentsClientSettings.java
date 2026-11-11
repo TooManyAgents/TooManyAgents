@@ -50,6 +50,8 @@ public final class TooManyAgentsClientSettings {
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
     private String worldBehavior = "stand", worldMode = "world";
+    // Other players by id: their last seen name, and whether your agents hear them ("talk") or also take their messages ("direct").
+    private JsonObject listens = new JsonObject();
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
@@ -90,6 +92,7 @@ public final class TooManyAgentsClientSettings {
             if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
+            if (json.get("listens") instanceof JsonObject saved) listens = saved;
             if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
@@ -195,6 +198,21 @@ public final class TooManyAgentsClientSettings {
         return mode.isEmpty() ? BodySettings.Mode.SURVIVAL.id : mode;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }
+    /** "none", "talk" or "direct": what your agents take from this player. */
+    public synchronized String listens(java.util.UUID player) {
+        return player != null && listens.get(player.toString()) instanceof JsonObject row && row.has("level") ? row.get("level").getAsString() : "none";
+    }
+    public synchronized void setListens(java.util.UUID player, String name, String level) {
+        listens.add(player.toString(), JsonState.object("name", name, "level", level));
+        save();
+    }
+    /** Every player your agents hear, by id, as their owner event sends it. */
+    public synchronized JsonObject listenLevels() {
+        var result = new JsonObject();
+        for (var entry : listens.entrySet())
+            if (entry.getValue() instanceof JsonObject row && !JsonState.text(row, "level").equals("none")) result.addProperty(entry.getKey(), JsonState.text(row, "level"));
+        return result;
+    }
     /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */
     public void addSpawnDefaults(JsonObject request) {
         if (!request.has("behaviors") && !behaviors.isEmpty()) request.add("behaviors", behaviors.deepCopy());
@@ -272,6 +290,7 @@ public final class TooManyAgentsClientSettings {
             json.add("providerBodies", providerBodies);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
+            json.add("listens", listens);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n");
             try {

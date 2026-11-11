@@ -30,6 +30,16 @@ public final class WardScreen extends SettingsFormScreen {
         panel(new Panel.Tab("Ward", new ItemStack(Wards.WARD_ITEM.get())));
     }
 
+    /** Null when this player may change the ward, else whose it is, such as "beta's ward". The host checks again when it saves. */
+    public static String refusal(Wards.Ward ward) {
+        var client = Minecraft.getInstance();
+        var player = client.player;
+        var owner = ward.owner();
+        if ((owner == null ? client.hasSingleplayerServer() : owner.equals(player.getUUID())) || player.hasPermissions(2)) return null;
+        var info = owner == null ? null : client.getConnection().getPlayerInfo(owner);
+        return (owner == null ? "The host" : info != null ? info.getProfile().getName() : "Another player") + "'s ward";
+    }
+
     @Override protected int[] panelSize() { return new int[] {176, 180}; }
 
     @Override protected void init() {

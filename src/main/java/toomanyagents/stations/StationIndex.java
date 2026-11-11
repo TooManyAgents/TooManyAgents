@@ -76,8 +76,13 @@ public final class StationIndex extends SavedData {
     private JsonObject attachments = new JsonObject();
     private Path attachmentFile;
     private MinecraftServer server;
-    private String instanceId = "";
-    private Map<String, String> projects = Map.of();
+    /** A BB's identity and the projects stations may name there, with their colors. */
+    public record Catalog(String instanceId, Map<String, String> colors) {
+        public static final Catalog NONE = new Catalog("", Map.of());
+    }
+    /** Each connected owner's BB. A station or project block resolves through its owner's; a change checks the acting player's. */
+    private Catalog hostCatalog = Catalog.NONE;
+    private Map<UUID, Catalog> guestCatalogs = Map.of();
     private final Set<StationBlockEntity> residentStationBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ProjectBlockEntity> loadedProjectBlocks = Collections.newSetFromMap(new WeakHashMap<>());
     /** Owners whose orphaned stations were freed this world session. */
@@ -136,11 +141,13 @@ public final class StationIndex extends SavedData {
         changed(block.server());
     }
 
-    /** A player placed the block: it joins the index, as theirs. */
+    /** A player placed the block: it joins the index, as theirs. Like a body, the host's is unmarked, so it stays the host's whatever account opens the world. */
     void placed(StationBlockEntity block, UUID owner) {
         added(block);
-        owners.put(block.station().id(), owner);
-        setDirty();
+        if (!Stations.isHost(block.server(), owner)) owners.put(block.station().id(), owner);
+        // Its project resolves through its owner's BB, now that it has one.
+        block.adopt(resolve(block.station()));
+        update(block);
     }
 
     /** The player who placed a station, or null for the host's. */
@@ -243,44 +250,56 @@ public final class StationIndex extends SavedData {
                 && !bodies.contains(entry.station.agentId())) setOccupant(server, entry.station.id(), "");
     }
 
-    /** Blank, or a project from the connected BB. Never a world project. Bindings only change while BB is connected. */
-    String requireProject(String projectId) {
+    /** A player's BB, or none while it isn't connected. A null player is the host. */
+    private Catalog catalog(UUID owner) {
+        return server == null || Stations.isHost(server, owner) ? hostCatalog : guestCatalogs.getOrDefault(owner, Catalog.NONE);
+    }
+
+    /** Blank, or a project from the player's connected BB. Never a world project. Bindings only change while BB is connected. */
+    String requireProject(UUID player, String projectId) {
         loadAttachments();
         if (attachmentFile == null) throw new IllegalArgumentException("Resolve this world's location before attaching a project.");
-        if (instanceId.isEmpty()) throw new IllegalArgumentException("BB is not connected, so the project can't be changed.");
-        if (projectId.isEmpty() || projects.containsKey(projectId)) return projectId;
+        var catalog = catalog(player);
+        if (catalog.instanceId().isEmpty()) throw new IllegalArgumentException("BB is not connected, so the project can't be changed.");
+        if (projectId.isEmpty() || catalog.colors().containsKey(projectId)) return projectId;
         throw new IllegalArgumentException("Choose one of BB's projects. A world's own project can't be used here.");
     }
 
-    public String color(String projectId) { return projects.getOrDefault(projectId, ""); }
+    /** A project's color in the owner's BB. */
+    public String color(UUID owner, String projectId) { return catalog(owner).colors().getOrDefault(projectId, ""); }
+
+    public String color(Station station) { return color(owner(station.id()), station.projectId()); }
 
     /** A portable reference lets station items copy a project without carrying a BB ID. Each project has one. */
-    String attach(String projectId) {
-        requireProject(projectId);
+    String attach(UUID player, String projectId) {
+        requireProject(player, projectId);
         if (projectId.isEmpty()) return "";
+        var catalog = catalog(player);
         for (var entry : attachments.entrySet())
-            if (bound(entry.getValue(), projectId)) return entry.getKey();
+            if (bound(entry.getValue(), catalog, projectId)) return entry.getKey();
         String reference = UUID.randomUUID().toString();
         var binding = new JsonObject();
-        binding.addProperty("instanceId", instanceId);
+        binding.addProperty("instanceId", catalog.instanceId());
         binding.addProperty("projectId", projectId);
         attachments.add(reference, binding);
         saveAttachments();
         return reference;
     }
 
-    /** Whether a saved binding names this project in the connected BB. */
-    private boolean bound(com.google.gson.JsonElement binding, String projectId) {
-        return binding instanceof JsonObject row && instanceId.equals(text(row, "instanceId")) && projectId.equals(text(row, "projectId"));
+    /** Whether a saved binding names this project in the catalog's BB. */
+    private static boolean bound(com.google.gson.JsonElement binding, Catalog catalog, String projectId) {
+        return binding instanceof JsonObject row && catalog.instanceId().equals(text(row, "instanceId")) && projectId.equals(text(row, "projectId"));
     }
 
-    Station resolve(Station station) { return station.withProject(project(station.projectRef())); }
+    Station resolve(Station station) { return station.withProject(project(owner(station.id()), station.projectRef())); }
 
-    String project(String reference) {
+    /** The project a portable reference names in the owner's BB, or blank. */
+    public String project(UUID owner, String reference) {
         loadAttachments();
-        if (attachmentFile == null || instanceId.isEmpty() || !(attachments.get(reference) instanceof JsonObject binding)) return "";
+        var catalog = catalog(owner);
+        if (attachmentFile == null || catalog.instanceId().isEmpty() || !(attachments.get(reference) instanceof JsonObject binding)) return "";
         String project = text(binding, "projectId");
-        return bound(binding, project) && projects.containsKey(project) ? project : "";
+        return bound(binding, catalog, project) && catalog.colors().containsKey(project) ? project : "";
     }
 
     private boolean loadAttachments() {
@@ -322,29 +341,37 @@ public final class StationIndex extends SavedData {
     }
 
     void resolve(ProjectBlockEntity block) {
-        String projectId = project(block.projectRef());
-        block.binding(projectId, projects.containsKey(projectId) ? color(projectId) : block.color());
+        var colors = catalog(block.owner()).colors();
+        String projectId = project(block.owner(), block.projectRef());
+        block.binding(projectId, colors.containsKey(projectId) ? colors.get(projectId) : block.color());
     }
 
-    /** Removal detaches local bindings; the station and project block keep all their portable settings. */
-    public void projectRemoved(MinecraftServer server, String projectId) {
+    /** Removal from the player's BB detaches local bindings; the station and project block keep all their portable settings. */
+    public void projectRemoved(MinecraftServer server, UUID player, String projectId) {
         loadAttachments();
-        if (projectId.isEmpty() || instanceId.isEmpty() || attachmentFile == null) return;
-        var removed = attachments.entrySet().stream().filter(entry -> bound(entry.getValue(), projectId)).map(Map.Entry::getKey).toList();
+        var catalog = catalog(player);
+        if (projectId.isEmpty() || catalog.instanceId().isEmpty() || attachmentFile == null) return;
+        var removed = attachments.entrySet().stream().filter(entry -> bound(entry.getValue(), catalog, projectId)).map(Map.Entry::getKey).toList();
         removed.forEach(attachments::remove);
         if (!removed.isEmpty()) saveAttachments();
-        var allowed = new java.util.HashMap<>(projects);
+        var allowed = new java.util.HashMap<>(catalog.colors());
         allowed.remove(projectId);
-        projects = Map.copyOf(allowed);
+        var remaining = new Catalog(catalog.instanceId(), Map.copyOf(allowed));
+        if (Stations.isHost(server, player)) hostCatalog = remaining;
+        else {
+            var guests = new java.util.HashMap<>(guestCatalogs);
+            guests.put(player, remaining);
+            guestCatalogs = Map.copyOf(guests);
+        }
         refreshBindings();
     }
 
-    /** Publish BB identity and its projects together, so IDs never resolve against another BB's listing. */
-    public void catalog(MinecraftServer server, String instanceId, Map<String, String> colors) {
+    /** Publish each owner's BB identity and projects together, so IDs never resolve against another BB's listing. */
+    public void catalogs(MinecraftServer server, Catalog host, Map<UUID, Catalog> guests) {
         boolean reloaded = loadAttachments();
-        if (!reloaded && this.instanceId.equals(instanceId) && projects.equals(colors)) return;
-        this.instanceId = instanceId;
-        projects = Map.copyOf(colors);
+        if (!reloaded && hostCatalog.equals(host) && guestCatalogs.equals(guests)) return;
+        hostCatalog = host;
+        guestCatalogs = Map.copyOf(guests);
         refreshBindings();
     }
 
@@ -397,7 +424,13 @@ public final class StationIndex extends SavedData {
 
     private void publish(MinecraftServer server) {
         var stations = new JsonArray();
-        entries.values().forEach(entry -> stations.add(entry.json()));
+        for (var entry : entries.values()) {
+            var row = entry.json();
+            // Who placed it; blank is the host.
+            var owner = owners.get(entry.station.id());
+            row.addProperty("owner", owner == null ? "" : owner.toString());
+            stations.add(row);
+        }
         var result = new JsonObject();
         result.add("stations", stations);
         published = new Published(server, result);

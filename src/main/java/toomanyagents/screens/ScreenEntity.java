@@ -87,7 +87,7 @@ public final class ScreenEntity extends HangingEntity {
         if (tickCount % 20 != 1 || !(level() instanceof ServerLevel server)) return;
         var stations = StationIndex.get(server.getServer());
         var linked = ScreenTools.linked(server.dimension().location().toString(), getBoundingBox(), stations.entries());
-        entityData.set(COLOR, linked == null ? "" : stations.color(linked.station().projectId()));
+        entityData.set(COLOR, linked == null ? "" : stations.color(linked.station()));
     }
     public Direction facing() { return direction; }
     public Direction up() { return entityData.get(UP); }

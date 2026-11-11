@@ -124,6 +124,15 @@ final class ModSettings {
             "Used instead of the default mobs for this provider's new agents when mobs are chosen by provider.",
             () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
         add.accept(names(s));
+        // Who the user's agents listen to is only theirs to change, except in development clients, where test agents set it.
+        var client = net.minecraft.client.Minecraft.getInstance();
+        if (client.getConnection() != null && client.player != null) for (var player : client.getConnection().getOnlinePlayers()) {
+            var profile = player.getProfile();
+            if (profile.getId().equals(client.player.getUUID())) continue;
+            add.accept(choice("listen." + profile.getName(), "What your agents take from " + profile.getName(),
+                "none: their chat never reaches your agents. talk: your agents hear their chat, and they see your agents speak. direct: they can also @mention your agents to message them.",
+                List.of("none", "talk", "direct"), !DevelopmentClient.enabled(), () -> s.listens(profile.getId()), v -> s.setListens(profile.getId(), profile.getName(), v)));
+        }
         return all;
     }
 

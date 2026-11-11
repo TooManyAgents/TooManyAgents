@@ -18,6 +18,8 @@ import toomanyagents.ProjectColor;
 /** A portable project marker. The BB project binding belongs to this computer. */
 public final class ProjectBlockEntity extends BlockEntity {
     private String id = "", projectRef = "", projectId = "", color = "";
+    /** Who placed it, or null for the host. */
+    private UUID owner;
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
@@ -39,14 +41,22 @@ public final class ProjectBlockEntity extends BlockEntity {
         return result;
     }
     public String color() { return color; }
+    public UUID owner() { return owner; }
 
-    /** Server: sets one of BB's projects, never a world project, or clears it with a blank id. The tint is its color. */
-    public void setProject(String projectId) {
+    /** Server: sets one of the player's BB projects, never a world project, or clears it with a blank id. The tint is its color. */
+    public void setProject(UUID player, String projectId) {
         var index = StationIndex.get(level.getServer());
         projectId = projectId.strip();
-        projectRef = index.attach(projectId);
-        binding(projectId, index.color(projectId));
+        projectRef = index.attach(player, projectId);
+        binding(projectId, index.color(player, projectId));
         changed();
+    }
+
+    /** Server: a player placed it, so it is theirs and resolves through their BB. The host's is unmarked, as for stations. */
+    void placedBy(UUID owner) {
+        this.owner = Stations.isHost(level.getServer(), owner) ? null : owner;
+        setChanged();
+        StationIndex.get(level.getServer()).resolve(this);
     }
 
     void identify() {
@@ -97,6 +107,7 @@ public final class ProjectBlockEntity extends BlockEntity {
         projectRef = tag.getString("projectRef");
         projectId = tag.getString("projectId");
         color = tag.getString("color");
+        owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
@@ -105,6 +116,7 @@ public final class ProjectBlockEntity extends BlockEntity {
         tag.putString("id", id);
         tag.putString("projectRef", projectRef);
         tag.putString("color", color);
+        if (owner != null) tag.putUUID("owner", owner);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 

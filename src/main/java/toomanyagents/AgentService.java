@@ -709,6 +709,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         });
     }); }
     CompletableFuture<Void> sendMention(String id,String message) { return send(id,object("text",message,"delivery","steer-if-active")); }
+    /** Another player's message to one of these agents, already marked with who said it; their owner let them direct it. */
+    // Another player's message waits its turn; only the owner steers a working agent.
+    void told(String id,String message) { send(id,object("text",message,"delivery","queue")).exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; }); }
+    /** Your message to another player's agent, by its body. False when its owner doesn't take your messages; the world told you why. */
+    synchronized CompletableFuture<Boolean> tell(String body,String message) { return game.tell(body,message,loadedSession); }
     /** Speech to text by the voice service chosen in BB; prompt is vocabulary the speaker is likely to use. */
     CompletableFuture<String> transcribe(byte[] wav,String prompt) {
         return rpc("voice.transcribe",object("audio",Base64.getEncoder().encodeToString(wav),"prompt",prompt)).thenApply(reply -> text(reply.getAsJsonObject(),"text"));

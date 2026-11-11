@@ -97,6 +97,10 @@ final class GameAccess implements World {
         /** Loaded bodies of this owner without records, and the world session in which the owner chose to remove them. */
         volatile int unowned;
         String removeUnownedSession;
+        /** A guest's: who its agents hear besides it, by player, "talk" or "direct". The host's are its own client settings. */
+        volatile Map<UUID, String> listens = Map.of();
+        /** Gives one of this owner's agents (by id) a message another player addressed to it. Server thread. */
+        volatile BiConsumer<String, String> told = (agentId, message) -> {};
 
         Owner(Supplier<BodyRecords> records, Supplier<Map<String, AgentState>> states, BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost) {
             this.records = records;
@@ -113,9 +117,9 @@ final class GameAccess implements World {
     /** Agent id -> when its latest physical work began, for this world session. */
     private final Map<String, Long> behaviorHolds = new HashMap<>();
     private Map<String, AgentState> agentStates = Map.of();
-    /** Projects stations may name, with their colors, published by AgentService from BB's list. */
-    private record StationCatalog(String instanceId, Map<String, String> colors) {}
-    private volatile StationCatalog stationCatalog = new StationCatalog("", Map.of());
+    /** Projects stations may name, with their colors: the host's from its AgentService, and each joined guest's as it sends them. */
+    private volatile StationIndex.Catalog stationCatalog = StationIndex.Catalog.NONE;
+    private final Map<UUID, StationIndex.Catalog> guestCatalogs = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Body, JsonObject> bodySnapshots = new ConcurrentHashMap<>();
     // Where each active body is, by entity UUID, for finding it from the HUD.
     private volatile Map<String, JsonObject> bodyPositions = Map.of();
@@ -449,8 +453,15 @@ final class GameAccess implements World {
     /** World identity published by the server thread, safe for UI and HTTP readers, with the acting owner's unowned bodies. */
     public JsonObject worldInfo() {
         var info = worldInfo.deepCopy();
-        var owner = owner(actor());
+        var actor = actor();
+        var owner = owner(actor);
         info.addProperty("unownedBodies", owner == null ? 0 : owner.unowned);
+        // Others' stations show only what every player sees; their settings, instructions and projects are their owners'.
+        for (var row : JsonState.array(info, "stations")) {
+            String placer = JsonState.text(row.getAsJsonObject(), "owner");
+            if (!(isHost(actor) ? placer.isBlank() || isHost(UUID.fromString(placer)) : placer.equals(actor.toString())))
+                toomanyagents.stations.Station.hide(row.getAsJsonObject());
+        }
         return info;
     }
 
@@ -503,12 +514,14 @@ final class GameAccess implements World {
             var row = value.getAsJsonObject();
             if (!JsonState.text(row, "kind").equals("world")) colors.put(JsonState.text(row, "id"), ProjectColor.of(row));
         }
-        stationCatalog = new StationCatalog(instanceId, Map.copyOf(colors));
+        var catalog = new StationIndex.Catalog(instanceId, Map.copyOf(colors));
+        var actor = actor();
+        if (isHost(actor)) stationCatalog = catalog;
+        else guestCatalogs.put(actor, catalog);
     }
 
     private void stationCatalog(MinecraftServer server) {
-        var catalog = stationCatalog;
-        StationIndex.get(server).catalog(server, catalog.instanceId(), catalog.colors());
+        StationIndex.get(server).catalogs(server, stationCatalog, Map.copyOf(guestCatalogs));
     }
 
     /** Frees the agent's station, if any. Archiving, deleting and removing a body all end its occupancy. */
@@ -536,7 +549,8 @@ final class GameAccess implements World {
 
     /** A BB project was removed: its stations and project blocks become blank. */
     public CompletableFuture<Void> projectRemoved(String projectId, String expectedSession) {
-        return schedule(expectedSession, current -> { StationIndex.get(current).projectRemoved(current, projectId); return null; });
+        var actor = actor();
+        return schedule(expectedSession, current -> { StationIndex.get(current).projectRemoved(current, actor, projectId); return null; });
     }
     /** Player block screens: owning-thread edits and native inventory menus, bounded to this world session. */
     public CompletableFuture<JsonObject> blockUi(JsonObject request, String session) {
@@ -549,6 +563,8 @@ final class GameAccess implements World {
             if (!level.dimension().location().toString().equals(JsonState.text(request,"dimension"))
                 || !level.isLoaded(pos) || viewer.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos))>64)
                 throw error("Move within eight blocks of the block.");
+            String refusal = toomanyagents.stations.Stations.refusal(level, pos, viewer.getUUID());
+            if (refusal != null) throw error(refusal);
             if (level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
                 if (!JsonState.text(request,"operation").equals("save")) throw error("Unknown block UI operation.");
                 var ward=toomanyagents.wards.Wards.get(current).configure(level,pos,request.getAsJsonObject("fields"));
@@ -565,8 +581,8 @@ final class GameAccess implements World {
                 // A just-created project can reach this action before the next server tick publishes its allowlist.
                 stationCatalog(current);
                 var fields=request.getAsJsonObject("fields");
-                if (station!=null) station.configure(fields);
-                else project.setProject(JsonState.text(fields,"projectId"));
+                if (station!=null) station.configure(viewer.getUUID(), fields);
+                else project.setProject(viewer.getUUID(), JsonState.text(fields,"projectId"));
             } else if (operation.equals("items")) {
                 java.util.function.BooleanSupplier valid=()->session.equals(worldSession.get()) && viewer.isAlive()
                     && viewer.level()==level && level.getBlockEntity(pos)==block
@@ -593,6 +609,7 @@ final class GameAccess implements World {
 
     /** Configures a station by id or name, anywhere in the world, as the station screen saves it. */
     public CompletableFuture<JsonObject> configureStation(String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
+        var actor = actor();
         return schedule(expectedSession, expiresAt, true, current -> {
             var entry = StationIndex.get(current).find(idOrName);
             if (entry == null) throw error("Unknown station: " + idOrName + ". Run bb tma stations for the list.");
@@ -609,8 +626,10 @@ final class GameAccess implements World {
             var level = entry == null ? null : StationIndex.level(current, entry);
             if (level == null || !(level.getBlockEntity(entry.pos()) instanceof toomanyagents.stations.StationBlockEntity block)
                 || !block.station().id().equals(id)) throw error("That station no longer exists.");
+            String refusal = toomanyagents.stations.Stations.refusal(level, entry.pos(), actor);
+            if (refusal != null) throw error(refusal);
             stationCatalog(current);
-            block.configure(fields);
+            block.configure(actor, fields);
             worldInfo = worldSnapshot(current);
             return new StationIndex.Entry(block.station(), level.dimension().location().toString(), block.getBlockPos()).json();
         }));
@@ -848,7 +867,7 @@ final class GameAccess implements World {
 
     void guest(UUID player, Owner owner) { guests.put(player, owner); }
 
-    void guestLeft(UUID player) { guests.remove(player); }
+    void guestLeft(UUID player) { guests.remove(player); guestCatalogs.remove(player); }
 
     /** This world as one player reaches it: each call acts as that player. */
     World as(UUID player) {
@@ -879,6 +898,14 @@ final class GameAccess implements World {
     private Owner owner(UUID player) { return isHost(player) ? host : guests.get(player); }
 
     Owner owner(Mob mob) { return owner(ownerId(mob)); }
+
+    /** What an owner's agents take from a player: "owner" for the owner, else "none", "talk" or "direct" as the owner set it. */
+    String listens(UUID owner, UUID player) {
+        if (Objects.equals(owner, player) || isHost(owner) && isHost(player)) return "owner";
+        String level = isHost(owner) ? TooManyAgentsClientSettings.get().listens(player)
+            : guests.get(owner) instanceof Owner guest ? guest.listens.get(player) : null;
+        return level == null ? "none" : level;
+    }
 
     void stopped(MinecraftServer current) {
         AgentEdits.clear();
@@ -1063,6 +1090,8 @@ final class GameAccess implements World {
         return schedule(expectedSession, expiresAt, current -> {
             var entry = StationIndex.get(current).find(stationId);
             if (entry == null) throw error("Unknown station: " + stationId);
+            String refusal = toomanyagents.stations.Stations.refusal(current, actor, StationIndex.get(current).owner(entry.station().id()), "station");
+            if (refusal != null) throw error(refusal);
             if (!entry.station().projectId().equals(projectId)) throw error("Station belongs to another project.");
             var level = StationIndex.level(current, entry);
             if (level == null) throw error("That station's dimension no longer exists.");
@@ -1440,7 +1469,7 @@ final class GameAccess implements World {
         var spawn = level.getSharedSpawnPos();
         worldState.add("spawnPoint", JsonState.object("x", spawn.getX(), "y", spawn.getY(), "z", spawn.getZ()));
         snapshot.add("worldState", worldState);
-        snapshot.add("stationBlocks", ScriptStations.snapshot(mob));
+        snapshot.add("stationBlocks", ScriptStations.snapshot(mob, ownerId(mob)));
         snapshot.add("players", ScriptEntities.players(level));
         if (scriptScoreboard == null || scriptScoreboard.source != current.getScoreboard())
             scriptScoreboard = new ScriptScoreboard(current.getScoreboard());
@@ -1496,7 +1525,7 @@ final class GameAccess implements World {
                 yield snapshot;
             }
             case "configureProjectBlock" -> {
-                var block = ScriptStations.configureProjectBlock(mob,args);
+                var block = ScriptStations.configureProjectBlock(mob,args,ownerId(mob));
                 // The guest waits for a stream frame captured after this server-thread mutation.
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
@@ -2362,7 +2391,39 @@ final class GameAccess implements World {
         if (sender.getServer() != server.get()) return;
         if (!sender.getServer().isSameThread()) throw error("chat_requires_server_thread");
         var formatted = Component.translatable("chat.type.text", sender.getDisplayName(), message);
-        broadcastScriptChat(chatRecord(sender.serverLevel(), formatted, "chat", sender.getUUID()));
+        var record = chatRecord(sender.serverLevel(), formatted, "chat", sender.getUUID());
+        // A player's chat reaches only the agents whose owner hears them.
+        for (var controller : actions.values())
+            if (!listens(ownerId(controller.mob), sender.getUUID()).equals("none")) controller.recordMessage(record);
+    }
+
+    /** The acting player's message to another player's agent, by body. False when its owner doesn't take their messages; the player is told why. */
+    public CompletableFuture<Boolean> tell(String body, String text, String expectedSession) {
+        var actor = actor();
+        return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
+            if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
+            var speaker = player(current, actor);
+            var id = UUID.fromString(body);
+            Mob mob = null;
+            for (var level : current.getAllLevels()) if (level.getEntity(id) instanceof Mob found && AgentRules.isAgent(found)) mob = found;
+            if (mob == null) throw error("That agent is no longer in this world.");
+            var ownerId = ownerId(mob);
+            var owner = owner(ownerId);
+            String agentId = null;
+            if (owner != null) for (var state : owner.states.get().entrySet())
+                if (state.getValue().body() != null && body.equals(state.getValue().body().entityUuid())) agentId = state.getKey();
+            if (agentId == null) throw error("That agent's owner isn't here.");
+            String level = listens(ownerId, actor);
+            if (level.equals("owner")) throw error("own_agent");
+            if (!level.equals("direct")) {
+                var ownerPlayer = current.getPlayerList().getPlayer(ownerId);
+                speaker.displayClientMessage(Component.literal(mob.getName().getString() + " only takes messages from "
+                    + (ownerPlayer == null ? "its owner" : ownerPlayer.getGameProfile().getName()) + "."), true);
+                return false;
+            }
+            owner.told.accept(agentId, speaker.getGameProfile().getName() + " says: " + text);
+            return true;
+        });
     }
 
     private void broadcastScriptChat(JsonObject message) {

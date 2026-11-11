@@ -8,13 +8,16 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 import toomanyagents.stations.ProjectBlockEntity;
+import toomanyagents.stations.Station;
 import toomanyagents.stations.StationBlockEntity;
+import toomanyagents.stations.Stations;
 
 /** Loaded station/project observations and edits in the body's nearby world. Server thread only. */
 final class ScriptStations {
     private static final int RADIUS = 32;
 
-    static JsonObject snapshot(Mob mob) {
+    /** owner: the body's owner, who sees only what every player sees of others' stations. */
+    static JsonObject snapshot(Mob mob, java.util.UUID owner) {
         var level = (ServerLevel) mob.level();
         var stations = new JsonArray();
         var projects = new JsonArray();
@@ -25,7 +28,11 @@ final class ScriptStations {
                 if (chunk == null) continue;
                 for (var block : chunk.getBlockEntities().values()) {
                     if (!nearby(mob, block.getBlockPos())) continue;
-                    if (block instanceof StationBlockEntity station) stations.add(stationRow(station));
+                    if (block instanceof StationBlockEntity station) {
+                        var row = stationRow(station);
+                        if (Stations.refusal(level, block.getBlockPos(), owner) != null) Station.hide(row);
+                        stations.add(row);
+                    }
                     else if (block instanceof ProjectBlockEntity project) projects.add(projectRow(project));
                 }
             }
@@ -33,18 +40,21 @@ final class ScriptStations {
         return JsonState.object("stations", stations, "projectBlocks", projects);
     }
 
-    static JsonObject configureProjectBlock(Mob mob, JsonObject args) {
+    /** The body acts for its owner, so only on the owner's project blocks, with the owner's BB projects. */
+    static JsonObject configureProjectBlock(Mob mob, JsonObject args, java.util.UUID owner) {
         var level = (ServerLevel) mob.level();
         var pos = position(args.get("target"));
         if (!nearby(mob, pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos))
             throw new IllegalArgumentException("project_block_must_be_loaded_within_32_blocks");
         if (!(args.get("settings") instanceof JsonObject settings)) throw new IllegalArgumentException("project_block_settings_must_be_object");
         if (!(level.getBlockEntity(pos) instanceof ProjectBlockEntity project)) throw new IllegalArgumentException("project_block_required");
+        String refusal = Stations.refusal(level, pos, owner);
+        if (refusal != null) throw new IllegalArgumentException(refusal);
         for (var key : settings.keySet()) if (!key.equals("projectId")) throw new IllegalArgumentException("Unknown project block setting: " + key);
         if (settings.has("projectId")) {
             var id = settings.get("projectId");
             if (!id.isJsonPrimitive() || !id.getAsJsonPrimitive().isString()) throw new IllegalArgumentException("projectId must be a string");
-            project.setProject(id.getAsString());
+            project.setProject(owner, id.getAsString());
         }
         return projectRow(project);
     }

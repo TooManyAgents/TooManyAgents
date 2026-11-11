@@ -60,5 +60,6 @@ interface World {
     CompletableFuture<Void> restoreSavedBody(Body ref, String saved, String session);
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved);
     CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary);
+    CompletableFuture<Boolean> tell(String body, String text, String expectedSession);
     void forgetDimension(Body previous);
 }

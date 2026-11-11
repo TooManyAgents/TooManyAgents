@@ -108,6 +108,15 @@ public record Station(String id, String name, String projectId, String projectRe
 
     public boolean occupied() { return !agentId.isEmpty(); }
 
+    /** What every player sees of a station: its name, area, body and occupant. Its settings, instructions and project are its owner's. */
+    Station shown() { return new Station(id, name, "", "", "", false, "", "", "", "", "", "", new JsonObject(), radius, up, down, body, agentId); }
+
+    /** Removes from a station's row what only its owner sees, as shown() does. */
+    public static void hide(JsonObject row) { PRIVATE.forEach(row::remove); }
+
+    private static final Set<String> PRIVATE = Set.of("projectId", "projectRef", "projectMissing", "machine", "worktree", "providerId", "model",
+        "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors");
+
     /**
      * This station with a request's fields applied. Every field is optional. Names are only checked for shape here;
      * the index checks they are unique. A world project is rejected by the caller, which knows the world's projects.

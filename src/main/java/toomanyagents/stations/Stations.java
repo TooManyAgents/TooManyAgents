@@ -1,10 +1,15 @@
 package toomanyagents.stations;
 
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -27,8 +32,13 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import toomanyagents.ProjectColor;
+import toomanyagents.wards.WardBlock;
+import toomanyagents.wards.Wards;
 
-/** Station and project blocks, their items, the summoning rod, and the rule that an occupied station can't be broken. */
+/**
+ * Station and project blocks, their items, the summoning rod, and the rules for changing them: an occupied station
+ * can't be broken, and only whoever placed a station, project block or ward, or an operator, changes or breaks it.
+ */
 public final class Stations {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("too_many_agents");
@@ -94,14 +104,56 @@ public final class Stations {
         });
         // Players and agents alike break blocks through this event, in every game mode.
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
-            if (!StationBlock.occupied(event.getLevel(), event.getPos())) return;
+            String refusal = event.getLevel() instanceof ServerLevel level ? refusal(level, event.getPos(), actor(event.getPlayer())) : null;
+            if (refusal == null && StationBlock.occupied(event.getLevel(), event.getPos())) refusal = "Archive this station's agent before breaking it.";
+            if (refusal == null) return;
             event.setCanceled(true);
             // A creative client already predicted the break; resend the block and its occupant.
             if (event.getLevel() instanceof Level level) level.sendBlockUpdated(event.getPos(), event.getState(), event.getState(), Block.UPDATE_CLIENTS);
-            event.getPlayer().displayClientMessage(Component.literal("Archive this station's agent before breaking it."), true);
+            event.getPlayer().displayClientMessage(Component.literal(refusal), true);
         });
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
             if (event.getLevel() instanceof ServerLevel level) level.getServer().execute(() -> StationIndex.get(level.getServer()).chunkLoaded(level, event.getChunk().getPos()));
         });
+    }
+
+    /** Who acts for an entity: a player, or an agent's owner. Null is the host. */
+    public static UUID actor(Entity entity) {
+        return entity instanceof toomanyagents.AgentHands hands ? hands.owner() : entity instanceof Player player ? player.getUUID() : null;
+    }
+
+    public static boolean isHost(MinecraftServer server, UUID player) {
+        var host = server.getSingleplayerProfile();
+        return player == null || host != null && player.equals(host.getId());
+    }
+
+    /**
+     * Null when player may change what placer placed: their own, or anything with permission level 2. Otherwise whose
+     * it is, such as "beta's station". A null player or placer is the host.
+     */
+    public static String refusal(MinecraftServer server, UUID player, UUID placer, String thing) {
+        if (isHost(server, player) ? isHost(server, placer) : player.equals(placer)) return null;
+        var host = server.getSingleplayerProfile();
+        var id = player != null ? player : host != null ? host.getId() : null;
+        var online = id == null ? null : server.getPlayerList().getPlayer(id);
+        return online != null && online.hasPermissions(2) ? null : ownerName(server, placer) + "'s " + thing;
+    }
+
+    /** The same for the station, project block or ward at pos, or null for any other block. */
+    public static String refusal(ServerLevel level, BlockPos pos, UUID player) {
+        var server = level.getServer();
+        var block = level.getBlockEntity(pos);
+        if (block instanceof StationBlockEntity station) return refusal(server, player, StationIndex.get(server).owner(station.station().id()), "station");
+        if (block instanceof ProjectBlockEntity project) return refusal(server, player, project.owner(), "project block");
+        if (level.getBlockState(pos).getBlock() instanceof WardBlock) return refusal(server, player, Wards.get(server).owner(level, pos), "ward");
+        return null;
+    }
+
+    private static String ownerName(MinecraftServer server, UUID owner) {
+        if (isHost(server, owner)) return server.getSingleplayerProfile() != null ? server.getSingleplayerProfile().getName() : "The host";
+        var online = server.getPlayerList().getPlayer(owner);
+        if (online != null) return online.getGameProfile().getName();
+        var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
+        return cached != null ? cached.getName() : "Another player";
     }
 }

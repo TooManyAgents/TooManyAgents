@@ -50,10 +50,10 @@ public final class StationDevelopment {
                 result.addProperty("placed", player.gameMode.useItemOn(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND, hit).consumesAction());
             }
             case "break" -> result.addProperty("broken", player.gameMode.destroyBlock(require(pos)));
-            case "configure" -> station(player, pos).configure(request.getAsJsonObject("settings"));
+            case "configure" -> station(player, pos).configure(player.getUUID(), request.getAsJsonObject("settings"));
             case "configure_project" -> {
                 if (!(level.getBlockEntity(require(pos)) instanceof ProjectBlockEntity block)) throw new IllegalArgumentException("No project block there");
-                block.setProject(text(request, "projectId"));
+                block.setProject(player.getUUID(), text(request, "projectId"));
             }
             case "occupy" -> StationIndex.get(level.getServer()).setOccupant(level.getServer(), station(player, pos).station().id(), text(request, "agentId"));
             case "read" -> {}
@@ -65,7 +65,7 @@ public final class StationDevelopment {
 
     private static ItemStack configuredItem(ServerPlayer player, JsonObject settings) {
         var station = Station.BLANK.configure(settings);
-        if (!station.projectId().isEmpty()) station = station.withProjectRef(StationIndex.get(player.serverLevel().getServer()).attach(station.projectId()));
+        if (!station.projectId().isEmpty()) station = station.withProjectRef(StationIndex.get(player.serverLevel().getServer()).attach(player.getUUID(), station.projectId()));
         return StationItem.stack(station);
     }
 

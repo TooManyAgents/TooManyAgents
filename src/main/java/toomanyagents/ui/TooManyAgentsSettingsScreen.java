@@ -71,6 +71,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: agents you talked to by voice answer aloud, and agents nearby read out their questions."),
             settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);
         gap();
+        listeners();
         // Name the agent key as the player has bound it.
         String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Agent key"))
             .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the agent key");
@@ -178,6 +179,20 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (providers.isEmpty()) { providers.put("claude-code", "Claude"); providers.put("codex", "Codex"); }
         providers.forEach((id, name) ->
             bodiesDropdown(controlX, controlWidth, row(name.isBlank() ? id : name), settings.providerBodies(id), all, chosen -> settings.setProviderBodies(id, chosen)));
+    }
+
+    // Each other player in this world, and what your agents take from them. You they always hear.
+    private void listeners() {
+        var connection = minecraft.getConnection();
+        if (connection == null || minecraft.player == null) return;
+        var players = connection.getOnlinePlayers().stream().map(p -> p.getProfile())
+            .filter(p -> !p.getId().equals(minecraft.player.getUUID())).sorted(java.util.Comparator.comparing(p -> p.getName().toLowerCase(java.util.Locale.ROOT))).toList();
+        if (players.isEmpty()) return;
+        group("Who your agents listen to", "Not heard - their chat never reaches your agents. Heard - your agents hear their chat, and they see your agents speak. Messages - they can also @mention your agents to message them.");
+        for (var player : players)
+            choice(player.getName(), settings.listens(player.getId()), options("none", "Not heard", "talk", "Heard", "direct", "Messages"),
+                v -> { settings.setListens(player.getId(), player.getName(), v); rebuildForm(); }, true);
+        gap();
     }
 
     private void defaultNames() {

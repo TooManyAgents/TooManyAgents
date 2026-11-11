@@ -40,9 +40,17 @@ Bodies, stations, project blocks, wards and screens belong to whoever placed the
 
 Set by the owner on their own client, per player: none, talk, or direct. Default is the owner only. No filtering of signs or books.
 
+- none: their chat never reaches your agents, and they don't see your agents' speech bubbles. They still see the card and whose agent it is.
+- talk: your agents hear them, and they see the speech bubbles.
+- direct: they can also address one of your agents by name, which arrives in its conversation marked as theirs.
+
+The host applies the levels, from what each owner publishes.
+
 Always owner-only: the agent's panel and history, approvals and questions, the body's inventory.
 
 ## Left out
+
+- A guest's own screens. Screens work for the host only; a guest sees the host's as blank panels and can't place one. The page address still reaches guests in the entity's synced data.
 
 - Watching each other's screens. Wanted, later.
 - Packaging for a dedicated server.

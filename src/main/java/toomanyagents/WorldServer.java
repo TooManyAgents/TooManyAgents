@@ -58,6 +58,7 @@ final class WorldServer implements Link.Server {
         final Map<String, Body> observed = new HashMap<>();
         // What other players may see of this guest's agents, as it last sent them.
         volatile JsonObject tags = new JsonObject();
+        volatile GameAccess.Owner owner;
     }
 
     /** hostTags: what other players may see of the host's agents. hostClient: takes every player's, as each guest gets them. */
@@ -82,10 +83,12 @@ final class WorldServer implements Link.Server {
             || player.getServer() != current || current.isSingleplayerOwner(player.getGameProfile())) return;
         var uuid = player.getUUID();
         var guest = new Guest();
-        guests.put(uuid, guest);
-        game.guest(uuid, new GameAccess.Owner(() -> guest.records, () -> guest.states,
+        guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
             (agentId, body) -> { if (!body.equals(guest.observed.put(agentId, body))) send(uuid, "body.observed", JsonState.object("agentId", agentId, "body", json(body))); },
-            (body, died) -> send(uuid, "body.lost", JsonState.object("body", json(body), "died", died))));
+            (body, died) -> send(uuid, "body.lost", JsonState.object("body", json(body), "died", died)));
+        guest.owner.told = (agentId, message) -> send(uuid, "told", JsonState.object("agentId", agentId, "message", message));
+        guests.put(uuid, guest);
+        game.guest(uuid, guest.owner);
         // The guest also asks, in case its channel isn't open yet.
         Link.send(player, "hello", hello(uuid));
     }
@@ -119,17 +122,20 @@ final class WorldServer implements Link.Server {
     void tick(MinecraftServer current) {
         if (current != server.get() || session.get() == null || current.getTickCount() % 5 != 0) return;
         var tags = tags(current);
-        String tagsText = tags.toString();
-        if (!(session.get() + "\n" + tagsText).equals(sentTags)) {
-            sentTags = session.get() + "\n" + tagsText;
-            hostClient.accept(tags);
+        var host = current.getSingleplayerProfile();
+        var forHost = host == null ? tags : heard(tags, host.getId());
+        if (!(session.get() + "\n" + forHost).equals(sentTags)) {
+            sentTags = session.get() + "\n" + forHost;
+            hostClient.accept(forHost);
         }
         guests.forEach((uuid, guest) -> {
             var player = current.getPlayerList().getPlayer(uuid);
             if (player == null) return;
+            var forGuest = heard(tags, uuid);
+            String tagsText = forGuest.toString();
             if (!tagsText.equals(guest.sentTags)) {
                 guest.sentTags = tagsText;
-                Link.send(player, "tags", tags);
+                Link.send(player, "tags", forGuest);
             }
             var world = hello(uuid);
             String text = world.toString();
@@ -168,8 +174,15 @@ final class WorldServer implements Link.Server {
                     var states = new HashMap<String, AgentState>();
                     for (var entry : JsonState.obj(data, "states").entrySet()) states.put(entry.getKey(), agentState(entry.getValue().getAsJsonObject()));
                     guest.states = Map.copyOf(states);
+                    var levels = new HashMap<UUID, String>();
+                    for (var entry : JsonState.obj(data, "levels").entrySet()) {
+                        String level = entry.getValue().getAsString();
+                        if (level.equals("talk") || level.equals("direct")) levels.put(UUID.fromString(entry.getKey()), level);
+                    }
+                    guest.owner.listens = Map.copyOf(levels);
                 }
                 case "tags" -> guest.tags = data;
+                case "projects" -> game.as(uuid).stationProjects(JsonState.text(data, "instanceId"), JsonState.array(data, "rows"));
                 case "scope.close" -> {
                     var scope = guest.scopes.remove(JsonState.text(data, "scope"));
                     if (scope != null) scope.close(string(data, "reason"));
@@ -271,6 +284,7 @@ final class WorldServer implements Link.Server {
             case "restoreSavedBody" -> done(world.restoreSavedBody(body(a.get("body")), string(a, "saved"), session));
             case "removeAgent" -> done(world.removeAgent(body(a.get("body")), session, string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
             case "announceCommunication" -> done(world.announceCommunication(body(a.get("sender")), body(a.get("recipient")), session, string(a, "summary")));
+            case "tell" -> world.tell(string(a, "body"), string(a, "text"), session).thenApply(JsonPrimitive::new);
             default -> failed("Unknown world request: " + op);
         };
     }
@@ -351,6 +365,22 @@ final class WorldServer implements Link.Server {
             if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
         });
         return tags;
+    }
+
+    /** Server thread: the tags as one player gets them, without the speech of agents whose owner doesn't let them hear it. */
+    private JsonObject heard(JsonObject tags, UUID player) {
+        var result = new JsonObject();
+        for (var entry : tags.entrySet()) {
+            var tag = entry.getValue().getAsJsonObject();
+            if (game.listens(UUID.fromString(JsonState.text(tag, "owner")), player).equals("none")) {
+                tag = tag.deepCopy();
+                tag.addProperty("speechKind", "");
+                tag.addProperty("speechText", "");
+                tag.addProperty("speechMore", false);
+            }
+            result.add(entry.getKey(), tag);
+        }
+        return result;
     }
 
     /** Skips a body that is loaded and someone else's. */

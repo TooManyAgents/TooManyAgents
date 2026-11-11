@@ -90,13 +90,13 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             rebuildWidgets();
         }
     }
-    /** The block's project as the server last sent it, and whether BB can be asked to change it. */
+    /** The block's project as the server last sent it, and whether BB can be asked to change it. A station's is only in its owner's row. */
     private void readProject() {
         var entity = block == null ? null : Minecraft.getInstance().level.getBlockEntity(block.pos());
         projectId = entity instanceof ProjectBlockEntity project ? project.projectId()
-            : entity instanceof StationBlockEntity station ? station.station().projectId() : "";
+            : entity instanceof StationBlockEntity ? AgentModels.text(stationRow(), "projectId") : "";
         projectMissing = entity instanceof ProjectBlockEntity project ? project.projectMissing()
-            : entity instanceof StationBlockEntity station && !station.station().projectRef().isBlank() && projectId.isBlank();
+            : entity instanceof StationBlockEntity && AgentModels.flag(stationRow(), "projectMissing");
         connected = block != null && AgentModels.bbConnected(block.access());
     }
 

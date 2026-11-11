@@ -36,6 +36,7 @@ final class RemoteWorld implements World {
     private final BiConsumer<String, Body> observed;
     private final BiConsumer<Body, Boolean> lost;
     private final java.util.function.Consumer<JsonObject> tags;
+    private final BiConsumer<String, String> told;
     // Published by the network thread; the objects are never changed after.
     private volatile String session;
     private volatile JsonObject world = new JsonObject();
@@ -44,7 +45,9 @@ final class RemoteWorld implements World {
     private final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
     // Client thread only.
     private long helloAt;
-    private String sentOwner, ownerSession, sentTags;
+    private String sentOwner, ownerSession, sentTags, sentProjects;
+    // This owner's BB projects, as AgentService last listed them.
+    private volatile JsonObject projects = JsonState.object("instanceId", "", "rows", new JsonArray());
 
     /** One agent turn's calls. Closing it fails the ones still in flight; the host revokes what hasn't started. */
     private final class Scope implements World.Scope {
@@ -81,10 +84,12 @@ final class RemoteWorld implements World {
         }
     }
 
-    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags) {
+    /** told: a message another player addressed to one of this owner's agents, by agent id, already marked with who said it. */
+    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, BiConsumer<String, String> told) {
         this.observed = observed;
         this.lost = lost;
         this.tags = tags;
+        this.told = told;
         Link.listen(this::event);
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> clear());
     }
@@ -98,6 +103,7 @@ final class RemoteWorld implements World {
         paused = false;
         bodies = Map.of();
         streams.clear();
+        sentProjects = null;
     }
 
     /** Client thread, every tick while not hosting: asks the host for its world until it answers. */
@@ -106,6 +112,7 @@ final class RemoteWorld implements World {
             if (session != null) clear();
             return;
         }
+        publishProjects();
         long now = System.currentTimeMillis();
         if (session != null || !Link.connected() || now - helloAt < 1000) return;
         helloAt = now;
@@ -123,6 +130,7 @@ final class RemoteWorld implements World {
         var data = new JsonObject();
         data.add("records", WorldServer.json(records));
         data.add("states", rows);
+        data.add("levels", TooManyAgentsClientSettings.get().listenLevels());
         String text = data.toString();
         if (current.equals(ownerSession) && text.equals(sentOwner)) return;
         ownerSession = current;
@@ -153,6 +161,7 @@ final class RemoteWorld implements World {
             case "body.lost" -> lost.accept(WorldServer.body(data.get("body")), JsonState.flag(data, "died"));
             case "rod.landed" -> toomanyagents.stations.SummoningOrb.summon.accept(JsonState.text(data, "spawn"), WorldServer.blockPos(data.get("pos")));
             case "tags" -> tags.accept(data);
+            case "told" -> told.accept(JsonState.text(data, "agentId"), JsonState.text(data, "message"));
             case "stream" -> {
                 var stream = streams.get(JsonState.text(data, "request"));
                 if (stream != null) stream.offer(JsonState.obj(data, "snapshot"));
@@ -299,8 +308,27 @@ final class RemoteWorld implements World {
         return body != null && id != null && id.equals(body.world());
     }
 
-    /** The host doesn't use a guest's projects yet, so they aren't sent. */
-    public void stationProjects(String instanceId, JsonArray rows) {}
+    /** Kept for publishProjects, which sends them from the client thread once the host's world has answered. */
+    public void stationProjects(String instanceId, JsonArray rows) {
+        // Only what stations need: which projects they may name, and their colors.
+        var kept = new JsonArray();
+        for (var value : rows) {
+            var row = value.getAsJsonObject();
+            kept.add(JsonState.object("id", JsonState.text(row, "id"), "kind", JsonState.text(row, "kind"), "color", JsonState.text(row, "color")));
+        }
+        projects = JsonState.object("instanceId", instanceId, "rows", kept);
+    }
+
+    /** Client thread: the host resolves this owner's stations and project blocks through these, so send them when they change. */
+    private void publishProjects() {
+        String current = session;
+        if (current == null) return;
+        var data = projects;
+        String text = current + "\n" + data;
+        if (text.equals(sentProjects)) return;
+        sentProjects = text;
+        Link.publish("projects", data);
+    }
 
     public CompletableFuture<JsonObject> worldMetadata(String expectedSession, long expiresAt) {
         return object("worldMetadata", args("session", expectedSession, "expiresAt", left(expiresAt)));
@@ -413,6 +441,10 @@ final class RemoteWorld implements World {
     public CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
         return done("announceCommunication", args("sender", WorldServer.json(sender), "recipient", WorldServer.json(recipient),
             "session", session, "summary", summary));
+    }
+
+    public CompletableFuture<Boolean> tell(String body, String text, String session) {
+        return request("tell", args("body", body, "text", text, "session", session), REQUEST_MILLIS, JsonElement::getAsBoolean);
     }
 
     public void forgetDimension(Body previous) {

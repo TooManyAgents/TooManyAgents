@@ -113,9 +113,11 @@ public final class SummoningRod extends Item {
         if (!(level instanceof ServerLevel server) || entity.tickCount % 20 != 0) return;
         var settings = settings(stack);
         if (!settings.hasProject()) return;
+        // Its project is the one the reference names in its holder's BB.
         var index = StationIndex.get(server.getServer());
-        String projectId = index.project(settings.projectRef());
-        String indexed = index.color(projectId);
+        var holder = Stations.actor(entity);
+        String projectId = index.project(holder, settings.projectRef());
+        String indexed = index.color(holder, projectId);
         String color = ProjectColor.valid(indexed) ? indexed : settings.color();
         if (!projectId.equals(settings.projectId()) || !color.equals(settings.color()))
             stack.set(Stations.ROD_DATA.get(), new Settings(settings.providerId(), settings.projectRef(), projectId, color));

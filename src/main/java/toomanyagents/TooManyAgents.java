@@ -139,7 +139,8 @@ public final class TooManyAgents {
         Link.register(modBus);
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
-            tags -> { if (agents != null) agents.otherAgents(tags, localPlayer); });
+            tags -> { if (agents != null) agents.otherAgents(tags, localPlayer); },
+            (agentId, message) -> { if (agents != null) agents.told(agentId, message); });
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) ->
@@ -235,8 +236,10 @@ public final class TooManyAgents {
                 });
                 TooManyAgents.world = world;
                 agents = new AgentService(world, this::currentSession);
-                game.host(new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
-                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost));
+                var host = new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
+                    (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost);
+                host.told = agents::told;
+                game.host(host);
                 worldServer = new WorldServer(game, this::currentServer, this::hostedSession, agents::publicTags, tags -> agents.otherAgents(tags, localPlayer));
                 Link.serve(worldServer);
                 ScreenTools.environments(agents::environment);
