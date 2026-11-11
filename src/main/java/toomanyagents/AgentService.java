@@ -42,6 +42,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** This world's project in the connected BB. BB's project list is the record; it is found by its workspace folder. */
     private volatile String worldProjectId = "";
     private Path records;
+    /**
+     * This player's portable references to their BB's projects in this world, saved with its records: reference ->
+     * {instanceId, projectId}. Their stations and project blocks keep a reference, which resolves through these whoever hosts.
+     */
+    private JsonObject projectRefs = new JsonObject();
     /** What these agents take from every other player in this world: "none", "talk" or "direct". Saved with the world's records. */
     private String otherPlayers = "talk";
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
@@ -178,22 +183,21 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
 
     /** Brings an archived agent's body back into the world. */
     private CompletableFuture<Void> unarchive(Agent agent,String session) {
-        return game.unarchiveBody(agent.body,agent.id,agent.settings,agent.storedBody,session).thenCompose(body -> {
-            synchronized(this) { requireCurrent(agent,session); returned(agent,body,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; }
+        return game.unarchiveBody(agent.body,agent.id,agent.settings,agent.storedBody,session).thenCompose(given -> {
+            synchronized(this) { requireCurrent(agent,session); returned(agent,given,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; }
             return save();
         });
     }
 
     /**
-     * The body an agent's restore or recovery gave it. A new one means the world no longer kept its archived or lost body:
-     * its player is told in a line, and the agent in its next notice.
+     * The body an agent's restore or recovery gave it. A new one, which comes with a notice, means the world no longer kept
+     * its archived or lost body: its player is told in a line, and the agent in its next notice.
      */
-    private synchronized void returned(Agent agent,GameAccess.Body body,String kind) {
-        boolean fresh=!body.entityUuid().equals(agent.body.entityUuid());
-        agent.body=body;
-        if(!fresh) return;
+    private synchronized void returned(Agent agent,GameAccess.Respawn given,String kind) {
+        agent.body=given.body();
+        if(given.notice().isBlank()) return;
         AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" body, so "+agent.name+" has a new one beside you - its ender chest, experience and health start over.");
-        notice(agent.id,"This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
+        notice(agent.id,given.notice());
     }
 
     /** BB deleted the conversation, so its body goes too. */
@@ -214,7 +218,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(null,"world_session_changed");
         agents.clear(); cancelled.clear(); connected=false; connectedInstance=""; worldProjectId=""; projectRows(new JsonArray());
         String worldId=text(world,"id");
-        records=LocalState.agentRecords(worldId);
+        records=LocalState.world(worldId).resolve("agents.json");
+        projectRefs=obj(LocalState.read(LocalState.world(worldId).resolve("stations.json")),"projects").deepCopy();
         var saved=LocalState.read(records);
         otherPlayers=GameAccess.Owner.others(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk");
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
@@ -246,8 +251,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=JSON.fromJson(row.get("body"),GameAccess.Body.class);
         if(agent.body!=null) agent.body=new GameAccess.Body(agent.body.entityUuid(),worldId,agent.body.dimension());
         agent.settings=BodySettings.copy(obj(row,"settings"));
-        // Saved by a version that lowered the recorded mode to the cap, keeping what was chosen beside it.
-        if(!text(row,"chosenMode").isBlank()) agent.settings.addProperty("mode",text(row,"chosenMode"));
         if(agent.settings.has("behaviors")) try { validateBehaviors(agent.settings.get("behaviors")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behaviors"); }
         if(agent.settings.has("behavior")) try { BodySettings.behavior(text(agent.settings,"behavior")); }
@@ -377,7 +380,30 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if (text(row, "kind").equals("world") && !id.equals("world")) worldProjectId = id;
         }
         projectLabels = Map.copyOf(labels);
-        game.stationProjects(rows.isEmpty() ? "" : connectedInstance,rows);
+        game.stationProjects(rows.isEmpty() ? "" : connectedInstance,withRefs(rows));
+    }
+    /** The rows, each of BB's projects with this player's reference to it in this world; a project without one gets one now. */
+    private JsonArray withRefs(JsonArray rows) {
+        if(rows.isEmpty() || loadedWorldId==null) return rows;
+        var refs=new HashMap<String,String>();
+        for(var entry:projectRefs.entrySet()) if(entry.getValue() instanceof JsonObject link && text(link,"instanceId").equals(connectedInstance))
+            refs.putIfAbsent(text(link,"projectId"),entry.getKey());
+        var result=new JsonArray(); boolean added=false;
+        for(var item:rows) {
+            var row=item.getAsJsonObject().deepCopy();
+            String id=text(row,"id");
+            if(!text(row,"kind").equals("world")) {
+                if(!refs.containsKey(id)) {
+                    refs.put(id,UUID.randomUUID().toString());
+                    projectRefs.add(refs.get(id),object("instanceId",connectedInstance,"projectId",id));
+                    added=true;
+                }
+                row.addProperty("ref",refs.get(id));
+            }
+            result.add(row);
+        }
+        if(added) LocalState.writeLater(LocalState.world(loadedWorldId).resolve("stations.json"),object("projects",projectRefs));
+        return result;
     }
     ProjectLabel projectLabel(String id) { return projectLabels.get(id); }
     /** Whether a project is this world's own project in the selected BB. */
@@ -827,7 +853,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 // Only an active agent gets its lost body back.
                 if(a.bodyState!=BodyState.LOST || a.conversation!=Conversation.ACTIVE) return CompletableFuture.completedFuture(null);
             }
-            return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(body -> { synchronized(this) { requireCurrent(a,session); returned(a,body,"lost"); a.bodyState=BodyState.PRESENT; } return save(); });
+            return game.recoverBody(a.body,a.id,a.settings,session).thenCompose(given -> { synchronized(this) { requireCurrent(a,session); returned(a,given,"lost"); a.bodyState=BodyState.PRESENT; } return save(); });
         });
     }); }
     /** Your @mention in chat. A lost body comes back first, as when you open the agent's chat; the message goes either way. */
@@ -1092,8 +1118,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return applyBodyState(agent,text(request,"state"),flag(request,"running"),session).thenApply(done -> new JsonObject());
                 }
                 case "world.workspace": {
-                    String world=loadedWorldId;
-                    return CompletableFuture.supplyAsync(() -> { try { return object("path",LocalState.workspace(world).toString()); }
+                    // This player's project folder for the world, hosted or joined.
+                    Path path=LocalState.root().resolve("workspaces").resolve(loadedWorldId);
+                    return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); }
                         catch(Exception failure) { throw new CompletionException(failure); } },disk);
                 }
                 case "world.project": {
@@ -1199,7 +1226,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var entry:settings.entrySet()) {
             var value=entry.getValue();
             boolean valid=switch(entry.getKey()) {
-                case "name" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
+                // Checked before any body is made, so a refused name leaves nothing behind.
+                case "name" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && GameAccess.bodyName(value.getAsString())!=null;
                 case "body" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString();
                 case "mode" -> {
                     if(!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) yield false;

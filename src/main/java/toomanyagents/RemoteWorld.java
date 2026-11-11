@@ -391,11 +391,12 @@ final class RemoteWorld implements World {
 
     /** Kept for publishProjects, which sends them from the client thread once the host's world has answered. */
     public void stationProjects(String instanceId, JsonArray rows) {
-        // Only what stations need: which projects they may name, and their colors.
+        // Only what stations need: which projects they may name, their colors, and this player's references to them.
         var kept = new JsonArray();
         for (var value : rows) {
             var row = value.getAsJsonObject();
-            kept.add(JsonState.object("id", JsonState.text(row, "id"), "kind", JsonState.text(row, "kind"), "color", JsonState.text(row, "color")));
+            kept.add(JsonState.object("id", JsonState.text(row, "id"), "kind", JsonState.text(row, "kind"), "color", JsonState.text(row, "color"),
+                "ref", JsonState.text(row, "ref")));
         }
         projects = JsonState.object("instanceId", instanceId, "rows", kept);
     }
@@ -524,9 +525,9 @@ final class RemoteWorld implements World {
         return scope.track(send);
     }
 
-    public CompletableFuture<Body> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
+    public CompletableFuture<Respawn> recoverBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
         return request("recoverBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", expectedSession),
-            REQUEST_MILLIS, WorldServer::body);
+            REQUEST_MILLIS, WorldServer::respawn);
     }
 
     public CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession) {
@@ -539,9 +540,9 @@ final class RemoteWorld implements World {
     }
 
     /** What an older version saved on this computer stays here: the host has nothing to vouch for it. */
-    public CompletableFuture<Body> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
+    public CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
         return request("unarchiveBody", args("body", WorldServer.json(ref), "agentId", agentId, "settings", settings, "session", session),
-            REQUEST_MILLIS, WorldServer::body);
+            REQUEST_MILLIS, WorldServer::respawn);
     }
 
     public CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved) {

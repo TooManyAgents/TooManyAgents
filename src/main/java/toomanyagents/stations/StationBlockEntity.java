@@ -44,9 +44,6 @@ public final class StationBlockEntity extends BlockEntity {
         setChanged();
     }
 
-    /** A block saved before stations kept their owner takes the one the index recorded. */
-    void inherit(UUID owner) { if (this.owner == null) ownedBy(owner); }
-
     /**
      * Server: applies a configuration request. Names must be unique, and a project must be one of BB's, never a
      * world project of the player's BB. Area and behaviors apply at once; the project can't change while occupied.
