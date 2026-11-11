@@ -89,7 +89,7 @@ final class ModSettings {
             () -> new JsonPrimitive(s.panelScaleStep()), v -> s.setPanelScaleStep(integer(v, 0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP))));
         // On a joined world these are the host's, for every player's agents; the host's world reports them.
         boolean guest = toomanyagents.ui.Players.guest();
-        var host = JsonState.obj(TooManyAgents.worldInfo(), "hostSettings");
+        var host = JsonState.obj(TooManyAgentsClient.worldInfo(), "hostSettings");
         String hosts = guest ? " " + byHost() : "";
         add.accept(new Setting("agentWorkingDistance", "World agent render distance",
             "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act." + hosts,

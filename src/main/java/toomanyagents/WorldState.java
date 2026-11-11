@@ -7,8 +7,11 @@ import java.util.*;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
-/** Accessed on the server thread; only serialized snapshots leave that thread. */
-final class WorldState {
+/**
+ * The world's identity and owner, in its world.json. Accessed on the server thread; only serialized snapshots leave that
+ * thread. A host's computer also remembers where each world is, so a moved or copied world asks which it is.
+ */
+public final class WorldState {
     private static final Map<MinecraftServer,WorldState> OPEN = new WeakHashMap<>();
     private final Path folder, file;
     // Volatile for resolvedId, the one reader off the server thread.
@@ -28,6 +31,13 @@ final class WorldState {
         newerFormat = JsonState.newer(record);
         data = JsonState.object("id",JsonState.text(record,"id"));
         UUID.fromString(id());
+        // The first player to host the world owns what carries no owner: see Stations.owner.
+        String owner = JsonState.text(record,"owner");
+        var host = toomanyagents.stations.Stations.host(server);
+        if (owner.isBlank() && host != null) owner = host.toString();
+        if (!owner.isBlank()) data.addProperty("owner",UUID.fromString(owner).toString());
+        // A dedicated server's world.json is its identity: no one's local records follow it from folder to folder.
+        if (server.isDedicatedServer()) { if (!newerFormat) JsonState.write(file,data); return; }
         var location = LocalState.world(id()).resolve("location.json");
         if (!Files.notExists(location)) {
             // This record protects ownership. Never treat corrupt data as a first visit to this computer.
@@ -61,6 +71,13 @@ final class WorldState {
         return state == null || state.needsDecision ? null : state.id();
     }
     String id() { return JsonState.text(data,"id"); }
+
+    /** The player whose things carry no owner, or null when no one has hosted the world from their client. */
+    public static synchronized UUID owner(MinecraftServer server) {
+        if (server == null) return null;
+        String owner = JsonState.text(get(server).data,"owner");
+        return owner.isBlank() ? null : UUID.fromString(owner);
+    }
     String activeId() { return needsDecision ? "unresolved:" + folder : id(); }
     JsonObject snapshot() {
         var result = data.deepCopy();
@@ -87,7 +104,9 @@ final class WorldState {
                 : Files.exists(Path.of(previousPath));
             if (originalExists) throw new IllegalArgumentException("The original world still exists. Choose a separate copy.");
         } else if (choice.equals("copy")) {
-            data = JsonState.object("id",UUID.randomUUID().toString());
+            var copy = JsonState.object("id",UUID.randomUUID().toString());
+            if (data.has("owner")) copy.add("owner",data.get("owner"));
+            data = copy;
         } else throw new IllegalArgumentException("Choose move or copy for this relocated world.");
         register(); needsDecision = false; locationUnreadable = false;
         return snapshot();

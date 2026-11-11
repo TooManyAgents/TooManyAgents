@@ -214,7 +214,7 @@ public final class RodCasting {
     private void release(LivingEntityUseItemEvent.Stop event) {
         var client = Minecraft.getInstance();
         var player = client.player;
-        if (event.getEntity() != player || !(event.getItem().getItem() instanceof SummoningRod) || !toomanyagents.TooManyAgents.inWorld() || agents.get() == null) return;
+        if (event.getEntity() != player || !(event.getItem().getItem() instanceof SummoningRod) || !toomanyagents.TooManyAgentsClient.inWorld() || agents.get() == null) return;
         var rod = SummoningRod.settings(event.getItem());
         var plan = plans.get(key(rod));
         castAt = player.level().getGameTime();
@@ -247,13 +247,9 @@ public final class RodCasting {
         });
     }
 
-    /** The rod never hurts an agent, whoever's. Hitting your own with it arms it. */
+    /** The rod never hurts an agent, whoever's (AgentRules.register). Hitting your own with it arms it. */
     private void hit(AttackEntityEvent event) {
-        if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningRod)) return;
-        if (!event.getEntity().level().isClientSide) {
-            if (toomanyagents.ClientControls.agentBody(event.getTarget())) event.setCanceled(true);
-            return;
-        }
+        if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningRod) || !event.getEntity().level().isClientSide) return;
         String id = agentOf.apply(event.getTarget());
         if (id == null) return;
         event.setCanceled(true);

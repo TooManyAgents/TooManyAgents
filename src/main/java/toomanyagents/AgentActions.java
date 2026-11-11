@@ -1185,16 +1185,14 @@ final class AgentActions {
      */
     boolean seesAll() {
         var server = mob.getServer();
-        String owner = mob.getPersistentData().getString("too_many_agents_owner");
-        if (!server.isPublished() || owner.isBlank()) return true;
-        try { return toomanyagents.stations.Stations.operates(server, UUID.fromString(owner)); }
-        catch (IllegalArgumentException invalid) { return false; }
+        if (!server.isPublished()) return true;
+        return toomanyagents.stations.Stations.operates(server, hands.owner());
     }
 
     /** Refuses points outside the working distance of the body, horizontally, unless its player sees all. */
     void requireNear(Vec3... points) {
         if (seesAll()) return;
-        int radius = GameAccess.workingRadius();
+        int radius = AgentRules.workingDistance(mob.getServer());
         for (var point : points)
             if (point != null && (Math.abs(point.x - mob.getX()) > radius || Math.abs(point.z - mob.getZ()) > radius))
                 throw error("outside_working_distance: keep within " + radius + " blocks of the body, as a player standing there");

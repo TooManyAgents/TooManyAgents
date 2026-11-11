@@ -170,7 +170,7 @@ public final class SummoningRod extends Item {
     }
 
     /** Dyes the wool in the project's color. */
-    static int tint(ItemStack stack, int layer) {
+    public static int tint(ItemStack stack, int layer) {
         return layer == 3 ? 0xFF000000 | ProjectColor.worldRgb(settings(stack).color()) : -1;
     }
 }

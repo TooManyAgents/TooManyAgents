@@ -74,7 +74,7 @@ final class AgentMentions {
     private boolean active(Screen screen) {
         var client = Minecraft.getInstance();
         return screen == chat && openedService != null && openedService == service.get()
-            && TooManyAgents.inWorld() && client.level != null;
+            && TooManyAgentsClient.inWorld() && client.level != null;
     }
 
     private static EditBox input(Screen screen) {

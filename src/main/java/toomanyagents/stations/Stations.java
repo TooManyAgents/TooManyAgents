@@ -1,5 +1,6 @@
 package toomanyagents.stations;
 
+import com.mojang.authlib.GameProfile;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
@@ -22,7 +23,8 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
+import net.minecraft.world.InteractionResult;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -78,8 +80,6 @@ public final class Stations {
 
     public static void register(IEventBus modBus) {
         MENUS.register(modBus);
-        modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) ->
-            { event.register(ITEM_MENU.get(), toomanyagents.ui.BlockScreen::new); event.register(PROJECT_MENU.get(), toomanyagents.ui.BlockScreen::new); });
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
@@ -91,17 +91,11 @@ public final class Stations {
             event.accept(STATION_ITEM);
             event.accept(PROJECT_ITEM);
         });
-        modBus.addListener((RegisterColorHandlersEvent.Block event) -> {
-            event.register((state, level, pos, tint) -> tint == 0 && state.getValue(ProjectBlock.LINKED)
-                && level != null && pos != null && level.getBlockEntity(pos) instanceof ProjectBlockEntity block && !block.color().isEmpty()
-                    ? ProjectColor.worldRgb(block.color()) : 0x3C3F45, PROJECT.get());
-            event.register((state, level, pos, tint) -> tint == 0 && level != null && pos != null
-                && level.getBlockEntity(pos) instanceof StationBlockEntity block
-                    ? ProjectColor.worldRgb(block.projectColor()) : 0xFFFFFF, STATION.get());
-        });
-        modBus.addListener((RegisterColorHandlersEvent.Item event) -> {
-            event.register((stack, tint) -> tint == 0 ? 0x3C3F45 : 0xFFFFFF, PROJECT_ITEM.get());
-            event.register(SummoningRod::tint, SUMMONING_ROD.get());
+        // Using one opens its screen on the player's client, never the block's vanilla use.
+        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock event) -> {
+            if (event.getLevel().isClientSide || !opensScreen(event)) return;
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            event.setCanceled(true);
         });
         // Players and agents alike break blocks through this event, in every game mode.
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> {
@@ -121,28 +115,61 @@ public final class Stations {
         });
     }
 
-    /** Who acts for an entity: a player, or an agent's owner. Null is the host. */
+    /** Whether the click opens a station, project block or ward's screen: not when sneaking, nor dipping a rod into a project block. */
+    public static boolean opensScreen(PlayerInteractEvent.RightClickBlock event) {
+        var block = event.getLevel().getBlockState(event.getPos()).getBlock();
+        if (!(block instanceof StationBlock || block instanceof ProjectBlock || block instanceof WardBlock)) return false;
+        return !event.getEntity().isShiftKeyDown() && !(block instanceof ProjectBlock && event.getItemStack().getItem() instanceof SummoningRod);
+    }
+
+    /** Who acts for an entity: a player, or an agent's owner. Null is nobody. */
     public static UUID actor(Entity entity) {
         return entity instanceof toomanyagents.AgentHands hands ? hands.owner() : entity instanceof Player player ? player.getUUID() : null;
     }
 
+    // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.
+    private static volatile GameProfile hostPlayer;
+
+    /** Called once by the client: its own player hosts the worlds it opens. */
+    public static void hostedBy(GameProfile player) { hostPlayer = player; }
+
+    /** The player hosting the server from their client, or null for a dedicated server, which has no host player. */
+    public static UUID host(MinecraftServer server) {
+        var player = hostPlayer;
+        return player == null || server != null && server.isDedicatedServer() ? null : player.getId();
+    }
+
     public static boolean isHost(MinecraftServer server, UUID player) {
-        var host = server.getSingleplayerProfile();
-        return player == null || host != null && player.equals(host.getId());
+        return player != null && player.equals(host(server));
+    }
+
+    /**
+     * Whose a recorded owner is. What the world's owner made carries no owner (as did everything from before owners):
+     * it is theirs, as world.json records them, or no one's when nothing is recorded.
+     */
+    public static UUID owner(MinecraftServer server, UUID recorded) {
+        return recorded != null ? recorded : toomanyagents.WorldState.owner(server);
+    }
+
+    /** How player is recorded as an owner: not at all for the world's owner, as before owners, else their id. */
+    public static UUID recorded(MinecraftServer server, UUID player) {
+        return player != null && player.equals(toomanyagents.WorldState.owner(server)) ? null : player;
     }
 
     /**
      * Configuring something placer placed, here a station, project block or screen, named name or blank: null when player
      * placed it, else why not, "desk is beta's station - only beta can change it.". Only its placer configures it, since
-     * its project lives in their BB. A null player or placer is the host.
+     * its project lives in their BB. placer is as recorded: null is the world's owner.
      */
     public static String refusal(MinecraftServer server, UUID player, UUID placer, String thing, String name) {
-        return owns(server, player, placer) ? null : whose(server, placer, thing, name) + " - only " + ownerName(server, placer) + " can change it.";
+        if (owns(server, player, placer)) return null;
+        if (owner(server, placer) == null) return whose(server, placer, thing, name) + " - an operator can break it.";
+        return whose(server, placer, thing, name) + " - only " + ownerName(server, placer) + " can change it.";
     }
 
-    /** Whether player placed it. A null player or placer is the host. */
+    /** Whether player placed it. placer is as recorded: null is the world's owner. */
     public static boolean owns(MinecraftServer server, UUID player, UUID placer) {
-        return isHost(server, player) ? isHost(server, placer) : player.equals(placer);
+        return player != null && player.equals(owner(server, placer));
     }
 
     /**
@@ -153,21 +180,26 @@ public final class Stations {
         return operates(server, player) || owns(server, player, placer) ? null : operatorsOnly(server, placer, thing, name, "break");
     }
 
-    /** "... - only beta, alpha or an operator can <verb> it.", naming the host once when it is theirs. */
+    /** "... - only beta, alpha or an operator can <verb> it.", naming the host once, when there is one. */
     private static String operatorsOnly(MinecraftServer server, UUID placer, String thing, String name, String verb) {
-        String owner = ownerName(server, placer);
-        String who = isHost(server, placer) ? owner : owner + ", " + hostName(server);
-        return whose(server, placer, thing, name) + " - only " + who + " or an operator can " + verb + " it.";
+        var owner = owner(server, placer);
+        var host = host(server);
+        var who = new java.util.ArrayList<String>();
+        if (owner != null) who.add(ownerName(server, owner));
+        if (host != null && !host.equals(owner)) who.add(ownerName(server, host));
+        String names = who.isEmpty() ? "an operator" : String.join(", ", who) + " or an operator";
+        return whose(server, placer, thing, name) + " - only " + names + " can " + verb + " it.";
     }
 
-    /** "desk is beta's station", or "This ward is beta's" for something without a name. */
+    /** "desk is beta's station", or "This ward is beta's" for something without a name; no one's without an owner. */
     private static String whose(MinecraftServer server, UUID placer, String thing, String name) {
-        String owner = ownerName(server, placer);
+        String owner = owner(server, placer) == null ? "no one" : ownerName(server, placer);
         return name.isBlank() ? "This " + thing + " is " + owner + "'s" : name + " is " + owner + "'s " + thing;
     }
 
-    /** The host, whose world it is, or an operator. */
+    /** The host, whose world it is, or an operator. A dedicated server has only operators. */
     public static boolean operates(MinecraftServer server, UUID player) {
+        if (player == null) return false;
         if (isHost(server, player)) return true;
         var online = server.getPlayerList().getPlayer(player);
         return online != null && online.hasPermissions(2);
@@ -208,9 +240,9 @@ public final class Stations {
     static String occupiedRefusal(ServerLevel level, BlockPos pos, UUID player) {
         if (!(level.getBlockEntity(pos) instanceof StationBlockEntity block) || !block.station().occupied()) return null;
         var server = level.getServer();
-        UUID owner = StationIndex.get(server).owner(block.station().id());
+        UUID owner = owner(server, StationIndex.get(server).owner(block.station().id()));
         if (owns(server, player, owner)) return "Archive this station's agent before breaking it.";
-        if (operates(server, player) && !isHost(server, owner) && server.getPlayerList().getPlayer(owner) == null) return null;
+        if (operates(server, player) && !isHost(server, owner) && (owner == null || server.getPlayerList().getPlayer(owner) == null)) return null;
         String name = ownerName(server, owner), occupant = occupantName(level, block);
         return name + "'s agent" + (occupant.isEmpty() ? "" : " " + occupant) + " works here; " + name + " must archive it first.";
     }
@@ -225,17 +257,19 @@ public final class Stations {
         return "";
     }
 
-    /** Whose a thing is, by name: the host's, an online player's, or one the server has seen. */
-    public static String ownerName(MinecraftServer server, UUID owner) {
-        if (isHost(server, owner)) return server.getSingleplayerProfile() != null ? server.getSingleplayerProfile().getName() : "The host";
+    /** Whose a thing is, by name: the host's, an online player's, or one the server has seen. placer is as recorded. */
+    public static String ownerName(MinecraftServer server, UUID placer) {
+        var owner = owner(server, placer);
+        if (owner == null) return "No one";
+        if (isHost(server, owner)) return hostPlayer.getName();
         var online = server.getPlayerList().getPlayer(owner);
         if (online != null) return online.getGameProfile().getName();
         var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
         return cached != null ? cached.getName() : "Another player";
     }
 
-    /** The host's name mid-sentence. */
-    private static String hostName(MinecraftServer server) {
-        return server.getSingleplayerProfile() != null ? server.getSingleplayerProfile().getName() : "the host";
+    /** The host player's name, or blank on a dedicated server. */
+    public static String hostName(MinecraftServer server) {
+        return host(server) == null ? "" : hostPlayer.getName();
     }
 }

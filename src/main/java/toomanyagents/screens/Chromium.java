@@ -1,5 +1,7 @@
 package toomanyagents.screens;
 
+import toomanyagents.screens.Screen.Place;
+
 import com.mojang.logging.LogUtils;
 import java.nio.file.Path;
 import java.util.Map;
@@ -117,24 +119,9 @@ final class Chromium {
      * Where a URL may load: only in a web browser, only in a built-in one, in either (about:), or nowhere. Nowhere
      * covers file: and every scheme not listed, such as chrome: and devtools:.
      */
-    enum Place { WEB, BUILTIN, EITHER, NOWHERE }
+    static Place place(String url) { return Screen.place(url); }
 
-    static Place place(String url) {
-        int colon = url == null ? -1 : url.indexOf(':');
-        if (colon < 0) return Place.NOWHERE;
-        String rest = url.substring(colon + 1);
-        return switch (url.substring(0, colon).toLowerCase(java.util.Locale.ROOT)) {
-            case "http", "https", "ws", "wss", "data" -> Place.WEB;
-            case Builtin.SCHEME -> Place.BUILTIN;
-            case "about" -> Place.EITHER;
-            // These carry the origin they belong to.
-            case "blob", "filesystem" -> place(rest);
-            case "view-source" -> place(rest) == Place.WEB ? Place.WEB : Place.NOWHERE;
-            default -> Place.NOWHERE;
-        };
-    }
-
-    static boolean builtin(String url) { return place(url) == Place.BUILTIN; }
+    static boolean builtin(String url) { return Screen.builtin(url); }
 
     /**
      * Chromium's PDF viewer, which a web page's PDF loads in a frame of its own. Allowed only there, never as the

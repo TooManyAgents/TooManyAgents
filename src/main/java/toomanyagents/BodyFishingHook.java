@@ -1,6 +1,5 @@
 package toomanyagents;
 
-import com.mojang.authlib.GameProfile;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -55,29 +54,6 @@ public final class BodyFishingHook extends FishingHook {
     public Player getPlayerOwner() {
         if (!level().isClientSide) return super.getPlayerOwner();
         if (!(getOwner() instanceof LivingEntity visible)) return null;
-        return clientOwner(visible);
-    }
-
-    @net.neoforged.api.distmarker.OnlyIn(net.neoforged.api.distmarker.Dist.CLIENT)
-    private Player clientOwner(LivingEntity visible) {
-        // A render-only adapter: never added to the world, player list or network.
-        if (visualOwner == null) visualOwner = new net.minecraft.client.player.RemotePlayer(
-            (net.minecraft.client.multiplayer.ClientLevel) level(), new GameProfile(visible.getUUID(), "[Body fishing]"));
-        double eyeOffset = visible.getEyeHeight() - visualOwner.getEyeHeight();
-        visualOwner.setPos(visible.getX(), visible.getY() + eyeOffset, visible.getZ());
-        visualOwner.xo = visible.xo;
-        visualOwner.yo = visible.yo + eyeOffset;
-        visualOwner.zo = visible.zo;
-        visualOwner.setYRot(visible.getYRot());
-        visualOwner.setXRot(visible.getXRot());
-        visualOwner.yBodyRot = visible.yBodyRot;
-        visualOwner.yBodyRotO = visible.yBodyRotO;
-        visualOwner.attackAnim = visible.attackAnim;
-        visualOwner.oAttackAnim = visible.oAttackAnim;
-        visualOwner.setShiftKeyDown(visible.isShiftKeyDown());
-        visualOwner.setMainArm(visible.getMainArm());
-        visualOwner.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, visible.getMainHandItem());
-        visualOwner.fishing = this;
-        return visualOwner;
+        return visualOwner = TooManyAgentsClient.fishingOwner(this, visualOwner, visible);
     }
 }

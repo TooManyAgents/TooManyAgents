@@ -52,9 +52,9 @@ public final class ProjectBlockEntity extends BlockEntity {
         changed();
     }
 
-    /** Server: a player placed it, so it is theirs and resolves through their BB. The host's is unmarked, as for stations. */
+    /** Server: a player placed it, so it is theirs and resolves through their BB. The world's owner's is unmarked, as for stations. */
     void placedBy(UUID owner) {
-        this.owner = Stations.isHost(level.getServer(), owner) ? null : owner;
+        this.owner = Stations.recorded(level.getServer(), owner);
         setChanged();
         StationIndex.get(level.getServer()).resolve(this);
     }

@@ -154,7 +154,7 @@ public final class ClientControls {
 
     /** Why this world has no agents yet: its host hasn't answered, or it doesn't run the mod. Null once it has. */
     private static String unavailable() {
-        if (TooManyAgents.inWorld()) return null;
+        if (TooManyAgentsClient.inWorld()) return null;
         var client = Minecraft.getInstance();
         if (client.level != null && !client.hasSingleplayerServer() && !Link.connected()) return "This world doesn't run Too Many Agents.";
         return "Connecting to " + toomanyagents.ui.Players.hostsWorld() + "…";
@@ -170,7 +170,7 @@ public final class ClientControls {
             String id = openChatOnTick;
             openChatOnTick = null;
             var agents = service.get();
-            if (agents != null && TooManyAgents.inWorld() && client.level != null && !"unavailable".equals(agents.snapshot(id).get("status").getAsString())) {
+            if (agents != null && TooManyAgentsClient.inWorld() && client.level != null && !"unavailable".equals(agents.snapshot(id).get("status").getAsString())) {
                 selectedAgent = id;
                 inventoryAgents.openStandalone(id);
             }
@@ -206,7 +206,7 @@ public final class ClientControls {
         if (openInventoryOnTick) {
             openInventoryOnTick = false;
             var agents = service.get();
-            if (agents != null && TooManyAgents.inWorld() && client.level != null) {
+            if (agents != null && TooManyAgentsClient.inWorld() && client.level != null) {
                 openInventory();
             } else if (client.player != null) {
                 String waiting = unavailable();
@@ -217,21 +217,17 @@ public final class ClientControls {
 
     private void openInventory() {
         var client = Minecraft.getInstance();
-        if (client.player != null && TooManyAgents.inWorld())
+        if (client.player != null && TooManyAgentsClient.inWorld())
             client.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(client.player));
     }
 
+    /** Using a station, project block or ward opens its screen here; the server refuses vanilla use (Stations.opensScreen). */
     private void interactBlock(PlayerInteractEvent.RightClickBlock event) {
-        var block=event.getLevel().getBlockState(event.getPos()).getBlock();
-        if (!(block instanceof toomanyagents.stations.StationBlock || block instanceof toomanyagents.stations.ProjectBlock
-            || block instanceof toomanyagents.wards.WardBlock)) return;
-        if (event.getEntity().isShiftKeyDown()) return;
-        // A summoning rod dips into project blocks instead.
-        if (block instanceof toomanyagents.stations.ProjectBlock && event.getItemStack().getItem() instanceof toomanyagents.stations.SummoningRod) return;
+        if (!event.getLevel().isClientSide || !toomanyagents.stations.Stations.opensScreen(event)) return;
         event.setCancellationResult(InteractionResult.SUCCESS);event.setCanceled(true);
         var client=Minecraft.getInstance();
-        if(event.getLevel().isClientSide && event.getHand()==InteractionHand.MAIN_HAND && event.getEntity()==client.player
-            && TooManyAgents.inWorld() && service.get()!=null) openBlock(event.getPos());
+        if(event.getHand()==InteractionHand.MAIN_HAND && event.getEntity()==client.player
+            && TooManyAgentsClient.inWorld() && service.get()!=null) openBlock(event.getPos());
     }
 
     private void openBlock(net.minecraft.core.BlockPos pos) {
@@ -251,23 +247,17 @@ public final class ClientControls {
         else throw new IllegalArgumentException("No station or project block at that position.");
     }
 
-    // On the server, no player's click on any agent's body does what it would to a mob: no trading, riding, leashing,
-    // naming or opening it. Its owner's client opens its chat instead.
+    // Clicking your own agent's body opens its chat. The server refuses what the click would do to a mob (AgentRules.register).
     private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         String agent = event.getLevel().isClientSide ? managed(event.getTarget()) : null;
-        if (event.getLevel().isClientSide ? agent == null : !agentBody(event.getTarget())) return;
+        if (agent == null) return;
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
-        if (agent != null) openChat(event, agent);
+        openChat(event, agent);
     }
 
     private void interact(PlayerInteractEvent.EntityInteract event) {
-        if (!event.getLevel().isClientSide) {
-            if (!agentBody(event.getTarget())) return;
-            event.setCancellationResult(InteractionResult.SUCCESS);
-            event.setCanceled(true);
-            return;
-        }
+        if (!event.getLevel().isClientSide) return;
         String agent = managed(event.getTarget());
         if (agent == null) {
             if (event.getHand() == InteractionHand.MAIN_HAND) otherAgent(event.getEntity(), event.getTarget(), false);
@@ -283,12 +273,6 @@ public final class ClientControls {
         // A dragon is hit and clicked through its parts.
         if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
         return agents == null ? null : agents.findByBody(entity.getUUID());
-    }
-
-    /** Whether an entity, or the dragon it is a part of, is any player's agent. */
-    public static boolean agentBody(Entity entity) {
-        if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
-        return entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living);
     }
 
     // When a hit last said whose an agent is, by body, so fighting one doesn't repeat it on every swing.
@@ -324,7 +308,7 @@ public final class ClientControls {
         toomanyagents.ui.RodCasting.disarm();
         var client = Minecraft.getInstance();
         var agents = service.get();
-        if (agents != null && event.getEntity() == client.player && TooManyAgents.inWorld()) {
+        if (agents != null && event.getEntity() == client.player && TooManyAgentsClient.inWorld()) {
             selectedAgent = agent;
             if (client.screen == null) inventoryAgents.openStandalone(agent);
         }
@@ -363,7 +347,7 @@ public final class ClientControls {
                 if ("dev_open_world".equals(action)) {
                     if(!DevelopmentWorld.ENABLED || client.getSingleplayerServer()!=null || !(client.screen instanceof TitleScreen))
                         throw new IllegalStateException("Opening a test world requires the development title screen");
-                    DevelopmentWorld.open(JsonState.text(request,"name"), request.has("seed") ? request.get("seed").getAsLong() : null);
+                    DevelopmentClient.open(JsonState.text(request,"name"), request.has("seed") ? request.get("seed").getAsLong() : null);
                     result.complete(new JsonObject());
                     return;
                 }
@@ -394,7 +378,7 @@ public final class ClientControls {
                 boolean setupScreen = client.screen instanceof TooManyAgentsSettingsScreen;
                 boolean setupInput = DevelopmentWorld.ENABLED && client.level == null && client.getSingleplayerServer() == null
                     && (action.equals("bb_setup") || setupScreen && java.util.Set.of("click","hover","text","key","close","scroll").contains(action));
-                if (!setupInput && (agents == null || !TooManyAgents.inWorld() || client.level == null)) {
+                if (!setupInput && (agents == null || !TooManyAgentsClient.inWorld() || client.level == null)) {
                     throw new IllegalStateException("Open a local singleplayer world first");
                 }
                 switch (action) {
@@ -444,7 +428,7 @@ public final class ClientControls {
                         client.level.disconnect();
                         client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                         client.setScreen(new TitleScreen());
-                        DevelopmentWorld.open(next, null);
+                        DevelopmentClient.open(next, null);
                     }
                     case "dev_open_lan" -> {
                         var server = client.getSingleplayerServer();
@@ -477,7 +461,7 @@ public final class ClientControls {
                     case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_voice_clip" -> {
                         var server = client.getSingleplayerServer();
                         // A test client that joined another's world goes by the name its host reports.
-                        String developmentWorld = server == null ? JsonState.text(TooManyAgents.worldInfo(), "name") : server.getWorldPath(LevelResource.ROOT)
+                        String developmentWorld = server == null ? JsonState.text(TooManyAgentsClient.worldInfo(), "name") : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
                             || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui", "dev_window_size", "dev_render_distance").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {

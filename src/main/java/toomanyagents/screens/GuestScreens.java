@@ -49,7 +49,7 @@ public final class GuestScreens {
         if (!next.equals(world)) {
             clear();
             // Kept with this player's other records for the world, apart from any other host's.
-            try { file = LocalState.joined(next, toomanyagents.TooManyAgents.hostSecret()).resolve("screens.json"); }
+            try { file = LocalState.joined(next, toomanyagents.TooManyAgentsClient.hostSecret()).resolve("screens.json"); }
             catch (java.io.IOException | RuntimeException unavailable) { return; }
             world = next;
             saved = LocalState.read(file).get("screens") instanceof JsonObject screens ? screens : new JsonObject();
@@ -164,7 +164,7 @@ public final class GuestScreens {
         java.util.List<String> ids;
         synchronized (GuestScreens.class) {
             ids = entries.values().stream().map(entry -> entry.screen())
-                .filter(page -> stationId.equals(stations.get(page.id())) && !page.url().isEmpty() && Chromium.builtin(page.url()))
+                .filter(page -> stationId.equals(stations.get(page.id())) && !page.url().isEmpty() && Screen.builtin(page.url()))
                 .map(Screen::id).toList();
         }
         for (var id : ids) edit(id, "", record -> new Screen(record.id(), record.name(), "", ""));

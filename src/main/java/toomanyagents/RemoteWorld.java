@@ -244,7 +244,7 @@ final class RemoteWorld implements World {
 
     /** "alpha's world", or "the host's world" when it hasn't said. */
     private static String hostsWorld() {
-        String name = TooManyAgents.hostName();
+        String name = TooManyAgentsClient.hostName();
         return name.isBlank() ? "the host's world" : name + "'s world";
     }
 

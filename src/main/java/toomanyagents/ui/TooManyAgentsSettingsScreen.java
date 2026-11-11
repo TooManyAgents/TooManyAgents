@@ -43,7 +43,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     /** In a world, the mod settings open beside the agent sidebar instead of on their own. */
     public static Screen open(Screen parent) {
         var client = Minecraft.getInstance();
-        return client.level != null && toomanyagents.TooManyAgents.inWorld() ? AgentWorkspaceScreen.modSettings() : new TooManyAgentsSettingsScreen(parent);
+        return client.level != null && toomanyagents.TooManyAgentsClient.inWorld() ? AgentWorkspaceScreen.modSettings() : new TooManyAgentsSettingsScreen(parent);
     }
 
     @Override protected int controlColumn() { return 140; }
@@ -103,7 +103,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         dropdown(controlX, controlWidth, row("Behavior"), settings.worldBehavior(), options("stand", "Stand", "wander", "Wander", "follow", "Follow me"),
             v -> { settings.setWorldBehavior(v); rebuildForm(); }, true);
         // Modes above the player's own are greyed out; Match world gives way to their cap.
-        var cap = toomanyagents.TooManyAgents.modeCap();
+        var cap = toomanyagents.TooManyAgentsClient.modeCap();
         dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
             java.util.stream.Stream.concat(java.util.stream.Stream.of(new Choice("world", "Match world")),
                 java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values())

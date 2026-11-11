@@ -213,7 +213,7 @@ final class Composer {
         mode = new Control("C", GLFW.GLFW_KEY_C, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
             .label(() -> BodySettings.mode(behaviors.get().mode).label)
             .options(() -> {
-                var cap = toomanyagents.TooManyAgents.modeCap();
+                var cap = toomanyagents.TooManyAgentsClient.modeCap();
                 return java.util.Arrays.stream(BodySettings.Mode.values()).map(m -> {
                     boolean current = m.id.equals(behaviors.get().mode);
                     return m.above(cap) ? Option.disabled(m.id, m.label, current, aboveOwnMode(cap)) : new Option(m.id, m.label, 0, false, current);

@@ -223,7 +223,7 @@ public final class ScreenTools {
             case "screen_open" -> open(entry, caller, Open.of(args), live, waiters, records);
             case "screen_cdp" -> cdp(entry, Cdp.of(args), live, waiters);
             case "screen_close" -> () -> onClient(live, () -> {
-                var view = Screens.existing(entry.entity());
+                var view = ScreenViews.existing(entry.entity());
                 if (view == null) return "";
                 ScreenInput.closing(view);
                 view.shutDown();
@@ -346,7 +346,7 @@ public final class ScreenTools {
     private static Supplier<CompletableFuture<JsonObject>> list(Listing listing, Caller caller, BooleanSupplier live) {
         return () -> onClient(live, () -> {
             boolean trusted = Trust.allowedHere();
-            var records = Screens.records();
+            var records = ScreenViews.records();
             var screens = new JsonArray();
             for (var row : listing.rows()) {
                 var json = row.json().deepCopy();
@@ -354,7 +354,7 @@ public final class ScreenTools {
                 var page = record == null ? Screen.BLANK : record.screen();
                 json.addProperty("url", page.url());
                 json.addProperty("openedByYou", !page.openedBy().isBlank() && page.openedBy().equals(caller.threadId()));
-                var view = Screens.existing(row.entity());
+                var view = ScreenViews.existing(row.entity());
                 json.addProperty("title", view != null && !view.url.isBlank() ? view.title : "");
                 json.addProperty("available", trusted);
                 json.addProperty("awake", view != null && view.awake());
@@ -407,7 +407,7 @@ public final class ScreenTools {
                 var view = view(entry);
                 if (Chromium.phase() == Chromium.Phase.FAILED) throw new ScreenError("unavailable", "The browser failed to start.");
                 // A screen showing the native picker has no browser yet; replacing it needs one.
-                if (view.browser == null && !Screens.canOpen())
+                if (view.browser == null && !ScreenViews.canOpen())
                     throw new ScreenError("resource_limit", "All screen browsers are in use. Release a screen before opening another.");
                 String destination = files == null ? web : files.url();
                 var loaded = wait(waiters, view.open(destination, thread, files), OPEN_SECONDS,
@@ -738,7 +738,7 @@ public final class ScreenTools {
         }
     }
 
-    /** A screen linked to a station, and who placed it, null for the host. Its page is its owner's alone. */
+    /** A screen linked to a station, and who placed it as recorded (Stations.owner). Its page is its owner's alone. */
     public record Link(String screenId, String screenName, String stationId, UUID owner) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */
@@ -760,7 +760,7 @@ public final class ScreenTools {
         var index = ScreenIndex.get(server);
         var stations = StationIndex.get(server);
         for (var entry : List.copyOf(index.entries())) {
-            if (entry.screen().url().isEmpty() || !Chromium.builtin(entry.screen().url())) continue;
+            if (entry.screen().url().isEmpty() || !Screen.builtin(entry.screen().url())) continue;
             var station = linked(server, stations, entry);
             if (station == null || !station.station().id().equals(stationId)) continue;
             index.edit(server, entry.screen().id(), record -> new Screen(record.id(), record.name(), "", ""));
@@ -780,7 +780,7 @@ public final class ScreenTools {
         double nearest = Double.MAX_VALUE;
         for (var candidate : stations.entries()) {
             // Another player's station never takes a screen, even one in its area.
-            if (!candidate.dimension().equals(dimension) || !Stations.owns(server, owner, stations.owner(candidate.station().id()))) continue;
+            if (!candidate.dimension().equals(dimension) || !Stations.owns(server, Stations.owner(server, owner), stations.owner(candidate.station().id()))) continue;
             var pos = candidate.pos();
             var area = AABB.encapsulatingFullBlocks(candidate.station().min(pos), candidate.station().max(pos));
             if (!area.intersects(panel)) continue;
@@ -846,7 +846,7 @@ public final class ScreenTools {
         String id = entry.screen().id();
         if (mc.level == null) throw notLoaded(id);
         if (!Trust.allowedHere()) throw new ScreenError("unavailable", "The user hasn't allowed pages in this world yet.");
-        return Screens.view(entry);
+        return ScreenViews.view(entry);
     }
 
     /** The page a call acted on, unless another page has replaced it since. */

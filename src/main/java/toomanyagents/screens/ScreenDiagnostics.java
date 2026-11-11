@@ -41,7 +41,7 @@ public final class ScreenDiagnostics {
         }
         // Every screen entity the client has, drawn or not, with the browser its view holds.
         var screens = new JsonArray();
-        var records = Screens.records();
+        var records = ScreenViews.records();
         if (mc.level != null) for (var entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof ScreenEntity placed)) continue;
             var record = placed.record();
@@ -51,7 +51,7 @@ public final class ScreenDiagnostics {
             screen.addProperty("id", record.id());
             screen.addProperty("name", record.name());
             screen.addProperty("owner", placed.owner() == null ? "" : placed.owner().toString());
-            screen.addProperty("owned", Screens.owned(placed));
+            screen.addProperty("owned", ScreenViews.owned(placed));
             screen.addProperty("url", known.url());
             screen.addProperty("openedBy", known.openedBy());
             screen.addProperty("entity", placed.getUUID().toString());
@@ -61,7 +61,7 @@ public final class ScreenDiagnostics {
             screen.addProperty("blocks", placed.width() + "x" + placed.height());
             screen.addProperty("holder", placed.holder());
             screen.addProperty("crack", ScreenMining.stage(placed));
-            var view = Screens.views().stream().filter(candidate -> candidate.screen == placed).findFirst().orElse(null);
+            var view = ScreenViews.views().stream().filter(candidate -> candidate.screen == placed).findFirst().orElse(null);
             screen.addProperty("view", view != null);
             screen.addProperty("browser", view != null && view.browser != null);
             if (view != null) {
@@ -170,9 +170,9 @@ public final class ScreenDiagnostics {
             screens.add(screen);
         }
         result.add("screens", screens);
-        result.addProperty("views", Screens.views().size());
+        result.addProperty("views", ScreenViews.views().size());
         var browsers = new JsonArray();
-        for (var view : Screens.views()) {
+        for (var view : ScreenViews.views()) {
             var browser = new JsonObject();
             browser.addProperty("screen", view.entry.screen().id());
             browser.addProperty("tracked", view.screen != null && !view.screen.isRemoved());

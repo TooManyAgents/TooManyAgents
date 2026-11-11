@@ -6,7 +6,6 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Dolphin;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.living.MobDespawnEvent;
@@ -55,21 +54,6 @@ public final class Mobs {
             // Any body can attack: at least with a player's bare hand, and held weapons add on top.
             for (var type : event.getTypes())
                 if (!event.has(type, Attributes.ATTACK_DAMAGE)) event.add(type, Attributes.ATTACK_DAMAGE, 1.0);
-        });
-        modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
-            event.registerLayerDefinition(JonesRenderer.GEAR, JonesRenderer::gear);
-            event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
-            event.registerLayerDefinition(ClaudeRenderer.LAYER, ClaudeRenderer::layer);
-            event.registerLayerDefinition(ClaudeRenderer.BABY_LAYER, ClaudeRenderer::babyLayer);
-            event.registerLayerDefinition(CodexRenderer.LAYER, CodexRenderer::layer);
-        });
-        modBus.addListener((EntityRenderersEvent.AddLayers event) -> HeldItemLayer.addWhereMissing(event));
-        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
-            event.registerEntityRenderer(JONES.get(), JonesRenderer::new);
-            event.registerEntityRenderer(CLAWD.get(), ClawdRenderer::new);
-            event.registerEntityRenderer(CLAUDE.get(), context -> new ClaudeRenderer(context, false));
-            event.registerEntityRenderer(HAIKU.get(), context -> new ClaudeRenderer(context, true));
-            event.registerEntityRenderer(CODEX.get(), CodexRenderer::new);
         });
     }
 }

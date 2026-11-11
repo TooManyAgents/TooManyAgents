@@ -28,10 +28,9 @@ public final class ScreenServer {
         if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return false;
         if (facing.getAxis() == up.getAxis() || width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE) return false;
         if (LocalState.world(server) == null) {
-            var host = server.getSingleplayerProfile();
             player.displayClientMessage(Component.literal(Stations.isHost(server, playerId)
                 ? "Choose whether this world was moved or copied before placing screens."
-                : (host == null ? "The host" : host.getName()) + " has to choose how to open this world first."), false);
+                : Stations.hostName(server) + " has to choose how to open this world first."), false);
             return false;
         }
         var stack = player.getMainHandItem();
@@ -41,8 +40,8 @@ public final class ScreenServer {
         var level = player.serverLevel();
         var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
         if (!screen.survives()) return false;
-        // Like a body, the host's is unmarked, so it stays the host's whatever account opens the world.
-        screen.setOwner(Stations.isHost(server, playerId) ? null : playerId);
+        // Like a body, the world's owner's is unmarked, so it stays theirs wherever the world goes.
+        screen.setOwner(Stations.recorded(server, playerId));
         screen.playPlacementSound();
         level.gameEvent(player, GameEvent.ENTITY_PLACE, screen.position());
         level.addFreshEntity(screen);

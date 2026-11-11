@@ -119,6 +119,10 @@ public final class Link {
             serverPartials.remove(event.getEntity().getUUID());
             logged.remove(event.getEntity().getUUID());
         });
+    }
+
+    /** The client half: leaving a world fails what still waits on it. */
+    static void registerClient() {
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             clientPartials.clear();
             for (Long id : pending.keySet()) {

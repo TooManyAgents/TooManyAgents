@@ -90,7 +90,7 @@ public final class AgentEdits {
         if (now.getBlock() == next.getBlock()) { pending.push(UNKEPT); return true; }
         if (next.getBlock() instanceof WardBlock) return false;
         if (Wards.locked(server, pos)) { warded++; return false; }
-        if (!creative || !keeping() || dropped.getOrDefault(agent, -1) == turn) { pending.push(UNKEPT); return true; }
+        if (!creative || !keeping(server.getServer()) || dropped.getOrDefault(agent, -1) == turn) { pending.push(UNKEPT); return true; }
         // A container spills what it holds as it goes, so it comes back empty rather than holding a second copy.
         var entity = now.hasBlockEntity() && !(level.getBlockEntity(pos) instanceof Clearable) ? level.getBlockEntity(pos) : null;
         pending.push(new Pending(server, pos.immutable(), now, entity == null ? null : entity.saveWithFullMetadata(level.registryAccess())));
@@ -177,12 +177,12 @@ public final class AgentEdits {
     }
 
     /** Server thread, each tick: lets go of everything once undo is turned off, and publishes what changed. */
-    static void tick() {
-        if (!keeping() && !history.isEmpty()) clear();
+    static void tick(MinecraftServer current) {
+        if (!keeping(current) && !history.isEmpty()) clear();
         if (dirty) publish();
     }
 
-    static boolean keeping() { return TooManyAgentsClientSettings.get().undoAgentEdits(); }
+    static boolean keeping(MinecraftServer server) { return server.getGameRules().getBoolean(AgentRules.UNDO); }
 
     /** Server thread. */
     private static void publish() {

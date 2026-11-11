@@ -194,9 +194,9 @@ public final class TooManyAgentsClientSettings {
     public String worldMode() { return worldMode; }
     /** The mode new world agents get: the chosen default, lowered to what the player's own game mode allows. */
     public String newWorldMode() {
-        String mode = worldMode.equals("world") ? JsonState.text(TooManyAgents.worldInfo(), "defaultMode") : worldMode;
+        String mode = worldMode.equals("world") ? JsonState.text(TooManyAgentsClient.worldInfo(), "defaultMode") : worldMode;
         var chosen = mode.isEmpty() ? BodySettings.Mode.SURVIVAL : BodySettings.mode(mode);
-        var cap = TooManyAgents.modeCap();
+        var cap = TooManyAgentsClient.modeCap();
         return (chosen.above(cap) ? cap : chosen).id;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }

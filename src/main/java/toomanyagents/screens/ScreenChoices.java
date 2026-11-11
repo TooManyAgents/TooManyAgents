@@ -89,7 +89,7 @@ public final class ScreenChoices {
     private static String showing(ScreenIndex.Entry entry) {
         String url = entry.screen().url();
         if (url.isBlank()) return "Blank";
-        var view = Screens.existing(entry.entity());
+        var view = ScreenViews.existing(entry.entity());
         if (view != null && url.equals(view.url) && !view.title.isBlank()) return view.title;
         if (HtmlPages.location(url) || FilePages.location(url)) {
             var name = FilePages.path(url).getFileName();
@@ -150,13 +150,13 @@ public final class ScreenChoices {
     public static CompletableFuture<Void> show(String screenId, Path file) {
         var mc = Minecraft.getInstance();
         return CompletableFuture.supplyAsync(() -> {
-            var entry = Screens.records().get(java.util.UUID.fromString(screenId));
+            var entry = ScreenViews.records().get(java.util.UUID.fromString(screenId));
             if (entry == null) throw new IllegalStateException("That screen is gone.");
             var screen = loaded(entry);
             if (screen == null) throw new IllegalStateException("That screen is too far away.");
-            if (!Screens.owned(screen)) throw new IllegalStateException("That screen is another player's.");
+            if (!ScreenViews.owned(screen)) throw new IllegalStateException("That screen is another player's.");
             Trust.allowHere();
-            try { return Screens.view(screen).showPage(HtmlPages.url(file)); }
+            try { return ScreenViews.view(screen).showPage(HtmlPages.url(file)); }
             catch (ScreenTools.ScreenError error) { throw new IllegalStateException(error.getMessage()); }
         }, mc).thenCompose(shown -> shown);
     }
