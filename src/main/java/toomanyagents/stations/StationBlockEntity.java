@@ -71,19 +71,25 @@ public final class StationBlockEntity extends BlockEntity {
         // Its record must still change, but neighbor notifications must not load that chunk.
         if (level != null && level.isLoaded(worldPosition)) {
             setChanged();
-            refreshAppearance();
+            show(true);
         }
     }
 
-    void refreshAppearance() {
+    /** Its owner's BB changed: clients hear only if its project's colour did. */
+    void refreshAppearance() { show(false); }
+
+    /** Shows the record's colour and status, and sends the block to clients when the record changed or the colour did. */
+    private void show(boolean changed) {
         if (!(level instanceof ServerLevel) || !level.isLoaded(worldPosition)) return;
-        projectColor = index().color(owner(), station.projectId());
+        String color = index().color(owner(), station.projectId());
+        changed |= !color.equals(projectColor);
+        projectColor = color;
         var status = station.projectId().isEmpty() ? StationBlock.Status.UNLINKED
             : station.occupied() ? StationBlock.Status.OCCUPIED : StationBlock.Status.LINKED;
         var state = getBlockState();
         if (state.getValue(StationBlock.STATUS) != status)
             level.setBlock(worldPosition, state.setValue(StationBlock.STATUS, status), Block.UPDATE_ALL);
-        level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (changed) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
     String dimension() { return level.dimension().location().toString(); }
