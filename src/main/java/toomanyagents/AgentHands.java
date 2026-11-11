@@ -441,6 +441,8 @@ public final class AgentHands extends FakePlayer {
             if (tick == lastMiningTick) return miningResult("mining");
             lastMiningTick = tick;
             body.swing(InteractionHand.MAIN_HAND);
+            // The swing is observed, and a script that can't take the observation is released, ending this dig.
+            if (miningPos == null) throw error("no_active_mining");
             return advanceMine();
         } catch (RuntimeException failure) {
             cancelMine();
