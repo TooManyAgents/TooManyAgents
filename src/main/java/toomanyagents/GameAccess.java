@@ -1256,7 +1256,7 @@ final class GameAccess implements World {
             mob.setYBodyRot(yaw);
             var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
             remember.accept(ref, SpawnPoint.of(mob));
-            if (!addBody(player.serverLevel(), mob)) throw new SpawnRejected();
+            if (!addNewBody(player.serverLevel(), mob)) throw new SpawnRejected();
             return ref;
         });
     }
@@ -1278,6 +1278,13 @@ final class GameAccess implements World {
         if (before == null) locations.remove(mob.getUUID());
         else locations.entries.put(mob.getUUID(), before);
         return false;
+    }
+
+    /** Adds a body createBody made. Only once it is in the world does it wait for its guest's records to name its agent. */
+    private boolean addNewBody(ServerLevel level, Mob mob) {
+        if (!addBody(level, mob)) return false;
+        if (guestOwner(ownerId(mob)) instanceof Owner guest) guest.making.add(mob.getPersistentData().getString("too_many_agents_agent"));
+        return true;
     }
 
     /** Spawns beside the calling agent: near target when given, which must be within its navigation radius, otherwise in front of it. */
@@ -1313,7 +1320,7 @@ final class GameAccess implements World {
             }
             var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
             remember.accept(ref, SpawnPoint.of(mob));
-            if (!addBody((ServerLevel) anchor.level(), mob)) throw new SpawnRejected();
+            if (!addNewBody((ServerLevel) anchor.level(), mob)) throw new SpawnRejected();
             return ref;
         }));
     }
@@ -1355,7 +1362,7 @@ final class GameAccess implements World {
                 var mob = createBody(level, null, entry.pos().above(), name, type, agentId, actor);
                 var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
                 remember.accept(ref, SpawnPoint.of(mob));
-                if (!addBody(level, mob)) throw new SpawnRejected();
+                if (!addNewBody(level, mob)) throw new SpawnRejected();
                 return ref;
             } catch (RuntimeException failure) {
                 index.release(current, agentId);
@@ -1390,8 +1397,6 @@ final class GameAccess implements World {
         mob.getPersistentData().putString("too_many_agents_agent", agentId);
         mob.getPersistentData().putString("too_many_agents_world",WorldState.get(level.getServer()).id());
         tag(mob, owner);
-        // Each waits for the guest's records to name it.
-        if (guestOwner(owner) instanceof Owner guest) guest.making.add(agentId);
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().location().toString()));
         return mob;
@@ -1601,7 +1606,7 @@ final class GameAccess implements World {
             // A body that died and couldn't respawn keeps what its death left it.
             var death = deaths.get(mob.getUUID());
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            if (!addBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
+            if (!addNewBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
             return ref;
@@ -1620,7 +1625,7 @@ final class GameAccess implements World {
         requireRoom(current, actor);
         var player = player(current, actor);
         var mob = createBody(player.serverLevel(), player, null, name, type, agentId, actor);
-        if (!addBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
+        if (!addNewBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
         var ref = new Body(mob.getStringUUID(), world(current), mob.level().dimension().location().toString());
         cacheBody(ref, mob);
         return ref;
@@ -2889,7 +2894,7 @@ final class GameAccess implements World {
                 string(saved, "name", 80), string(saved, "body", 200), agentId, actor);
             mob.setUUID(uuid);
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            if (!addBody(level, mob)) throw error("body_respawn_rejected");
+            if (!addNewBody(level, mob)) throw error("body_respawn_rejected");
             deaths.remove(uuid);
             var body = new Body(ref.entityUuid(), ref.world(), level.dimension().location().toString());
             cacheBody(body, mob);

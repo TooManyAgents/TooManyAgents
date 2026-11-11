@@ -93,8 +93,6 @@ final class WorldServer implements Link.Server {
         String madeTags;
         // Their proof of this world (see hello), with the key it was made with. Any thread.
         volatile Secret secret;
-        // Set when their client said, in hello, that it runs another version of the mod. Any thread.
-        volatile String otherVersion;
         final Map<String, Body> observed = new HashMap<>();
         // What other players may see of this guest's agents, as it last sent them.
         volatile JsonObject tags = new JsonObject();
@@ -121,6 +119,12 @@ final class WorldServer implements Link.Server {
         this.game = game;
         this.server = server;
         this.session = session;
+        // A stopped server's key goes with it, so the server isn't kept until the next world opens.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> {
+            if (keyServer != event.getServer()) return;
+            key = new byte[0];
+            keyServer = null;
+        });
         NeoForge.EVENT_BUS.addListener(this::loggedIn);
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
@@ -189,7 +193,6 @@ final class WorldServer implements Link.Server {
         data.addProperty("worldSession", session.get());
         data.add("world", guest.world.worldInfo());
         data.addProperty("paused", paused);
-        data.addProperty("version", Link.version());
         // Only this world's key makes it, and it differs for each player, so no other host can claim to be this one.
         if (keyServer == server.get() && key.length != 0) {
             var secret = guest.secret;
@@ -302,7 +305,7 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         var current = server.get();
         // Not rate limited: most events are sent once, and dropping one (a stop, a turn's or stream's close, a publish) loses it for good.
-        if (guest == null || current == null || guest.otherVersion != null) return;
+        if (guest == null || current == null) return;
         try {
             switch (op) {
                 case "owner" -> {
@@ -428,17 +431,7 @@ final class WorldServer implements Link.Server {
         var guest = guests.get(uuid);
         if (guest == null) return failed("Not joined to this world yet.");
         if (!guest.take(cost(op, args))) return failed("Too many requests from you at once. Wait a moment and try again.");
-        if (op.equals("hello")) {
-            // Another version's requests and fields differ: its player is told once, and nothing else of theirs is taken.
-            String version = JsonState.text(args, "version");
-            if (!version.equals(Link.version()) && guest.otherVersion == null) {
-                guest.otherVersion = "This world runs Too Many Agents " + Link.version() + " - you have "
-                    + (version.isBlank() ? "an older version" : version) + ". Use the same version to bring your agents.";
-                current.execute(() -> from.sendSystemMessage(net.minecraft.network.chat.Component.literal(guest.otherVersion)));
-            }
-            return CompletableFuture.completedFuture(hello(uuid, guest, game.isPaused()));
-        }
-        if (guest.otherVersion != null) return failed(guest.otherVersion);
+        if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid, guest, game.isPaused()));
         if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
             guest.inFlight.decrementAndGet();
             return failed("Too many requests at once.");

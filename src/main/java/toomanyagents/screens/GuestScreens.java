@@ -15,7 +15,7 @@ import toomanyagents.LocalState;
 
 /**
  * A guest's own screens in the world it joined. Where each is, its name and its lease come from the host; what it shows
- * is kept here, with the joined world's records, and never sent to anyone. Any thread.
+ * is kept here, in the same file as when this player hosts the world, and never sent to anyone. Any thread.
  */
 public final class GuestScreens {
     /** How long a screen stays awake here after this guest's call on it ends, until the host's own list says so. */
@@ -24,7 +24,11 @@ public final class GuestScreens {
 
     /** The joined world's id, or null while not in one with screens. */
     private static String world;
+    /** The folder of this player's records for the world as this host's (LocalState.joined). */
+    private static String hosted;
     private static Path file;
+    /** Screens gone from the host's list since the last save. */
+    private static final Set<String> broken = new HashSet<>();
     /** Pages as saved: screen id -> {url, openedBy}. */
     private static JsonObject saved = new JsonObject();
     /** Each screen by id, with its page. */
@@ -48,9 +52,11 @@ public final class GuestScreens {
         }
         if (!next.equals(world)) {
             clear();
-            // Kept with this player's other records for the world, apart from any other host's.
-            try { file = LocalState.joined(next, toomanyagents.TooManyAgentsClient.hostSecret()).resolve("screens.json"); }
-            catch (java.io.IOException | RuntimeException unavailable) { return; }
+            // Pages are in the world's one file, which hosting it uses too. Trust is this host's, apart from any other's.
+            try {
+                hosted = LocalState.joined(next, toomanyagents.TooManyAgentsClient.hostSecret()).getFileName().toString();
+                file = LocalState.world(next).resolve("screens.json");
+            } catch (java.io.IOException | RuntimeException unavailable) { return; }
             world = next;
             saved = LocalState.read(file).get("screens") instanceof JsonObject screens ? screens : new JsonObject();
         }
@@ -67,6 +73,7 @@ public final class GuestScreens {
             occupants.put(id, text(row, "agent"));
             if (row.get("awake").getAsBoolean()) nowAwake.add(entry.entity());
         }
+        for (String id : entries.keySet()) if (!rows.containsKey(id)) broken.add(id);
         entries.clear();
         entries.putAll(rows);
         stations.clear();
@@ -79,8 +86,9 @@ public final class GuestScreens {
 
     /** Left the world. Its pages stay saved for next time. */
     public static synchronized void clear() {
-        world = null;
+        world = hosted = null;
         file = null;
+        broken.clear();
         saved = new JsonObject();
         entries.clear();
         stations.clear();
@@ -95,7 +103,7 @@ public final class GuestScreens {
     static synchronized String world() { return world; }
 
     /** The joined world as this host's: another host claiming the same world id is another world to trust. */
-    static synchronized String hostedWorld() { return world == null || file == null ? null : file.getParent().getFileName().toString(); }
+    static synchronized String hostedWorld() { return world == null ? null : hosted; }
 
     /** Every screen of this guest's, with its page, by entity. */
     static Map<UUID, ScreenIndex.Entry> records() { return published; }
@@ -184,14 +192,16 @@ public final class GuestScreens {
         return entry.with(new Screen(id, entry.screen().name(), page.url(), page.openedBy(), page.revision(), page.editor()));
     }
 
-    /** Saves the pages of the screens still here, and publishes the records. */
+    /** Saves the pages of this guest's screens here, keeping any saved for screens not in this copy, and publishes the records. */
     private static void changed() {
         var byEntity = new HashMap<UUID, ScreenIndex.Entry>();
-        var next = new JsonObject();
+        var next = saved.deepCopy();
+        broken.forEach(next::remove);
+        broken.clear();
         for (var entry : entries.values()) {
             byEntity.put(entry.entity(), entry);
             var page = entry.screen();
-            if (page.url().isEmpty()) continue;
+            if (page.url().isEmpty()) { next.remove(page.id()); continue; }
             var row = new JsonObject();
             row.addProperty("url", page.url());
             row.addProperty("openedBy", page.openedBy());

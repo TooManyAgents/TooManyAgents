@@ -54,7 +54,7 @@ final class RemoteWorld implements World {
     // Client thread only.
     private long helloAt, discardAt;
     private String sentOwner, ownerSession, sentTags, sentProjects;
-    // Whether the host answered this connection's hello, which tells it this client's version.
+    // Whether the host answered this connection's hello.
     private volatile boolean introduced;
     // This owner's BB projects, as AgentService last listed them.
     private volatile JsonObject projects = JsonState.object("instanceId", "", "rows", new JsonArray());
@@ -109,7 +109,6 @@ final class RemoteWorld implements World {
 
     private void clear() {
         session = null;
-        refusal = null;
         introduced = false;
         hostSecret = "";
         world = new JsonObject();
@@ -139,10 +138,10 @@ final class RemoteWorld implements World {
                 });
             }
         }
-        // Asked until answered, even when the host's own hello came first, so the host learns this client's version.
+        // Asked until answered, in case the host's own hello went out before this client's channel opened.
         if (introduced || !Link.connected() || now - helloAt < 1000) return;
         helloAt = now;
-        Link.request("hello", JsonState.object("version", Link.version()), 10_000).whenComplete((value, failure) -> {
+        Link.request("hello", new JsonObject(), 10_000).whenComplete((value, failure) -> {
             if (failure != null || !(value instanceof JsonObject hello)) return;
             introduced = true;
             welcome(hello);
@@ -207,23 +206,9 @@ final class RemoteWorld implements World {
         }
     }
 
-    // Why this client's agents can't join, when the host runs another version; null otherwise.
-    private volatile String refusal;
-
-    String refusal() { return refusal; }
-
     private void welcome(JsonObject data) {
         // One still on its way when this client left.
         if (!Link.connected()) return;
-        // Agents join only a host running this same version: another's requests and fields differ.
-        String version = JsonState.text(data, "version"), host = JsonState.text(JsonState.obj(data, "world"), "host");
-        if (!version.equals(Link.version())) {
-            String where = host.isBlank() ? "This server" : host + "'s world";
-            refusal = where + " runs " + (version.isBlank() ? "an older Too Many Agents" : "Too Many Agents " + version) + " - you have "
-                + Link.version() + ". Use the same version to bring your agents.";
-            return;
-        }
-        refusal = null;
         // A host that can't prove which world it is isn't joined: this player's records stay apart from it.
         String secret = JsonState.text(data, "hostSecret");
         if (!secret.matches("[0-9a-f]{64}")) return;
@@ -266,7 +251,7 @@ final class RemoteWorld implements World {
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
             case "disconnected" -> new IllegalStateException("The connection to " + toomanyagents.ui.Players.hostsWorld() + " closed; the outcome is unknown.");
-            case "not_sent" -> new IllegalStateException("Not connected to " + toomanyagents.ui.Players.hostsWorld() + "; nothing was done.");
+            case "not_sent" -> new IllegalStateException("Not sent to " + toomanyagents.ui.Players.hostsWorld() + ": " + link.getMessage() + ". Nothing was done.");
             default -> new IllegalStateException(link.getMessage());
         };
     }

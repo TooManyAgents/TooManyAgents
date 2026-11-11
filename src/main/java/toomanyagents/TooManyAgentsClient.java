@@ -80,12 +80,6 @@ public final class TooManyAgentsClient {
         return joined == null ? "" : joined.hostSecret();
     }
 
-    /** Why this client's agents can't join the world it joined, as the host answered: another version. Null otherwise. */
-    public static String joinRefusal() {
-        var joined = remote;
-        return joined == null ? null : joined.refusal();
-    }
-
     /** This client has a world session, hosted or joined. */
     public static boolean inWorld() {
         var joined = remote;
@@ -138,6 +132,10 @@ public final class TooManyAgentsClient {
         toomanyagents.mobs.MobRenderers.register(modBus);
         toomanyagents.screens.ScreenViews.register(modBus);
         Link.registerClient();
+        toomanyagents.stations.SummoningRod.clientPlaced = placer -> {
+            var player = Minecraft.getInstance().player;
+            return player != null && player.getUUID().equals(placer == null ? worldOwner() : placer);
+        };
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags, self()); },

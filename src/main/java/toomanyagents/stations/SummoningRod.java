@@ -109,16 +109,23 @@ public final class SummoningRod extends Item {
         caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);
     }
 
-    /** Dipping into a project block takes its project, or clears the rod's when the block has none. */
+    /** The client's: whether its player placed what was recorded as placed by this player (null is the world's owner). */
+    public static volatile java.util.function.Predicate<java.util.UUID> clientPlaced = placer -> true;
+
+    /**
+     * Dipping into a project block takes its project, or clears the rod's when the block has none. Another player's
+     * block does nothing: its project is in their BB.
+     */
     @Override public InteractionResult useOn(UseOnContext context) {
         var level = context.getLevel();
         if (!(level.getBlockEntity(context.getClickedPos()) instanceof ProjectBlockEntity block)) return InteractionResult.PASS;
+        var holder = Stations.actor(context.getPlayer());
+        boolean own = level instanceof ServerLevel server ? Stations.owns(server.getServer(), holder, block.owner()) : clientPlaced.test(block.owner());
+        if (!own) return InteractionResult.FAIL;
         var stack = context.getItemInHand();
         var settings = settings(stack);
         if (level instanceof ServerLevel server) {
-            // The reference names a project in the holder's BB, which may not be the block owner's.
             var index = StationIndex.get(server.getServer());
-            var holder = Stations.actor(context.getPlayer());
             String projectId = index.project(holder, block.projectRef());
             String indexed = index.color(holder, projectId);
             stack.set(Stations.ROD_DATA.get(), new Settings(settings.providerId(), block.projectRef(), projectId, ProjectColor.valid(indexed) ? indexed : block.color()));
