@@ -18,7 +18,6 @@ public final class TooManyAgentsClientSettings {
     private static TooManyAgentsClientSettings instance;
     private final Path path = FMLPaths.CONFIGDIR.get().resolve("too-many-agents-client.json");
     private volatile boolean showAgentCommunication = false;
-    private volatile int agentWorkingDistance = 48;
     private boolean sidebarCollapsed, detailsCollapsed;
     // In the sidebar's and the chat's own units, so both follow their scales.
     private int sidebarWidth = 170, detailsWidth = 168;
@@ -43,7 +42,6 @@ public final class TooManyAgentsClientSettings {
     // Whether world agents may send scripting API bug reports to the developers.
     private boolean sendBugReports = true;
     // Whether the blocks world agents change are kept in memory so their turns can be undone.
-    private volatile boolean undoAgentEdits = true;
     private JsonArray defaultBodies;
     private JsonArray defaultNames;
     private JsonObject providerBodies = new JsonObject();
@@ -86,21 +84,17 @@ public final class TooManyAgentsClientSettings {
             if (json.has("bodiesByProvider")) bodiesByProvider = json.get("bodiesByProvider").getAsBoolean();
             if (json.has("onlySelectedBodies")) onlySelectedBodies = json.get("onlySelectedBodies").getAsBoolean();
             if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
-            if (json.has("undoAgentEdits")) undoAgentEdits = json.get("undoAgentEdits").getAsBoolean();
             if (json.get("defaultBodies") instanceof JsonArray saved) defaultBodies = saved;
             if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
             if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
             if (json.get("listens") instanceof JsonObject saved) listens = saved;
-            if (json.has("agentWorkingDistance")) agentWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
         }
     }
 
-    public int agentWorkingDistance() { return agentWorkingDistance; }
-    public void setAgentWorkingDistance(int blocks) { agentWorkingDistance = Math.clamp(blocks, 16, 96); save(); }
     public boolean showAgentCommunication() { return showAgentCommunication; }
     public void setShowAgentCommunication(boolean enabled) { showAgentCommunication = enabled; save(); }
     public boolean sidebarCollapsed() { return sidebarCollapsed; }
@@ -157,8 +151,6 @@ public final class TooManyAgentsClientSettings {
     public void setOnlySelectedBodies(boolean only) { onlySelectedBodies = only; save(); }
     public boolean sendBugReports() { return sendBugReports; }
     public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
-    public boolean undoAgentEdits() { return undoAgentEdits; }
-    public void setUndoAgentEdits(boolean keep) { undoAgentEdits = keep; save(); }
     public synchronized List<String> defaultBodies() { return defaultBodies == null ? StarterAgents.BODIES : strings(defaultBodies); }
     public synchronized void setDefaultBodies(List<String> bodies) { defaultBodies = array(bodies); save(); }
     public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
@@ -233,7 +225,6 @@ public final class TooManyAgentsClientSettings {
 
     public JsonObject snapshot() {
         var result = new JsonObject();
-        result.addProperty("agentWorkingDistance", agentWorkingDistance);
         result.addProperty("showAgentCommunication", showAgentCommunication);
         result.addProperty("sidebarCollapsed", sidebarCollapsed);
         result.addProperty("detailsCollapsed", detailsCollapsed);
@@ -256,7 +247,6 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("bodiesByProvider", bodiesByProvider);
         result.addProperty("onlySelectedBodies", onlySelectedBodies);
         result.addProperty("sendBugReports", sendBugReports);
-        result.addProperty("undoAgentEdits", undoAgentEdits);
         if (defaultBodies != null) result.add("defaultBodies", defaultBodies.deepCopy());
         if (defaultNames != null) result.add("defaultNames", defaultNames.deepCopy());
         result.add("providerBodies", providerBodies.deepCopy());
@@ -270,7 +260,6 @@ public final class TooManyAgentsClientSettings {
         try {
             Files.createDirectories(path.getParent());
             var json = new JsonObject();
-            json.addProperty("agentWorkingDistance", agentWorkingDistance);
             json.addProperty("showAgentCommunication", showAgentCommunication);
             json.addProperty("sidebarCollapsed", sidebarCollapsed);
             json.addProperty("detailsCollapsed", detailsCollapsed);
@@ -294,7 +283,6 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("bodiesByProvider", bodiesByProvider);
             json.addProperty("onlySelectedBodies", onlySelectedBodies);
             json.addProperty("sendBugReports", sendBugReports);
-            json.addProperty("undoAgentEdits", undoAgentEdits);
             if (defaultBodies != null) json.add("defaultBodies", defaultBodies);
             if (defaultNames != null) json.add("defaultNames", defaultNames);
             json.add("providerBodies", providerBodies);

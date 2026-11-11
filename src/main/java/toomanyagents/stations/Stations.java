@@ -33,7 +33,6 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import toomanyagents.ProjectColor;
 import toomanyagents.wards.WardBlock;
 import toomanyagents.wards.Wards;
 
