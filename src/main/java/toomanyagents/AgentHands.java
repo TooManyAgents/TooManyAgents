@@ -136,19 +136,12 @@ public final class AgentHands extends FakePlayer {
 
     Mob visibleBody() { return body; }
     String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
-    /** The player whose agent this is: untagged, the world's owner, or null for no one (see Stations.owner). */
+    /** The player whose agent this is, or null for no one (see Stations.owner). */
     public UUID owner() { return owner(body); }
 
-    /** Whose agent a body is, as owner() says. */
+    /** Whose agent a body is, from its owner tag (Stations.owner). */
     static UUID owner(net.minecraft.world.entity.Entity body) {
-        return owner(body.getServer(), body.getPersistentData().getString("too_many_agents_owner"));
-    }
-
-    /** Whose a body with this owner tag is: blank is the world's owner's, or no one's (null). */
-    static UUID owner(net.minecraft.server.MinecraftServer server, String tag) {
-        if (tag.isBlank()) return toomanyagents.stations.Stations.owner(server, null);
-        // A tag that isn't a player id leaves the body no one's, as GameAccess.ownerId does.
-        try { return UUID.fromString(tag); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
+        return toomanyagents.stations.Stations.owner(body.getServer(), body.getPersistentData().getString("too_many_agents_owner"));
     }
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }

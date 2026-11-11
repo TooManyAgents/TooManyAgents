@@ -34,17 +34,9 @@ public final class WorldState {
         newerFormat = JsonState.newer(record);
         data = JsonState.object("id",JsonState.text(record,"id"));
         UUID.fromString(id());
-        // The first player to host the world owns what carries no owner: see Stations.owner.
+        // The first player to host the world owns it, for good, and what was saved before multiplayer: see Stations.owner.
         String recorded = JsonState.text(record,"owner");
-        var host = toomanyagents.stations.Stations.host(server);
-        var first = !recorded.isBlank() ? UUID.fromString(recorded) : host;
-        // Hosted by someone else, and no other player owns anything in it: the same player on another account or name,
-        // or a world given to them. It is theirs now. Otherwise its owner may be a friend who hosted it, and keeps theirs.
-        if (host != null && first != null && !first.equals(host) && !othersOwn(server, host)) {
-            LOG.info("This world's owner was another player, who owns nothing else here: it is now this host's.");
-            first = host;
-        }
-        owner = first;
+        owner = !recorded.isBlank() ? UUID.fromString(recorded) : toomanyagents.stations.Stations.host(server);
         if (owner != null) data.addProperty("owner",owner.toString());
         if (JsonState.flag(record,"shared")) data.addProperty("shared",true);
         // A dedicated server's world.json is its identity: no one's local records follow it from folder to folder.
@@ -69,15 +61,6 @@ public final class WorldState {
             // A newer version's records stay untouched until that version opens the world again.
             needsDecision = true;
         } else register();
-    }
-    /** Whether a player other than this one is recorded as owning a body, station or screen in the world. */
-    private static boolean othersOwn(MinecraftServer server, UUID player) {
-        String self = player.toString();
-        for (var location : AgentLocations.get(server).entries.values())
-            if (!location.owner().isEmpty() && !location.owner().equals(self)) return true;
-        var placers = new ArrayList<UUID>(toomanyagents.stations.StationIndex.placers(server));
-        placers.addAll(toomanyagents.screens.ScreenServer.placers(server));
-        return placers.stream().anyMatch(placer -> !placer.equals(player));
     }
 
     /** Server thread: a player joined from another client. The world stays known as shared, for its agents' instructions. */
@@ -106,7 +89,7 @@ public final class WorldState {
     }
     String id() { return JsonState.text(data,"id"); }
 
-    /** The player whose things carry no owner, or null when no one has hosted the world from their client. */
+    /** The world's first host, whose are its things saved before multiplayer, or null when no one has hosted it from their client. */
     public static UUID owner(MinecraftServer server) {
         return server == null ? null : get(server).owner;
     }

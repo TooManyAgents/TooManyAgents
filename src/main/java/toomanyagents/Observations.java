@@ -2,9 +2,7 @@ package toomanyagents;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -84,26 +82,13 @@ final class Observations {
             if (entity instanceof Mob mob) {
                 agent.addProperty("navigationDone", mob.getNavigation().isDone());
             }
-            String owner = ownerName(entity.getServer(), saved.getString("too_many_agents_owner"));
-            if (owner != null) agent.addProperty("owner", owner);
+            var owner = entity.getServer() == null ? null : AgentHands.owner(entity);
+            if (owner != null) agent.addProperty("owner", toomanyagents.stations.Stations.ownerName(entity.getServer(), owner));
             result.add("agent", agent);
         }
         return result;
     }
 
-    /** The name of the player whose agent a body is: a player id, or blank for the world's owner. Null when unknown. */
-    private static String ownerName(MinecraftServer server, String tag) {
-        if (server == null) return null;
-        UUID id;
-        try { id = toomanyagents.stations.Stations.owner(server, tag.isBlank() ? null : UUID.fromString(tag)); }
-        catch (IllegalArgumentException invalid) { return null; }
-        if (id == null) return null;
-        if (toomanyagents.stations.Stations.isHost(server, id)) return toomanyagents.stations.Stations.hostName(server);
-        var online = server.getPlayerList().getPlayer(id);
-        if (online != null) return online.getGameProfile().getName();
-        var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(id).orElse(null);
-        return cached == null ? null : cached.getName();
-    }
 
     static JsonArray coordinates(int x, int y, int z) {
         var array = new JsonArray();

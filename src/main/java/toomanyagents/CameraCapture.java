@@ -176,7 +176,7 @@ final class CameraCapture {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Camera images are copied on the server thread");
         var entity = level.getEntity(body);
         if (entity == null || entity.isRemoved() || !entity.isAlive()) return CompletableFuture.failedFuture(new IllegalStateException("The NPC body is not loaded."));
-        String owner = entity.getPersistentData().getString("too_many_agents_owner");
+        String owner = String.valueOf(AgentHands.owner(entity));
         if (!waiting(owner, 1)) return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Scene scene;

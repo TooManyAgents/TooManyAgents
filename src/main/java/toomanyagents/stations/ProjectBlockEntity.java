@@ -18,7 +18,7 @@ import toomanyagents.ProjectColor;
 /** A portable project marker. The BB project binding belongs to this computer. */
 public final class ProjectBlockEntity extends BlockEntity {
     private String id = "", projectRef = "", projectId = "", color = "";
-    /** Who placed it, or null for the host. */
+    // Who placed it, as saved: read through owner().
     private UUID owner;
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
@@ -41,7 +41,8 @@ public final class ProjectBlockEntity extends BlockEntity {
         return result;
     }
     public String color() { return color; }
-    public UUID owner() { return owner; }
+    /** Server: whose it is (Stations.owner). */
+    public UUID owner() { return Stations.owner(level.getServer(), owner); }
 
     /** Server: sets one of the player's BB projects, never a world project, or clears it with a blank id. The tint is its color. */
     public void setProject(UUID player, String projectId) {
@@ -52,9 +53,9 @@ public final class ProjectBlockEntity extends BlockEntity {
         changed();
     }
 
-    /** Server: a player placed it, so it is theirs and resolves through their BB. The world's owner's is unmarked, as for stations. */
+    /** Server: a player placed it, so it is theirs and resolves through their BB. */
     void placedBy(UUID owner) {
-        this.owner = Stations.recorded(level.getServer(), owner);
+        this.owner = owner;
         setChanged();
         StationIndex.get(level.getServer()).resolve(this);
     }

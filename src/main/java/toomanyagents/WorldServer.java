@@ -757,7 +757,7 @@ final class WorldServer implements Link.Server {
             try { id = UUID.fromString(entry.getKey()); } catch (IllegalArgumentException invalid) { continue; }
             if (!(entry.getValue() instanceof JsonObject row)) continue;
             var location = locations.entries.get(id);
-            if (location == null || !location.ownedBy(current, owner)) continue;
+            if (location == null || !location.ownedBy(owner)) continue;
             for (var level : current.getAllLevels()) {
                 var entity = level.getEntity(id);
                 if (entity != null && !owner.equals(game.ownerId(entity))) continue next;

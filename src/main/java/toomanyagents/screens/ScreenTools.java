@@ -640,7 +640,7 @@ public final class ScreenTools {
             Entity body = null;
             if (caller.body() != null) for (var level : server.getAllLevels()) if ((body = level.getEntity(caller.body())) != null) break;
             for (var entry : index.entries()) {
-                if (!Stations.owns(server, playerId, entry.owner())) {
+                if (!Stations.owns(playerId, entry.owner())) {
                     others.add(entry);
                     continue;
                 }
@@ -737,7 +737,7 @@ public final class ScreenTools {
         }
     }
 
-    /** A screen linked to a station, and who placed it as recorded (Stations.owner). Its page is its owner's alone. */
+    /** A screen linked to a station, and who placed it (Stations.owner). Its page is its owner's alone. */
     public record Link(String screenId, String screenName, String stationId, UUID owner) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */
@@ -799,7 +799,7 @@ public final class ScreenTools {
         double nearest = Double.MAX_VALUE;
         for (var candidate : stations.entries()) {
             // Another player's station never takes a screen, even one in its area.
-            if (!candidate.dimension().equals(dimension) || !Stations.owns(server, Stations.owner(server, owner), stations.owner(candidate.station().id()))) continue;
+            if (!candidate.dimension().equals(dimension) || !Stations.owns(owner, candidate.owner())) continue;
             var pos = candidate.pos();
             var area = AABB.encapsulatingFullBlocks(candidate.station().min(pos), candidate.station().max(pos));
             if (!area.intersects(panel)) continue;
