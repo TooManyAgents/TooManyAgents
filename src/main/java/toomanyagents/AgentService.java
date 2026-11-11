@@ -1108,8 +1108,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                         || !sender.threadId.equals(text(request,"senderThreadId")) || !recipient.threadId.equals(text(request,"recipientThreadId")))
                         return CompletableFuture.completedFuture(new JsonObject());
                     String preview=text(request,"message");
-                    if(!TooManyAgentsClientSettings.get().showAgentCommunication()) return CompletableFuture.completedFuture(new JsonObject());
-                    return game.announceCommunication(sender.body,recipient.body,session,preview).thenApply(done -> new JsonObject());
+                    // Only between agents with bodies in this world.
+                    if(TooManyAgentsClientSettings.get().showAgentCommunication() && game.belongsToCurrentWorld(sender.body) && game.belongsToCurrentWorld(recipient.body))
+                        AgentReplies.messaged(sender.name,recipient.name,preview);
+                    return CompletableFuture.completedFuture(new JsonObject());
                 }
                 case "cancel": {
                     String target=text(request,"cancelRequestId");

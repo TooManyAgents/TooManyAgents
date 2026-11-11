@@ -1036,9 +1036,6 @@ final class GameAccess {
             public CompletableFuture<Void> removeAgent(Body ref, String session, String agentId, boolean knownRemoved) {
                 return game.removeAgent(player, ref, session, agentId, knownRemoved);
             }
-            public CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
-                return game.announceCommunication(sender, recipient, session, summary);
-            }
             public CompletableFuture<Boolean> tell(String body, String text, String session) { return game.tell(player, body, text, session); }
             public void forgetDimension(Body previous) { game.forgetDimension(previous); }
         };
@@ -3061,19 +3058,6 @@ final class GameAccess {
         // Some commands do not call the result callback. Feedback remains authoritative; do not invent success.
         result.addProperty("status", callbacks.isEmpty() ? "no_result_reported" : "completed");
         return result;
-    }
-
-    /** Tells the sender's owner. */
-    CompletableFuture<Void> announceCommunication(Body sender, Body recipient, String session, String summary) {
-        return schedule(session, current -> {
-            var from = body(current, sender);
-            var to = body(current, recipient);
-            player(current, ownerId(from)).sendSystemMessage(Component.literal(from.getName().getString())
-                .append(Component.literal(" → ").withStyle(style -> style.withColor(0xAAAAAA)))
-                .append(Component.literal(to.getName().getString()))
-                .append(Component.literal(": " + summary).withStyle(style -> style.withColor(0xDDDDDD))));
-            return null;
-        });
     }
 
     private static String string(JsonObject args, String key, int maxLength) {

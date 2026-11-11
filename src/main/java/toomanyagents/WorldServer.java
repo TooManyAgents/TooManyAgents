@@ -37,7 +37,7 @@ import toomanyagents.stations.Station;
  */
 final class WorldServer {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final List<String> BODY_KEYS = List.of("body", "parent", "sender", "recipient");
+    private static final List<String> BODY_KEYS = List.of("body", "parent");
     private final GameAccess game;
     private final Supplier<MinecraftServer> server;
     private final Supplier<String> session;
@@ -517,7 +517,6 @@ final class WorldServer {
             case "archiveBody" -> done(world.archiveBody(Link.body(a.get("body")), session));
             case "unarchiveBody" -> world.unarchiveBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(Link::json);
             case "removeAgent" -> done(world.removeAgent(Link.body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
-            case "announceCommunication" -> done(world.announceCommunication(Link.body(a.get("sender")), Link.body(a.get("recipient")), session, JsonState.string(a, "summary")));
             case "discardSpawn" -> {
                 String agentId = JsonState.string(a, "agentId");
                 var player = from.getUUID();
