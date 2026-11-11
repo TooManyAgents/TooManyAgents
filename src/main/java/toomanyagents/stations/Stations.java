@@ -148,9 +148,9 @@ public final class Stations {
         return placed < most ? null : limitReached(most, most == 1 ? "station" : "stations", "agentStationsPerPlayer");
     }
 
-    /** "Each player may have only 64 stations in this world (gamerule agentStationsPerPlayer). Break one of yours first." */
+    /** "At most 64 stations per player (gamerule agentStationsPerPlayer).", short enough for the action bar. */
     public static String limitReached(int most, String things, String rule) {
-        return "Each player may have only " + most + " " + things + " in this world (gamerule " + rule + "). Break one of yours first.";
+        return "At most " + most + " " + things + " per player (gamerule " + rule + ").";
     }
 
     // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.

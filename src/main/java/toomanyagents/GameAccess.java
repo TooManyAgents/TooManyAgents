@@ -1273,8 +1273,7 @@ final class GameAccess {
     private void requireRoom(MinecraftServer current, UUID player) {
         int most = AgentRules.limit(current, AgentRules.BODIES);
         if (AgentLocations.get(current).bodies(player, world(current)) >= most)
-            throw error("Each player's agents may have only " + most + (most == 1 ? " body" : " bodies")
-                + " in this world (gamerule agentBodiesPerPlayer). Remove or archive one first.");
+            throw error(toomanyagents.stations.Stations.limitReached(most, most == 1 ? "agent body" : "agent bodies", "agentBodiesPerPlayer"));
     }
 
     /** Server thread: adds a body this world made, recorded first, so it counts as an agent's from the moment it joins. */
