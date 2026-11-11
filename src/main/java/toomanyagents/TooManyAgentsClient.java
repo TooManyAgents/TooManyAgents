@@ -138,11 +138,7 @@ public final class TooManyAgentsClient {
                 var game = TooManyAgents.game;
                 var own = game.as(user.getProfileId());
                 // A guest's agents reach the host's world; everyone else's, this game's own, as its player.
-                var world = (World) java.lang.reflect.Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class}, (proxy, method, args) -> {
-                    try { return method.invoke(joined() != null ? remote : own, args); }
-                    catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
-                });
-                agents = new AgentService(world, TooManyAgentsClient::currentSession);
+                agents = new AgentService(() -> joined() != null ? remote : own, TooManyAgentsClient::currentSession);
                 host = new GameAccess.Owner(agents::bodyRecords, agents::agentStates,
                     (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost, agents::told);
                 game.host(host);

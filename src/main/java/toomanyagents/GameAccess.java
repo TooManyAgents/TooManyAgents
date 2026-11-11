@@ -681,7 +681,7 @@ final class GameAccess {
     /** Configures a station by id or name, anywhere in the world, as the station screen saves it. */
     CompletableFuture<JsonObject> configureStation(UUID actor, String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
         return schedule(expectedSession, expiresAt, true, current -> {
-            var entry = StationIndex.get(current).find(idOrName, actor);
+            var entry = StationIndex.get(current).find(idOrName);
             if (entry == null) throw error("Unknown station: " + idOrName + ". Run bb tma stations for the list.");
             String refused = toomanyagents.stations.Stations.refusal(current, actor, entry.owner(), "station", entry.station().name());
             if (refused != null) throw error(refused);
@@ -1338,7 +1338,7 @@ final class GameAccess {
                                                   String stationId, String expectedSession, World.Scope turn, long expiresAt, BiConsumer<Body, SpawnPoint> remember) {
         var callerScope = own(turn);
         return schedule(expectedSession, expiresAt, current -> {
-            var entry = StationIndex.get(current).find(stationId, actor);
+            var entry = StationIndex.get(current).find(stationId);
             if (entry == null) throw error("Unknown station: " + stationId);
             String refusal = toomanyagents.stations.Stations.refusal(current, actor, entry.owner(), "station", entry.station().name());
             if (refusal != null) throw error(refusal);

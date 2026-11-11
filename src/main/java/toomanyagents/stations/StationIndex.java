@@ -135,15 +135,11 @@ public final class StationIndex extends SavedData {
 
     private void drop(String id) { entries.remove(id); occupants = null; }
 
-    /** A station by UUID, or by name ignoring capitalization. */
-    public Entry find(String idOrName) { return find(idOrName, null); }
-
-    /** By id, else by name: that player's station first, since two players may use one name. */
-    public Entry find(String idOrName, UUID player) {
+    /** A station by UUID, or by name ignoring capitalization. Names are unique across players. */
+    public Entry find(String idOrName) {
         var entry = entries.get(idOrName);
         if (entry != null) return entry;
-        var named = entries.values().stream().filter(row -> row.station.name().equalsIgnoreCase(idOrName.strip())).toList();
-        return named.stream().filter(row -> Stations.owns(player, row.owner)).findFirst().orElse(named.isEmpty() ? null : named.get(0));
+        return entries.values().stream().filter(row -> row.station.name().equalsIgnoreCase(idOrName.strip())).findFirst().orElse(null);
     }
 
     /**
@@ -253,7 +249,7 @@ public final class StationIndex extends SavedData {
      * must be loaded, so its block and area are real.
      */
     public Entry claim(MinecraftServer server, String idOrName, UUID owner, String agentId, String projectId) {
-        var entry = find(idOrName, owner);
+        var entry = find(idOrName);
         if (entry == null) throw new IllegalArgumentException("Unknown station: " + idOrName + ".");
         if (entry.station.projectId().isEmpty()) throw new IllegalArgumentException("Station " + entry.station.name() + " has no project yet.");
         if (!entry.station.projectId().equals(projectId))
