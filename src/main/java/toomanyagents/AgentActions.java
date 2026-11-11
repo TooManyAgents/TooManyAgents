@@ -1206,7 +1206,9 @@ final class AgentActions {
         var level = (ServerLevel) mob.level();
         var blocks = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
         Schematic plan;
-        if (args.has("base64")) plan = Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks, level.getServer().getFixerUpper());
+        if (args.has("base64")) plan = Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks, level.getServer().getFixerUpper(),
+            // Another player's file is unpacked in the host's memory, so it is kept small.
+            (seesAll() ? 256L : 8L) * 1024 * 1024);
         else if (args.has("from")) {
             BlockPos from = corner(args.getAsJsonObject("from")), to = corner(args.getAsJsonObject("to"));
             requireNear(Vec3.atCenterOf(from), Vec3.atCenterOf(to));

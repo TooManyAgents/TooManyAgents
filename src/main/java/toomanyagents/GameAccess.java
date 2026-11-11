@@ -1219,6 +1219,8 @@ final class GameAccess implements World {
 
     /** Server thread: refuses a new body once the player's agents have MAX_BODIES in this world. */
     private void requireRoom(MinecraftServer current, UUID player) {
+        // The world's own player has as many as they like, as in singleplayer.
+        if (isHost(player)) return;
         if (AgentLocations.get(current).bodies(ownerKey(player), world(current)) >= MAX_BODIES)
             throw error("Your agents already have " + MAX_BODIES + " bodies in this world. Remove or archive one first.");
     }
@@ -1325,7 +1327,10 @@ final class GameAccess implements World {
 
     /** A new body of owner's near the anchor, or near target when given; the anchor may be null only with a target. */
     private Mob createBody(ServerLevel level, Entity anchor, BlockPos target, String name, String entityType, String agentId, UUID owner) {
-        name = bodyName(name);
+        // A body's name is made fit, not refused: an agent named before these rules still gets its body back.
+        name = name == null ? "" : name.codePoints().filter(c -> !Character.isISOControl(c) && c != '§')
+            .limit(80).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString().strip();
+        if (name.isEmpty()) name = "Agent";
         if (agentId == null || agentId.isBlank()) throw error("invalid_agent_id");
         var id = ResourceLocation.tryParse(entityType);
         if (id == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(id)) throw error("unknown_entity_type: " + entityType);
@@ -1900,6 +1905,12 @@ final class GameAccess implements World {
             for (var mob : bodies) {
                 if (!mob.isAlive() || mob.isRemoved()) continue;
                 // The host or an operator removed its player's agents while it was unloaded.
+                // Its agent was removed while it was unloaded.
+                if (locations.gone.contains(mob.getUUID())) {
+                    try { removeBody(mob, current); locations.forgotten(mob.getUUID()); }
+                    catch (RuntimeException failure) { LOG.warn("Could not remove agent body {}", mob.getStringUUID(), failure); }
+                    continue;
+                }
                 if (locations.evicted.contains(mob.getUUID())) {
                     try { evict(mob, current); }
                     catch (RuntimeException failure) { LOG.warn("Could not remove agent body {}", mob.getStringUUID(), failure); }
