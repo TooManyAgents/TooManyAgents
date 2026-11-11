@@ -5,31 +5,54 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Mob;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import org.slf4j.Logger;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import toomanyagents.GameAccess.AgentState;
 import toomanyagents.GameAccess.Body;
 import toomanyagents.GameAccess.BodyRecords;
 import toomanyagents.GameAccess.Operation;
 import toomanyagents.GameAccess.SpawnPoint;
+import toomanyagents.screens.ScreenServer;
+import toomanyagents.screens.ScreenTools;
 import toomanyagents.stations.Station;
+import toomanyagents.stations.Stations;
+import toomanyagents.stations.SummoningOrb;
+import toomanyagents.stations.SummoningRod;
 
 /**
  * The world as guests reach it: each guest's RemoteWorld calls arrive here and run as that player. On a dedicated server
@@ -44,7 +67,7 @@ final class WorldServer {
     private final Map<UUID, Guest> guests = new ConcurrentHashMap<>();
     // The host player's own agents, when a client hosts the world: what others may see of them, and where every player's go.
     private volatile Supplier<JsonObject> hostTags;
-    private volatile java.util.function.Consumer<JsonObject> hostClient;
+    private volatile Consumer<JsonObject> hostClient;
     // Server thread only: what the host's own client was last given, and what that was made from.
     private String sentTags, hostMadeTags;
     // Server thread only: every owner's tags merged, as last pushed, and how many times they changed.
@@ -82,7 +105,7 @@ final class WorldServer {
         final Map<String, ScriptStream> streams = new ConcurrentHashMap<>();
         /** Screen calls under way on its client, by handle: each ends its part in the screen's lease, once. */
         final Map<String, Runnable> screenCalls = new ConcurrentHashMap<>();
-        final java.util.concurrent.atomic.AtomicInteger inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        final AtomicInteger inFlight = new AtomicInteger();
         // Server thread only: what the last pushes held. The world reports every body every tick.
         String sentWorld, sentBodies, sentTags, sentScreens;
         // Server thread only: what their last world and tags were made from; neither is made again until that changes.
@@ -120,8 +143,8 @@ final class WorldServer {
         NeoForge.EVENT_BUS.addListener(this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
         // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
-        toomanyagents.stations.SummoningOrb.landed = (caster, spawn, pos) -> {
-            if (isHost(caster)) toomanyagents.stations.SummoningOrb.summon.accept(spawn, pos);
+        SummoningOrb.landed = (caster, spawn, pos) -> {
+            if (isHost(caster)) SummoningOrb.summon.accept(spawn, pos);
             else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", Link.json(pos)));
         };
     }
@@ -133,7 +156,7 @@ final class WorldServer {
     }
 
     /** The hosting client's: tags, what other players may see of its agents; client, takes every player's, as each guest gets them. */
-    void host(Supplier<JsonObject> tags, java.util.function.Consumer<JsonObject> client) {
+    void host(Supplier<JsonObject> tags, Consumer<JsonObject> client) {
         hostTags = tags;
         hostClient = client;
     }
@@ -179,7 +202,7 @@ final class WorldServer {
         if (end != null) end.run();
     }
 
-    private static boolean isHost(ServerPlayer player) { return toomanyagents.stations.Stations.isHost(player.server, player.getUUID()); }
+    private static boolean isHost(ServerPlayer player) { return Stations.isHost(player.server, player.getUUID()); }
 
     /** What a guest's world message is made of, besides who they are. The world info is replaced whenever it changes. */
     private record Hello(Object world, boolean paused, String session, int unowned, MinecraftServer keyServer) {}
@@ -193,7 +216,7 @@ final class WorldServer {
         // Only this world's key makes it, and it differs for each player, so no other host can claim to be this one.
         if (keyServer == server.get() && key.length != 0) {
             var secret = guest.secret;
-            if (secret == null || secret.key() != key) guest.secret = secret = new Secret(key, java.util.HexFormat.of().formatHex(mac("joined\n" + player)));
+            if (secret == null || secret.key() != key) guest.secret = secret = new Secret(key, HexFormat.of().formatHex(mac("joined\n" + player)));
             data.addProperty("hostSecret", secret.hex());
         }
         return data;
@@ -227,9 +250,9 @@ final class WorldServer {
             mergedTags = merged;
             mergedVersion++;
         }
-        var owners = new java.util.LinkedHashSet<UUID>();
+        var owners = new LinkedHashSet<UUID>();
         for (var entry : tags.entrySet()) owners.add(UUID.fromString(JsonState.text(entry.getValue().getAsJsonObject(), "owner")));
-        var host = toomanyagents.stations.Stations.host(current);
+        var host = Stations.host(current);
         var client = hostClient;
         if (host != null && client != null) {
             var levels = levels(owners, host);
@@ -285,7 +308,7 @@ final class WorldServer {
                 guest.sentBodies = text;
                 Link.send(player, "bodies", bodies);
             }
-            var screens = toomanyagents.screens.ScreenServer.rows(current, uuid);
+            var screens = ScreenServer.rows(current, uuid);
             text = screens.toString();
             if (!text.equals(guest.sentScreens)) {
                 guest.sentScreens = text;
@@ -358,29 +381,29 @@ final class WorldServer {
                 case "screen.end" -> endScreenCall(guest, JsonState.text(data, "handle"));
                 case "screen.release" -> {
                     String screen = JsonState.text(data, "screen");
-                    serverEvent(current, uuid, () -> toomanyagents.screens.ScreenServer.release(current, uuid, screen));
+                    serverEvent(current, uuid, () -> ScreenServer.release(current, uuid, screen));
                 }
                 case "screen.mine" -> {
                     var screen = UUID.fromString(JsonState.text(data, "screen"));
-                    serverEvent(current, uuid, () -> toomanyagents.screens.ScreenServer.mine(current, uuid, screen));
+                    serverEvent(current, uuid, () -> ScreenServer.mine(current, uuid, screen));
                 }
                 case "screen.place" -> {
-                    var dimension = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
-                        net.minecraft.resources.ResourceLocation.parse(JsonState.text(data, "dimension")));
+                    var dimension = ResourceKey.create(Registries.DIMENSION,
+                        ResourceLocation.parse(JsonState.text(data, "dimension")));
                     var pos = Link.blockPos(data.get("pos"));
-                    var facing = net.minecraft.core.Direction.byName(JsonState.text(data, "facing"));
-                    var up = net.minecraft.core.Direction.byName(JsonState.text(data, "up"));
+                    var facing = Direction.byName(JsonState.text(data, "facing"));
+                    var up = Direction.byName(JsonState.text(data, "up"));
                     int width = data.get("width").getAsInt(), height = data.get("height").getAsInt(), slot = data.get("slot").getAsInt();
                     if (pos == null || facing == null || up == null) throw new IllegalArgumentException("invalid_screen_place");
-                    serverEvent(current, uuid, () -> toomanyagents.screens.ScreenServer.place(current, uuid, dimension, pos, facing, up, width, height, slot));
+                    serverEvent(current, uuid, () -> ScreenServer.place(current, uuid, dimension, pos, facing, up, width, height, slot));
                 }
                 case "castRod" -> {
-                    var hand = net.minecraft.world.InteractionHand.valueOf(JsonState.text(data, "hand"));
+                    var hand = InteractionHand.valueOf(JsonState.text(data, "hand"));
                     // The cast's choices stay on the guest's client; only its nonce comes back to it where the orb lands.
                     String nonce = UUID.fromString(JsonState.text(data, "nonce")).toString();
                     current.execute(() -> {
                         var caster = current.getPlayerList().getPlayer(uuid);
-                        if (caster != null) toomanyagents.stations.SummoningRod.cast(caster, hand, nonce);
+                        if (caster != null) SummoningRod.cast(caster, hand, nonce);
                     });
                 }
                 case "pickRodProvider" -> {
@@ -389,7 +412,7 @@ final class WorldServer {
                     current.execute(() -> {
                         var owner = current.getPlayerList().getPlayer(uuid);
                         if (owner != null && slot >= 0 && slot < owner.getInventory().getContainerSize())
-                            toomanyagents.stations.SummoningRod.pickProvider(owner.getInventory().getItem(slot), provider);
+                            SummoningRod.pickProvider(owner.getInventory().getItem(slot), provider);
                     });
                 }
                 default -> LOG.debug("Ignored world event {} from {}", op, from.getName().getString());
@@ -407,7 +430,7 @@ final class WorldServer {
         });
     }
 
-    private void onServer(MinecraftServer current, UUID player, World world, JsonObject data, java.util.function.Consumer<World> work) {
+    private void onServer(MinecraftServer current, UUID player, World world, JsonObject data, Consumer<World> work) {
         var bodies = bodies(data);
         current.execute(() -> {
             try {
@@ -486,7 +509,7 @@ final class WorldServer {
                 var player = from.getUUID();
                 String screen = JsonState.string(a, "screen"), name = JsonState.string(a, "name");
                 if (screen == null || name == null) yield failed("Name the screen and its new name.");
-                yield current.submit(() -> (JsonElement) toomanyagents.screens.ScreenServer.rename(current, player, screen, name));
+                yield current.submit(() -> (JsonElement) ScreenServer.rename(current, player, screen, name));
             }
             case "worldMetadata" -> world.worldMetadata(session, expiresAt).thenApply(result -> result);
             case "releaseStation" -> done(world.releaseStation(JsonState.string(a, "agentId"), session));
@@ -546,23 +569,23 @@ final class WorldServer {
         guest.states.forEach((id, agent) -> { if (!agent.threadId().isBlank()) threads.put(id, agent.threadId()); });
         var args = JsonState.obj(a, "args");
         return current.submit(() -> {
-            if (!java.util.Objects.equals(session, this.session.get())) throw new IllegalStateException("world_session_changed");
+            if (!Objects.equals(session, this.session.get())) throw new IllegalStateException("world_session_changed");
             if (GameAccess.expired(expiresAt)) throw new IllegalStateException("expired_before_execution");
             // A guest can publish any thread id, so it must also be no one else's.
             if (game.othersThread(uuid, threadId)) throw new IllegalStateException("conversation_unavailable");
             if (body != null) requireOwned(current, uuid, List.of(new Body(body.toString(), "", "")));
             // Its agent's body's name labels the screen for everyone while it holds the lease: the name over that body, not one the guest makes up.
             String name = "an agent";
-            if (body != null) for (var level : current.getAllLevels()) if (level.getEntity(body) instanceof net.minecraft.world.entity.Mob mob) name = mob.getName().getString();
-            var caller = new toomanyagents.screens.ScreenTools.Caller(agentId, threadId, Station.printable(name, 64, false), Station.printable(JsonState.string(a, "projectId"), 128, false),
+            if (body != null) for (var level : current.getAllLevels()) if (level.getEntity(body) instanceof Mob mob) name = mob.getName().getString();
+            var caller = new ScreenTools.Caller(agentId, threadId, Station.printable(name, 64, false), Station.printable(JsonState.string(a, "projectId"), 128, false),
                 body, Map.copyOf(threads));
-            var begun = toomanyagents.screens.ScreenServer.begin(current, uuid, caller, tool, args);
+            var begun = ScreenServer.begin(current, uuid, caller, tool, args);
             var reply = begun.reply();
             if (begun.end() == null) return (JsonElement) reply;
             String handle = UUID.randomUUID().toString();
             guest.screenCalls.put(handle, begun.end());
             // A guest that never says the call ended can't keep the screen past the longest call.
-            java.util.concurrent.CompletableFuture.delayedExecutor(toomanyagents.screens.ScreenTools.CALL_SECONDS + 10, java.util.concurrent.TimeUnit.SECONDS)
+            CompletableFuture.delayedExecutor(ScreenTools.CALL_SECONDS + 10, TimeUnit.SECONDS)
                 .execute(() -> endScreenCall(guest, handle));
             reply.addProperty("handle", handle);
             return reply;
@@ -630,10 +653,10 @@ final class WorldServer {
     private byte[] mac(String text) {
         if (keyServer != server.get() || key.length == 0) throw new IllegalStateException("This world's key hasn't loaded yet.");
         try {
-            var mac = javax.crypto.Mac.getInstance("HmacSHA256");
-            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
-            return mac.doFinal(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (java.security.GeneralSecurityException failure) { throw new IllegalStateException(failure); }
+            var mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return mac.doFinal(text.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException failure) { throw new IllegalStateException(failure); }
     }
 
     private static CompletableFuture<JsonElement> spawned(Function<BiConsumer<Body, SpawnPoint>, CompletableFuture<Body>> spawn) {
@@ -668,9 +691,9 @@ final class WorldServer {
     private JsonObject tags(MinecraftServer current) {
         var tags = new JsonObject();
         if (guests.isEmpty()) return tags;
-        var host = toomanyagents.stations.Stations.host(current);
+        var host = Stations.host(current);
         var hosted = hostTags;
-        if (host != null && hosted != null) addTags(current, tags, host, toomanyagents.stations.Stations.hostName(current), hosted.get());
+        if (host != null && hosted != null) addTags(current, tags, host, Stations.hostName(current), hosted.get());
         guests.forEach((uuid, guest) -> {
             var player = current.getPlayerList().getPlayer(uuid);
             if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
@@ -688,8 +711,8 @@ final class WorldServer {
     }
 
     /** Server thread: how each owner listens to a player: with the merged tags, all that player's tags are made from. */
-    private Map<UUID, Listen> levels(java.util.Collection<UUID> owners, UUID player) {
-        var levels = new java.util.LinkedHashMap<UUID, Listen>();
+    private Map<UUID, Listen> levels(Collection<UUID> owners, UUID player) {
+        var levels = new LinkedHashMap<UUID, Listen>();
         for (var owner : owners) levels.put(owner, game.listens(owner, player));
         return levels;
     }

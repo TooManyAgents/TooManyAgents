@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -24,6 +26,8 @@ import net.neoforged.neoforge.network.registration.HandlerThread;
 import org.slf4j.Logger;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -249,13 +253,13 @@ public final class Link {
 
     /** A message whose arrays and objects nest at most MAX_DEPTH deep: Gson builds it in one pass, refused as it goes too deep. */
     static JsonObject parse(String text) {
-        var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(text)) {
+        var reader = new JsonReader(new StringReader(text)) {
             int depth;
 
-            @Override public void beginArray() throws java.io.IOException { nest(); super.beginArray(); }
-            @Override public void beginObject() throws java.io.IOException { nest(); super.beginObject(); }
-            @Override public void endArray() throws java.io.IOException { super.endArray(); depth--; }
-            @Override public void endObject() throws java.io.IOException { super.endObject(); depth--; }
+            @Override public void beginArray() throws IOException { nest(); super.beginArray(); }
+            @Override public void beginObject() throws IOException { nest(); super.beginObject(); }
+            @Override public void endArray() throws IOException { super.endArray(); depth--; }
+            @Override public void endObject() throws IOException { super.endObject(); depth--; }
 
             private void nest() {
                 if (++depth > MAX_DEPTH) throw new IllegalArgumentException("message nested deeper than " + MAX_DEPTH);
@@ -263,9 +267,9 @@ public final class Link {
         };
         var message = JsonParser.parseReader(reader);
         try {
-            if (!message.isJsonNull() && reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT)
+            if (!message.isJsonNull() && reader.peek() != JsonToken.END_DOCUMENT)
                 throw new IllegalArgumentException("malformed message: more after it");
-        } catch (java.io.IOException malformed) {
+        } catch (IOException malformed) {
             throw new IllegalArgumentException("malformed message", malformed);
         }
         return message.getAsJsonObject();

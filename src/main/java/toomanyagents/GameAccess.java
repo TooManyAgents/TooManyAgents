@@ -626,10 +626,10 @@ final class GameAccess {
         return schedule(session, activeNanos() + TimeUnit.SECONDS.toNanos(5), current -> {
             var viewer=player(current, actor);
             var xyz=request.getAsJsonArray("pos");
-            var pos=new net.minecraft.core.BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
+            var pos=new BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
             var level=viewer.serverLevel();
             if (!level.dimension().location().toString().equals(JsonState.text(request,"dimension"))
-                || !level.isLoaded(pos) || viewer.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos))>64)
+                || !level.isLoaded(pos) || viewer.distanceToSqr(Vec3.atCenterOf(pos))>64)
                 throw error("Move within eight blocks of the block.");
             String refusal = toomanyagents.stations.Stations.refusal(level, pos, viewer.getUUID());
             if (refusal != null) throw error(refusal);
@@ -652,18 +652,18 @@ final class GameAccess {
                 if (station!=null) station.configure(viewer.getUUID(), fields);
                 else project.setProject(viewer.getUUID(), JsonState.text(fields,"projectId"));
             } else if (operation.equals("items")) {
-                java.util.function.BooleanSupplier valid=()->session.equals(worldSession.get()) && viewer.isAlive()
+                BooleanSupplier valid=()->session.equals(worldSession.get()) && viewer.isAlive()
                     && viewer.level()==level && level.getBlockEntity(pos)==block
-                    && viewer.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos))<=64;
+                    && viewer.distanceToSqr(Vec3.atCenterOf(pos))<=64;
                 viewer.openMenu(new net.minecraft.world.MenuProvider() {
-                    @Override public net.minecraft.network.chat.Component getDisplayName() {
-                        return net.minecraft.network.chat.Component.literal(station==null?"Project":station.station().name().isBlank()?"Station":station.station().name());
+                    @Override public Component getDisplayName() {
+                        return Component.literal(station==null?"Project":station.station().name().isBlank()?"Station":station.station().name());
                     }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
                         return new toomanyagents.stations.StationItemMenu(station!=null?toomanyagents.stations.Stations.ITEM_MENU.get():toomanyagents.stations.Stations.PROJECT_MENU.get(),id,inventory,valid,stack -> station!=null
                             ? toomanyagents.stations.StationItemMenu.copy(stack,station.station(),viewer.getUUID())
-                            : project.projectRef().isBlank()?net.minecraft.world.item.ItemStack.EMPTY
+                            : project.projectRef().isBlank()?ItemStack.EMPTY
                             : toomanyagents.stations.StationItemMenu.project(stack,project,viewer.getUUID()));
                     }
                     @Override public boolean shouldTriggerClientSideContainerClosingOnOpen() { return false; }
@@ -762,13 +762,13 @@ final class GameAccess {
             var mob = body(current, ref);
             var controller = actions.get(ref);
             if (controller == null || controller.mob != mob) throw error(name + " is still loading. Try again in a moment.");
-            java.util.function.BooleanSupplier valid = () -> expectedSession.equals(worldSession.get())
+            BooleanSupplier valid = () -> expectedSession.equals(worldSession.get())
                 && actions.get(ref) == controller && mob.isAlive() && !mob.isRemoved()
                 && !mob.getPersistentData().getBoolean("too_many_agents_removing")
                 && viewer.isAlive() && viewer.level() == mob.level() && viewer.distanceToSqr(mob) <= 64;
             if (!valid.getAsBoolean()) throw error("Move within eight blocks of the agent to exchange items.");
             viewer.openMenu(new net.minecraft.world.MenuProvider() {
-                    @Override public net.minecraft.network.chat.Component getDisplayName() { return mob.getName(); }
+                    @Override public Component getDisplayName() { return mob.getName(); }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
                         return new AgentInventoryMenu(id, inventory, controller.hands.getInventory(), mob.getId(), agentId, valid, controller.hands::save,

@@ -18,7 +18,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -31,13 +34,16 @@ import toomanyagents.GameAccess.SpawnPoint;
 import toomanyagents.screens.GuestScreens;
 import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
+import toomanyagents.ui.Players;
+import toomanyagents.ui.RodCasting;
+import toomanyagents.ui.TrustWarning;
 
 /** A guest's world: the host's, reached over Link. Its getters answer from what the host last pushed. */
 final class RemoteWorld implements World {
     private static final long CALL_MILLIS = 400_000, REQUEST_MILLIS = 60_000, SPAWN_MILLIS = 120_000;
     private final BiConsumer<String, Body> observed;
     private final BiConsumer<Body, Boolean> lost;
-    private final java.util.function.Consumer<JsonObject> tags;
+    private final Consumer<JsonObject> tags;
     private final GameAccess.Told told;
     // Published by the network thread; the objects are never changed after.
     private volatile String session;
@@ -96,7 +102,7 @@ final class RemoteWorld implements World {
     }
 
     /** told: a message another player addressed to one of this owner's agents, by agent id, with who said it. */
-    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, java.util.function.Consumer<JsonObject> tags, GameAccess.Told told) {
+    RemoteWorld(BiConsumer<String, Body> observed, BiConsumer<Body, Boolean> lost, Consumer<JsonObject> tags, GameAccess.Told told) {
         this.observed = observed;
         this.lost = lost;
         this.tags = tags;
@@ -187,7 +193,7 @@ final class RemoteWorld implements World {
             case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), Link.body(data.get("body")));
             case "body.lost" -> lost.accept(Link.body(data.get("body")), JsonState.flag(data, "died"));
             // Only a cast this client sent comes back: the host names it by the nonce sent with it.
-            case "rod.landed" -> toomanyagents.ui.RodCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
+            case "rod.landed" -> RodCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
             case "tags" -> tags.accept(data);
             case "told" -> {
                 UUID from;
@@ -211,7 +217,7 @@ final class RemoteWorld implements World {
         if (!secret.matches("[0-9a-f]{64}")) return;
         // The first time with this host, the player is warned before their agents come into its world.
         String id = JsonState.text(JsonState.obj(data, "world"), "id");
-        if (!id.isBlank()) toomanyagents.ui.TrustWarning.ask(id, secret, () -> join(data));
+        if (!id.isBlank()) TrustWarning.ask(id, secret, () -> join(data));
         else join(data);
     }
 
@@ -246,13 +252,13 @@ final class RemoteWorld implements World {
     /** The host's failure as GameAccess would have raised it. */
     private static RuntimeException failure(Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
-        if (failure instanceof java.util.concurrent.TimeoutException) return new IllegalStateException(toomanyagents.ui.Players.hostsWorld(true) + " didn't answer in time; the outcome is unknown.");
+        if (failure instanceof TimeoutException) return new IllegalStateException(Players.hostsWorld(true) + " didn't answer in time; the outcome is unknown.");
         if (!(failure instanceof Link.Failure link)) return failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure);
         return switch (link.kind) {
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
-            case "disconnected" -> new IllegalStateException("The connection to " + toomanyagents.ui.Players.hostsWorld() + " closed; the outcome is unknown.");
-            case "not_sent" -> new IllegalStateException("Not sent to " + toomanyagents.ui.Players.hostsWorld() + ": " + link.getMessage() + ". Nothing was done.");
+            case "disconnected" -> new IllegalStateException("The connection to " + Players.hostsWorld() + " closed; the outcome is unknown.");
+            case "not_sent" -> new IllegalStateException("Not sent to " + Players.hostsWorld() + ": " + link.getMessage() + ". Nothing was done.");
             default -> new IllegalStateException(link.getMessage());
         };
     }
@@ -310,7 +316,7 @@ final class RemoteWorld implements World {
     public CompletableFuture<JsonObject> screen(World.Scope turn, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt) {
         var scope = own(turn);
         var arguments = args == null ? new JsonObject() : args.deepCopy();
-        java.util.function.BooleanSupplier live = () -> {
+        BooleanSupplier live = () -> {
             synchronized (scope) { if (scope.closed != null) return false; }
             return Objects.equals(scope.session, session);
         };

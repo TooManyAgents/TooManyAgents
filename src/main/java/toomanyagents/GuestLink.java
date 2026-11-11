@@ -2,6 +2,7 @@ package toomanyagents;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -127,7 +128,7 @@ public final class GuestLink {
         } else if ("res".equals(kind)) {
             CompletableFuture<JsonElement> future = pending.remove(message.get("id").getAsLong());
             if (future == null) return;
-            if (message.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
+            if (message.get("ok") instanceof JsonPrimitive ok && ok.getAsBoolean()) {
                 future.complete(message.get("result"));
             } else {
                 future.completeExceptionally(new Link.Failure(JsonState.string(message, "kind"), JsonState.string(message, "code"), JsonState.string(message, "message")));
