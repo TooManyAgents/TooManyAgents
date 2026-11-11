@@ -60,7 +60,7 @@ final class WorldServer implements Link.Server {
     // What one guest publishes, its agents, their records and tags and the players it lists, is bounded only by Link's
     // message cap, as the host's own are by nothing: none of it can be cut short without losing an agent's body or work.
     private static final int MAX_IN_FLIGHT = 256, MAX_SCOPES = 256, MAX_SCREEN_CALLS = 64;
-    // Requests and events a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
+    // Requests a guest may send: a burst, then this many a second. Work that takes the server thread long costs more.
     private static final double BURST = 600, RATE = 200;
     // Archiving costs little enough that a guest's every body can be archived at once, each a save, a suspend and its
     // station's release, within the burst; so can they all be restored or removed.
@@ -106,7 +106,7 @@ final class WorldServer implements Link.Server {
 
         Guest(World world) { this.world = world; }
 
-        /** Whether the guest may send another request or event now, which costs this many of its tokens. */
+        /** Whether the guest may send another request now, which costs this many of its tokens. */
         synchronized boolean take(int cost) {
             long now = System.nanoTime();
             tokens = Math.min(BURST, tokens + (now - refilled) / 1e9 * RATE);
@@ -301,11 +301,8 @@ final class WorldServer implements Link.Server {
         var uuid = from.getUUID();
         var guest = guests.get(uuid);
         var current = server.get();
+        // Not rate limited: most events are sent once, and dropping one (a stop, a turn's or stream's close, a publish) loses it for good.
         if (guest == null || current == null || guest.otherVersion != null) return;
-        if (!guest.take(1)) {
-            if (Link.mayLog(uuid)) LOG.warn("Ignored world events from {}: too many at once", from.getName().getString());
-            return;
-        }
         try {
             switch (op) {
                 case "owner" -> {
