@@ -195,8 +195,10 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         var mc = Minecraft.getInstance();
         boolean looking = ScreenInput.aimed(view) || mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit && hit.getEntity() == view.screen;
         boolean shown = editing != null || looking || TooManyAgentsClientSettings.get().screenNames();
-        view.placeLabel(!shown || mc.options.hideGui ? null
-            : editing != null ? editing : ScreenView.label(view.screen.record().name(), view.screen.holder()));
+        // Another player's screen says whose it is, never its name, the same for every player.
+        String text = view.owned ? ScreenView.label(view.screen.record().name(), view.screen.holder())
+            : ScreenView.label(Screens.ownerName(view.screen.owner()) + "'s screen", view.screen.holder());
+        view.placeLabel(!shown || mc.options.hideGui ? null : editing != null ? editing : text);
         if (view.labelText == null) return;
         var matrix = pose.last().pose();
         double pixel = ScreenView.LABEL_PIXEL, x = view.labelLeft + pixel, y = view.labelTop + pixel, z = ScreenView.LABEL_Z;
