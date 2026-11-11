@@ -58,11 +58,12 @@ public final class Wards extends SavedData {
         public BlockPos min() { return pos.offset(-(size - 1) / 2, -down, -(size - 1) / 2); }
         public BlockPos max() { return pos.offset((size - 1) / 2, up, (size - 1) / 2); }
 
+        // As min() and max(), without making them: this runs for every block an agent changes.
         boolean covers(String dimension, BlockPos at) {
-            var min = min();
-            var max = max();
-            return this.dimension.equals(dimension) && at.getX() >= min.getX() && at.getX() <= max.getX()
-                && at.getY() >= min.getY() && at.getY() <= max.getY() && at.getZ() >= min.getZ() && at.getZ() <= max.getZ();
+            int half = (size - 1) / 2;
+            return this.dimension.equals(dimension) && at.getX() >= pos.getX() - half && at.getX() <= pos.getX() + half
+                && at.getY() >= pos.getY() - down && at.getY() <= pos.getY() + up
+                && at.getZ() >= pos.getZ() - half && at.getZ() <= pos.getZ() + half;
         }
 
         public JsonObject json() {
@@ -120,8 +121,10 @@ public final class Wards extends SavedData {
     /** Server thread: whether agents are kept from changing the block here, because an active ward covers it, or it is a ward. */
     public static boolean locked(ServerLevel level, BlockPos pos) {
         if (level.getBlockState(pos).getBlock() instanceof WardBlock) return true;
+        var wards = get(level.getServer()).wards.values();
+        if (wards.isEmpty()) return false;
         String dimension = level.dimension().location().toString();
-        for (var ward : get(level.getServer()).wards.values())
+        for (var ward : wards)
             if (ward.active() && ward.covers(dimension, pos)) return true;
         return false;
     }
