@@ -100,8 +100,9 @@ final class ScreenPlacement {
     private static void tick() {
         if (corner == null) return;
         var mc = Minecraft.getInstance();
+        // The server cools the item down when it refuses a first corner.
         if (mc.player == null || mc.level != corner.level || mc.screen != null || mc.player.getInventory().selected != corner.slot
-            || !(mc.player.getMainHandItem().is(Screens.ITEM.get()))) {
+            || !(mc.player.getMainHandItem().is(Screens.ITEM.get())) || mc.player.getCooldowns().isOnCooldown(Screens.ITEM.get())) {
             cancel();
             return;
         }
