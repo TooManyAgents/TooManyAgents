@@ -27,8 +27,6 @@ public final class GuestScreens {
     /** The folder of this player's records for the world as this host's (LocalState.joined). */
     private static String hosted;
     private static Path file;
-    /** Screens gone from the host's list since the last save. */
-    private static final Set<String> broken = new HashSet<>();
     /** Pages as saved: screen id -> {url, openedBy}. */
     private static JsonObject saved = new JsonObject();
     /** Each screen by id, with its page. */
@@ -43,7 +41,7 @@ public final class GuestScreens {
 
     private GuestScreens() {}
 
-    /** The host's latest list of this guest's screens. A screen missing from it was broken, and its page is forgotten. */
+    /** The host's latest list of this guest's screens. */
     public static synchronized void pushed(JsonObject data) {
         String next = text(data, "world");
         if (next.isEmpty()) {
@@ -73,7 +71,6 @@ public final class GuestScreens {
             occupants.put(id, text(row, "agent"));
             if (row.get("awake").getAsBoolean()) nowAwake.add(entry.entity());
         }
-        for (String id : entries.keySet()) if (!rows.containsKey(id)) broken.add(id);
         entries.clear();
         entries.putAll(rows);
         stations.clear();
@@ -88,7 +85,6 @@ public final class GuestScreens {
     public static synchronized void clear() {
         world = hosted = null;
         file = null;
-        broken.clear();
         saved = new JsonObject();
         entries.clear();
         stations.clear();
@@ -192,12 +188,10 @@ public final class GuestScreens {
         return entry.with(new Screen(id, entry.screen().name(), page.url(), page.openedBy(), page.revision(), page.editor()));
     }
 
-    /** Saves the pages of this guest's screens here, keeping any saved for screens not in this copy, and publishes the records. */
+    /** Saves the pages of this guest's screens here, keeping any saved for screens not in this copy or broken, and publishes the records. */
     private static void changed() {
         var byEntity = new HashMap<UUID, ScreenIndex.Entry>();
         var next = saved.deepCopy();
-        broken.forEach(next::remove);
-        broken.clear();
         for (var entry : entries.values()) {
             byEntity.put(entry.entity(), entry);
             var page = entry.screen();
