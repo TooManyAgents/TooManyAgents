@@ -2405,8 +2405,13 @@ final class GameAccess {
                 catch (CommandSyntaxException failure) { throw error("invalid_saved_body"); }
             }
             if (tag == null) {
+                // The old record goes only once the fresh body is made: a refusal changes nothing.
                 locations.remove(id);
-                return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "body", 200));
+                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "body", 200)); }
+                catch (RuntimeException refused) {
+                    if (location != null) locations.keep(id, location);
+                    throw refused;
+                }
             }
             requireRoom(current, actor);
             var entity = net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, Function.identity());

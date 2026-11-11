@@ -177,13 +177,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             });
         }
         tellLoweredModes();
-        if(agent.bodyState==BodyState.STORED) {
-            return game.unarchiveBody(agent.body,agent.id,agent.settings,agent.storedBody,session).thenCompose(body -> {
-                synchronized(this) { requireCurrent(agent,session); returned(agent,body,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; }
-                return save();
-            });
-        }
+        if(agent.bodyState==BodyState.STORED) return unarchive(agent,session);
         return CompletableFuture.completedFuture(null);
+    }
+
+    /** Brings an archived agent's body back into the world. */
+    private CompletableFuture<Void> unarchive(Agent agent,String session) {
+        return game.unarchiveBody(agent.body,agent.id,agent.settings,agent.storedBody,session).thenCompose(body -> {
+            synchronized(this) { requireCurrent(agent,session); returned(agent,body,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; }
+            return save();
+        });
     }
 
     /**
@@ -919,8 +922,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(agent.deleted()) return failed("This agent's conversation was deleted.");
         closeScopes(id,archive?"agent_archived":"agent_restored");
         boolean hasThread=!agent.threadId.isBlank();
-        var change=hasThread ? agentRpc("agent.archive",id,object("archived",archive)) : CompletableFuture.completedFuture(JsonNull.INSTANCE);
-        return change.thenCompose(done -> {
+        // Restoring brings the body back first, so one the world refuses leaves the agent archived, as it was.
+        var body=!archive && agent.bodyState==BodyState.STORED ? settle(agent,() -> unarchive(agent,session)) : CompletableFuture.<Void>completedFuture(null);
+        return body.thenCompose(ready -> hasThread ? agentRpc("agent.archive",id,object("archived",archive)) : CompletableFuture.completedFuture(JsonNull.INSTANCE))
+            .thenCompose(done -> {
                 synchronized(this) {
                     requireCurrent(agent,session);
                     // Keep a bound body's local choice only when BB confirms its conversation is missing.
