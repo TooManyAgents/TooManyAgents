@@ -8,7 +8,6 @@ import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Comparator;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -92,13 +91,6 @@ public final class TooManyAgentsClient {
         return Minecraft.getInstance().hasSingleplayerServer() || joined != null && joined.session() != null;
     }
 
-    /** The player whose things carry no owner in this world, or null when it has none (Stations.owner). */
-    public static UUID worldOwner() { return worldOwner; }
-
-    // Read from the world info as it changes, so labels drawn every frame don't copy it. Client thread: the info it was read from.
-    private static volatile UUID worldOwner;
-    private static JsonObject worldOwnerSource;
-
     // Read from this client's own player each tick.
     private static volatile BodySettings.Mode modeCap;
 
@@ -140,7 +132,7 @@ public final class TooManyAgentsClient {
         Link.registerClient();
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
-            tags -> { if (agents != null) agents.otherAgents(tags, self()); },
+            tags -> { if (agents != null) agents.otherAgents(tags); },
             (agentId, from, name, text) -> { if (agents != null) agents.told(agentId, from, name, text); });
         controls = new ClientControls(modBus, () -> agents);
         modBus.addListener(this::setup);
@@ -150,9 +142,6 @@ public final class TooManyAgentsClient {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
             TooManyAgentsClientSettings.get().giveOldWorldRules(event.getServer()));
     }
-
-    /** This client's own player, who hosts any world it opens. */
-    private static UUID self() { return Minecraft.getInstance().getUser().getProfileId(); }
 
     private void setup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
@@ -173,7 +162,7 @@ public final class TooManyAgentsClient {
                     (id, body) -> agents.bodyObserved(id, body, currentSession()), agents::bodyLost);
                 host.told = agents::told;
                 game.host(host);
-                TooManyAgents.worldServer.host(agents::publicTags, tags -> agents.otherAgents(tags, self()));
+                TooManyAgents.worldServer.host(agents::publicTags, agents::otherAgents);
                 TooManyAgents.worldClosed = session -> {
                     agents.worldClosed(session);
                     serverSnapshot = null;
@@ -373,12 +362,6 @@ public final class TooManyAgentsClient {
         TooManyAgents.paused = paused;
         TooManyAgents.game.clientTick();
         modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
-        var info = mc.level == null ? null : hostedSession() == null && remote.session() != null ? remote.worldVersion() : TooManyAgents.game.worldVersion();
-        if (info != worldOwnerSource) {
-            worldOwnerSource = info;
-            String owner = info == null ? "" : JsonState.text(info, "owner");
-            worldOwner = owner.isBlank() ? null : UUID.fromString(owner);
-        }
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);

@@ -236,7 +236,7 @@ final class WorldServer implements Link.Server {
             String made = session.get() + " " + mergedVersion + " " + levels;
             if (!made.equals(hostMadeTags)) {
                 hostMadeTags = made;
-                var forHost = heard(tags, levels);
+                var forHost = heard(others(tags, host), levels);
                 if (!(session.get() + "\n" + forHost).equals(sentTags)) {
                     sentTags = session.get() + "\n" + forHost;
                     client.accept(forHost);
@@ -251,7 +251,7 @@ final class WorldServer implements Link.Server {
             String made = mergedVersion + " " + levels;
             if (!made.equals(guest.madeTags)) {
                 guest.madeTags = made;
-                var forGuest = heard(tags, levels);
+                var forGuest = heard(others(tags, uuid), levels);
                 String tagsText = forGuest.toString();
                 if (!tagsText.equals(guest.sentTags)) {
                     guest.sentTags = tagsText;
@@ -719,6 +719,15 @@ final class WorldServer implements Link.Server {
             if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
         });
         return tags;
+    }
+
+    /** The tags of agents that aren't player's own: what that player's client shows as other players' agents. */
+    private static JsonObject others(JsonObject tags, UUID player) {
+        var result = new JsonObject();
+        tags.entrySet().forEach(entry -> {
+            if (!player.toString().equals(JsonState.text(entry.getValue().getAsJsonObject(), "owner"))) result.add(entry.getKey(), entry.getValue());
+        });
+        return result;
     }
 
     /** Server thread: how each owner listens to a player: with the merged tags, all that player's tags are made from. */
