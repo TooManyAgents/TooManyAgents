@@ -95,7 +95,7 @@ final class ModSettings {
         var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
         var host = JsonState.obj(TooManyAgentsClient.worldInfo(), "hostSettings");
         String hosts = guest ? " " + byHost() : "";
-        add.accept(new Setting("agentWorkingDistance", "World agent render distance",
+        add.accept(new Setting("agentWorkingDistance", "Agent working distance",
             "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act." + hosts,
             "16-96, a multiple of 16", server == null, () -> new JsonPrimitive(server != null ? AgentRules.workingDistance(server) : host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48), v -> {
                 int blocks = integer(v, 16, 96);

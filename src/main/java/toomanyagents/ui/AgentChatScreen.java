@@ -2303,7 +2303,7 @@ public final class AgentChatScreen extends Screen {
     /** Where the composer's identity line, or the status above it, begins. */
     private int composerTop() {
         return height - 2 - (composer.getHeight() + Composer.ROW + 10 + controls.settingsExtraHeight(contentWidth))
-            - (composerFeedback().isBlank() ? 0 : 12) - (composerOnly() ? 12 : 0);
+            - controls.statusHeight(composerFeedback(), contentWidth) - (composerOnly() ? 12 : 0);
     }
 
     /** Shows progress or a notice above the composer. */

@@ -627,8 +627,17 @@ final class Composer {
         x = Math.max(extra > 0 ? x0 + 2 : x + between(shown), x1 - 2 - font.lineHeight - 6 - rowWidth(shown));
         for (int i = 0; i < shown.size(); i++) x = chip(graphics, shown.get(i), x + lead(shown, i), chipsY, mouseX, mouseY);
 
-        if (!status.isEmpty()) graphics.drawString(font, font.plainSubstrByWidth(status, x1 - x0 - 4), x0 + 2, identityY - 12, error ? ERROR : MUTED, true);
+        var lines = statusLines(status, x1 - x0);
+        for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), x0 + 2, identityY - 12 * (lines.size() - i), error ? ERROR : MUTED, true);
     }
+
+    /** The status, wrapped to the composer's width, above everything else. */
+    private List<FormattedCharSequence> statusLines(String status, int width) {
+        return status.isEmpty() ? List.of() : font.split(Component.literal(status), width - 4);
+    }
+
+    /** How much room the status takes above the composer. */
+    int statusHeight(String status, int width) { return 12 * statusLines(status, width).size(); }
 
     private int popupX0, popupX1;
 

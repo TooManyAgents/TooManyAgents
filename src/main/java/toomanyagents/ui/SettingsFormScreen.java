@@ -159,14 +159,19 @@ public abstract class SettingsFormScreen extends Screen {
         rowY+=13+lines.size()*10+6;
     }
 
-    /** A label beside its control. A description wraps under the label in grey, and the control then aligns with the label's top. */
+    /**
+     * A label beside its control. A label too long for its column wraps, and a description wraps under it in grey; the
+     * control then aligns with the label's top.
+     */
     protected int row(String label,String description) {
         int y=rowY,color=paneled()?INK:0xD4D4D4;
-        if(description.isBlank()){labels.add(new Text(label,y+6,color,false,false));rowY+=24;return y;}
-        labels.add(new Text(label,y+1,color,false,false));
-        var lines=font.split(Component.literal(description),labelWidth());
-        for(int i=0;i<lines.size();i++)labels.add(new Text(plain(lines.get(i)),y+13+i*10,paneled()?FAINT:0x8C8C8C,false,false));
-        rowY+=Math.max(24,13+lines.size()*10+8);
+        var names=font.split(Component.literal(label),labelWidth());
+        if(description.isBlank()&&names.size()==1){labels.add(new Text(label,y+6,color,false,false));rowY+=24;return y;}
+        for(int i=0;i<names.size();i++)labels.add(new Text(plain(names.get(i)),y+1+i*10,color,false,false));
+        var lines=description.isBlank()?List.<net.minecraft.util.FormattedCharSequence>of():font.split(Component.literal(description),labelWidth());
+        int below=y+3+names.size()*10;
+        for(int i=0;i<lines.size();i++)labels.add(new Text(plain(lines.get(i)),below+i*10,paneled()?FAINT:0x8C8C8C,false,false));
+        rowY=Math.max(y+24,below+lines.size()*10+8);
         return y;
     }
     private int labelWidth() { return controlX-left-(paneled()?6:16); }

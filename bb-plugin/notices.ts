@@ -30,8 +30,8 @@ export function changes(before: ObjectValue, after: ObjectValue) {
   ];
 }
 
-/** Minecraft lowered a world agent's game mode to what its player may give it, or brought back what they chose. */
-export function lowered(settings: ObjectValue) {
+/** The game mode a world agent now plays with, after its player's own changed: what was chosen for it, as far as theirs allows. */
+export function capped(settings: ObjectValue) {
   const [label, what] = mode(settings).split(" - ");
   return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than its player's own game mode unless they're an operator, and gets back what they chose once theirs allows it.`;
 }

@@ -1,6 +1,7 @@
 package toomanyagents.screens;
 
 import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
@@ -29,6 +30,7 @@ public final class Screens {
         @Override public InteractionResult useOn(UseOnContext context) {
             if (context.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
             if (context.getLevel().isClientSide) ScreenPlacement.start(context.getClickedPos(), context.getClickedFace());
+            else if (context.getPlayer() instanceof ServerPlayer player && ScreenServer.refused(player)) return InteractionResult.FAIL;
             return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
         }
     });

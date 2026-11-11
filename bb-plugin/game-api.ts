@@ -10,7 +10,7 @@ import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
 import { MOD_VERSION, type Development } from "./discovery.js";
-import { lowered } from "./notices.js";
+import { capped } from "./notices.js";
 import {
   ApiError,
   PROTOCOL,
@@ -157,11 +157,12 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
-      // settings: Minecraft lowered the agent's game mode to its player's own, or brought it back; that waits for an idle agent's next turn.
+      // News from the game, and in settings the game mode the agent now plays with, its player's own having changed.
       case "agent.notice":
-        // "queue": news that can wait behind a running turn.
-        if (data.settings) return agents.quietNotice(requireAgent(), lowered(object(data.settings)));
-        return agents.notice(requireAgent(), [string(data.text, "text")], data.delivery === "queue" ? "queue-if-active" : "steer-if-active");
+        return agents.quietNotice(requireAgent(), [
+          ...(data.text ? [string(data.text, "text")] : []),
+          ...(data.settings ? [capped(object(data.settings))] : []),
+        ]);
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

@@ -20,6 +20,7 @@ import java.util.HexFormat;
 import net.minecraft.SharedConstants;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.slf4j.Logger;
@@ -39,7 +40,7 @@ final class ClientAssets {
     static {
         var builder = new ModConfigSpec.Builder();
         DOWNLOAD = builder.comment(
-                "Agents' camera images need Minecraft's own textures and models, which a server doesn't have.",
+                "Agents' camera images need Minecraft's own textures and models, which a server doesn't have. The camera is off unless this is true.",
                 "Setting this to true means you, this server's operator, accept Minecraft's EULA (https://aka.ms/MinecraftEULA),",
                 "own a Minecraft licence, and agree that Too Many Agents downloads the Minecraft client file for this game",
                 "version from Mojang's servers into too-many-agents/ in the server's folder. That file must not be redistributed.")
@@ -56,8 +57,8 @@ final class ClientAssets {
         return FMLPaths.GAMEDIR.get().resolve("too-many-agents/minecraft-client-" + SharedConstants.getCurrentVersion().getId() + ".jar");
     }
 
-    /** Whether the camera can have its assets here: the client file is present, or the operator lets it be downloaded. */
-    static boolean available() { return Files.isRegularFile(file()) || DOWNLOAD.get(); }
+    /** Whether the camera is off: on a dedicated server, until its operator turns the setting on. */
+    static boolean off() { return FMLEnvironment.dist.isDedicatedServer() && !DOWNLOAD.get(); }
 
     /** The client file's root, downloading it first if needed. Slow: never on a game thread. Fails with OFF when it can't. */
     static synchronized Path root() throws IOException {

@@ -53,6 +53,9 @@ public final class BodySettings {
 
         /** Whether this is more than cap allows; a null cap is not yet known and limits nothing. */
         public boolean above(Mode cap) { return cap != null && ordinal() > cap.ordinal(); }
+
+        /** This mode, lowered to cap. */
+        public Mode atMost(Mode cap) { return above(cap) ? cap : this; }
     }
 
     /** The most an owner's agents get: no more than the owner's own game mode, unless the owner is an operator. */

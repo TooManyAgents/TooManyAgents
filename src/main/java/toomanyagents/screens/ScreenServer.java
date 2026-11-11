@@ -8,6 +8,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
 import toomanyagents.LocalState;
@@ -40,11 +41,7 @@ public final class ScreenServer {
             player.displayClientMessage(Component.literal("You can't place a screen here."), true);
             return;
         }
-        int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
-        if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(playerId, entry.owner())).count() >= most) {
-            player.displayClientMessage(Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
-            return;
-        }
+        if (refused(player)) return;
         var screen = new ScreenEntity(level, pos, facing, up, width, height, Screen.BLANK);
         if (!screen.survives()) return;
         screen.setOwner(playerId);
@@ -52,6 +49,19 @@ public final class ScreenServer {
         level.gameEvent(player, GameEvent.ENTITY_PLACE, screen.position());
         level.addFreshEntity(screen);
         if (!player.hasInfiniteMaterials()) stack.shrink(1);
+    }
+
+    /**
+     * Whether the player already has as many screens as the world allows, which they are told. A first corner is refused
+     * too: the item cools down, which ends the placement on their client.
+     */
+    static boolean refused(ServerPlayer player) {
+        var server = player.getServer();
+        int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
+        if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(player.getUUID(), entry.owner())).count() < most) return false;
+        player.displayClientMessage(Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
+        player.getCooldowns().addCooldown(Screens.ITEM.get(), 10);
+        return true;
     }
 
     /** Breaks a screen the player finished mining, if they can still reach it. Anyone may, as any block. */

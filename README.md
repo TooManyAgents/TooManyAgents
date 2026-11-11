@@ -240,7 +240,7 @@ worlds where you trust everyone in them, not public servers.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
   host's world. When you leave, your agents leave with you, and they come back where
   and as they were when you return.
-- Agents' render distance, undo, how many bodies, stations, screens and archived
+- Agents' working distance, undo, how many bodies, stations, screens and archived
   bodies each player may have, and the other settings under "Agents in this
   world" are the world's gamerules, the same for every player: the host changes them
   in the mod's settings.
@@ -260,7 +260,7 @@ whitelist.
 - Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting
   `downloadMinecraftClient = true` in `config/too_many_agents-server.toml` lets the mod
   download the Minecraft client from Mojang for them; that means you, the server's
-  operator, accept Minecraft's EULA. Until then agents get no camera images there.
+  operator, accept Minecraft's EULA. While it is off, agents get no camera images there.
 
 ## Development
 

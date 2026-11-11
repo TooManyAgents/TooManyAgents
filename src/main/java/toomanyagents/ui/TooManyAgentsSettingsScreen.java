@@ -124,7 +124,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             gap();
             group("Agents in this world", "Saved with this world as gamerules, which /gamerule also changes.");
             place(distance(AgentRules.workingDistance(server), blocks -> server.submit(() -> server.getGameRules().getRule(AgentRules.WORKING_DISTANCE).set(blocks, server))),
-                row("World agent render distance", "Agents that can play Minecraft render their surroundings so they can see and take actions."));
+                row("Agent working distance", "How far around them agents that play the game keep the world loaded, see and act."));
             toggle("Undo creative agents' turns", "Remember the blocks creative-mode agents change, so you can undo a turn from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or you quit.",
                 rule(server, AgentRules.UNDO), v -> setRule(server, AgentRules.UNDO, v), true);
             toggle("Keep inventory", "Agents keep what they carry when they die.", rule(server, AgentRules.KEEP_INVENTORY),
@@ -185,11 +185,11 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         group("Agents in this world", setBy + ", for every player's agents.");
         var world = access == null ? new com.google.gson.JsonObject() : AgentModels.object(access.projects(), "world");
         if (!(world.get("hostSettings") instanceof com.google.gson.JsonObject host)) {
-            note("Undoing creative agents' turns, world agent render distance, keep inventory, respawn, hostile mobs and how many of each thing a player may have are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
+            note("Undoing creative agents' turns, agent working distance, keep inventory, respawn, hostile mobs and how many of each thing a player may have are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
             return;
         }
         toggle("Undo creative agents' turns", setBy, AgentModels.flag(host, "undoAgentEdits"), v -> {}, false);
-        place(distance(host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48, null), row("World agent render distance", setBy));
+        place(distance(host.has("agentWorkingDistance") ? host.get("agentWorkingDistance").getAsInt() : 48, null), row("Agent working distance", setBy));
         toggle("Keep inventory", setBy, AgentModels.flag(host, "keepInventory"), v -> {}, false);
         dropdown(controlX, controlWidth, row("Respawn", setBy), AgentModels.flag(host, "respawnLikePlayers") ? "spawn" : "beside_me",
             options("beside_me", "Next to its player", "spawn", "Bed or world spawn"), v -> {}, false);
@@ -228,7 +228,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private void otherPlayers() {
         String level = access == null ? null : access.otherPlayers();
         if (level == null) return;
-        dropdown(controlX, controlWidth, row("Other players in this world", Players.Listen.summary()), level,
+        dropdown(controlX, controlWidth, row("Other players in this world", "Whether your agents hear anyone who joins you, and take their messages."), level,
             java.util.Arrays.stream(Players.Listen.values()).map(l -> new Choice(l.id, l.label)).toList(), v -> {
                 // The world may have closed while the form was open.
                 try { access.setOtherPlayers(v); } catch (RuntimeException closed) {}

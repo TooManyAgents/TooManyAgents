@@ -25,7 +25,10 @@
     "HuntAgentsSlimeMixin",
     "AgentTamesMixin",
     "AgentTamesHorseMixin",
-    "SunBurnMixin"
+    "SunBurnMixin",
+    "MobLootMixin",
+    "WitchPotionsMixin",
+    "HandsGameModeMixin"
   ],
   "client": [
     "ProjectBreakingMixin",

@@ -288,18 +288,19 @@ export function minecraftAgents(
   }
 
   /**
-   * A change not worth a turn of its own: a working agent hears it now; an idle one with whatever next starts its turn
-   * from the game, its player's message or a notice. Only the latest waits.
+   * News from the game, never worth a turn of its own: a working agent hears it now; an idle one with whatever next
+   * starts its turn from the game, its player's message or a notice, after any news that waited before it.
    */
-  async function quietNotice(agent: Agent, text: string) {
-    if (!agent.threadId) return;
+  async function quietNotice(agent: Agent, texts: string[]) {
+    if (!agent.threadId || !texts.length) return;
     const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
     // As the game counts a turn as running.
-    if (!["active", "pending", "starting", "stopping"].includes(status))
-      return bb.storage.kv.set(`notice:${agent.threadId}`, text);
-    // What waited is out of date.
-    await bb.storage.kv.delete(`notice:${agent.threadId}`);
-    return notice(agent, [text], "steer-if-active");
+    if (["active", "pending", "starting", "stopping"].includes(status)) return notice(agent, texts, "steer-if-active");
+    const key = `notice:${agent.threadId}`;
+    return inOrder(agent, async () => {
+      const waiting = await bb.storage.kv.get<string>(key);
+      await bb.storage.kv.set(key, [...(waiting ? [waiting] : []), ...texts].join("\n\n"));
+    });
   }
   bb.events.on("thread.deleted", ({ thread }) => bb.storage.kv.delete(`notice:${thread.id}`));
 
@@ -315,13 +316,10 @@ export function minecraftAgents(
       );
     if (Object.keys(settings).length) {
       await worlds.callback(live, "body.settings", { agentId: agent.agentId, settings });
-      // What waited to be said about its game mode is out of date once the mode changes; a rename sends the same mode.
-      if (settings.mode != null && settings.mode !== agent.settings.mode && agent.threadId)
-        await bb.storage.kv.delete(`notice:${agent.threadId}`);
       // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
       // It reaches a working agent mid-turn: its body has already changed. The change is done without waiting for BB to deliver it.
       if (agent.minecraftAccess && !self)
-        void notice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings), "steer-if-active")
+        void quietNotice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings))
           .catch((error) => bb.log.warn(`Could not tell agent ${agent.agentId} about its changes: ${describe(error)}`));
     }
     if (Object.keys(patch).length) {

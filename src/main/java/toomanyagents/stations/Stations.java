@@ -16,6 +16,7 @@ import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -103,7 +104,10 @@ public final class Stations {
             String refusal = placeRefusal(level, event.getPos(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
             if (refusal == null) return;
             event.setCanceled(true);
-            if (event.getEntity() instanceof Player player) player.displayClientMessage(Component.literal(refusal), true);
+            if (!(event.getEntity() instanceof ServerPlayer player)) return;
+            player.displayClientMessage(Component.literal(refusal), true);
+            // The client already took the station from its hand; the server's count never changed, so send it again.
+            player.containerMenu.sendAllDataToRemote();
         });
         // Only chunks that hold a station: players exploring load many.
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
@@ -144,9 +148,9 @@ public final class Stations {
         return placed < most ? null : limitReached(most, most == 1 ? "station" : "stations", "agentStationsPerPlayer");
     }
 
-    /** "Each player may have only 64 stations in this world (gamerule agentStationsPerPlayer). Break one of yours first." */
+    /** "At most 64 stations per player (gamerule agentStationsPerPlayer).", short enough for the action bar. */
     public static String limitReached(int most, String things, String rule) {
-        return "Each player may have only " + most + " " + things + " in this world (gamerule " + rule + "). Break one of yours first.";
+        return "At most " + most + " " + things + " per player (gamerule " + rule + ").";
     }
 
     // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.

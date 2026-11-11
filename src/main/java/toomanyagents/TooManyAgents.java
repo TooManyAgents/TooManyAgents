@@ -76,6 +76,8 @@ public final class TooManyAgents {
     }
 
     public TooManyAgents(IEventBus modBus, ModContainer container) {
+        // A server has no screen: the camera's labels must not start the desktop toolkit, whose threads can keep it from exiting.
+        if (FMLEnvironment.dist.isDedicatedServer()) System.setProperty("java.awt.headless", "true");
         AgentRules.register();
         AgentInventoryMenu.MENUS.register(modBus);
         BodyFishingHook.ENTITIES.register(modBus);
@@ -176,7 +178,7 @@ public final class TooManyAgents {
 
     private static void serverStarted(ServerStartedEvent event) {
         session.set(new WorldSession(event.getServer(), UUID.randomUUID().toString()));
-        if (event.getServer().isDedicatedServer() && !ClientAssets.available()) LOG.warn(ClientAssets.OFF);
+        if (ClientAssets.off()) LOG.warn(ClientAssets.OFF);
         else CameraCapture.prepare(event.getServer().overworld());
     }
 

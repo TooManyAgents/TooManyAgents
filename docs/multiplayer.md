@@ -42,7 +42,7 @@ Accepted cost: opening your own pre-multiplayer world on a new account leaves it
 - An archived body is kept the same way: what it carries drops where it stands, and the rest stays in the world's data until its agent is restored, where and as it was.
 - Anyone may break any station, project block, ward or screen, as any block.
 - A ward applies to every agent and never to players. Anyone places, breaks, switches and resizes one.
-- An agent gets no higher a game mode than its player's own, unless its player is an operator or cheats are on. This holds for every player, alone or not.
+- An agent plays with the lower of the game mode chosen for it and its player's own, unless its player is an operator or cheats are on. When that changes, the player and the agent are told once. This holds for every player, alone or not.
 - As for players in vanilla: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns in a plan, need a creative body whose player is an operator.
 - An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
 
@@ -87,7 +87,7 @@ Not rules about guests; these keep the world's records honest and the host runni
 A dedicated server is only a host: it runs the world side and no agents, BB, local bridge or browser. Every player joins as a guest and brings their own agents. Nothing the server loads names a client class.
 
 - There is no host player. The world settings are set with `/gamerule`.
-- Agents' camera images need Minecraft's own textures and models, which a server doesn't have. `config/too_many_agents-server.toml` has `downloadMinecraftClient`, off by default. Turning it on is the operator accepting Minecraft's EULA: the mod then downloads that version's client from Mojang, checked against Mojang's checksum, and reads its assets from there. Until then a camera call answers that the camera is off and where to turn it on.
+- Agents' camera images need Minecraft's own textures and models, which a server doesn't have. `config/too_many_agents-server.toml` has `downloadMinecraftClient`, off by default. Turning it on is the operator accepting Minecraft's EULA: the mod then downloads that version's client from Mojang, checked against Mojang's checksum, and reads its assets from there. While it is off, a camera call answers that the camera is off and where to turn it on.
 - Who may join is the server's own business: keep `online-mode=true` and use a whitelist.
 
 ## Left out
