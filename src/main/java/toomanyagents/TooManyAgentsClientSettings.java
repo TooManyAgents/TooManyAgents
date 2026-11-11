@@ -194,7 +194,7 @@ public final class TooManyAgentsClientSettings {
         String mode = worldMode.equals("world") ? JsonState.text(TooManyAgentsClient.worldInfo(), "defaultMode") : worldMode;
         var chosen = mode.isEmpty() ? BodySettings.Mode.SURVIVAL : BodySettings.mode(mode);
         var cap = TooManyAgentsClient.modeCap();
-        return (chosen.above(cap) ? cap : chosen).id;
+        return chosen.atMost(cap).id;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }
     /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */

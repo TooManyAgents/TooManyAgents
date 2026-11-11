@@ -47,15 +47,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
     private boolean connected, closed;
     private String connectionId = UUID.randomUUID().toString();
-    /** The highest game mode this player's agents may have, once it has held steady; null while unknown. */
+    /** The highest game mode this player's agents may have now; null while unknown. */
     private volatile BodySettings.Mode modeCap;
-    // The cap as last seen on the client thread, and for how many ticks.
-    private BodySettings.Mode seenCap;
+    // The cap as last seen on the client thread and for how many ticks, and the one agents were last told of, in which session.
+    private BodySettings.Mode seenCap, toldCap;
     private int seenTicks;
-    // The session whose records were last lowered to the cap.
-    private String cappedSession;
-    // Agents whose game mode was lowered to the cap and who haven't been told yet.
-    private final Set<String> loweredModes = new HashSet<>();
+    private String toldSession;
     // The agent lists as last built, or null to build them when next read: once a client tick and after each saved change,
     // rather than copying every agent's BB view for each of the panels that read them every tick.
     private JsonArray listed, worldListed;
@@ -73,8 +70,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         BodyState bodyState=BodyState.PRESENT;
         // A stored body as an older version saved it here, until it is restored; blank for one the world keeps.
         String storedBody="";
-        // The game mode its player chose, while the cap holds it lower; blank otherwise.
-        String chosenMode="";
         Conversation conversation=Conversation.ACTIVE;
         // The archive state was chosen in Minecraft, so BB's doesn't override it.
         boolean localArchive;
@@ -124,7 +119,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 if(!currentSession(session) || !attachment.equals(connectionId) || !BbSetup.get().isCurrent(instance)) return;
                 projectRows(array(state,"projects")); connected=true; error="";
-                tellLoweredModes();
+                tellNotices();
             }
         } catch(Exception failure) {
             synchronized(this) { if(currentSession(session)) { connected=false; projectRows(new JsonArray()); error=message(failure); } }
@@ -176,7 +171,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 return save();
             });
         }
-        tellLoweredModes();
+        tellNotices();
         if(agent.bodyState==BodyState.STORED) return unarchive(agent,session);
         return CompletableFuture.completedFuture(null);
     }
@@ -198,8 +193,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=body;
         if(!fresh) return;
         AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" body, so "+agent.name+" has a new one beside you - its ender chest, experience and health start over.");
-        notices.computeIfAbsent(agent.id,key -> new ArrayList<>()).add("This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
-        tellLoweredModes();
+        var notice=notices.computeIfAbsent(agent.id,key -> new JsonObject());
+        notice.addProperty("text",(notice.has("text") ? text(notice,"text")+"\n" : "")+"This world no longer kept your "+kind+" body, so you have a new one beside your player. Your ender chest, experience and health start over.");
+        tellNotices();
     }
 
     /** BB deleted the conversation, so its body goes too. */
@@ -252,6 +248,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=JSON.fromJson(row.get("body"),GameAccess.Body.class);
         if(agent.body!=null) agent.body=new GameAccess.Body(agent.body.entityUuid(),worldId,agent.body.dimension());
         agent.settings=BodySettings.copy(obj(row,"settings"));
+        // Saved by a version that lowered the recorded mode to the cap, keeping what was chosen beside it.
+        if(!text(row,"chosenMode").isBlank()) agent.settings.addProperty("mode",text(row,"chosenMode"));
         if(agent.settings.has("behaviors")) try { validateBehaviors(agent.settings.get("behaviors")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behaviors"); }
         if(agent.settings.has("behavior")) try { BodySettings.behavior(text(agent.settings,"behavior")); }
@@ -264,85 +262,63 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.conversation=Conversation.valueOf(text(row,"conversation").toUpperCase(Locale.ROOT)); agent.localArchive=flag(row,"localArchive");
         agent.bbInstanceId=text(row,"bbInstanceId");
         agent.startNonce=text(row,"startNonce");
-        agent.chosenMode=text(row,"chosenMode");
         agent.spawn=obj(row,"spawn").deepCopy();
         agent.spawnPoint=JSON.fromJson(row.get("spawnPoint"),GameAccess.SpawnPoint.class);
         agents.put(agent.id,agent);
     }
     /**
-     * Client thread, each tick: the cap from this player's own game mode and operator level. A player who just joined
-     * or respawned briefly lacks their operator level, so records follow a cap only once it has held for two seconds.
+     * Client thread, each tick: the most this player's agents may have, from their own game mode and operator level. Each
+     * agent plays at once with the lower of it and what was chosen for it. Once a new cap has held for a second (a player
+     * who just joined or respawned briefly lacks their operator level), every agent whose mode it changed is told, and the player.
      */
     void ownerCap(BodySettings.Mode cap) {
-        if(cap!=seenCap) { seenCap=cap; seenTicks=0; }
-        if(cap==null) { modeCap=null; return; }
-        if(seenTicks<40) { seenTicks++; return; }
+        modeCap=cap;
+        if(cap!=seenCap) { seenCap=cap; seenTicks=0; return; }
+        if(cap==null || ++seenTicks<20) return;
         synchronized(this) {
-            if(cap==modeCap && Objects.equals(cappedSession,loadedSession)) return;
-            modeCap=cap; cappedSession=loadedSession;
-            lowerModes(cap);
-        }
-    }
-    /**
-     * Lowers recorded game modes above the cap to it, so the panel shows what the body does, and brings back what the
-     * player chose once the cap allows it again. The player is told in a line, each agent in a notice.
-     */
-    private synchronized void lowerModes(BodySettings.Mode cap) {
-        if(!currentSession(loadedSession)) return;
-        boolean lowered=false, restored=false, partly=false;
-        for(var agent:agents.values()) {
-            if(agent.deleted() || !agent.settings.has("mode")) continue;
-            var mode=BodySettings.mode(agent.settings);
-            if(mode.above(cap)) {
-                if(agent.chosenMode.isBlank()) agent.chosenMode=mode.id;
-                agent.settings.addProperty("mode",cap.id);
-                loweredModes.add(agent.id); lowered=true;
-            } else if(!agent.chosenMode.isBlank()) {
-                var chosen=BodySettings.mode(agent.chosenMode);
-                var back=chosen.above(cap) ? cap : chosen;
-                if(!chosen.above(cap)) agent.chosenMode="";
-                if(back==mode) continue;
-                agent.settings.addProperty("mode",back.id);
-                loweredModes.add(agent.id); restored=true; partly|=back!=chosen;
+            if(!currentSession(loadedSession) || cap==toldCap && loadedSession.equals(toldSession)) return;
+            var before=loadedSession.equals(toldSession) ? toldCap : null;
+            toldCap=cap; toldSession=loadedSession;
+            if(before==null) return;
+            int changed=0;
+            for(var agent:agents.values()) {
+                if(agent.deleted() || !agent.settings.has("mode") || mode(agent,before)==mode(agent,cap)) continue;
+                notices.computeIfAbsent(agent.id,key -> new JsonObject()).add("settings",object("mode",mode(agent,cap).id));
+                changed++;
             }
+            if(changed==0) return;
+            AgentReplies.line(cap.above(before) ? "Your agents' game modes went back up to what you chose, as far as yours allows."
+                : "Your agents' game modes were lowered to " + cap.label + " to match yours. They go back up when yours does.");
+            tellNotices();
         }
-        if(!lowered && !restored) return;
-        AgentReplies.line(lowered ? "Your agents' game modes were lowered to " + cap.label + " to match yours. They go back when yours allows it."
-            : partly ? "Your agents' game modes were raised to " + cap.label + ", as far as yours allows. They get the rest of what you chose when yours allows it."
-            : "Your agents' game modes are back to what you chose.");
-        save();
-        tellLoweredModes();
     }
-    // What agents are to be told once BB is connected, behind a running turn, by agent id.
-    private final Map<String,List<String>> notices=new HashMap<>();
+    /** The game mode an agent plays with: the one chosen for it, lowered to cap. */
+    private static BodySettings.Mode mode(Agent agent,BodySettings.Mode cap) { return BodySettings.mode(agent.settings).atMost(cap); }
+    /** An agent's settings as its player and BB see them: with the game mode it plays with now. */
+    private JsonObject shown(Agent agent) {
+        if(!agent.settings.has("mode")) return agent.settings;
+        var shown=agent.settings.deepCopy();
+        shown.addProperty("mode",mode(agent,modeCap).id);
+        return shown;
+    }
+    // What agents are to be told once BB is connected, by agent id: {text} with news and {settings: {mode}} with the mode it plays with.
+    private final Map<String,JsonObject> notices=new HashMap<>();
 
-    /**
-     * Tells each lowered agent its new game mode, as for any mode change, once its BB is connected; and the notices for each.
-     * An agent of another world waits until that world is loaded again.
-     */
-    private synchronized void tellLoweredModes() {
-        for(var it=loweredModes.iterator(); it.hasNext();) {
-            var agent=agents.get(it.next());
-            if(agent==null) continue;
-            // An agent without a conversation is told its mode when it starts.
-            if(agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
-            // Telling an archived agent would wake it; it is told once restored.
-            if(!connected || !ownsConnection(agent) || agent.archived()) continue;
-            it.remove();
-            String id=agent.id;
-            agentRpc("agent.notice",id,object("settings",object("mode",text(agent.settings,"mode"))))
-                .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not tell agent {} its game mode changed",id,failure); return null; });
-        }
+    /** Gives each agent what it is to be told, once its BB is connected. An agent of another world waits until that world is loaded again. */
+    private synchronized void tellNotices() {
         if(!connected) return;
         for(var it=notices.entrySet().iterator(); it.hasNext();) {
             var entry=it.next();
             var agent=agents.get(entry.getKey());
             if(agent==null) continue;
+            // An agent without a conversation is told its mode when it starts.
             if(agent.deleted() || agent.threadId.isBlank()) { it.remove(); continue; }
             if(!ownsConnection(agent)) continue;
             it.remove();
             String id=agent.id;
-            agentRpc("agent.notice",id,object("text",String.join("\n",entry.getValue()),"delivery","queue"))
+            var notice=entry.getValue();
+            if(notice.has("text")) notice.addProperty("delivery","queue");
+            agentRpc("agent.notice",id,notice)
                 .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not give agent {} its notice",id,failure); return null; });
         }
     }
@@ -354,7 +330,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         for(var agent:agents.values()) {
             var row=object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
                 "conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
-                "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint,"chosenMode",agent.chosenMode);
+                "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint);
             if(!agent.storedBody.isBlank()) row.addProperty("storedBody",agent.storedBody);
             rows.add(row);
         }
@@ -568,7 +544,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             state.addProperty("projectColor",project.color());
             state.addProperty("projectName",project.name());
         }
-        var physical=object("id",agent.id,"name",agent.name,"body",agent.body,"settings",agent.settings,"projectId",agent.projectId,
+        var physical=object("id",agent.id,"name",agent.name,"body",agent.body,"settings",shown(agent),"projectId",agent.projectId,
             "threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"connectionId",connectionId,"bodyState",name(agent.bodyState),"conversation",name(agent.conversation),
             "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"currentWorld",game.belongsToCurrentWorld(agent.body),
             "bodyType",text(agent.settings,"body"),"gamePaused",game.isPaused(),"undoable",game.undoable(agent.id));
@@ -721,11 +697,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(world) {
             var mode=BodySettings.mode(text(settings,"mode"));
             var cap=modeCap;
-            // A mode asked for above the player's cap is refused; a default or a parent's gives way to it.
+            // A mode asked for above the player's cap is refused; a default or a parent's plays lowered to it, as theirs does.
             if(mode.above(cap) && obj(request,"settings").has("mode")) return failed(BodySettings.aboveCap(cap));
-            if(mode.above(cap)) { mode=cap; settings.addProperty("mode",cap.id); }
-            var callerMode=caller==null ? null : BodySettings.mode(text(caller.settings,"mode"));
-            if(mode.above(callerMode)) return failed("A body cannot get a game mode above its caller's ("+callerMode.label+").");
+            var callerMode=caller==null ? null : mode(caller,cap);
+            if(mode.atMost(cap).above(callerMode)) return failed("A body cannot get a game mode above its caller's ("+callerMode.label+").");
         }
         synchronized(this) {
             if(!currentSession(session)) return failed("world_session_changed");
@@ -784,7 +759,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private JsonObject bodyRecord(Agent agent) {
         return object("agentId",agent.id,"name",agent.name,"threadId",agent.threadId,"projectId",agent.projectId,
-            "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"settings",agent.settings,"draft",agent.spawn,"body",agent.body,
+            "minecraftAccess",minecraftAccess(agent),"stationId",game.stationId(agent.id),"settings",shown(agent),"draft",agent.spawn,"body",agent.body,
             "bodyState",name(agent.bodyState),"conversation",name(agent.conversation),"startNonce",agent.startNonce);
     }
     @Override public CompletableFuture<Void> updateSettings(String id,JsonObject settings) {
@@ -798,17 +773,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var physical=BodySettings.copy(settings);
         settleKind(agent,physical);
         validateBody(physical);
-        // Only a change is refused: the record may still hold an old mode that is about to be lowered.
         var cap=modeCap;
-        // Renaming sends the recorded mode too, which may be one lowered from what the player chose.
-        boolean modeChanged=physical.has("mode") && !physical.get("mode").equals(agent.settings.get("mode"));
-        if(modeChanged && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
+        // Settings sent back as shown carry the mode the agent plays with, which leaves what was chosen as it is.
+        if(physical.has("mode") && BodySettings.mode(text(physical,"mode"))==mode(agent,cap)) physical.remove("mode");
+        if(physical.has("mode") && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
         return game.updateSettings(agent.body,session,physical).thenCompose(body -> {
             synchronized(this) {
                 requireCurrent(agent,session); agent.body=body;
                 for(var entry:physical.entrySet()) agent.settings.add(entry.getKey(),entry.getValue());
-                // A mode the player picks now is the one they chose.
-                if(modeChanged) agent.chosenMode="";
                 adopt(agent,game.settings(body));
                 agent.name=text(agent.settings,"name");
             }

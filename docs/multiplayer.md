@@ -42,7 +42,7 @@ Accepted cost: opening your own pre-multiplayer world on a new account leaves it
 - An archived body is kept the same way: what it carries drops where it stands, and the rest stays in the world's data until its agent is restored, where and as it was.
 - Anyone may break any station, project block, ward or screen, as any block.
 - A ward applies to every agent and never to players. Anyone places, breaks, switches and resizes one.
-- An agent gets no higher a game mode than its player's own, unless its player is an operator or cheats are on. This holds for every player, alone or not.
+- An agent plays with the lower of the game mode chosen for it and its player's own, unless its player is an operator or cheats are on. When that changes, the player and the agent are told once. This holds for every player, alone or not.
 - As for players in vanilla: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns in a plan, need a creative body whose player is an operator.
 - An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
 
