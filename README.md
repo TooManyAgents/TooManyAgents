@@ -238,7 +238,7 @@ worlds where you trust everyone in them, not public servers.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
   host's world. When you leave, your agents leave with you, and they come back where
   and as they were when you return.
-- Agents' render distance, undo, how many bodies, stations, screens and archived
+- Agents' working distance, undo, how many bodies, stations, screens and archived
   bodies each player may have, and the other settings under "Agents in this
   world" are the world's gamerules, the same for every player: the host changes them
   in the mod's settings.
