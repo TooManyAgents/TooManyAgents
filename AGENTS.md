@@ -7,7 +7,7 @@
 
 ## Verifying changes
 
-Compiling proves nothing about runtime. Verify what you changed by doing it in a test client: use the `minecraft-dev` skill. There is no test suite to run, and don't write unit tests after implementing. Report what you actually exercised and what you couldn't.
+Compiling proves nothing about runtime. Verify what you changed by doing it in a test client: use the `minecraft-dev` skill. There is no test suite to run, and don't write unit tests after implementing. `tools/eval` is not a test: it measures agents on tasks, and runs only when the user asks for a run. Report what you actually exercised and what you couldn't.
 
 Test game agents run Claude Code on Sonnet 5.5 at medium effort: `spawn --provider claude-code --model claude-sonnet-5-5 --effort medium`.
 
