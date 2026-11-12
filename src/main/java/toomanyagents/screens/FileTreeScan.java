@@ -2,6 +2,7 @@ package toomanyagents.screens;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.nio.file.Path;
 import java.util.*;
 
 /** A page retains one checked directory handle; queued folders contain no open resources. */
@@ -22,6 +23,10 @@ final class FileTreeScan implements AutoCloseable {
     private boolean closed, partial, resultLimit;
     private int emitted;
     private static final int MAX_RESULTS = 100_000;
+    /** macOS folders where open() can wait on a privacy prompt or a cloud provider. Scans list them but don't enter. */
+    private static final Set<Path> UNSCANNED = !System.getProperty("os.name").startsWith("Mac") ? Set.of()
+        : Set.of("Library", "Library/Containers", "Library/Group Containers", "Library/CloudStorage", "Library/Mobile Documents").stream()
+            .map(Path.of(System.getProperty("user.home"))::resolve).collect(java.util.stream.Collectors.toSet());
 
     FileTreeScan(ConfinedFiles.Root root, FileRepository repository, String query) throws IOException {
         this(root, repository, query, ignored -> {});
@@ -93,7 +98,7 @@ final class FileTreeScan implements AutoCloseable {
                     incomplete("Some paths have conflicting file and folder types. Open their parent folder to inspect.");
                     continue;
                 }
-                boolean excluded = entry.name().equals(".git");
+                boolean excluded = entry.name().equals(".git") || isDirectory && UNSCANNED.contains(Path.of(root.path(), path));
                 try { excluded = excluded || (rules != null && rules.ignored(path, isDirectory)); }
                 catch (IOException unavailable) { incomplete("Some ignore rules could not be read."); }
                 if (matches(path)) {

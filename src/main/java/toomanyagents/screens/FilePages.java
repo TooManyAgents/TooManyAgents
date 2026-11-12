@@ -16,11 +16,26 @@ final class FilePages {
     private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(32), task -> { var thread = new Thread(task, "screen-files"); thread.setDaemon(true); return thread; });
     private static final Map<ScreenView.Access, Set<CompletableFuture<?>>> requests = new ConcurrentHashMap<>();
-    private static final Map<ScreenView.Access, FileData> sessions = new ConcurrentHashMap<>();
+    private static final Map<ScreenView.Access, Session> sessions = new ConcurrentHashMap<>();
     private static final ScheduledExecutorService CLEANUP = Executors.newSingleThreadScheduledExecutor(task -> {
         var thread = new Thread(task, "screen-files-cleanup"); thread.setDaemon(true); return thread;
     });
-    static { CLEANUP.scheduleWithFixedDelay(() -> sessions.values().forEach(FileData::expire), 15, 15, TimeUnit.SECONDS); }
+    static { CLEANUP.scheduleWithFixedDelay(() -> sessions.values().forEach(session -> session.run(session.data::expire)), 15, 15, TimeUnit.SECONDS); }
+
+    /**
+     * A view's file data, used only on its own thread. A native filesystem call can block forever and can't be
+     * interrupted, so it stalls only the view that made it.
+     */
+    private record Session(FileData data, ThreadPoolExecutor lane) {
+        Session(ConfinedFiles.Root root) {
+            this(new FileData(root), new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                task -> { var thread = new Thread(task, "screen-files-view"); thread.setDaemon(true); return thread; }));
+            lane.allowCoreThreadTimeOut(true);
+        }
+        void run(Runnable work) {
+            try { lane.execute(work); } catch (RejectedExecutionException closed) { /* The view is gone. */ }
+        }
+    }
     /** A local grant has a root; a grant on another machine has a remote root instead. */
     record Opened(ConfinedFiles.Root root, String url, String notice, RemoteFiles.Root remote) {
         Opened(ConfinedFiles.Root root, String url, String notice) { this(root, url, notice, null); }
@@ -28,7 +43,9 @@ final class FilePages {
 
     private FilePages() {}
 
-    static <T> CompletableFuture<T> submit(Callable<T> work) {
+    static <T> CompletableFuture<T> submit(Callable<T> work) { return submit(WORK, work); }
+
+    private static <T> CompletableFuture<T> submit(ThreadPoolExecutor executor, Callable<T> work) {
         var result = new CompletableFuture<T>();
         var task = new FutureTask<Void>(() -> {
             try { result.complete(work.call()); }
@@ -37,9 +54,9 @@ final class FilePages {
         });
         result.orTimeout(15, TimeUnit.SECONDS).whenComplete((value, failure) -> {
             if (failure != null) task.cancel(true);
-            WORK.remove(task);
+            executor.remove(task);
         });
-        try { WORK.execute(task); }
+        try { executor.execute(task); }
         catch (RejectedExecutionException failure) { result.completeExceptionally(new IOException("Files are busy. Try again shortly.")); }
         return result;
     }
@@ -164,10 +181,10 @@ final class FilePages {
         RemoteFiles.cancel(access);
         HtmlPages.forget(access);
         var session = sessions.remove(access);
-        if (session != null) session.invalidate();
+        if (session != null) session.data.invalidate();
         var pending = requests.remove(access);
         if (pending != null) for (var request : pending) request.cancel(true);
-        if (session != null) CLEANUP.execute(session::close);
+        if (session != null) { session.run(session.data::close); session.lane.shutdown(); }
     }
 
     static CompletableFuture<String> request(ScreenView view, ScreenView.Access access, String url) {
@@ -189,16 +206,16 @@ final class FilePages {
         }
         if (access.root() == null)
             return CompletableFuture.failedFuture(new IOException("This view has no file access. Use the path button or address bar to open a folder yourself."));
-        var session = sessions.computeIfAbsent(access, ignored -> new FileData(access.root()));
+        var session = sessions.computeIfAbsent(access, ignored -> new Session(access.root()));
         var pending = requests.computeIfAbsent(access, ignored -> ConcurrentHashMap.newKeySet());
-        var result = submit(() -> {
+        var result = submit(session.lane, () -> {
             if (!current(view, access)) throw new IOException("The page changed.");
-            JsonObject value = session.data(URI.create(url), access.notice());
+            JsonObject value = session.data.data(URI.create(url), access.notice());
             if (URI.create(url).getPath().equals("/_api/state")) {
                 value.addProperty("document", access.document());
                 value.addProperty("human", access.provenance() == ScreenView.Provenance.HUMAN);
             }
-            FileWatches.inputs(view, access, session.watchInputs(), session.watchInputsLimited());
+            FileWatches.inputs(view, access, session.data.watchInputs(), session.data.watchInputsLimited());
             if (!current(view, access)) throw new IOException("The page changed.");
             return value.toString();
         });
@@ -213,11 +230,13 @@ final class FilePages {
 
     /** Invalidation retains the subscription and grant, but discards derived state before the page refetches. */
     static CompletableFuture<Void> changed(ScreenView view, ScreenView.Access access, boolean structure, boolean git, boolean rules) {
+        if (!current(view, access)) { cancel(access); return CompletableFuture.failedFuture(new IOException("The page changed.")); }
+        var session = sessions.get(access);
+        if (session == null) return CompletableFuture.completedFuture(null);
         var pending = requests.computeIfAbsent(access, ignored -> ConcurrentHashMap.newKeySet());
-        CompletableFuture<Void> result = submit(() -> {
+        CompletableFuture<Void> result = submit(session.lane, () -> {
             if (!current(view, access)) throw new IOException("The page changed.");
-            var session = sessions.get(access);
-            if (session != null) session.changed(structure, git, rules);
+            session.data.changed(structure, git, rules);
             if (!current(view, access)) throw new IOException("The page changed.");
             return null;
         });

@@ -6,7 +6,7 @@ import java.net.URI;
 import java.nio.file.*;
 import java.util.*;
 
-/** Data and short-lived cursors for one native folder grant. */
+/** Data and short-lived cursors for one native folder grant. Used only on its view's own thread (see FilePages). */
 final class FileData implements AutoCloseable {
     private static final Gson JSON = new Gson();
     private final ConfinedFiles.Root root;
@@ -25,11 +25,11 @@ final class FileData implements AutoCloseable {
     }
     FileData(ConfinedFiles.Root root) { this.root = root; }
 
-    synchronized List<FileWatchInput> watchInputs() { return List.copyOf(watchInputs.values()); }
-    synchronized boolean watchInputsLimited() { return watchInputsLimited; }
+    List<FileWatchInput> watchInputs() { return List.copyOf(watchInputs.values()); }
+    boolean watchInputsLimited() { return watchInputsLimited; }
 
     /** Native notifications are hints. No event path is opened or treated as an authorization. */
-    synchronized void changed(boolean structure, boolean git, boolean rules) {
+    void changed(boolean structure, boolean git, boolean rules) {
         if (closed) return;
         if (structure || git || rules) {
             cursors.values().forEach(cursor -> closeQuietly(cursor.value()));
@@ -103,7 +103,7 @@ final class FileData implements AutoCloseable {
         notices.add("Live updates are limited - refresh to check other paths.");
     }
 
-    synchronized JsonObject data(URI uri, String grantNotice) throws IOException {
+    JsonObject data(URI uri, String grantNotice) throws IOException {
         if (closed) throw new IOException("The page changed.");
         expire();
         if (!discovered) {
@@ -220,10 +220,10 @@ final class FileData implements AutoCloseable {
         while (cursors.size() >= 4) { var first = cursors.keySet().iterator().next(); closeQuietly(cursors.remove(first).value()); }
         String token = UUID.randomUUID().toString(); cursors.put(token, new Cursor(operation, argument, value, System.nanoTime())); return token;
     }
-    synchronized void expire() {
+    void expire() {
         long now = System.nanoTime();
         cursors.values().removeIf(cursor -> { if (now - cursor.touched() < 60_000_000_000L) return false; closeQuietly(cursor.value()); return true; });
     }
-    @Override public synchronized void close() { closed = true; cursors.values().forEach(cursor -> closeQuietly(cursor.value())); cursors.clear(); watchInputs.clear(); recentFileInputs.clear(); }
+    @Override public void close() { closed = true; cursors.values().forEach(cursor -> closeQuietly(cursor.value())); cursors.clear(); watchInputs.clear(); recentFileInputs.clear(); }
     private static void closeQuietly(AutoCloseable value) { try { value.close(); } catch (Exception ignored) {} }
 }
