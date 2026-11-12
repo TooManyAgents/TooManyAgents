@@ -13,8 +13,9 @@ import java.util.concurrent.*;
 
 /** Bounded background file work. URLs describe a page; only a native grant authorizes its data. */
 final class FilePages {
-    private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(32), task -> { var thread = new Thread(task, "screen-files"); thread.setDaemon(true); return thread; });
+    /** Short shared work. Threads are added as needed, so a call stuck in the filesystem holds only its own. */
+    private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(0, 16, 30, TimeUnit.SECONDS,
+        new SynchronousQueue<>(), task -> { var thread = new Thread(task, "screen-files"); thread.setDaemon(true); return thread; });
     private static final Map<ScreenView.Access, Set<CompletableFuture<?>>> requests = new ConcurrentHashMap<>();
     private static final Map<ScreenView.Access, Session> sessions = new ConcurrentHashMap<>();
     private static final ScheduledExecutorService CLEANUP = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -228,15 +229,15 @@ final class FilePages {
         return result;
     }
 
-    /** Invalidation retains the subscription and grant, but discards derived state before the page refetches. */
-    static CompletableFuture<Void> changed(ScreenView view, ScreenView.Access access, boolean structure, boolean git, boolean rules) {
+    /** Invalidation retains the subscription and grant, but discards Git state before the page refetches. */
+    static CompletableFuture<Void> changed(ScreenView view, ScreenView.Access access, boolean git, boolean rules) {
         if (!current(view, access)) { cancel(access); return CompletableFuture.failedFuture(new IOException("The page changed.")); }
         var session = sessions.get(access);
-        if (session == null) return CompletableFuture.completedFuture(null);
+        if (session == null || !git && !rules) return CompletableFuture.completedFuture(null);
         var pending = requests.computeIfAbsent(access, ignored -> ConcurrentHashMap.newKeySet());
         CompletableFuture<Void> result = submit(session.lane, () -> {
             if (!current(view, access)) throw new IOException("The page changed.");
-            session.data.changed(structure, git, rules);
+            session.data.changed(git, rules);
             if (!current(view, access)) throw new IOException("The page changed.");
             return null;
         });

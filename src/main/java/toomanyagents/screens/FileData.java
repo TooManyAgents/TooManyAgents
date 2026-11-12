@@ -28,13 +28,12 @@ final class FileData implements AutoCloseable {
     List<FileWatchInput> watchInputs() { return List.copyOf(watchInputs.values()); }
     boolean watchInputsLimited() { return watchInputsLimited; }
 
-    /** Native notifications are hints. No event path is opened or treated as an authorization. */
-    void changed(boolean structure, boolean git, boolean rules) {
+    /**
+     * Native notifications are hints. No event path is opened or treated as an authorization. Scans in progress
+     * continue as snapshots; the page refetches after every change.
+     */
+    void changed(boolean git, boolean rules) {
         if (closed) return;
-        if (structure || git || rules) {
-            cursors.values().forEach(cursor -> closeQuietly(cursor.value()));
-            cursors.clear();
-        }
         if (git || rules) {
             repository = null; discovered = false;
             watchInputs.values().removeIf(input -> input.kind() == FileWatchInput.Kind.GIT || input.kind() == FileWatchInput.Kind.RULES);

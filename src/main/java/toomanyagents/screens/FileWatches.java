@@ -232,7 +232,7 @@ final class FileWatches {
             sub.busy = true;
             if (reconcile || (dirty & (STRUCTURE | GIT | RULES)) != 0) checked.remove(sub.access);
             var callback = sub.callback;
-            FilePages.changed(sub.view, sub.access, (dirty & STRUCTURE) != 0, (dirty & GIT) != 0, (dirty & RULES) != 0)
+            FilePages.changed(sub.view, sub.access, (dirty & GIT) != 0, (dirty & RULES) != 0)
                 .whenComplete((ignored, failure) -> LOOP.execute(() -> {
                     sub.busy = false;
                     if (!sub.active()) return;

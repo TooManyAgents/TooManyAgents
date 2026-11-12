@@ -134,7 +134,9 @@ function mount(element: HTMLElement, state: State) {
   let fileView: CodeFile | undefined,
     searchTimer = 0,
     refreshTimer = 0,
-    treeRequest = 0;
+    treeRequest = 0,
+    treeScanMs = 0,
+    treeScanEnded = 0;
   let pendingRefresh: Invalidation | undefined;
   let refreshing = false;
   let contentScrollVersion = 0;
@@ -934,9 +936,21 @@ function mount(element: HTMLElement, state: State) {
     }
   }
   async function refreshTree() {
+    const request = ++treeRequest;
+    const started = performance.now();
+    try {
+      await rescanTree(request);
+    } catch (error) {
+      // A newer tree request replaced this one, so its failure no longer matters.
+      if (request === treeRequest) throw error;
+    } finally {
+      treeScanEnded = performance.now();
+      treeScanMs = treeScanEnded - started;
+    }
+  }
+  async function rescanTree(request: number) {
     const query = search.value.trim();
     const signal = scope.signal;
-    const request = ++treeRequest;
     for (const directoryRequest of directoryRequests.values())
       directoryRequest.abort();
     const paths = new Set<string>();
@@ -1055,11 +1069,17 @@ function mount(element: HTMLElement, state: State) {
   async function loadTree(query = "", signal = scope.signal, cursor = "") {
     treeStatus.textContent = query ? "Searching…" : "Indexing…";
     const request = ++treeRequest;
-    const data = await api<TreeData>(
-      "tree",
-      { query, ...(cursor ? { cursor } : {}) },
-      signal,
-    );
+    let data: TreeData;
+    try {
+      data = await api<TreeData>(
+        "tree",
+        { query, ...(cursor ? { cursor } : {}) },
+        signal,
+      );
+    } catch (error) {
+      if (request !== treeRequest) return;
+      throw error;
+    }
     if (request !== treeRequest) return;
     if (data.git !== undefined) {
       state.git = data.git;
@@ -1572,6 +1592,16 @@ function mount(element: HTMLElement, state: State) {
   };
   function queueRefresh() {
     if (disposed || refreshing || refreshTimer || !pendingRefresh) return;
+    const rescan =
+      mode !== "changes" &&
+      Boolean(
+        pendingRefresh.reconcile ||
+          pendingRefresh.structure ||
+          pendingRefresh.rules ||
+          pendingRefresh.git,
+      );
+    // A folder that never stops changing is rescanned at most half the time.
+    const rest = rescan ? treeScanMs - (performance.now() - treeScanEnded) : 0;
     // Do not reset this timer: continuous writes must still produce updates.
     refreshTimer = window.setTimeout(() => {
       refreshTimer = 0;
@@ -1615,7 +1645,7 @@ function mount(element: HTMLElement, state: State) {
         pumpDirectories();
         queueRefresh();
       });
-    }, 100);
+    }, Math.max(100, rest));
   }
   const pop = () => {
     void navigate().catch(report);
