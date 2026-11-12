@@ -134,9 +134,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   }
 
   // A development client keeps its reports in the checkout, so they never reach the developers' endpoint.
+  // Each line is the row the endpoint keeps in D1 (bug-reports/migrations), so both are triaged the same way.
   async function save(path: string, report: ObjectValue) {
     const id = randomUUID();
-    await appendFile(path, JSON.stringify({ id, createdAt: new Date().toISOString(), ...report }) + '\n')
+    const row = { id, created_at: new Date().toISOString().replace('T', ' ').slice(0, 19), ...report,
+      status: 'new', duplicate_of: null, fixed_in: null, note: null };
+    await appendFile(path, JSON.stringify(row) + '\n')
       .catch(error => { throw failed(describe(error)); });
     return id;
   }
