@@ -7,7 +7,6 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -29,17 +28,6 @@ final class FlightRoute {
     }
     // A player's creative flight, not sprinting.
     static final Pace CREATIVE = new Pace(0.545, 0.375);
-
-    /** Species that fly without a pathfinder of their own, at about their vanilla speed; null for the rest. */
-    static Pace nativePace(Mob mob) {
-        var type = mob.getType();
-        if (type == EntityType.GHAST) return new Pace(0.28, 0.28);
-        if (type == EntityType.VEX || type == EntityType.BAT) return new Pace(0.5, 0.5);
-        if (type == EntityType.PHANTOM) return new Pace(0.5, 0.4);
-        if (type == EntityType.BLAZE) return new Pace(0.2, 0.2);
-        if (type == EntityType.ENDER_DRAGON) return new Pace(0.8, 0.6);
-        return null;
-    }
 
     static final int RANGE = 128;
     private static final int BUDGET = 100_000;

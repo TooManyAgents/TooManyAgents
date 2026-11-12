@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EntityType;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -894,7 +895,7 @@ final class GameAccess {
                 var typeId = ResourceLocation.tryParse(typeName);
                 if (typeId == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(typeId)) throw error("unknown_entity_type");
                 var type = BuiltInRegistries.ENTITY_TYPE.get(typeId);
-                if (!type.canSummon() || !type.canSerialize() || !type.isEnabled(mob.level().enabledFeatures()) || !(type.create(mob.level()) instanceof Mob replacement)) throw error("invalid_body_type");
+                if (!bodyType(type, mob.level().enabledFeatures()) || !(type.create(mob.level()) instanceof Mob replacement)) throw error("invalid_body_type");
                 replacement.moveTo(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
                 if (!mob.level().noCollision(replacement, replacement.getBoundingBox().deflate(0.01))) {
                     // Existing body overlaps the same location; block collision is the relevant check.
@@ -1216,6 +1217,15 @@ final class GameAccess {
     private record BodyTypes(String session, JsonArray types) {}
     private volatile BodyTypes bodyTypes;
 
+    // Mobs that can't be sent anywhere, pass through walls, can't move, or tear up the world.
+    private static final Set<EntityType<?>> NEVER_BODIES = Set.of(EntityType.GHAST, EntityType.PHANTOM, EntityType.BAT, EntityType.SLIME,
+        EntityType.MAGMA_CUBE, EntityType.ENDER_DRAGON, EntityType.GIANT, EntityType.VEX, EntityType.SHULKER, EntityType.WITHER,
+        EntityType.SQUID, EntityType.GLOW_SQUID);
+
+    private static boolean bodyType(EntityType<?> type, net.minecraft.world.flag.FeatureFlagSet features) {
+        return type.canSummon() && type.canSerialize() && type.isEnabled(features) && !NEVER_BODIES.contains(type);
+    }
+
     CompletableFuture<JsonArray> bodies(UUID actor) {
         var current = server.get();
         var known = bodyTypes;
@@ -1225,7 +1235,7 @@ final class GameAccess {
             var level = player(current, actor).serverLevel();
             var result = new JsonArray();
             BuiltInRegistries.ENTITY_TYPE.stream()
-                .filter(type -> type.canSummon() && type.canSerialize() && type.isEnabled(level.enabledFeatures()))
+                .filter(type -> bodyType(type, level.enabledFeatures()))
                 .sorted(Comparator.comparing(type -> BuiltInRegistries.ENTITY_TYPE.getKey(type).toString()))
                 .forEach(type -> {
                     // Factories are the only reliable Mob test for custom types. Never add these probes to the world.
@@ -1380,7 +1390,7 @@ final class GameAccess {
         var id = ResourceLocation.tryParse(entityType);
         if (id == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(id)) throw error("unknown_entity_type: " + entityType);
         var type = BuiltInRegistries.ENTITY_TYPE.get(id);
-        if (!type.canSummon() || !type.canSerialize() || !type.isEnabled(level.enabledFeatures())) throw error("entity_type_not_spawnable: " + entityType);
+        if (!bodyType(type, level.enabledFeatures())) throw error("entity_type_not_spawnable: " + entityType);
         if (!(type.create(level) instanceof Mob mob)) throw error("entity_type_is_not_a_mob: " + entityType);
         mob.setCustomName(Component.literal(name));
         mob.setCustomNameVisible(true);
@@ -2049,7 +2059,6 @@ final class GameAccess {
                         LOG.warn("Could not put away agent body {}; not automatically retrying", mob.getStringUUID(), failure);
                     }
                 }
-                if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) DragonBody.pose(dragon);
                 // A body whose records haven't loaded, or that is no one's, waits frozen.
                 var owner = ownerId == null ? null : connected.get(ownerId);
                 var ownerRecords = owner == null ? null : records.get(owner);
@@ -2288,8 +2297,6 @@ final class GameAccess {
     /** Move a body one physics step. The step is undone if it would leave its box, or move further out of it. */
     static void travelFollowingBody(Mob mob, BodyBox box) {
         if (mob.isPassenger() || mob.isSleeping()) return; // Native riding/sleep owns its position.
-        // A dragon has no block collision (noPhysics), so travel's gravity would sink it through the world; without AI it hovers.
-        if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon) return;
         var before = mob.position();
         // NoAI disables physics as well as goals. Enable only travel(), never a mob/brain AI tick.
         mob.setNoAi(false);
@@ -2340,9 +2347,6 @@ final class GameAccess {
         mob.getNavigation().tick();
         // Rabbits only move by hopping, which their own AI step starts.
         if (mob instanceof Rabbit rabbit) rabbit.customServerAiStep();
-        // Slimes hop the way their move control is turned, not toward where it wants to go.
-        if (mob.getMoveControl() instanceof net.minecraft.world.entity.monster.Slime.SlimeMoveControl hop && hop.hasWanted())
-            hop.setDirection((float) (Math.toDegrees(Math.atan2(hop.getWantedZ() - mob.getZ(), hop.getWantedX() - mob.getX())) - 90), false);
         // Walking bodies float up in deep water and lava, as most species' own AI makes them.
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
             && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava()))

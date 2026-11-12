@@ -4,7 +4,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.Dolphin;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
@@ -15,14 +14,11 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 /**
  * Our own agent bodies. They are ordinary registered mobs, found by the body list the same way as any other mod's.
  * None has spawn rules or a spawn egg, so they appear only as agent bodies (or through /summon), and a summoned one
- * stays like a placed animal instead of despawning the way hostile mobs and dolphins do.
+ * stays like a placed animal instead of despawning.
  */
 public final class Mobs {
     private static final DeferredRegister<EntityType<?>> TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, "too_many_agents");
 
-    public static final DeferredHolder<EntityType<?>, EntityType<Dolphin>> JONES = TYPES.register("jones",
-        () -> EntityType.Builder.of(Dolphin::new, MobCategory.WATER_CREATURE).sized(0.9F, 0.6F).eyeHeight(0.3F)
-            .build("too_many_agents:jones"));
     public static final DeferredHolder<EntityType<?>, EntityType<Clawd>> CLAWD = TYPES.register("clawd",
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
             .build("too_many_agents:clawd"));
@@ -44,7 +40,6 @@ public final class Mobs {
             for (var type : TYPES.getEntries()) if (type.get() == event.getEntity().getType()) event.setResult(MobDespawnEvent.Result.DENY);
         });
         modBus.addListener((EntityAttributeCreationEvent event) -> {
-            event.put(JONES.get(), Dolphin.createAttributes().build());
             event.put(CLAWD.get(), Clawd.attributes().build());
             event.put(CLAUDE.get(), Claude.attributes().build());
             event.put(HAIKU.get(), Claude.attributes().build());

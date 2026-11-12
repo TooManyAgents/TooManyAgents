@@ -581,8 +581,6 @@ final class AgentActions {
             switch (kind) {
                 case "walk" -> {
                     var wanted = target();
-                    var pace = FlightRoute.nativePace(mob);
-                    if (pace != null) { flyingWalk(wanted, pace); return; }
                     // A goal must reach the requested tile, not just come within distance of it.
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
                     var tile = BlockPos.containing(wanted);
@@ -842,33 +840,23 @@ final class AgentActions {
 
     private void flyStep(Vec3 delta) {
         flightBounds(mob.getBoundingBox().expandTowards(delta));
-        // A resting bat's own tick pins it under the block above.
-        if (mob instanceof net.minecraft.world.entity.ambient.Bat bat && bat.isResting()) bat.setResting(false);
         // Ordinary Entity.move owns collision and block callbacks. No persistent
         // NoGravity flag is changed; only this lease omits ground travel/gravity.
         mob.setJumping(false);
         mob.setDeltaMovement(Vec3.ZERO);
-        // Dragons pass through blocks (noPhysics); a body flies its planned route colliding like any other.
-        boolean ghost = mob.noPhysics;
-        mob.noPhysics = false;
-        try { mob.move(net.minecraft.world.entity.MoverType.SELF, delta); }
-        finally { mob.noPhysics = ghost; }
+        mob.move(net.minecraft.world.entity.MoverType.SELF, delta);
         mob.fallDistance = 0;
     }
 
-    // Species that fly without a pathfinder (ghasts, vexes, bats...) walk by flying to the tile or entity.
-    private void flyingWalk(Vec3 wanted, FlightRoute.Pace pace) {
+    // A body in creative flight reaches an entity by flying to it.
+    private void flyToEntity(Vec3 wanted) {
         if (mob.position().distanceToSqr(wanted) > 64 * 64) throw error("target_outside_navigation_radius_64");
         travelled = true;
-        if (args.has("entity")) {
-            if (mob.position().distanceTo(wanted) <= 2.0) { finish("completed", "arrived", null); return; }
-            // Follow a moving entity by planning again once it has strayed from the planned goal.
-            var planned = flightSearch != null ? flightSearch.goal() : flightRoute != null ? flightRoute.get(flightRoute.size() - 1) : null;
-            if (planned != null && planned.distanceTo(wanted) > 1.5) { flightSearch = null; flightRoute = null; flightLeg = 0; }
-        } else wanted = Vec3.atBottomCenterOf(BlockPos.containing(wanted));
-        var destination = wanted;
-        var arrival = args.has("entity") ? FlightRoute.Arrival.NEAR : FlightRoute.Arrival.CELL;
-        if (flyAlong(() -> new FlightRoute(mob, destination, pace, arrival))) finish("completed", "arrived", null);
+        if (mob.position().distanceTo(wanted) <= 2.0) { finish("completed", "arrived", null); return; }
+        // Follow a moving entity by planning again once it has strayed from the planned goal.
+        var planned = flightSearch != null ? flightSearch.goal() : flightRoute != null ? flightRoute.get(flightRoute.size() - 1) : null;
+        if (planned != null && planned.distanceTo(wanted) > 1.5) { flightSearch = null; flightRoute = null; flightLeg = 0; }
+        if (flyAlong(() -> new FlightRoute(mob, wanted, FlightRoute.CREATIVE, FlightRoute.Arrival.NEAR))) finish("completed", "arrived", null);
     }
 
     // One tick of flight along the planned legs; true on arriving. Planned again if something moved into the way.
@@ -911,8 +899,8 @@ final class AgentActions {
         return flightPace() != null || mob.onGround() || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation);
     }
 
-    // How the body flies now: creative flight or its species' own; null for bodies that walk.
-    private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : FlightRoute.nativePace(mob); }
+    // How the body flies now; null while it walks.
+    private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : null; }
 
     private void tickCreativeFlight() {
         requireCreativeFlight();
@@ -1108,8 +1096,6 @@ final class AgentActions {
     private void face(Vec3 target) {
         var delta = target.subtract(mob.getEyePosition());
         float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90);
-        // A dragon's head points opposite its yaw.
-        if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon) yaw += 180;
         float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, Math.sqrt(delta.x * delta.x + delta.z * delta.z)));
         mob.setYRot(yaw); mob.setYHeadRot(yaw); mob.setYBodyRot(yaw); mob.setXRot(pitch);
         hands.syncBody();
@@ -1381,7 +1367,7 @@ final class AgentActions {
             mob.getNavigation().stop();
             face(target.getEyePosition());
             finish("completed", "in_reach", null);
-        } else if (pace != null) flyingWalk(target.position(), pace);
+        } else if (pace != null) flyToEntity(target.position());
         else {
             try { navigate(target.position(), 1); }
             catch (RuntimeException noWalk) {
@@ -1390,7 +1376,7 @@ final class AgentActions {
                 requireCreativeFlight();
                 creativeFlying = true;
                 mob.getNavigation().stop();
-                flyingWalk(target.position(), FlightRoute.CREATIVE);
+                flyToEntity(target.position());
             }
         }
     }
@@ -1566,7 +1552,7 @@ final class AgentActions {
             var level = (ServerLevel) mob.level();
             if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO)) throw error(held.getItem() + " isn't a full block to stand on");
             // A body still falling lands first.
-            if (!mob.onGround() && FlightRoute.nativePace(mob) == null && ticks < 40) return;
+            if (!mob.onGround() && ticks < 40) return;
             var cell = mob.blockPosition();
             if (!level.getBlockState(cell).canBeReplaced()) cell = cell.above();
             // Room above the middle of the cell, where the lift starts.

@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import org.lwjgl.glfw.GLFW;
+import toomanyagents.StarterAgents;
 
 /**
  * A settings form's body list: portraits, typed search, arrows and Enter. It picks one body, or with several it
@@ -16,6 +17,8 @@ import org.lwjgl.glfw.GLFW;
  */
 final class BodyPicker {
     record Body(String id, String label) {}
+    // A divider row above the quirky bodies; never chosen.
+    private static final Body QUIRKY = new Body("#quirky", "Quirky");
 
     // The same frame, rows and colors as the form's other dropdowns.
     private static final int ROW = 22, ICON = 16, FRAME = 0xFFAAAAAA, PANEL = 0xFF252525, HIGHLIGHT = 0xFF505050;
@@ -43,7 +46,8 @@ final class BodyPicker {
 
     private BodyPicker(List<Body> bodies, java.util.Collection<String> chosen, boolean several, Consumer<String> pick, Consumer<List<String>> change,
                        int x, int y, int width, int screenHeight) {
-        this.bodies = bodies;
+        // The fallback first, then defaults, the others that work well, and the quirky rest.
+        this.bodies = bodies.stream().sorted(java.util.Comparator.comparingInt(body -> body.id().isBlank() ? -1 : StarterAgents.rank(body.id()))).toList();
         this.chosen = new LinkedHashSet<>(chosen);
         this.several = several;
         this.pick = pick;
@@ -76,7 +80,7 @@ final class BodyPicker {
         else g.drawString(font, font.plainSubstrByWidth(filter, width - 20) + "_", x0 + 8, y + text, WHITE, false);
         y += ROW;
         if (several) {
-            // Add all and Clear all act on the matching bodies.
+            // Add all and Clear all act on the matching bodies; quirky ones are only added one at a time.
             int middle = x0 + width / 2;
             boolean over = mouseY >= y && mouseY < y + ROW && mouseX >= x0 + 2 && mouseX < x1 - 2;
             if (over) g.fill(mouseX < middle ? x0 + 2 : middle, y, mouseX < middle ? middle : x1 - 2, y + ROW, HIGHLIGHT);
@@ -87,15 +91,23 @@ final class BodyPicker {
         }
         g.fill(x0 + 2, y - 1, x1 - 2, y, 0xFF3A3A3A);
         if (visible.isEmpty()) g.drawString(font, "No matches", x0 + 8, y + text, DIM, false);
+        boolean overDivider = false;
         for (int i = 0; i < rows && scroll + i < visible.size(); i++) {
             int index = scroll + i, rowY = y + i * ROW;
             var body = visible.get(index);
+            if (body == QUIRKY) {
+                int ruleY = rowY + ROW / 2, labelEnd = x0 + 8 + font.width(body.label());
+                g.drawString(font, body.label(), x0 + 8, rowY + text, DIM, false);
+                g.fill(labelEnd + 6, ruleY, x1 - 8, ruleY + 1, 0xFF3A3A3A);
+                overDivider = mouseX >= x0 + 2 && mouseX < x1 - 2 && mouseY >= rowY && mouseY < rowY + ROW;
+                continue;
+            }
             if (moved && mouseX >= x0 + 2 && mouseX < x1 - 2 && mouseY >= rowY && mouseY < rowY + ROW) highlight = index;
             if (index == highlight) g.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HIGHLIGHT);
             icon(g, body.id(), x0 + 6, rowY + (ROW - ICON) / 2, ICON);
             boolean current = chosen.contains(body.id());
             int labelX = x0 + 6 + ICON + 6, mark = x1 - 8 - 10, room = mark - 6 - labelX;
-            g.drawString(font, font.plainSubstrByWidth(body.label(), room), labelX, rowY + text, WHITE, false);
+            g.drawString(font, font.plainSubstrByWidth(body.label(), room), labelX, rowY + text, StarterAgents.quirky(body.id()) ? MUTED : WHITE, false);
             // A box for each body when choosing several; a tick for the one in use otherwise.
             if (several) g.renderOutline(mark, rowY + 6, 10, 10, current ? WHITE : DIM);
             if (current) g.drawString(font, "✔", mark + (10 - font.width("✔")) / 2 + 1, rowY + text, WHITE, false);
@@ -105,6 +117,7 @@ final class BodyPicker {
             int track = rows * ROW, thumb = Math.max(8, track * rows / visible.size()), top = y + (track - thumb) * scroll / (visible.size() - rows);
             g.fill(x1 - 3, top, x1 - 1, top + thumb, 0xFFB0B0B0);
         }
+        if (overDivider) g.renderTooltip(font, net.minecraft.network.chat.Component.literal("May be limited by size or where they can move"), mouseX, mouseY);
         g.pose().popPose();
     }
 
@@ -120,8 +133,9 @@ final class BodyPicker {
     boolean mouseClicked(double x, double y) {
         if (x < x0 - 1 || x > x0 + width || y < y0 - 1 || y > y0 + height()) return false;
         if (several && y >= y0 + 2 + ROW && y < listTop()) {
-            var ids = visible.stream().map(Body::id).toList();
-            if (x < x0 + width / 2) chosen.addAll(ids); else ids.forEach(chosen::remove);
+            boolean add = x < x0 + width / 2;
+            var ids = visible.stream().map(Body::id).filter(id -> !add || !StarterAgents.quirky(id)).toList();
+            if (add) chosen.addAll(ids); else ids.forEach(chosen::remove);
             report();
             return true;
         }
@@ -140,7 +154,9 @@ final class BodyPicker {
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> choose(highlight);
             case GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_DOWN -> {
                 if (visible.isEmpty()) break;
-                highlight = Math.floorMod(highlight + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), visible.size());
+                int step = key == GLFW.GLFW_KEY_DOWN ? 1 : -1;
+                highlight = Math.floorMod(highlight + step, visible.size());
+                if (visible.get(highlight) == QUIRKY) highlight = Math.floorMod(highlight + step, visible.size());
                 scroll = Math.clamp(scroll, Math.max(0, highlight - rows + 1), highlight);
             }
             default -> {}
@@ -155,14 +171,18 @@ final class BodyPicker {
     private void refilter(String text) {
         filter = text;
         String needle = text.toLowerCase(Locale.ROOT);
-        visible = bodies.stream().filter(body -> body.label().toLowerCase(Locale.ROOT).contains(needle)).toList();
+        visible = new java.util.ArrayList<>(bodies.stream().filter(body -> body.label().toLowerCase(Locale.ROOT).contains(needle)).toList());
+        for (int i = 0; i < visible.size(); i++)
+            if (!visible.get(i).id().isBlank() && StarterAgents.quirky(visible.get(i).id())) { visible.add(i, QUIRKY); break; }
         // The body in use stays highlighted while it matches.
         highlight = several ? 0 : Math.max(0, visible.stream().map(Body::id).toList().indexOf(chosen.iterator().next()));
+        if (!visible.isEmpty() && visible.get(highlight) == QUIRKY) highlight++;
         scroll = Math.clamp(highlight - rows / 2, 0, Math.max(0, visible.size() - rows));
     }
 
     private void choose(int index) {
         if (index < 0 || index >= visible.size()) return;
+        if (visible.get(index) == QUIRKY) return;
         String id = visible.get(index).id();
         if (!several) { pick.accept(id); return; }
         if (!chosen.remove(id)) chosen.add(id);

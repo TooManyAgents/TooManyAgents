@@ -15,7 +15,6 @@ final class ScriptBossBars {
     static JsonArray snapshot(ServerLevel level, Mob body, AgentHands hands, JsonArray entities) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("boss_bars_require_server_thread");
         var bars = new LinkedHashSet<ServerBossEvent>();
-        if (body instanceof WitherBoss wither) bars.add(wither.bossEvent);
         for (var row : entities) {
             var entity = level.getEntity(row.getAsJsonObject().get("id").getAsInt());
             if (entity instanceof WitherBoss wither) bars.add(wither.bossEvent);

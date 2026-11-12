@@ -75,9 +75,8 @@ public final class AgentRules {
         return agent;
     }
 
-    /** Whether an entity, or the dragon it is a part of, is any player's agent. */
+    /** Whether an entity is any player's agent. */
     public static boolean agentBody(net.minecraft.world.entity.Entity entity) {
-        if (entity instanceof net.neoforged.neoforge.entity.PartEntity<?> part) entity = part.getParent();
         return entity instanceof LivingEntity living && isAgent(living);
     }
 
