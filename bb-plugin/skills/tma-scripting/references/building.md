@@ -4,7 +4,7 @@ These add to the core interfaces in SKILL.md. `placeAt` covers most building; us
 
 - `placeBlock(reference, face)` places the held block against `reference`'s face; face vectors are unit vectors such as `new Vec3(0, 1, 0)` for the top. `approach(reference, face)` walks to where that face is in reach and in view, keeping the body out of the target cell.
 - `_placeBlockWithOptions(reference, face, options)` places with `offhand`, `half` (`'top'` or `'bottom'`, for slabs and stairs), `delta` (block-local hit point) or `forceLook`; it resolves once the target cell changed. `_placeEntityWithOptions` does the same for entities, and `_genericPlace` uses the held item without checking the result.
-- `placeEntity` places boats, rafts, spawn eggs, armor stands and end crystals, returning the new Entity.
+- `placeEntity` places boats, rafts, minecarts (against a rail), item frames, paintings, spawn eggs, armor stands and end crystals, returning the new Entity. A boat goes where the body's look meets the face, on water's surface too, and needs room clear of every body, yours included.
 - `updateSign(block, text, back?)` needs the sign editor open (place the sign, or activate it); at most 4 lines of 45 characters.
 - `dig(block, forceLook)` mines a visible face. `digTime(block)` estimates from tools and effects; the game decides. `stopDigging()` cancels, and the dig rejects.
 
@@ -14,7 +14,7 @@ interface Bot {
   // Blocks
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };   // fastest tool that still drops it
   canDigBlock(block: Block): boolean;   // Whether the body can reach and mine this block.
-  placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;   // boats, spawn eggs, armor stands
+  placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;   // boats, minecarts, item frames, paintings, spawn eggs, armor stands
   updateSign(block: Block, text: string, back?: boolean): void;   // open the sign editor first; ≤4 lines of 45 chars
   digTime(block: Block): number;   // ms estimate; native mining decides
   stopDigging(): void;   // Request cancellation of the active dig.
@@ -82,7 +82,7 @@ type BuildDiff = {
 
 type BuildResult = {
   stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';   // done; time (it ran out of action time: build again to carry on); or what is waiting on you
-  placed: number; remaining: number;
+  placed: number; remaining: number;   // cells set this run, cleared ones included, and cells left
   waiting: Record<string, number>;   // cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change)
   examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;   // a few cells per reason; why: what stopped the body reaching an unreachable cell; by: who is in an occupied cell
   need?: Record<string, { need: number; have: number }>;

@@ -55,6 +55,8 @@ import net.minecraft.world.item.BoatItem;
 import net.minecraft.world.item.ArmorStandItem;
 import net.minecraft.world.item.EndCrystalItem;
 import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.MinecartItem;
+import net.minecraft.world.item.HangingEntityItem;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.component.WritableBookContent;
@@ -875,7 +877,8 @@ public final class AgentHands extends FakePlayer {
         syncBody();
         requireIdleHands();
         var item = getItemInHand(hand).getItem();
-        if (!(item instanceof BoatItem || item instanceof ArmorStandItem || item instanceof EndCrystalItem || item instanceof SpawnEggItem))
+        if (!(item instanceof BoatItem || item instanceof ArmorStandItem || item instanceof EndCrystalItem || item instanceof SpawnEggItem
+            || item instanceof MinecartItem || item instanceof HangingEntityItem))
             throw error("item_does_not_place_supported_entity");
         checkBlockAccess(pos);
         if (!canInteractWithBlock(pos, 0)) throw error("block_out_of_reach");
@@ -884,12 +887,13 @@ public final class AgentHands extends FakePlayer {
         for (var entity : serverLevel().getEntities((Entity) null, bounds)) before.add(entity.getUUID());
         if (before.size() > 1024) throw error("entity_placement_observation_limit");
         // Boats use their own native fluid ray trace; the other items use the
-        // native block interaction. Both run wholly within this server tick.
+        // native block interaction, sneaking so a frame or stand goes on a chest
+        // rather than opening it. Both run wholly within this server tick.
         JsonObject result;
         if (item instanceof BoatItem boat) {
             try { result = interaction(useBoat(boat, hand, pos)); }
             finally { save(); }
-        } else result = useBlock(pos, face, body.isShiftKeyDown(), cursor, hand, null, swingHand, showHand);
+        } else result = useBlock(pos, face, true, cursor, hand, null, swingHand, showHand);
         var spawned = new JsonArray();
         for (var entity : serverLevel().getEntities((Entity) null, bounds)) {
             if (!before.contains(entity.getUUID())) spawned.add(entity.getStringUUID());
@@ -898,32 +902,58 @@ public final class AgentHands extends FakePlayer {
         return result;
     }
 
+    // Placing toward an expected block says why it didn't: a script can't see the ray. A plain use that meets
+    // nothing does nothing, as for a player.
     private InteractionResult useBoat(BoatItem item, InteractionHand hand, BlockPos expected) {
         var stack = getItemInHand(hand);
         if (!stack.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
-        if (getCooldowns().isOnCooldown(item)) return InteractionResult.PASS;
+        if (getCooldowns().isOnCooldown(item)) return missed(expected, "item_on_cooldown");
         var denied = CommonHooks.onItemRightClick(this, hand);
         if (denied != null) return denied;
         var eye = getEyePosition();
         var hit = level().clip(new ClipContext(eye, eye.add(getViewVector(1).scale(blockInteractionRange())),
             ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, body));
-        if (hit.getType() != HitResult.Type.BLOCK) return InteractionResult.PASS;
+        if (hit.getType() != HitResult.Type.BLOCK) return missed(expected, "boat_target_out_of_reach: the body's look meets no block or water within reach; come closer");
         checkBlockAccess(hit.getBlockPos());
-        if (expected != null && !expected.equals(hit.getBlockPos())) throw error("placement_target_changed");
+        if (expected != null && !expected.equals(hit.getBlockPos())) throw error("placement_target_changed: the body's look meets "
+            + BuiltInRegistries.BLOCK.getKey(level().getBlockState(hit.getBlockPos()).getBlock()).getPath() + " at " + at(hit.getBlockPos()) + " first");
         // BoatItem's player ray sees our visible body at the same eye position.
         // Exclude that body, preserving all other native occlusion/collision checks.
         for (var entity : level().getEntities(body, body.getBoundingBox().expandTowards(getViewVector(1).scale(5)).inflate(1))) {
             if (!entity.isSpectator() && entity.isPickable() && entity.getBoundingBox().inflate(entity.getPickRadius()).contains(eye))
-                return InteractionResult.PASS;
+                return missed(expected, "entity_in_the_way: " + entity.getName().getString() + " is in front of the body's eyes");
         }
         var boat = item.getBoat(level(), hit, stack, this);
         boat.setVariant(item.type);
         boat.setYRot(getYRot());
-        if (!level().noCollision(boat, boat.getBoundingBox())) return InteractionResult.FAIL;
-        if (!serverLevel().addFreshEntity(boat)) return InteractionResult.FAIL;
+        if (!level().noCollision(boat, boat.getBoundingBox())) {
+            var blocker = level().getEntities(boat, boat.getBoundingBox(), boat::canCollideWith).stream().findFirst();
+            throw error("boat_obstructed: no room for it at " + at(BlockPos.containing(boat.position()))
+                + blocker.map(entity -> ", " + entity.getName().getString() + " is in the way").orElse(", a block is in the way"));
+        }
+        if (!serverLevel().addFreshEntity(boat)) throw error("boat_spawn_rejected");
         level().gameEvent(body, GameEvent.ENTITY_PLACE, hit.getLocation());
         stack.consume(1, this);
         return InteractionResult.CONSUME;
+    }
+
+    private static InteractionResult missed(BlockPos expected, String why) {
+        if (expected != null) throw error(why);
+        return InteractionResult.PASS;
+    }
+
+    private static String at(BlockPos pos) { return pos.getX() + "," + pos.getY() + "," + pos.getZ(); }
+
+    /**
+     * The point on this face of what a look at the block meets, its outline or the surface of its fluid, nearest the
+     * wanted point. A look at a block's cube can pass over a lower surface, such as water's, and meet the next block.
+     */
+    Vec3 facePoint(BlockPos pos, Direction face, Vec3 wanted) {
+        var state = level().getBlockState(pos);
+        var shape = net.minecraft.world.phys.shapes.Shapes.or(state.getShape(level(), pos), state.getFluidState().getShape(level(), pos));
+        var normal = Vec3.atLowerCornerOf(face.getNormal());
+        var hit = shape.isEmpty() ? null : shape.clip(wanted.add(normal), wanted.subtract(normal), pos);
+        return hit == null ? wanted : hit.getLocation();
     }
 
     JsonObject interact(Entity target) { return interact(target, null); }

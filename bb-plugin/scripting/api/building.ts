@@ -53,6 +53,7 @@ export type BuildDiff = {
 export type BuildResult = {
   /** done; time (it ran out of action time: build again to carry on); or what is waiting on you */
   stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
+  /** cells set this run, cleared ones included, and cells left */
   placed: number; remaining: number;
   /** cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
   waiting: Record<string, number>;

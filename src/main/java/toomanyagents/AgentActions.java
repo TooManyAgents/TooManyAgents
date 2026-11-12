@@ -628,8 +628,11 @@ final class AgentActions {
                             var point = args.getAsJsonObject("cursorPos");
                             cursor = new Vec3(number(point, "x"), number(point, "y"), number(point, "z"));
                         }
-                        if (!ignoreLook()) face(Vec3.atLowerCornerOf(pos).add(cursor != null ? cursor
-                            : new Vec3(.5 + face.getStepX() * .5, .5 + face.getStepY() * .5, .5 + face.getStepZ() * .5)));
+                        var aim = Vec3.atLowerCornerOf(pos).add(cursor != null ? cursor
+                            : new Vec3(.5 + face.getStepX() * .5, .5 + face.getStepY() * .5, .5 + face.getStepZ() * .5));
+                        // A boat goes where the look meets the block, so look at the surface it will meet.
+                        if (kind.equals("place_entity")) aim = hands.facePoint(pos, face, aim);
+                        if (!ignoreLook()) face(aim);
                         InteractionHand hand = args.has("offhand") && args.get("offhand").getAsBoolean() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
                         InteractionHand swingHand = args.has("swingArm") && text(args, "swingArm").equals("left") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
                         boolean showHand = !args.has("showHand") || args.get("showHand").getAsBoolean();

@@ -1677,7 +1677,11 @@ final class GameAccess {
                 return prepareCommand(current, mob, JsonState.text(action,"message"), valid);
             if (action != null && action.has("position") && !"look".equals(JsonState.text(action, "type"))) {
                 var target = AgentActions.position(action);
-                if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
+                // Nothing has started yet, so a script can catch these and go on.
+                boolean flight = "creative_fly".equals(JsonState.text(action, "type"));
+                int radius = flight ? FlightRoute.RANGE : 64;
+                if (mob.position().distanceToSqr(target) > radius * radius)
+                    throw ScriptRequestRejection.beforeStart("target_outside_" + (flight ? "flight" : "navigation") + "_radius_" + radius);
                 var point = BlockPos.containing(target);
                 var from = mob.blockPosition();
                 var min = new BlockPos(Math.min(from.getX(), point.getX()) - 2, Math.min(from.getY(), point.getY()), Math.min(from.getZ(), point.getZ()) - 2);

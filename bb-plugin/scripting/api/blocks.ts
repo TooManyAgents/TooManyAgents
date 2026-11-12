@@ -14,7 +14,7 @@ export interface BlocksAPI {
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;
   /** places the held block against a face @core */
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;
-  /** boats, spawn eggs, armor stands */
+  /** boats, minecarts, item frames, paintings, spawn eggs, armor stands */
   placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;
   /** use it like a right-click; doesn't walk @core */
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;

@@ -331,7 +331,7 @@ final class Building {
             var want = pending.remove(pos);
             var have = level.getBlockState(pos);
             if (!have.isAir()) level.levelEvent(2001, pos, Block.getId(have));   // break particles and sound
-            if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); return; }
+            if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); placed++; return; }
             var pair = pair(pos, want);
             if (pair == null) set(level, hands, pos, Block.updateFromNeighbourShapes(want, level, pos), creative);
             else {
