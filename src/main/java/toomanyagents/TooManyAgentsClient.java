@@ -125,6 +125,10 @@ public final class TooManyAgentsClient {
         NeoForge.EVENT_BUS.addListener(this::serverSnapshot);
         NeoForge.EVENT_BUS.addListener(this::clientTick);
         NeoForge.EVENT_BUS.addListener(this::chatReceived);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) -> {
+            if (event.getLevel().isClientSide() && event.getEntity() instanceof net.minecraft.world.entity.animal.Bee bee)
+                Minecraft.getInstance().getSoundManager().queueTickingSound(new BeeHoverSound(bee));
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
             TooManyAgentsClientSettings.get().giveOldWorldRules(event.getServer()));
     }
