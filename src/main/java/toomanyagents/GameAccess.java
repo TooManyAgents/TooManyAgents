@@ -2221,21 +2221,22 @@ final class GameAccess {
         }
     }
 
-    static void follow(Mob mob, BodyBox box, ServerPlayer owner) {
+    /** Follow the owner wherever they go; a following body is not kept to a station's area. */
+    static void follow(Mob mob, ServerPlayer owner) {
         var current = mob.getServer();
         if (owner == null || !owner.isAlive() || owner.isSpectator() || owner.level() != mob.level()
             || mob.isPassenger() || mob.isVehicle() || mob.isLeashed()) {
             stopFollowingMotion(mob);
-            travelFollowingBody(mob, box);
+            rest(mob);
+            travelFollowingBody(mob, null);
             return;
         }
         var level = (ServerLevel) mob.level();
-        // A confined body follows to the spot in its box nearest the player and waits there.
-        boolean confined = box != null && !box.holds(owner.position());
-        var goal = confined ? inside(mob, box, owner.position()) : owner.position();
-        // Like pets, catch up from twelve blocks away without needing a navigable route.
-        if (mob.position().distanceToSqr(goal) >= 12 * 12 && current.getTickCount() % 10 == 0
-            && teleportNear(mob, BlockPos.containing(goal), box)) return;
+        var goal = owner.position();
+        // A body that keeps up on foot only falls this far behind a player who flies or glides, or when there is
+        // no route: then it catches up as pets do, without needing one.
+        if (mob.position().distanceToSqr(goal) >= 32 * 32 && current.getTickCount() % 10 == 0
+            && teleportNear(mob, BlockPos.containing(goal))) return;
         if (mob.position().distanceToSqr(goal) > 64 * 64) {
             stopFollowingMotion(mob);
             return;
@@ -2247,37 +2248,37 @@ final class GameAccess {
         }
         var navigation = mob.getNavigation();
         mob.getLookControl().setLookAt(owner, 30, 30);
-        // The further behind, the faster: a walking player is kept within about five blocks, a sprinting one within seven.
-        double speed = 1 + Math.clamp((Math.sqrt(mob.position().distanceToSqr(goal)) - 3) / 2.5, 0, 1.4);
-        if (mob.distanceToSqr(owner) <= 9 || confined && mob.position().distanceToSqr(goal) <= 1) {
+        // The further behind, the faster, up to a sprint.
+        double travel = Gait.travel(mob), behind = Math.sqrt(mob.position().distanceToSqr(goal));
+        double pace = travel + (Gait.SPRINT - travel) * Math.clamp((behind - 3) / 3, 0, 1);
+        if (mob.distanceToSqr(owner) <= 9) {
             stopFollowingMotion(mob);
+            rest(mob);
             mob.getLookControl().tick();
-            travelFollowingBody(mob, box);
+            travelFollowingBody(mob, null);
             return;
         }
         if (mob.tickCount % 10 == 0) {
             // Vanilla PathNavigationRegion uses getChunkNow, so pathfinding never loads chunks.
-            var path = confined ? navigation.createPath(BlockPos.containing(goal), 0) : navigation.createPath(owner, 1);
-            if (path == null || !staysInside(path, box) || !navigation.moveTo(path, speed)) stopFollowingMotion(mob);
+            var path = navigation.createPath(owner, 1);
+            if (path == null || !navigation.moveTo(path, 1.0)) stopFollowingMotion(mob);
         }
-        navigation.setSpeedModifier(speed);
         var path = navigation.getPath();
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) {
             stopFollowingMotion(mob);
             return;
         }
-        steer(mob);
-        travelFollowingBody(mob, box);
+        steer(mob, pace);
+        travelFollowingBody(mob, null);
     }
 
-    private static boolean teleportNear(Mob mob, BlockPos center, BodyBox confined) {
+    private static boolean teleportNear(Mob mob, BlockPos center) {
         var level = (ServerLevel) mob.level();
         var random = mob.getRandom();
         for (int attempt = 0; attempt < 10; attempt++) {
             int dx = random.nextIntBetweenInclusive(-3, 3), dz = random.nextIntBetweenInclusive(-3, 3);
             if (Math.abs(dx) < 2 && Math.abs(dz) < 2) continue;
             var pos = center.offset(dx, random.nextIntBetweenInclusive(-1, 1), dz);
-            if (confined != null && !confined.holdsFeet(pos)) continue;
             var target = Vec3.atBottomCenterOf(pos);
             var box = mob.getBoundingBox().move(target.subtract(mob.position()));
             if (!loaded(level, box.inflate(1)) || !level.getWorldBorder().isWithinBounds(box)
@@ -2305,7 +2306,15 @@ final class GameAccess {
         // NoAI disables physics as well as goals. Enable only travel(), never a mob/brain AI tick.
         mob.setNoAi(false);
         try {
-            mob.travel(new Vec3(mob.xxa, mob.yya, mob.zza));
+            var input = new Vec3(mob.xxa, mob.yya, mob.zza);
+            boolean airborne = !mob.onGround() && !mob.isInWater() && !mob.isInLava();
+            if (airborne && Gait.flies(mob)) fly(mob, input);
+            else if (airborne) {
+                // LivingEntity gives a walker almost no push in the air. Push it by its speed, as on the ground,
+                // so a jump or a rabbit's hop keeps its pace.
+                mob.moveRelative(mob.getSpeed(), input);
+                mob.travel(Vec3.ZERO);
+            } else mob.travel(input);
         } finally {
             mob.setNoAi(true);
         }
@@ -2316,22 +2325,29 @@ final class GameAccess {
         }
     }
 
+    // Allay.travel's flight, for every flyer: LivingEntity's own gives bees and parrots almost no push in the air.
+    // Gravity still pulls one that isn't hovering, so a parrot comes down to perch.
+    private static void fly(Mob mob, Vec3 input) {
+        mob.moveRelative(mob.getSpeed(), input);
+        mob.setDeltaMovement(mob.getDeltaMovement().add(0, -mob.getGravity(), 0));
+        mob.move(net.minecraft.world.entity.MoverType.SELF, mob.getDeltaMovement());
+        mob.setDeltaMovement(mob.getDeltaMovement().scale(0.91));
+        mob.calculateEntityAnimation(false);
+    }
+
+    /** At rest a flying body hangs in the air, taking off again if it has come down; a parrot drops to perch. */
+    static void rest(Mob mob) {
+        if (!Gait.flies(mob)) return;
+        boolean perches = mob instanceof net.minecraft.world.entity.animal.Parrot;
+        mob.setNoGravity(!perches);
+        // Rises most of a block against the air's drag.
+        if (!perches && mob.onGround()) mob.setDeltaMovement(mob.getDeltaMovement().add(0, 0.1, 0));
+    }
+
     /** How far a body position is outside its box, ignoring depth below it so the body can still fall. */
     private static double outside(BodyBox box, Vec3 position) {
         var inside = box.clamp(position);
         return Math.hypot(Math.hypot(position.x - inside.x, position.z - inside.z), Math.max(0, position.y - inside.y));
-    }
-
-    /** The target itself if a body there would be inside the box, else the nearest standing spot inside it. */
-    static Vec3 inside(Mob mob, BodyBox box, Vec3 target) {
-        if (box == null || box.holds(target)) return target;
-        var spot = box.clamp(BlockPos.containing(target));
-        for (int dy : new int[]{0, -1, 1, -2, 2, -3, 3}) {
-            var pos = spot.offset(0, dy, 0);
-            if (box.holdsFeet(pos) && mob.level().hasChunkAt(pos) && net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)
-                == net.minecraft.world.level.pathfinder.PathType.WALKABLE) return Vec3.atBottomCenterOf(pos);
-        }
-        return Vec3.atBottomCenterOf(spot);
     }
 
     /** Whether a path, once inside the box, never leaves it. A path may start outside to return a body. */
@@ -2347,7 +2363,8 @@ final class GameAccess {
     }
 
     /** Advance navigation and the movement controls, in the order of a vanilla AI tick. */
-    static void steer(Mob mob) {
+    static void steer(Mob mob, double pace) {
+        mob.getNavigation().setSpeedModifier(Gait.modifier(mob, pace));
         mob.getNavigation().tick();
         // Rabbits only move by hopping, which their own AI step starts.
         if (mob instanceof Rabbit rabbit) rabbit.customServerAiStep();
@@ -2355,7 +2372,9 @@ final class GameAccess {
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
             && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava()))
             mob.getJumpControl().jump();
-        mob.getMoveControl().tick(); mob.getLookControl().tick(); mob.getJumpControl().tick();
+        mob.getMoveControl().tick();
+        Gait.set(mob, pace);
+        mob.getLookControl().tick(); mob.getJumpControl().tick();
     }
 
     static void stopFollowingMotion(Mob mob) {

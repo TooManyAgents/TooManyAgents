@@ -35,12 +35,13 @@ final class AmbientBehavior {
         }
         lastTick = now;
         if (type.equals("follow")) {
-            GameAccess.follow(mob, box, player);
+            GameAccess.follow(mob, player);
             return;
         }
         // A one-block box has nowhere to wander, so the body stands.
         if (type.equals("wander") && (box == null || box.min().getX() != box.max().getX() || box.min().getZ() != box.max().getZ())) wander(box);
         else {
+            GameAccess.rest(mob);
             // Motion stopped when the behavior started; what remains are pushes, so others can nudge it aside.
             var target = type.equals("look") && player != null && player.level() == mob.level() ? player.getEyePosition() : null;
             if (target != null) mob.getLookControl().setLookAt(target.x, target.y, target.z, 10, 40);
@@ -79,13 +80,13 @@ final class AmbientBehavior {
         lastTick = -2;
         var navigation = mob.getNavigation();
         if (returning < 0) { returning++; GameAccess.travelFollowingBody(mob, box); } // waiting after a failed teleport
-        else if (!mob.onGround()) GameAccess.travelFollowingBody(mob, box); // land first
+        else if (!mob.onGround() && !Gait.flies(mob)) GameAccess.travelFollowingBody(mob, box); // a walker lands first
         else if (returning++ == 0) {
             var path = navigation.createPath(box.clamp(mob.blockPosition()), 1);
             if (path == null || !path.canReach() || !GameAccess.staysInside(path, box) || !navigation.moveTo(path, 1.0)) teleportInside(box);
         } else if (navigation.isDone() || returning > 20 * 30) teleportInside(box); // Allow 30 seconds to walk back.
         else {
-            GameAccess.steer(mob);
+            GameAccess.steer(mob, Gait.travel(mob));
             GameAccess.travelFollowingBody(mob, box);
         }
         return true;
@@ -116,20 +117,21 @@ final class AmbientBehavior {
             } else {
                 var path = navigation.getPath();
                 if (path != null && !path.isDone() && !mob.level().hasChunkAt(path.getNextNodePos())) { walking = 1; return; }
-                GameAccess.steer(mob);
+                GameAccess.steer(mob, Gait.stroll(mob));
             }
             return;
         }
+        GameAccess.rest(mob);
         mob.getLookControl().tick();
         if (--wait > 0) return;
         wait = 20;
         var spot = randomSpot(box);
         if (spot == null) return;
         var path = navigation.createPath(spot, 0);
-        if (path != null && path.canReach() && GameAccess.staysInside(path, box) && navigation.moveTo(path, 0.6)) walking = 200;
+        if (path != null && path.canReach() && GameAccess.staysInside(path, box) && navigation.moveTo(path, 1.0)) walking = 200;
     }
 
-    /** A random standing spot near the body, inside its box, or near where wandering began. */
+    /** A random spot near the body, inside its box, or near where wandering began: to stand on, or for a flyer just above one. */
     private BlockPos randomSpot(BodyBox box) {
         var random = mob.getRandom();
         var center = box == null ? BlockPos.containing(home) : mob.blockPosition();
@@ -148,7 +150,8 @@ final class AmbientBehavior {
                 var pos = new BlockPos(x, y, z);
                 if (!mob.level().hasChunkAt(pos)) break;
                 if (pos.equals(mob.blockPosition())) continue;
-                if (WalkNodeEvaluator.getPathTypeStatic(mob, pos) == PathType.WALKABLE) return pos;
+                if (WalkNodeEvaluator.getPathTypeStatic(mob, pos) == PathType.WALKABLE)
+                    return Gait.flies(mob) ? pos.above(1 + random.nextInt(2)) : pos;
             }
         }
         return null;

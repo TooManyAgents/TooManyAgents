@@ -1,0 +1,85 @@
+package toomanyagents;
+
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
+import net.minecraft.world.entity.animal.Rabbit;
+
+/** How fast a body moves on land and in the air, in blocks per second. Server thread only. */
+final class Gait {
+    private Gait() {}
+
+    /** A sprinting player. No body is moved faster. */
+    static final double SPRINT = 5.6;
+
+    // A mob's speed is both how fast it may go and how hard it pushes, so its pace goes with the square of it:
+    // pace = 20 ticks * speed * speed / (1 - kept), where kept is the share of its motion a mob keeps each tick.
+    // A body, having no AI, keeps 2% less than the mob would.
+    private static final double GROUND = 0.6 * 0.91, AIR = 0.91, NO_AI = 0.98;
+
+    // A mob's own AI wanders at a share of its base speed. These are the shares that aren't all of it,
+    // as each mob's goals have them.
+    private static final Map<String, Double> STROLL_SHARE = new HashMap<>();
+    static {
+        share(2.0, "camel");
+        share(0.8, "cat", "ocelot", "spider", "cave_spider", "creeper");
+        share(0.7, "horse", "donkey", "mule", "skeleton_horse", "zombie_horse", "llama", "trader_llama");
+        share(0.6, "iron_golem", "piglin", "piglin_brute", "pillager", "vindicator", "evoker", "illusioner", "breeze", "rabbit");
+        share(0.5, "villager", "warden");
+        share(0.4, "hoglin", "zoglin", "ravager");
+        share(0.35, "wandering_trader");
+        // These base speeds are for swimming or flying; the shares give a pace on land or in the air to suit the animal.
+        share(2.25, "allay");
+        share(0.8, "bee");
+        share(0.5, "turtle");
+        share(0.15, "axolotl", "frog");
+    }
+
+    private static void share(double share, String... mobs) {
+        for (var mob : mobs) STROLL_SHARE.put("minecraft:" + mob, share);
+    }
+
+    private static double strollShare(Mob mob) {
+        return STROLL_SHARE.getOrDefault(EntityType.getKey(mob.getType()).toString(), 1.0);
+    }
+
+    /** Wandering about, as the mob's own AI would. */
+    static double stroll(Mob mob) {
+        double speed = mob.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) * strollShare(mob);
+        return Math.clamp(20 * speed * speed / (1 - GROUND), 0.5, 4);
+    }
+
+    /** Going somewhere: midway between its stroll and a sprint, so a slow animal hurries without looking unnatural. */
+    static double travel(Mob mob) { return Math.sqrt(stroll(mob) * SPRINT); }
+
+    static boolean flies(Mob mob) { return mob.getNavigation() instanceof FlyingPathNavigation; }
+
+    /** The speed that carries this body at a pace, on the ground or through the air. */
+    static float speed(Mob mob, double pace) {
+        double kept = (mob.onGround() ? GROUND : AIR) * NO_AI;
+        pace = Math.min(pace, SPRINT);
+        // A rabbit stops dead between hops, so it needs more speed to hold a pace over them.
+        if (mob instanceof Rabbit) pace /= 0.55;
+        return (float) Math.sqrt(pace * (1 - kept) / 20);
+    }
+
+    /**
+     * What a mob's own controls are told for a pace, relative to its stroll. They still set its speed in water,
+     * and how a rabbit hops: small hops, hops with a rest between, or one after another.
+     */
+    static double modifier(Mob mob, double pace) { return strollShare(mob) * pace / stroll(mob); }
+
+    /**
+     * Make the step a body's controls have just planned go at a pace. Their own speeds slow a turtle, frog,
+     * axolotl or cold strider to a crawl on land. Swimming keeps the mob's own speed.
+     */
+    static void set(Mob mob, double pace) {
+        if (mob.zza == 0 || mob.isInWater()) return;
+        float speed = speed(mob, pace), climb = Math.signum(mob.yya);
+        mob.setSpeed(speed);
+        mob.setYya(climb * speed);
+    }
+}

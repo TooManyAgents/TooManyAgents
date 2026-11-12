@@ -1013,8 +1013,9 @@ final class AgentActions {
         if (mountedControls != null) { failVehicleControls(error("vehicle_control_ownership_changed")); return; }
         mob.setSprinting(heldControls.contains("sprint"));
         mob.setShiftKeyDown(heldControls.contains("sneak"));
-        float speed = (float) mob.getAttributeValue(Attributes.MOVEMENT_SPEED);
-        if (heldControls.contains("sneak")) speed *= 0.3F;
+        double pace = heldControls.contains("sprint") ? Gait.SPRINT : Gait.travel(mob);
+        if (heldControls.contains("sneak")) pace *= 0.3;
+        float speed = Gait.speed(mob, pace);
         int forward = (heldControls.contains("forward") ? 1 : 0) - (heldControls.contains("back") ? 1 : 0);
         int strafe = (heldControls.contains("left") ? 1 : 0) - (heldControls.contains("right") ? 1 : 0);
         float scale = forward != 0 && strafe != 0 ? 0.70710677F : 1;
@@ -1142,7 +1143,7 @@ final class AgentActions {
         if (path != null && !path.isDone() && !level.isPositionEntityTicking(path.getNextNodePos())) throw error("path_leaves_simulated_chunks");
         mob.getLookControl().setLookAt(target.x,target.y,target.z,30,30);
         useDoors(path);
-        GameAccess.steer(mob);
+        GameAccess.steer(mob, Gait.travel(mob));
         travelled = true;
         GameAccess.travelFollowingBody(mob, null);
         action.addProperty("phase", "approaching");
