@@ -1,3 +1,4 @@
+import { noLook } from './guard.js';
 import { Vec3 } from 'vec3';
 import type { Bot, Block, Item, Entity, PlaceOptions } from './api/index.js';
 
@@ -74,6 +75,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     need(snapshot().session === session, 'WorldChanged', 'The native world session changed');
   }
   async function native(operation: string, args: object) {
+    noLook('act');
     ready();
     try { return await request(operation, args); }
     catch (error) { if (!isKnownActionError(error)) poisoned = error; throw error; }

@@ -41,6 +41,10 @@ let ended = false;
 let scheduled = false;
 // The script now running, if any.
 let current = null;
+// A look: a short snippet run beside the script, in its context, to read what the script sees. While it runs the
+// script stands still (its timers, frames and replies wait), so every request made is the look's, and only reads pass.
+let look = null;
+const LOOK_READS = new Set(['camera', 'findPath', 'diff', 'schematic', 'readFile']);
 const timers = new Map();
 let nextTimer = 0;
 // Guest timers stand still while the game is paused, like the world they wait on.
@@ -65,6 +69,8 @@ function clearGuestTimer(id) {
 function fireTimer(id) {
   const timer = timers.get(id);
   if (ended || !timer) return;
+  // The script's own timers wait for a look to end.
+  if (look && id <= look.timerFloor) { timer.late = true; return; }
   startSlice(cpuSliceMs);
   let failure;
   // A callback may clear its own timer. Keep its active handles alive until
@@ -119,7 +125,7 @@ function end(message) {
   // guest handles as well so normal completion checks ownership mistakes.
   for (const deferred of pending.values()) deferred.dispose();
   pending.clear();
-  current?.main.dispose();
+  current?.main?.dispose();
   updateHandler?.dispose();
   cadenceHandle?.dispose();
   vm.dispose();
@@ -160,6 +166,11 @@ function scriptLocation(stack) {
 }
 
 function log(text) {
+  if (look) {
+    if (look.logs.length >= 100) throw new Error('Look output limit exceeded');
+    look.logs.push(text.slice(0, 2000));
+    return;
+  }
   // Timers left behind after the script ended have nowhere to log.
   if (!current) return;
   // A script with no deadline logs without a total limit; the runner keeps its latest lines.
@@ -180,8 +191,20 @@ function pump() {
     if (jobs.error) {
       const message = guestError(jobs.error);
       jobs.error.dispose();
-      end({ type: 'error', message });
+      // A look that broke its limits ends alone; the script it ran beside goes on.
+      if (look) finishLook({ error: message });
+      else end({ type: 'error', message });
       return;
+    }
+    const looked = look?.main && vm.getPromiseState(look.main);
+    if (looked?.type === 'rejected') {
+      const error = guestError(looked.error);
+      looked.error.dispose();
+      finishLook({ error });
+    } else if (looked?.type === 'fulfilled') {
+      const payload = vm.getString(looked.value);
+      looked.value.dispose();
+      finishLook(Buffer.byteLength(payload) > 64 * 1024 ? { error: 'Look result is over 64 KiB' } : { payload });
     }
     const state = current && vm.getPromiseState(current.main);
     if (state?.type === 'rejected') {
@@ -215,6 +238,58 @@ function finishRun(message) {
   schedulePump();
 }
 
+function startLook({ id, source }) {
+  if (!current?.main || look) {
+    parentPort.postMessage({ type: 'looked', id, logs: [], error: look ? 'One look at a time' : 'The script has ended' });
+    return;
+  }
+  // The script first runs to its next wait, so what runs from here is the look alone.
+  startSlice(cpuSliceMs);
+  for (let round = 0; round < 100 && runtime.hasPendingJob(); round++) {
+    const jobs = runtime.executePendingJobs(100);
+    if (jobs.error) {
+      const message = guestError(jobs.error);
+      jobs.error.dispose();
+      end({ type: 'error', message });
+      return;
+    }
+  }
+  if (vm.getPromiseState(current.main).type !== 'pending') {
+    parentPort.postMessage({ type: 'looked', id, logs: [], error: 'The script has ended' });
+    schedulePump();
+    return;
+  }
+  look = { id, main: null, floor: nextId, timerFloor: nextTimer, held: [], logs: [] };
+  startSlice(cpuSliceMs);
+  const result = vm.evalCode(`(async () => {
+      const value = await (async () => {
+${source}
+})();
+      return __mcJson.stringify(value) ?? 'null';
+    })()`, `look-${id}.js`);
+  if (result.error) {
+    const error = guestError(result.error);
+    result.error.dispose();
+    finishLook({ error });
+    return;
+  }
+  look.main = result.value;
+  schedulePump();
+}
+
+// Ends the look and lets the script go on with what waited. Nothing of the look lives on: its unanswered requests and timers go with it.
+function finishLook(outcome) {
+  const { id, main, floor, timerFloor, held, logs } = look;
+  main?.dispose();
+  for (const [request, deferred] of pending) if (request > floor) { deferred.dispose(); pending.delete(request); }
+  for (const timer of [...timers.keys()]) if (timer > timerFloor) clearGuestTimer(timer);
+  look = null;
+  parentPort.postMessage({ type: 'looked', id, logs, ...outcome });
+  for (const message of held) receive(message);
+  for (const [timer, state] of [...timers]) if (state.late) { state.late = false; fireTimer(timer); }
+  schedulePump();
+}
+
 function schedulePump() {
   if (scheduled || ended) return;
   scheduled = true;
@@ -229,6 +304,8 @@ function run({ id, source, args, maxOutputBytes, tailLogs }) {
   const argsHandle = vm.newString(args);
   vm.setProp(vm.global, '__mcArgs', argsHandle);
   argsHandle.dispose();
+  // Set before the script starts, so what it logs before its first await is kept.
+  current = { id, main: null, outputBytes: 0, maxOutputBytes, tailLogs };
   // __mcJson and __mcFinish are constants, so the script cannot replace them.
   // The returned promise contains a JSON string, never a host object or handle.
   const result = vm.evalCode(`((args) => (async () => {
@@ -241,11 +318,10 @@ ${source}
   if (result.error) {
     const message = guestError(result.error);
     result.error.dispose();
-    current = { id, main: null, outputBytes: 0, maxOutputBytes, tailLogs };
     finishRun({ type: 'failed', message });
     return;
   }
-  current = { id, main: result.value, outputBytes: 0, maxOutputBytes, tailLogs };
+  current.main = result.value;
   schedulePump();
 }
 
@@ -256,6 +332,8 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
   const payload = vm.getString(payloadHandle);
   if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32)
     throw new Error('Invalid or excessive script request');
+  if (look && !LOOK_READS.has(operation))
+    throw new Error('A look only reads. Your script has the body: to act, write a file or change a setting, replace it or wait for it');
   const deferred = vm.newPromise();
   const id = ++nextId;
   pending.set(id, deferred);
@@ -264,6 +342,10 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
 });
 vm.setProp(vm.global, '__mcRequest', request);
 request.dispose();
+// The library refuses, as it is asked, what a look can't do.
+const looking = vm.newFunction('__mcLooking', () => look ? vm.true : vm.false);
+vm.setProp(vm.global, '__mcLooking', looking);
+looking.dispose();
 const logFunction = vm.newFunction('__mcLog', textHandle => {
   if (vm.typeof(textHandle) !== 'string') throw new Error('Invalid script log');
   log(vm.getString(textHandle));
@@ -278,8 +360,22 @@ const fault = vm.newFunction('__mcFault', (eventHandle, errorHandle) => {
 vm.setProp(vm.global, '__mcFault', fault);
 fault.dispose();
 
-parentPort.on('message', message => {
+parentPort.on('message', receive);
+
+function receive(message) {
   if (ended) return;
+  if (message.type === 'look') {
+    try { startLook(message); }
+    catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
+    return;
+  }
+  // Out of time: the look is dropped where it waits.
+  if (message.type === 'lookEnd') {
+    if (look?.id === message.id) finishLook({ error: message.error });
+    return;
+  }
+  // What is the script's waits until the look is over.
+  if (look && (message.type === 'update' || message.type === 'response' && message.id <= look.floor)) { look.held.push(message); return; }
   if (message.type === 'init') {
     try { init(message); }
     catch (error) { end({ type: 'error', message: String(error.message ?? error) }); }
@@ -342,7 +438,7 @@ parentPort.on('message', message => {
     pending.delete(message.id);
   }
   schedulePump();
-});
+}
 
 // Loading the library, registry/class initialization and the first chunks are trusted
 // setup, not agent execution. Give each its own bounded slice before applying the

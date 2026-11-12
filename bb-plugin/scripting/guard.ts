@@ -20,6 +20,11 @@ const hints: Record<string, string> = {
 // Engines and serializers probe these; they must stay quietly undefined.
 const probes = new Set(['then', 'toJSON', 'constructor', 'inspect']);
 
+/** Refuses what a look can't do: it only reads, at one moment, beside the script that has the body. */
+export function noLook(what: string) {
+  if (__mcLooking()) throw Object.assign(new Error(`A look only reads: it can't ${what}. Your script has the body`), { code: 'LookOnly' });
+}
+
 export function guardBot<T extends object>(bot: T) {
   return new Proxy(bot, {
     get(target, property, receiver) {

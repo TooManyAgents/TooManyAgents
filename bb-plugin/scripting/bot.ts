@@ -25,7 +25,7 @@ import { installEntityQueries } from './entity-queries.js';
 import { installChatPatterns } from './chat-patterns.js';
 import { installBlockEvents } from './block-events.js';
 import { createRegistry } from './registry.js';
-import { guardBot } from './guard.js';
+import { guardBot, noLook } from './guard.js';
 import { installPorcelain } from './porcelain.js';
 import { installBuilding } from './building.js';
 
@@ -146,8 +146,8 @@ export function createBot(initial: InitialFrame) {
     // Filled once observed; declared so the guard treats them as part of the API.
     spawnPoint: null as Vec3 | null,
     experience: {} as Experience,
-    on(event: string, callback: Function): Bot { events.on(event, listener(event, callback)); return bot; },
-    once(event: string, callback: Function): Bot { events.once(event, listener(event, callback)); return bot; },
+    on(event: string, callback: Function): Bot { noLook('listen for events'); events.on(event, listener(event, callback)); return bot; },
+    once(event: string, callback: Function): Bot { noLook('listen for events'); events.once(event, listener(event, callback)); return bot; },
     off(event: string, callback: Function): Bot { events.off(event, listener(event, callback)); return bot; },
     removeAllListeners(event?: string): Bot {
       for (const name of event === undefined ? events.eventNames() : [event])
@@ -159,6 +159,7 @@ export function createBot(initial: InitialFrame) {
     },
     async waitForTicks(ticks: number) {
       if (ticks <= 0) return;
+      noLook('wait');
       // Count ticks after earlier controls reached native state, not queued frames
       // from before a synchronous setControlState/activateItem call.
       await drainControls();

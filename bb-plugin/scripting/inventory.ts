@@ -1,3 +1,4 @@
+import { noLook } from './guard.js';
 import type { Bot, Window, Item as Stack, Recipe, RecipeItem, EquipDestination, Block, Entity } from './api/index.js';
 import type { MerchantMenuData } from './specialized-windows.js';
 import type { ItemClass } from './items.js';
@@ -86,6 +87,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
   }
   function ready() { if (poisoned) throw poisoned; reportControlFailure(); assertActive(); }
   function enqueue<T>(work: (ticket: number) => Promise<T>) {
+    noLook('act');
     const ticket = ++order;
     const result = tail.then(() => { ready(); return work(ticket); });
     // A caught known operation failure does not abandon subsequent work.

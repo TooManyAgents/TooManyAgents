@@ -64,6 +64,9 @@ export async function openContext({
   const pending = new Set();
   let runs = 0;
   let current;
+  // Looks waiting for their result, by id.
+  let looks = 0;
+  const looking = new Map();
   let updates = 0;
   let updatePending;
   let ready = false;
@@ -88,6 +91,8 @@ export async function openContext({
       current = undefined;
       run.reject(Object.assign(closed, stats(run), { outstandingRequests: pending.size }));
     }
+    for (const waiting of looking.values()) { clearTimeout(waiting.timer); waiting.reject(closed); }
+    looking.clear();
     settleReady(closed);
     if (pause) pause.set = undefined;
     void worker.terminate().then(() => settleClosed(closed));
@@ -174,6 +179,13 @@ export async function openContext({
         const outcome = { ...stats(run), pending: message.pending };
         if (message.type === 'failed') run.reject(Object.assign(new Error(String(message.message).slice(0, 4096)), outcome));
         else run.resolve({ value: JSON.parse(message.payload), ...outcome });
+      } else if (message.type === 'looked') {
+        const waiting = looking.get(message.id);
+        if (!waiting) throw new Error('Unexpected look result');
+        looking.delete(message.id);
+        clearTimeout(waiting.timer);
+        if (message.error !== undefined) waiting.reject(Object.assign(new Error(String(message.error).slice(0, 4096)), { logs: message.logs }));
+        else waiting.resolve({ value: JSON.parse(message.payload), logs: message.logs });
       } else if (message.type === 'cadence') {
         onCadence?.(message.cadence);
       } else if (message.type === 'error') {
@@ -193,6 +205,20 @@ export async function openContext({
     close,
     /** What the running script has logged so far. */
     get logs() { return current?.logs ?? []; },
+    /** Runs a short read-only snippet beside the running script, which stands still meanwhile, and resolves with its value and logs. */
+    look({ source, timeoutMs = 5000 }) {
+      if (closed) return Promise.reject(closed);
+      if (!current) return Promise.reject(new Error('The script has ended'));
+      if (typeof source !== 'string' || Buffer.byteLength(source) > 64 * 1024)
+        return Promise.reject(new Error('Look source must be a string of at most 64 KiB'));
+      return new Promise((resolve, reject) => {
+        const id = ++looks;
+        const error = `A look has ${timeoutMs / 1000} s and sees one moment: it can't wait for ticks or events`;
+        const timer = setTimeout(() => { if (!closed) worker.postMessage({ type: 'lookEnd', id, error }); }, timeoutMs);
+        looking.set(id, { resolve, reject, timer });
+        worker.postMessage({ type: 'look', id, source });
+      });
+    },
     // tailLogs: a script with no deadline keeps its latest 1000 lines instead of failing at the output limit.
     run({ source, args = null, maxOutputBytes = 64 * 1024, tailLogs = false }) {
       if (closed) return Promise.reject(closed);

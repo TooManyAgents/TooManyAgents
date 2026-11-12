@@ -43,6 +43,7 @@ export function registerGameApi(
   projects: MinecraftProjects,
   checkVersion: (data: ObjectValue) => void,
   development: Development,
+  stopScript: (threadId: string) => void,
 ) {
   const chat = chatAssets(bb);
   const composer = composerSuggestions(bb);
@@ -275,7 +276,9 @@ export function registerGameApi(
         return result;
       }
       case "agent.stop":
-        return agent && !agent.threadId ? {} : bb.sdk.threads.stop({ threadId: threadId() });
+        if (agent && !agent.threadId) return {};
+        stopScript(threadId());
+        return bb.sdk.threads.stop({ threadId: threadId() });
       case "composer.commands":
       case "composer.mentions": {
         // A draft in this world names its project "world".

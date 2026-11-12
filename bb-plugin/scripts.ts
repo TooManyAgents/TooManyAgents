@@ -64,10 +64,12 @@ async function readWorkingFile(bb: BbPluginApi, threadId: string, path: unknown)
 
 // The plugin took the body from an idle script (for its agent's turn, or to replace it): not an ending to report or count.
 const handover = (message: string) => Object.assign(new Error(message), { handover: true });
-// What an action fails with once the body died, unloaded or left with its world. A script that lets one out didn't fail.
-const BODY_GONE = ['body_dead', 'body_unloaded', 'body_missing_or_unloaded', 'script_no_longer_controls_body', 'world_disconnected',
-  'world_session_changed', 'local_player_unavailable'];
-const bodyGone = (error: unknown) => BODY_GONE.some(code => describe(error).includes(code));
+// The game's codes for a body that died, unloaded or left with its world, and those of them where the world itself went.
+// A script that ends for one of these didn't fail. They are read from the game's replies, never from what a script threw.
+const WORLD_GONE = new Set(['world_disconnected', 'world_session_changed', 'local_player_unavailable']);
+const BODY_GONE = new Set(['body_dead', 'body_unloaded', 'body_missing_or_unloaded', 'script_no_longer_controls_body', ...WORLD_GONE]);
+const goneCode = (error: unknown) => error instanceof ApiError
+  ? [error.nativeCode, error.code].find(code => code !== undefined && BODY_GONE.has(code)) : undefined;
 
 const duration = (ms: number) => ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`;
 
@@ -76,8 +78,30 @@ const failed = (reason: string) => Object.assign(new Error(`Bug report not sent:
 export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agents: MinecraftAgents, development: Development) {
   // Each body's script context, by world session and agent: its turn's script or its idle script.
   const contexts = new Map<string, Context>();
-  // Bodies with a script running, and when its deadline passes; a provider can give up on a tool call before then.
-  const deadlines = new Map<string, number>();
+  // A script minecraft_run started. It outlives the call that started it, and the turn.
+  type Report = { body: Record<string, unknown>; failed: boolean; said: string; worldGone: boolean };
+  type Run = {
+    // Its file, or '' for code passed inline.
+    file: string; agent: Agent; started: number;
+    context?: Context;
+    // Ends it, also while it is still starting.
+    stop: AbortController;
+    // Who stopped it, if it didn't end by itself.
+    stopped?: 'player' | 'agent';
+    // Returns the call waiting on it: its agent was sent a message, or one of its actions failed.
+    wake?: (why: 'message' | 'failed') => void;
+    // Its actions that failed, how many of those its agent has been shown, and how many failed in a row just now.
+    failures: number; shown: number; failing: number;
+    // Its agent was woken once because it kept failing.
+    toldFailing?: boolean;
+    // Its report, once it has ended and given the body back. Never rejects.
+    done: Promise<Report>;
+    report?: Report;
+  };
+  // Each body's script that is running, or has ended with its report not yet read, by world session and agent.
+  const runs = new Map<string, Run>();
+  const running = (key: string) => { const run = runs.get(key); return run && !run.report ? run : undefined; };
+  agents.onMessage(threadId => { for (const run of runs.values()) if (run.agent.threadId === threadId) run.wake?.('message'); });
   // Stopping the plugin ends every script context, also one still starting.
   const stopping = new AbortController();
   bb.onDispose(() => { stopping.abort(handover('Too Many Agents plugin stopped')); closeSpare(); });
@@ -149,17 +173,24 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const scriptId = randomUUID();
     // The native lease and its deadline count only unpaused game time.
     const pause: { set?: (paused: boolean) => void } = {};
-    const state = { deadlineStarted: 0, timeoutMs, bridgeOperations: 0 };
+    const state = { bridgeOperations: 0 };
     const actions: Array<Record<string, unknown>> = [];
+    // The code the game gave once the body or its world was gone, from a refused call, the stream's end or an action's end.
+    let gone: string | undefined;
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
       if (!record) return;
+      if (typeof state.detail === 'string' && BODY_GONE.has(state.detail)) gone ??= state.detail;
       // An action reply can arrive before an older queued stream frame.
       if (state.status === 'running' && record.lastObserved !== 'running') return;
       record.lastObserved = state.status;
       record.detail = state.detail;
     };
     let began = false;
+    let framed: (() => void) | undefined;
+    // Told how each awaited action ended.
+    let onAction: ((status: string) => void) | undefined;
+    let look = async (_source: string): Promise<{ value: unknown; logs: string[] }> => { throw new Error('The script has not started'); };
     let heartbeat: Promise<void> | undefined;
     let runner: ScriptContext | undefined;
     let streaming = false;
@@ -178,9 +209,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     });
     const call = async (operation: string, values: Record<string, unknown> = {}, callSignal = signal) => {
       state.bridgeOperations++;
-      return object(await worlds.toolCallback(live, { threadId, signal: callSignal }, 'script', {
-        agentId, arguments: { ...values, operation, scriptId },
-      }), 'script response');
+      try {
+        return object(await worlds.toolCallback(live, { threadId, signal: callSignal }, 'script', {
+          agentId, arguments: { ...values, operation, scriptId },
+        }), 'script response');
+      } catch (error) { gone ??= goneCode(error); throw error; }
     };
     // Aborting is how anything ends the context; the lease is released once, whatever ended it.
     const released = new Promise<string>(resolve => signal.addEventListener('abort', () => {
@@ -202,7 +235,6 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       began = true;
       // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn.
       const initial = await call('begin', { timeoutMs, idle }, AbortSignal.any([signal, toolSignal]));
-      state.deadlineStarted = performance.now();
       const decodeItem = createItemDecoder(initial.itemRegistries);
       const decodeMetadata = createMetadataDecoder(initial.itemRegistries);
       const encodeItem = createItemEncoder(initial.itemRegistries);
@@ -312,8 +344,6 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
             await delay(2000, undefined, { signal });
             if (terminalReadRejection) break;
             const beat = await call('heartbeat', {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
-            if (!idle)
-              deadlines.set(key, Date.now() + state.deadlineStarted + state.timeoutMs + (Number(beat.pausedMs) || 0) - performance.now());
             pause.set?.(beat.paused === true);
           }
         } catch (error) {
@@ -323,6 +353,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       })();
       // The game skips frames the guest doesn't need. Only the latest cadence matters, one call at a time.
       let cadence: unknown, sendingCadence = false;
+      // The cadence the script last asked for, and what the next frame to reach it resolves: a look borrows both.
+      let lastCadence: Record<string, unknown> | undefined;
       const onCadence = (value: unknown) => {
         cadence = value;
         if (sendingCadence) return;
@@ -333,6 +365,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
               const next = cadence;
               cadence = undefined;
               await call('cadence', object(next));
+              lastCadence = object(next);
             }
           } catch (error) { if (!signal.aborted) controller.abort(error); }
           finally { sendingCadence = false; }
@@ -376,6 +409,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
               || !['completed', 'failed', 'interrupted', 'timeout'].includes(String(status.status)))
             throw new Error('Invalid native terminal acknowledgement; outcome is unknown');
           observeAction(status);
+          onAction?.(String(status.status));
           return status;
         } catch (error) {
           if (deferToStream(error)) return waitForStreamAbort(requestSignal);
@@ -453,6 +487,15 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         }
         throw new Error(`Unknown script operation: ${operation}`);
       };
+      // A look reads what the script sees, so it first asks for a frame: a script that only awaits an action gets one every five seconds.
+      look = async source => {
+        const fresh = new Promise<void>(resolve => { framed = resolve; });
+        await call('cadence', { wakeTick: 0, listening: lastCadence?.listening === true });
+        await Promise.race([fresh, delay(500)]);
+        framed = undefined;
+        try { return await runner!.look({ source }); }
+        finally { if (lastCadence && !signal.aborted) void call('cadence', lastCadence).catch(() => {}); }
+      };
       // Its worker starts only if nothing ended it while it began.
       signal.throwIfAborted();
       runner = await openContext({
@@ -470,10 +513,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
           try {
             await worlds.toolCallback(live, { threadId, signal: streamSignal }, 'script', {
               agentId, arguments: { operation: 'stream', scriptId },
-            }, value => send(changes(prepareSnapshot(object(value)))));
+            }, async value => { await send(changes(prepareSnapshot(object(value)))); framed?.(); });
             if (!streamSignal.aborted) throw new Error('Minecraft state stream closed while the script was running');
           } catch (error) {
-            throw (error as Error)?.message === 'script_heartbeat_lapsed' ? new Error(HEARTBEAT_LAPSED) : error;
+            gone ??= goneCode(error);
+            throw error instanceof ApiError && error.nativeCode === 'script_heartbeat_lapsed' ? new Error(HEARTBEAT_LAPSED) : error;
           } finally { streaming = false; }
         },
       });
@@ -486,6 +530,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     }
     return {
       scriptId, state, actions, signal, released, runner, idle,
+      watch: (listener: (status: string) => void) => { onAction = listener; },
+      get gone() { return gone; },
+      look: (source: string) => look(source),
       close: (reason: Error) => controller.abort(reason),
     };
   }
@@ -512,6 +559,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   const WORKING = ['active', 'pending', 'starting', 'stopping'];
   bb.events.on('thread.idle', ({ thread }) => {
     for (const state of idleScripts.values()) if (state.threadId === thread.id && !state.off) state.stopped = undefined;
+    for (const [key, run] of runs) if (run.report && run.agent.threadId === thread.id) void tellEnded(run, key);
   });
 
   async function superviseIdleScripts() {
@@ -534,7 +582,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
           idleScripts.set(key, state = { file, threadId: agent.threadId, started: 0, quickStops: 0, logs: [] });
         }
         current.add(key);
-        if (agent.bodyState !== 'present' || contexts.has(key) || deadlines.has(key) || state.opening || state.stopped || state.off) continue;
+        if (agent.bodyState !== 'present' || contexts.has(key) || running(key) || state.opening || state.stopped || state.off) continue;
         state.opening = startIdleScript(live, agent, key, state)
           .catch(error => bb.log.warn(`Could not start the idle script of ${agent.agentId}: ${describe(error)}`))
           .finally(() => { state.opening = undefined; });
@@ -577,7 +625,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const ran = Date.now() - state.started;
     state.quickStops = ran < QUICK_STOP_MS ? state.quickStops + 1 : 0;
     // Something outside ended it (death, unloading, the world closing): it starts again quietly unless that keeps happening.
-    const outside = failure !== undefined && (ended ? !(reason as { sandbox?: boolean }).sandbox : bodyGone(failure));
+    const outside = failure !== undefined && (ended ? !(reason as { sandbox?: boolean }).sandbox : context.gone !== undefined);
     if (outside && state.quickStops < QUICK_STOPS) return;
     if (state.quickStops >= QUICK_STOPS) state.off = true;
     await tellIdleStopped(agent, state,
@@ -655,25 +703,151 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   }, 2000);
   bb.onDispose(() => clearInterval(supervisor));
 
+  const seconds = (value: unknown, name: string, fallback: number, min: number, max: number) => {
+    const given = value ?? fallback;
+    if (typeof given !== 'number' || !Number.isFinite(given) || given < min || given > max) throw new Error(`${name} is ${min} to ${max} seconds`);
+    return given;
+  };
+  const reply = (value: Record<string, unknown> | string, isError = false): PluginAgentToolResult =>
+    ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], ...(isError ? { isError: true } : {}) });
+
+  // minecraft_run starts a script and waits a while for it, waits again on the one running, or cancels it.
   async function execute(
     args: unknown, ctx: { threadId: string; signal: AbortSignal }, live: Session, agentId: string,
   ): Promise<PluginAgentToolResult> {
     const input = object(args);
     const key = `${live.worldSessionId}:${agentId}`;
-    if ((typeof input.code === 'string') === (typeof input.file === 'string'))
-      throw new Error('Pass either code (JavaScript source) or file (a .js file in your working folder)');
-    if (input.args != null && (typeof input.args !== 'object' || Array.isArray(input.args))) throw new Error('args must be an object');
-    const source = typeof input.code === 'string' ? input.code : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
-    const timeoutMs = input.timeoutMs ?? 120_000;
-    if (typeof timeoutMs !== 'number' || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
-      throw new Error('timeoutMs must be between 1 and 300000');
-    if (deadlines.has(key)) {
-      if (object(await worlds.callback(live, 'agents', {}), 'agents').gamePaused === true)
-        throw new Error('Your previous script is still running, held while the player has the game paused; it continues when they unpause. Wait, then run again');
-      const seconds = Math.max(1, Math.ceil(((deadlines.get(key) ?? 0) - Date.now()) / 1000));
-      throw new Error(`Your previous script is still running and ends within ${seconds} s of game time at most; wait, then run again`);
+    const hasCode = typeof input.code === 'string', hasFile = typeof input.file === 'string';
+    if (hasCode && hasFile) throw new Error('Pass code or file, not both');
+    // Short, so an agent is never long away from a script that isn't getting anywhere.
+    const wait = seconds(input.wait, 'wait', 5, 0, 30);
+    if (typeof input.look === 'string') {
+      if (hasCode || hasFile || input.cancel === true) throw new Error('Pass look alone');
+      const run = running(key);
+      if (!run?.context) return reply('No script is running: pass this as code.', true);
+      try {
+        const { value, logs } = await run.context.look(input.look);
+        return reply({ look: value, ...(logs.length ? { logs } : {}), running: run.file || true, for: duration(Date.now() - run.started) });
+      } catch (error) {
+        return reply(`Look failed: ${describe(error)}. ${run.report ? 'Your script has ended; call with no code for its result.' : 'Your script is still running.'}`, true);
+      }
     }
-    deadlines.set(key, Date.now() + timeoutMs);
+    if (!hasCode && !hasFile) {
+      const run = runs.get(key);
+      if (!run) return reply('No script is running.');
+      if (input.cancel !== true) return waitFor(run, key, wait, ctx);
+      if (!run.report) {
+        run.stopped = 'agent';
+        run.stop.abort(new Error('Cancelled by you'));
+        await run.done;
+      }
+      return read(run, key);
+    }
+    if (input.cancel === true) throw new Error('Pass cancel alone, then run your next script');
+    if (input.args != null && (typeof input.args !== 'object' || Array.isArray(input.args))) throw new Error('args must be an object');
+    const deadlineMs = Math.round(seconds(input.deadline, 'deadline', 120, 1, 1800) * 1000);
+    // Everything awaited comes first: from finding no script running to starting this one, no other call can get in.
+    const source = hasCode ? input.code as string : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
+    const agent = await agents.get(live, agentId);
+    const current = runs.get(key);
+    if (current && !current.report) {
+      if (input.replace !== true)
+        return reply(`${current.file || 'Your script'} is still running, ${duration(Date.now() - current.started)} in. `
+          + 'Call with no code to wait, or pass replace or cancel.', true);
+      current.stopped = 'agent';
+      current.stop.abort(new Error('Replaced by your next script'));
+      await current.done;
+      if (runs.get(key) && runs.get(key) !== current) return reply('Another script started meanwhile. Call with no code to wait for it.', true);
+    }
+    const run: Run = { file: hasFile ? String(input.file) : '', agent, started: Date.now(), stop: new AbortController(), done: undefined as unknown as Promise<Report>,
+      failures: 0, shown: 0, failing: 0 };
+    runs.set(key, run);
+    run.done = runScript(run, key, live, ctx.threadId, source, input.args ?? {}, deadlineMs).then(report => {
+      run.report = report;
+      run.context = undefined;
+      // A call waiting on it reads the report before this looks again.
+      void tellEnded(run, key);
+      return report;
+    });
+    // The script before this one, replaced or ended unread.
+    return waitFor(run, key, wait, ctx, current ? { previous: current.report!.body } : {});
+  }
+
+  // Waits on a script until it ends, the wait passes, its agent is sent a message or one of its actions fails: a failure
+  // the script caught is still news to its agent. A stopped turn stops the script.
+  async function waitFor(run: Run, key: string, wait: number, ctx: { signal: AbortSignal }, before: Record<string, unknown> = {}) {
+    let why: '' | 'message' | 'failed' = run.failures > run.shown ? 'failed' : '';
+    if (!run.report && !why) {
+      const timer = new AbortController();
+      const stop = () => { run.stopped = 'player'; run.stop.abort(new Error('Your turn was stopped')); };
+      ctx.signal.addEventListener('abort', stop, { once: true });
+      if (ctx.signal.aborted) stop();
+      try {
+        why = await Promise.race([
+          run.done.then(() => '' as const),
+          delay(wait * 1000, '' as const, { signal: timer.signal }).catch(() => '' as const),
+          new Promise<'message' | 'failed'>(resolve => { run.wake = resolve; }),
+        ]);
+      } finally { timer.abort(); run.wake = undefined; ctx.signal.removeEventListener('abort', stop); }
+    }
+    if (run.report) return read(run, key, before);
+    run.shown = run.failures;
+    const logs = run.context?.runner.logs.slice(-5) ?? [];
+    const action = run.context?.actions.at(-1);
+    return reply({
+      ...before, running: run.file || true, for: duration(Date.now() - run.started),
+      ...(action ? { doing: [action.type, action.lastObserved, action.detail].filter(Boolean).join(' ') } : {}), ...(logs.length ? { logs } : {}),
+      note: (why === 'message' ? 'A message arrived; act on it. ' : why === 'failed' ? 'An action failed, see doing. ' : '')
+        + 'The script runs on in the background: no need to wait, you\'re woken when it ends. look checks on it.',
+    });
+  }
+
+  // Returns an ended script's report to a call. It is read now, so nothing else tells its agent.
+  function read(run: Run, key: string, before: Record<string, unknown> = {}) {
+    if (runs.get(key) === run) runs.delete(key);
+    return reply({ ...before, ...run.report!.body }, run.report!.failed && run.stopped !== 'agent');
+  }
+
+  // Tells an agent of a script that ended with no call to read its report. During its turn the report waits for its next call;
+  // once the turn is over it is woken with it. A player's stop isn't worth a turn: it hears of that with its next message.
+  async function tellEnded(run: Run, key: string) {
+    const unread = () => runs.get(key) === run;
+    try {
+      if (!unread() || !run.report) return;
+      // Nobody to tell: its world or the plugin went away, or its own agent stopped it.
+      if (stopping.signal.aborted || run.report.worldGone || run.stopped === 'agent') { runs.delete(key); return; }
+      if (run.stopped === 'player') {
+        runs.delete(key);
+        return await agents.quietNotice(run.agent, [run.report.said]);
+      }
+      if (WORKING.includes((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread()) return;
+      runs.delete(key);
+      await agents.notice(run.agent, [run.report.said], 'queue-if-active');
+    } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script ended: ${describe(error)}`); }
+  }
+
+  // A script whose actions keep failing, with its agent's turn over: the agent is woken once to look, and the script goes on.
+  async function tellFailing(run: Run) {
+    try {
+      if (WORKING.includes((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || run.report || run.toldFailing) return;
+      run.toldFailing = true;
+      run.shown = run.failures;
+      const action = run.context?.actions.at(-1);
+      await agents.notice(run.agent, [`Your script${run.file ? ` ${run.file}` : ''} is still running, but its last ${run.failing} actions failed`
+        + (action ? `: ${[action.type, action.detail].filter(Boolean).join(' ')}` : '') + '. look checks on it; replace or cancel changes course.'], 'queue-if-active');
+    } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script keeps failing: ${describe(error)}`); }
+  }
+
+  /** The player stopped this agent: so ends its script. */
+  function stopped(threadId: string) {
+    for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) {
+      run.stopped = 'player';
+      run.stop.abort(new Error('Stopped by your player'));
+    }
+  }
+
+  // Runs a script to its end and returns its report; the body is free again by then.
+  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, args: unknown, deadlineMs: number): Promise<Report> {
     const started = performance.now();
     let context: Context | undefined;
     let result: Awaited<ReturnType<ScriptContext['run']>> | undefined;
@@ -687,50 +861,65 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       if (idleScript?.context) {
         const logs = idleScript.context.runner.logs.slice(-10);
         idle = {
-          idle: `${idleScript.file} ran ${duration(Date.now() - idleScript.started)} until this script took your body. It starts again from the top when this turn ends`,
+          idle: `${idleScript.file} ran ${duration(Date.now() - idleScript.started)} until this script took your body. It starts again from the top once your turn has ended and no script is running`,
           ...(logs.length ? { idleLogs: logs } : {}),
         };
-        idleScript.context.close(handover('Your turn took the body'));
+        idleScript.context.close(handover('A script took the body'));
         await idleScript.context.released;
       }
-      context = await open(key, live, agentId, ctx.threadId, timeoutMs, ctx.signal);
+      context = await open(key, live, run.agent.agentId, threadId, deadlineMs, run.stop.signal);
       contexts.set(key, context);
-      const running = context;
-      const cancel = () => running.close(ctx.signal.reason instanceof Error ? ctx.signal.reason : new Error('Script cancelled'));
-      ctx.signal.addEventListener('abort', cancel, { once: true });
-      if (ctx.signal.aborted) cancel();
-      try { result = await running.runner.run({ source, args: input.args ?? {} }); }
+      run.context = context;
+      context.watch(status => {
+        if (status !== 'failed' && status !== 'timeout') { run.failing = 0; return; }
+        run.failures++;
+        run.failing++;
+        if (run.wake) run.wake('failed');
+        else if (run.failing === 3 && !run.toldFailing) void tellFailing(run);
+      });
+      const opened = context;
+      const cancel = () => opened.close(run.stop.signal.reason instanceof Error ? run.stop.signal.reason : new Error('Script cancelled'));
+      run.stop.signal.addEventListener('abort', cancel, { once: true });
+      if (run.stop.signal.aborted) cancel();
+      try { result = await opened.runner.run({ source, args }); }
       catch (error) { failure = error; }
-      finally { ctx.signal.removeEventListener('abort', cancel); }
+      finally { run.stop.signal.removeEventListener('abort', cancel); }
       if (result?.pending) failure = Object.assign(new Error('Script ended with unawaited host operations'), result);
-      running.close(new Error('Script stopped'));
-      release = await running.released;
+      opened.close(new Error('Script stopped'));
+      release = await opened.released;
     } catch (error) {
       failure ??= error;
       if (context) {
         context.close(error instanceof Error ? error : new Error(String(error)));
         release = await context.released;
       } else release = (error as { bodyRelease?: string }).bodyRelease;
-    } finally { deadlines.delete(key); }
+    }
     const outcome = result && (({ pending: _, ...rest }) => rest)(result);
-    const report = {
+    const elapsedMs = Math.round(performance.now() - started);
+    const logs = (failure ? (failure as { logs?: string[] }).logs : result?.logs) ?? [];
+    const body = {
+      ...(run.file ? { script: run.file } : {}),
       scriptId: context?.scriptId, ...(failure ? { error: describe(failure) } : { result: outcome }),
       ...(failure instanceof Error && 'requests' in failure ? {
         execution: {
           requests: failure.requests,
           completedRequests: (failure as Error & { completedRequests?: number }).completedRequests,
           outstandingRequests: (failure as Error & { outstandingRequests?: number }).outstandingRequests,
-          logs: (failure as Error & { logs?: string[] }).logs,
+          logs,
         },
       } : {}),
-      elapsedMs: Math.round(performance.now() - started),
+      elapsedMs,
       bridgeOperations: context?.state.bridgeOperations ?? 0,
       ...(release ? { bodyRelease: release } : {}),
       recentActions: context?.actions ?? [],
       ...idle,
       ...(failure ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
     };
-    return { content: [{ type: 'text', text: JSON.stringify(report) }], ...(failure ? { isError: true } : {}) };
-  };
-  return Object.assign(execute, { idle, idleStatus });
+    const said = `Your script${run.file ? ` ${run.file}` : ''} `
+      + (failure ? `stopped (${describe(failure)})` : `returned ${JSON.stringify(result?.value ?? null)}`) + ` after ${duration(elapsedMs)}.`
+      + (logs.length ? `\nIts last logs:\n${logs.slice(-10).join('\n')}` : '');
+    const gone = context?.gone ?? goneCode(failure);
+    return { body, failed: failure !== undefined, said, worldGone: gone !== undefined && WORLD_GONE.has(gone) };
+  }
+  return Object.assign(execute, { idle, idleStatus, stopped });
 }

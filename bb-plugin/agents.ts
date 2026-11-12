@@ -227,6 +227,10 @@ export function minecraftAgents(
     };
   }
 
+  // Told of each message the game sends an agent, by its thread: a call waiting on a task returns to hear it.
+  const messageListeners = new Set<(threadId: string) => void>();
+  function onMessage(listener: (threadId: string) => void) { messageListeners.add(listener); }
+
   async function send(live: Session, agent: Agent, message: ObjectValue) {
     const input: ObjectValue[] = [
       inputText(
@@ -246,12 +250,15 @@ export function minecraftAgents(
     for (const key of ["model", "reasoningLevel", "serviceTier", "permissionMode"])
       if (message[key]) send[key] = message[key];
     if (!agent.threadId) return start(live, agent, send);
-    return inOrder(agent, () => withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
+    const sent = await inOrder(agent, () => withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
       bb.sdk.threads.send({
         ...prepared,
         threadId: agent.threadId,
       } as Args<Sdk["threads"]["send"]>),
     )));
+    // A queued message isn't shown to the agent until its turn ends.
+    if (send.mode !== "queue-if-active") for (const listener of messageListeners) listener(agent.threadId);
+    return sent;
   }
 
   /**
@@ -376,6 +383,6 @@ export function minecraftAgents(
     }));
     return { projects: rows };
   }
-  return { get, create, send, notice, quietNotice, settings, archive, sync, projectDefaults, station };
+  return { get, create, send, onMessage, notice, quietNotice, settings, archive, sync, projectDefaults, station };
 }
 export type MinecraftAgents = ReturnType<typeof minecraftAgents>;

@@ -29,6 +29,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private final Map<String,String> scopeScripts = new HashMap<>();
     // Agents running an idle script, with its script ID: a turn ending leaves it running.
     private final Map<String,String> idleScripts = new HashMap<>();
+    // Agents running a script of minecraft_run, with its ID: it outlives the call and the turn that started it, until it ends or the player stops it.
+    private final Map<String,String> runScripts = new HashMap<>();
     // A cancel can arrive before the call it cancels.
     private final Set<String> cancelled = new HashSet<>();
     /** Requests that are screen calls, whose cancellation must not stop the body's physical work. */
@@ -543,7 +545,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             var said = kind.isEmpty() ? null : Speech.said(kind, waiting != null ? AgentInteractions.said(waiting) : text(speech, "text"));
             var tag = new NameTag(agent.name, text(agent.threadId.isBlank() ? agent.spawn : view, "providerId"),
                 project == null ? text(view, "projectColor") : project.color(), toomanyagents.ui.AgentUiAccess.task(view),
-                kind, said == null ? "" : said.text(), said != null && said.more(), waiting == null ? "" : text(waiting, "id"), idleScripts.containsKey(agent.id));
+                kind, said == null ? "" : said.text(), said != null && said.more(), waiting == null ? "" : text(waiting, "id"), idleScripts.containsKey(agent.id) || runScripts.containsKey(agent.id));
             try { tags.put(UUID.fromString(agent.body.entityUuid()), tag); } catch (IllegalArgumentException ignored) {}
         }
         return tags;
@@ -597,6 +599,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(live.has("action")) state.add("action",live.get("action"));
         if(live.has("vitals")) state.add("vitals",live.get("vitals"));
         state.addProperty("idleRunning",idleScripts.containsKey(agent.id));
+        state.addProperty("scriptRunning",runScripts.containsKey(agent.id));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();
         state.addProperty("pendingWorldTools",pending); state.addProperty("waitingForGame",game.get().isPaused() && pending>0);
         if(!ownsConnection(agent)) state.addProperty("error","Select this agent's BB to reconnect. Its conversation binding is saved.");
@@ -1202,8 +1205,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(op.equals("script")) scopeScripts.put(requestId,text(obj(request,"arguments"),"scriptId"));
             String script=text(obj(request,"arguments"),"scriptId"), marked=idleScripts.get(actor);
             boolean idle=scriptOperation.equals("begin") && obj(request,"arguments").has("idle") && obj(request,"arguments").get("idle").getAsBoolean();
-            if(scriptOperation.equals("end")) idleScripts.remove(actor,script);
-            if(scriptOperation.equals("begin")) { if(idle) idleScripts.put(actor,script); else idleScripts.remove(actor); }
+            if(scriptOperation.equals("end")) { idleScripts.remove(actor,script); runScripts.remove(actor,script); }
+            if(scriptOperation.equals("begin")) { if(idle) idleScripts.put(actor,script); else { idleScripts.remove(actor); runScripts.put(actor,script); } }
             CompletableFuture<JsonObject> work=switch(op) {
                 case "tool" -> game.get().callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),text(request,"tool")),obj(request,"arguments"),expiresAt)
                     .thenApply(AgentService::toolResult);
@@ -1215,7 +1218,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 if(scopes.remove(requestId)!=null) scope.close("tool_finished"); scopeAgents.remove(requestId);
                 var scriptId=scopeScripts.remove(requestId);
                 // A script that couldn't begin leaves the body with whichever script had it.
-                if(failure!=null && scriptOperation.equals("begin")) { if(marked==null) idleScripts.remove(actor,script); else idleScripts.put(actor,marked); }
+                if(failure!=null && scriptOperation.equals("begin")) {
+                    if(marked==null) idleScripts.remove(actor,script); else idleScripts.put(actor,marked);
+                    runScripts.remove(actor,script);
+                }
             } });
         } catch(Exception failure) { return CompletableFuture.failedFuture(failure); }
     }
@@ -1259,15 +1265,19 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private synchronized void closeScopes(String agentId,String reason) {
         // Local diagnostics are independent of BB turn activity, like direct world-tool checks.
         // A turn that finishes or is stopped by the player leaves an idle script running: it isn't the turn's. Anything else ends it.
+        // A minecraft_run script outlives a turn that finishes, but the player's stop ends it.
         boolean turnEnded=reason.equals("thread_not_active"), idleStays=turnEnded || reason.equals("interrupted");
         var keys=scopes.keySet().stream().filter(key -> agentId==null || agentId.equals(scopeAgents.get(key)))
             .filter(key -> !turnEnded || !localScreenScopes.contains(key))
-            .filter(key -> !idleStays || scopeScripts.get(key)==null || !scopeScripts.get(key).equals(idleScripts.get(scopeAgents.get(key)))).toList();
+            .filter(key -> {
+                String script=scopeScripts.get(key), owner=scopeAgents.get(key);
+                return script==null || !(idleStays && script.equals(idleScripts.get(owner)) || turnEnded && script.equals(runScripts.get(owner)));
+            }).toList();
         for(var key:keys) { scopes.remove(key).close(reason); scopeAgents.remove(key); scopeScripts.remove(key); screenScopes.remove(key); localScreenScopes.remove(key); }
         for(var agent:agents.values()) {
             if(agentId!=null && !agentId.equals(agent.id)) continue;
-            if(idleStays && idleScripts.containsKey(agent.id)) continue;
-            idleScripts.remove(agent.id);
+            if(idleStays && idleScripts.containsKey(agent.id) || turnEnded && runScripts.containsKey(agent.id)) continue;
+            idleScripts.remove(agent.id); runScripts.remove(agent.id);
             game.get().requestActionStop(agent.body,loadedSession);
         }
         // A thread that stops, is archived or loses its connection gives up its screens at once.

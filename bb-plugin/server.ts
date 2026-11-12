@@ -22,7 +22,7 @@ export default async function tma(bb: BbPluginApi) {
   const development = await loadDevelopment(bb);
   const scripts = minecraftScripts(bb, worlds, agents, development);
   const setup = publishDiscovery(bb, worlds, development);
-  registerGameApi(bb, worlds, threads, agents, projects, setup.check, development);
+  registerGameApi(bb, worlds, threads, agents, projects, setup.check, development, scripts.stopped);
   communicationNotices(bb, worlds);
 
   const tools = JSON.parse(

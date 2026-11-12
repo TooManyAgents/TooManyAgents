@@ -108,7 +108,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
             if (!line) continue;
             const frame = object(JSON.parse(line), 'Minecraft state frame');
             if (frame.type === 'state') await onState(frame.snapshot);
-            else if (frame.type === 'error') throw new Error(explain(String(frame.message)));
+            // The frame's message is the game's code for what ended the stream.
+            else if (frame.type === 'error') throw new ApiError('minecraft_action_failed', explain(String(frame.message)), String(frame.message));
             else if (frame.type === 'end') { ended = true; break; }
             else throw new Error('Unknown Minecraft state frame');
           }

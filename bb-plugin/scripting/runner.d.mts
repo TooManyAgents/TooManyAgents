@@ -15,6 +15,8 @@ export type ScriptContext = {
   readonly logs: string[];
   /** Rejects with the script's error and its outcome; a context that ended adds outstandingRequests. */
   run(options: { source: string; args?: unknown; maxOutputBytes?: number; tailLogs?: boolean }): Promise<{ value: unknown } & ScriptOutcome>;
+  /** Runs a short read-only snippet beside the running script, which stands still meanwhile. */
+  look(options: { source: string; timeoutMs?: number }): Promise<{ value: unknown; logs: string[] }>;
 };
 
 export function openContext(options: {

@@ -1376,7 +1376,7 @@ public final class AgentChatScreen extends Screen {
         return ready;
     }
 
-    private boolean showStop() { return !draft() && !hasDraft() && (working() || actionWorking()); }
+    private boolean showStop() { return !draft() && !hasDraft() && (working() || actionWorking() || AgentModels.flag(state, "scriptRunning")); }
     private boolean canStop() { return availableHere() && backendAvailable() && !sending && !stopping && showStop(); }
 
     private boolean activeAgent() {

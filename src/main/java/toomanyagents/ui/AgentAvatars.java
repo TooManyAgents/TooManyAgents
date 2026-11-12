@@ -260,10 +260,10 @@ public final class AgentAvatars {
         return previous == null || !previous.group.equals(face.group) ? 1 : 0;
     }
 
-    /** What a face shows: the agent's activity, or "scripted" while it is idle and its idle script has the body. */
+    /** What a face shows: the agent's activity, or "scripted" while it is idle and a script of its own has the body. */
     static String activity(JsonObject agent) {
         String activity = AgentModels.text(agent, "activity");
-        return AgentModels.flag(agent, "idleRunning") && !activity.equals("working") && !activity.equals("wants_you") ? "scripted" : activity;
+        return (AgentModels.flag(agent, "idleRunning") || AgentModels.flag(agent, "scriptRunning")) && !activity.equals("working") && !activity.equals("wants_you") ? "scripted" : activity;
     }
 
     /** A pixel drawn at an offset from a mark's corner. */

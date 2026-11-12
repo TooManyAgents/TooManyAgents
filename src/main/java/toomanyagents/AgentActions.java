@@ -158,7 +158,7 @@ final class AgentActions {
         if (scripted() || busy()) throw error("body_already_busy");
         if (idleScript && behaviorHeld()) throw error("body_held_by_turn");
         UUID.fromString(id);
-        if (timeoutMs < 1 || timeoutMs > 300_000) throw error("invalid_script_deadline");
+        if (timeoutMs < 1 || timeoutMs > 1_800_000) throw error("invalid_script_deadline");
         this.idleScript = idleScript;
         pinned = false;
         messages.clear(); messageSize = 0;
