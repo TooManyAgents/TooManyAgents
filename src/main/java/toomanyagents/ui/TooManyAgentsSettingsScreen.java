@@ -78,7 +78,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         group("Agent replies", "How agents' replies, questions and approvals reach you.");
         toggle("Speech bubbles", "Over agents' heads: yours, and other players' agents whose players let you see them speak.",
             settings.speechBubbles(), v -> { settings.setSpeechBubbles(v); rebuildForm(); }, true);
-        toggle("In chat", "Your own agents' replies, questions and approvals, as lines in chat.",
+        toggle("In chat", "Your own agents' replies, questions and approvals, whispered to you in chat.",
             settings.repliesInChat(), v -> { settings.setRepliesInChat(v); rebuildForm(); }, true);
         dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: your agents you talked to by voice answer aloud, and those nearby read out their questions."),
             settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);

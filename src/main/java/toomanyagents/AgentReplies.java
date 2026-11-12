@@ -117,12 +117,14 @@ final class AgentReplies {
         if (asked != null && agents != null) agents.say(body.toString(), text, System.currentTimeMillis() - asked).exceptionally(failure -> null);
         else if (settings.repliesInChat()) {
             // Gold, like the bubbles, when the agent is waiting on you.
-            var line = Component.literal(text).withStyle(kind.equals("reply") ? ChatFormatting.RESET : ChatFormatting.GOLD);
+            var line = Component.literal(text).withStyle(style -> kind.equals("reply") ? style : style.withColor(ChatFormatting.GOLD));
             // The rest of the message is a click away in the agent's chat.
             if (tag.speechMore()) line.append(Component.literal(" [more]").withStyle(style -> style.withColor(ChatFormatting.GRAY)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/agents open " + agentId))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Open " + tag.name() + "'s chat")))));
-            client.gui.getChat().addMessage(Component.translatable("chat.type.text", ProjectColor.tint(tag.name(), tag.projectColor()), line));
+            // Only you see it, so it reads as a whisper: "Hazel whispers to you: ...", grey and italic as vanilla's.
+            client.gui.getChat().addMessage(Component.translatable("commands.message.display.incoming", ProjectColor.tint(tag.name(), tag.projectColor()), line)
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
         }
         boolean answer = kind.equals("reply") && spokenTo.remove(agentId);
         String mode = settings.readAloud();
