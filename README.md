@@ -28,8 +28,7 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 
 The TypeScript plugin in `bb-plugin/` uses the BB plugin SDK. BB remains your
 existing external dependency: these tools never download, install, start, stop,
-or update it. `scratch/bb/` is reference material and never a build or runtime
-input. Developed on macOS; `tools/dev` requires macOS or Linux.
+or update it. Developed on macOS; `tools/dev` requires macOS or Linux.
 
 # Dev slop
 
