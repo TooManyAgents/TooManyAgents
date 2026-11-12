@@ -63,6 +63,7 @@ final class Chromium {
     private static volatile CefApp app;
     private static volatile CefClient client;
     private static final Map<CefBrowser, ScreenView> views = new ConcurrentHashMap<>();
+    private static final java.util.Set<ScreenBrowser> closing = ConcurrentHashMap.newKeySet();
     private static final AtomicLong deniedNavigations = new AtomicLong(), deniedRequests = new AtomicLong();
 
     // Reports focused fields and trees, so clicking one routes keyboard input to the page.
@@ -450,9 +451,14 @@ final class Chromium {
         return browser;
     }
 
+    /**
+     * Detaches the browser now, so its callbacks find no view, and closes it natively on a later task. Closing it
+     * from inside one of its own callbacks, such as a DevTools answer, aborts the whole game.
+     */
     static void close(ScreenBrowser browser) {
         if (views.remove(browser) == null) return;
-        browser.close(true);
+        closing.add(browser);
+        Minecraft.getInstance().tell(() -> { if (closing.remove(browser)) browser.close(true); });
     }
 
     /** Called on the render thread as the game closes, after the world has saved. */
@@ -466,6 +472,8 @@ final class Chromium {
         if (app == null || CefApp.getState() == CefApp.CefAppState.INITIALIZATION_FAILED) return;
         views.keySet().forEach(browser -> browser.close(true));
         views.clear();
+        closing.forEach(browser -> browser.close(true));
+        closing.clear();
         client.dispose();
         app.dispose();
         // Chromium's shutdown finishes on the main thread, so keep its run loop turning until it does.

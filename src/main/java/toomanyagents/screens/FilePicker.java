@@ -910,9 +910,9 @@ final class FilePicker {
 
     private static void fill(GuiGraphics g, Box box, int color) { g.fill(box.x(), box.y(), box.x() + box.width(), box.y() + box.height(), color); }
 
+    /** Runs on the render thread as a task of its own, never inline, like ScreenView's. */
     private static void onRender(Runnable task) {
-        if (RenderSystem.isOnRenderThread()) task.run();
-        else Minecraft.getInstance().execute(task);
+        Minecraft.getInstance().tell(task);
     }
 
     /** Lets the panel's render type sample the target's colour texture, which the target owns and deletes. */

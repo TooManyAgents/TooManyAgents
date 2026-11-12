@@ -513,11 +513,14 @@ public final class ScreenCalls {
 
     // On the client. Render thread.
 
-    /** Runs a step on the client if it starts soon and the call is still live. */
+    /**
+     * Runs a step on the client if it starts soon and the call is still live. It runs as a task of its own: a step
+     * that follows a DevTools answer or a painted frame would otherwise run inside Chromium's callback on macOS.
+     */
     private static <T> CompletableFuture<T> onClient(BooleanSupplier live, Supplier<T> work) {
         var result = new CompletableFuture<T>();
         long deadline = System.nanoTime() + CLIENT_START_NANOS;
-        Minecraft.getInstance().execute(() -> step(result, deadline, live, work));
+        Minecraft.getInstance().tell(() -> step(result, deadline, live, work));
         return result;
     }
 

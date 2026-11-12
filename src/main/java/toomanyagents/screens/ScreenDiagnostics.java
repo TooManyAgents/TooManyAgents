@@ -186,6 +186,9 @@ public final class ScreenDiagnostics {
             browser.addProperty("generation", view.generation);
             browser.addProperty("live", view.live());
             browser.addProperty("pendingCalls", view.pendingCalls());
+            browser.addProperty("departing", view.departing());
+            browser.addProperty("granting", view.granting());
+            browser.addProperty("owned", view.owned);
             browsers.add(browser);
         }
         result.add("browserViews", browsers);

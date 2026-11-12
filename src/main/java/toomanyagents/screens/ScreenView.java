@@ -929,6 +929,8 @@ final class ScreenView implements ScreenBrowser.View {
     }
 
     int pendingCalls() { return pending.size(); }
+    boolean departing() { return departing != null; }
+    boolean granting() { return granting != null; }
 
     /** Distant or unseen screens keep their last frame; their pages tick over slowly. */
     void setLive(boolean value) {
@@ -1129,9 +1131,12 @@ final class ScreenView implements ScreenBrowser.View {
         });
     }
 
+    /**
+     * Runs on the render thread as a task of its own, never inline. Chromium's callbacks arrive on the render thread
+     * on macOS, and closing or replacing a browser inside one of them aborts the whole game.
+     */
     private static void onRender(Runnable task) {
-        if (RenderSystem.isOnRenderThread()) task.run();
-        else Minecraft.getInstance().execute(task);
+        Minecraft.getInstance().tell(task);
     }
 
     /** A texture filled straight from Chromium's BGRA frames, a dirty rectangle at a time. */
