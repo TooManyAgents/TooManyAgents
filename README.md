@@ -374,5 +374,5 @@ not bundled into the Minecraft mod JAR.
 The JAR bundles CommonMark Java (BSD-2-Clause), the autolink library (MIT),
 TwelveMonkeys ImageIO (BSD-3-Clause), and [Pixel Code 2.2](https://github.com/qwerasd205/PixelCode/tree/v2.2) (OFL-1.1).
 Terminal screens use xterm.js and its fit addon (MIT), with license notices in the bundled assets.
-The plugin's diagram worker bundles beautiful-mermaid (MIT), elkjs (EPL-2.0), entities (BSD-2-Clause), resvg
+The plugin's diagram worker bundles beautiful-mermaid (MIT), elkjs (EPL-2.0 or GPL-3.0-or-later), entities (BSD-2-Clause), resvg
 (MPL-2.0) and Inter (OFL-1.1); notices are in its `dist/diagram` directory.

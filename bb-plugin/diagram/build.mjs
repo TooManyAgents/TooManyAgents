@@ -26,13 +26,15 @@ await build({
 await copyFile(join(dirname(require.resolve('@resvg/resvg-wasm')), 'index_bg.wasm'), join(outdir, 'resvg.wasm'));
 for (const name of ['inter.ttf', 'inter_semibold.ttf', 'inter_ofl.txt'])
   await copyFile(new URL(`./assets/${name}`, import.meta.url), join(outdir, name));
-// Bundled packages keep their notices. resvg-wasm declares MPL-2.0 without shipping a license file.
+// Bundled packages keep their notices and say where their source is, as EPL and MPL require.
+// resvg-wasm declares MPL-2.0 without shipping a license file.
 const notices = [];
 for (const name of ['beautiful-mermaid', 'elkjs', 'entities', '@resvg/resvg-wasm']) {
   const root = new URL(`../node_modules/${name}/`, import.meta.url);
   const metadata = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+  const source = String(metadata.repository?.url ?? metadata.repository ?? metadata.homepage).replace(/^git\+/, '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\.git$/, '');
   const file = ['LICENSE', 'LICENSE.md'].find(file => existsSync(new URL(file, root)));
-  const text = file ? await readFile(new URL(file, root), 'utf8') : `${metadata.license}. Source: ${metadata.repository?.url ?? metadata.homepage}`;
-  notices.push(`${name} ${metadata.version}\n\n${text}`);
+  const text = file ? await readFile(new URL(file, root), 'utf8') : metadata.license;
+  notices.push(`${name} ${metadata.version} (${metadata.license})\nSource: ${source}\n\n${text}`);
 }
 await writeFile(join(outdir, 'LICENSES.txt'), notices.join('\n\n---\n\n'));
