@@ -98,7 +98,7 @@ export function registerGameApi(
           development,
           runtimeVersion: (await bb.sdk.system.version()).currentVersion,
         };
-      // A draft's choices: only providers set up on its machine are available.
+      // A draft's choices: only providers installed on its machine are available.
       case "catalog": {
         const catalog = await bb.sdk.providers.models(
           optional(data, "providerId", "hostId", "environmentId") as Args<
@@ -107,8 +107,8 @@ export function registerGameApi(
         );
         if (data.environmentId) return catalog;
         const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : (await bb.sdk.system.config()).primaryHostId;
-        const ready = hostId ? await projects.readyProviders(hostId).catch(() => null) : null;
-        return ready ? { ...catalog, providers: catalog.providers.map((row) => ({ ...row, available: row.available && ready.includes(row.id) })) } : catalog;
+        const installed = hostId ? await projects.installedProviders(hostId).catch(() => null) : null;
+        return installed ? { ...catalog, providers: catalog.providers.map((row) => ({ ...row, available: row.available && installed.includes(row.id) })) } : catalog;
       }
       case "machines":
         return projects.machineList();

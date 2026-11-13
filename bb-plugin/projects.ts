@@ -151,13 +151,23 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return { primaryHostId, hosts: hosts.sort((a, b) => Number(b.id === primaryHostId) - Number(a.id === primaryHostId)) };
   }
 
+  /**
+   * The providers a machine can run: all of them but those BB finds missing there, or too old to run. Pickers offer these.
+   * Whether each is signed in takes BB most of a second to find out, so only starting an agent asks (readyProviders).
+   */
+  async function installedProviders(hostId: string) {
+    const [{ providers }, status] = await Promise.all([bb.sdk.system.executionOptions({ hostId }), bb.sdk.hosts.providerCliStatus({ hostId })]);
+    return providers.filter((row) => row.available).map((row) => row.id)
+      .filter((id) => !status[id] || (status[id].installed && !status[id].versionUnsupported));
+  }
+
   /** Providers installed and signed in on a machine, as BB's settings show them; none while it's disconnected. */
   async function readyProviders(hostId: string) {
     const { providers } = await bb.sdk.system.providerStates({ hostId });
     return providers.filter((row) => row.status === "ready").map((row) => row.providerId);
   }
 
-  /** Every machine with its ready providers, for choices that aren't tied to a project. */
+  /** Every machine with its installed providers, for choices that aren't tied to a project. */
   async function machineList() {
     const { primaryHostId, hosts } = await machines();
     return {
@@ -167,7 +177,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         local: host.id === primaryHostId,
         connected: host.status === "connected",
         lastSeenAt: host.lastSeenAt,
-        providers: host.status === "connected" ? await readyProviders(host.id).catch(() => []) : [],
+        providers: host.status === "connected" ? await installedProviders(host.id).catch(() => []) : [],
       }))),
     };
   }
@@ -211,7 +221,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
           lastSeenAt: host.lastSeenAt,
           setUp,
           worktree: !own && !personal && setUp && connected && await worktreeAvailable(projectId, host.id).catch(() => false),
-          providers: connected ? await readyProviders(host.id).catch(() => []) : [],
+          providers: connected ? await installedProviders(host.id).catch(() => []) : [],
         };
       })),
     };
@@ -371,6 +381,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, list, metadata, creationOptions, machineList, readyProviders, hostOf, create, configure };
+  return { selection, list, metadata, creationOptions, machineList, installedProviders, readyProviders, hostOf, create, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;
