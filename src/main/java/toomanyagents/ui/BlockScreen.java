@@ -13,7 +13,6 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -279,7 +278,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             } else addRenderableWidget(occupantButton(agent, y)).active = ready;
             y += 23;
         }
-        var area = addRenderableWidget(Button.builder(Component.literal(station() ? "Show area" : "Show areas"), b -> { leaveContainer(); SurveyMode.start(); })
+        var area = addRenderableWidget(Button.builder(Component.literal(station() ? "Show area" : "Show areas"), b -> { InventoryAgents.leaveContainer(); SurveyMode.start(); })
             .bounds(leftPos + 7, y, 80, 20).build());
         area.active = ready;
         var settings = addRenderableWidget(Button.builder(Component.literal("Settings…"), b -> settings()).bounds(leftPos + 89, y, 80, 20).build());
@@ -290,7 +289,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var snapshot = block.access().snapshot(agent);
         String name = AgentModels.text(snapshot, "name").isBlank() ? agent : AgentModels.text(snapshot, "name");
         boolean working = AgentOrder.working(snapshot);
-        return new Button(leftPos + 7, y, 162, 20, Component.literal(name), b -> { leaveContainer(); minecraft.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
+        return new Button(leftPos + 7, y, 162, 20, Component.literal(name), b -> { InventoryAgents.leaveContainer(); minecraft.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
             @Override public void renderString(GuiGraphics g, Font font, int color) {
                 String state = working ? "working" : "idle";
                 int ty = getY() + (getHeight() - 8) / 2, right = getX() + getWidth() - 6 - font.width(state);
@@ -303,22 +302,16 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         for (int i = 0; i < 3; i++) g.fill(x + i, y + i, x + 5 - i, y + i + 1, color | 0xFF000000);
     }
 
-    // As LocalPlayer.closeContainer, but straight to the next screen: closing to no screen would grab and recenter the cursor.
-    private void leaveContainer() {
-        var player = minecraft.player;
-        player.connection.send(new ServerboundContainerClosePacket(menu.containerId));
-        player.containerMenu = player.inventoryMenu;
-    }
     private Runnable reopen() { var b = block; return () -> open(b.access(), b.pos(), b.dimension(), b.stationId()); }
     private void settings() {
         if (station()) {
             var row = stationRow();
             if (row.size() == 0) return;
-            leaveContainer();
+            InventoryAgents.leaveContainer();
             minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> new StationScreen(access, parent, row), reopen()));
             return;
         }
-        leaveContainer();
+        InventoryAgents.leaveContainer();
         var project = projectId;
         minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> ProjectScreen.edit(access, parent, project), reopen()));
     }
@@ -330,12 +323,12 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             if (!AgentModels.text(row, key).isBlank()) settings.addProperty(key, AgentModels.text(row, key));
         settings.addProperty("worktree", worktree());
         settings.add("behaviors", AgentModels.object(row, "behaviors").deepCopy());
-        leaveContainer();
+        InventoryAgents.leaveContainer();
         minecraft.setScreen(null);
         SpawnGhost.place(settings, block.pos().above());
     }
     private void create() {
-        leaveContainer();
+        InventoryAgents.leaveContainer();
         var b = block;
         minecraft.setScreen(ProjectScreen.create(b.access(), null, id -> bind(b, id, reopen())).returningTo(reopen()));
     }

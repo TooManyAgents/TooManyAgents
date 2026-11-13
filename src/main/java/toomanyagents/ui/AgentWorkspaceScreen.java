@@ -63,8 +63,11 @@ public final class AgentWorkspaceScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    // Queued, since the next screen is set only after this one is removed. Only leaving to the game returns.
-    @Override public void removed() {
-        if (back != null) minecraft.tell(() -> { if (minecraft.screen == null && minecraft.player != null) back.run(); });
+    /** Leaves for where this was opened from, which takes this screen's place once it opens; otherwise for the game. */
+    @Override public void onClose() {
+        if (back == null) { super.onClose(); return; }
+        var returning = back;
+        back = null;
+        returning.run();
     }
 }

@@ -384,9 +384,19 @@ public final class InventoryAgents {
 
     /** Closes the inventory for the agent view. */
     private void leaveFor(AgentWorkspaceScreen next) {
-        var client = Minecraft.getInstance();
-        if (client.player != null) client.player.closeContainer();
-        client.setScreen(next);
+        leaveContainer();
+        Minecraft.getInstance().setScreen(next);
+    }
+
+    /**
+     * Closes the open container on the way to another screen. As LocalPlayer.closeContainer, without its moment of no
+     * screen, which grabs the cursor and puts it back in the middle.
+     */
+    static void leaveContainer() {
+        var player = Minecraft.getInstance().player;
+        if (player == null) return;
+        player.connection.send(new net.minecraft.network.protocol.game.ServerboundContainerClosePacket(player.containerMenu.containerId));
+        player.containerMenu = player.inventoryMenu;
     }
 
     private void showForm(SettingsFormScreen next) {
@@ -404,7 +414,7 @@ public final class InventoryAgents {
             // Closing settings opened from a project block returns there; going on to something else stays.
             if (parent instanceof AgentWorkspaceScreen workspace && workspace.returns()) {
                 if (next.navigating()) workspace.stay();
-                else Minecraft.getInstance().setScreen(null);
+                else workspace.onClose();
             }
         });
         form = next;

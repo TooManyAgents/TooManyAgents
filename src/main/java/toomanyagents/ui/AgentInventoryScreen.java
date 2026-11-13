@@ -49,9 +49,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     public void closeAgentInventory(Screen next) {
         var player = minecraft.player;
         if (player == null) return;
-        // Close the native menu without briefly returning to the game and grabbing the mouse.
-        player.connection.send(new net.minecraft.network.protocol.game.ServerboundContainerClosePacket(menu.containerId));
-        player.containerMenu = player.inventoryMenu;
+        InventoryAgents.leaveContainer();
         minecraft.setScreen(next != null ? next : new InventoryScreen(player));
     }
 
