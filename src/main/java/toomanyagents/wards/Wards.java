@@ -50,6 +50,8 @@ public final class Wards extends SavedData {
         () -> BlockEntityType.Builder.of(WardBlockEntity::new, WARD.get()).build(null));
 
     public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;
+    /** A new ward's area: its width across, and how far it reaches up and down. */
+    public static final int DEFAULT_SIZE = 33, DEFAULT_REACH = 16;
     private static final String FILE = "too_many_agents_wards";
 
     /** A ward and its area: size blocks across centered on the block, and up and down blocks from its layer. */
@@ -131,7 +133,7 @@ public final class Wards extends SavedData {
     }
 
     void placed(ServerLevel level, BlockPos pos) {
-        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), 33, 16, 16, true));
+        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), DEFAULT_SIZE, DEFAULT_REACH, DEFAULT_REACH, true));
         changed(level.getServer());
     }
 

@@ -1,36 +1,30 @@
 package toomanyagents.ui;
 
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /** This world's archived agents, each restorable. */
 public final class ArchiveScreen extends SettingsFormScreen {
     private final AgentUiAccess access;
-    private final Screen parent;
-    private String feedback = "";
     private boolean busy;
 
-    public ArchiveScreen(AgentUiAccess access, Screen parent) {
-        super(Component.literal("Archive"));
+    public ArchiveScreen(AgentUiAccess access, Runnable back) {
+        super(Component.literal("Archive"), back);
         this.access = access;
-        this.parent = parent;
     }
 
-    @Override protected void init() {
-        begin();
-        section("Archived agents");
+    @Override protected int preferredControlWidth() { return 80; }
+
+    @Override protected void build() {
         int count = 0;
         for (var value : access.list()) {
             var agent = value.getAsJsonObject();
             if (!AgentModels.text(agent, "conversation").equals("archived") || !flag(agent, "currentWorld")) continue;
             String title = AgentModels.text(agent, "taskTitle");
             String id = AgentModels.text(agent, "id");
-            action(AgentModels.text(agent, "name") + (title.isBlank() ? "" : " - " + title), "Restore", () -> restore(id), !busy);
+            row(AgentModels.text(agent, "name") + (title.isBlank() ? "" : " - " + title), "", button("Restore", () -> restore(id), !busy));
             count++;
         }
         if (count == 0) note("No archived agents in this world.");
-        if (!feedback.isBlank()) note(feedback);
-        done();
     }
 
     private void restore(String id) {
@@ -47,6 +41,4 @@ public final class ArchiveScreen extends SettingsFormScreen {
     private static boolean flag(com.google.gson.JsonObject agent, String key) {
         return agent.has(key) && agent.get(key).isJsonPrimitive() && agent.get(key).getAsBoolean();
     }
-
-    @Override public void onClose() { minecraft.setScreen(parent); }
 }

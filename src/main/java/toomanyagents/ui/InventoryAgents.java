@@ -25,8 +25,8 @@ import org.lwjgl.glfw.GLFW;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * Shared sidebar and chat, arranged around the inventory or together in a standalone screen. Beside the inventory they
- * are the player's choice: nothing, only the agents' faces, or the sidebar and chat in full.
+ * Shared sidebar and chat, arranged around the inventory or a settings panel, or together in a standalone screen. Beside
+ * the inventory and settings they are the player's choice: nothing, only the agents' faces, or the sidebar and chat in full.
  */
 public final class InventoryAgents {
     private static InventoryAgents instance;
@@ -44,11 +44,7 @@ public final class InventoryAgents {
     private String inventoryTarget, inventoryPending;
     // Closing an agent inventory opened from the agent view goes back there, not to the player inventory.
     private boolean inventoryFromWorkspace;
-    private Pane left, right, formPane, focus, pressed;
-    // Project or mod settings take the chat's place while open.
-    private SettingsFormScreen form;
-    private boolean pendingModSettings;
-    private java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> pendingForm;
+    private Pane left, right, focus, pressed;
     private boolean hostOpen;
     private long newAgentRequest;
     // A panel edge under the pointer asks for the resize cursor while drawing; the next frame shows it.
@@ -106,7 +102,7 @@ public final class InventoryAgents {
         var saved = new JsonObject();
         saved.addProperty("selected", selected == null ? "" : selected);
         saved.addProperty("open", supports(Minecraft.getInstance().screen));
-        saved.addProperty("settings", form instanceof TooManyAgentsSettingsScreen);
+        saved.addProperty("settings", Minecraft.getInstance().screen instanceof TooManyAgentsSettingsScreen);
         var conversations = new JsonObject();
         chats.forEach((id, screen) -> conversations.add(id, screen.developmentState()));
         saved.add("chats", conversations);
@@ -163,15 +159,24 @@ public final class InventoryAgents {
         }
     }
 
-    /** Whether a screen is the player's inventory showing only the agents' faces. */
+    /** The player's inventory and settings panels, beside which the agents show as the player chose. */
+    private static boolean beside(Screen screen) {
+        return screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen || screen instanceof SettingsFormScreen;
+    }
+
+    /** Whether a screen shows only the agents' faces beside it. */
     private static boolean icons(Screen screen) {
-        return (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) && TooManyAgentsClientSettings.get().inventoryAgents().equals("icons");
+        return beside(screen) && TooManyAgentsClientSettings.get().inventoryAgents().equals("icons");
+    }
+
+    /** How far in from each side a panel keeps, so the agents' faces beside it don't cover it. */
+    static int reserve(Screen screen) {
+        return instance != null && beside(screen) && instance.supports(screen) ? Math.round(InventoryAgentSidebar.RAIL * faceScale()) + 4 : 0;
     }
 
     public boolean supports(Screen screen) {
         var client = Minecraft.getInstance();
-        boolean inventory = screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen;
-        return (inventory && !TooManyAgentsClientSettings.get().inventoryAgents().equals("off")
+        return (beside(screen) && !TooManyAgentsClientSettings.get().inventoryAgents().equals("off")
             || screen instanceof AgentInventoryScreen || screen instanceof AgentWorkspaceScreen || screen instanceof AgentComposerScreen)
             && client.level != null && toomanyagents.TooManyAgentsClient.inWorld() && access.get() != null;
     }
@@ -182,28 +187,24 @@ public final class InventoryAgents {
         if (world != client.level) {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             world = client.level;
-            chats.clear(); drafts.clear(); selected = null; chat = null; parent = null; form = null;
+            chats.clear(); drafts.clear(); selected = null; chat = null; parent = null;
             inventoryTarget = inventoryPending = null;
         }
-        if (parent != screen) {
+        // A new screen, or a change between faces alone and the full sidebar, as from the settings beside them.
+        if (parent != screen || sidebar == null || sidebar.icons() != icons(screen)) {
             newAgentRequest++;
             parent = screen;
             if (sidebar != null) sidebar.closePortraits();
             // A face among the inventory's icons opens its agent's chat in full.
             sidebar = new InventoryAgentSidebar(access.get(), parent, icons(screen) ? this::openInFull : this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
-                () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown, () -> !chatClaimsNumbers(), icons(screen));
-            if (form instanceof TooManyAgentsSettingsScreen) form = null;
-            if (screen instanceof AgentWorkspaceScreen workspace) {
-                pendingModSettings = workspace.opensModSettings();
-                pendingForm = workspace.opensForm();
+                this::openWorldLocation, this::keysShown, () -> !chatClaimsNumbers(), icons(screen));
+            // A workspace returned to keeps the chat that was open; a new one opens on its agent.
+            if (screen instanceof AgentWorkspaceScreen workspace && workspace.firstShown()) {
                 boolean keepDraft = workspace.initialAgentId().isBlank() && chat != null && chat.draft();
                 selected = workspace.initialAgentId().isBlank() ? null : workspace.initialAgentId();
                 if (!keepDraft) chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
                 if (chat != null) select.accept(selected);
-                workspace.setFileDropHandler(paths -> {
-                    if (form != null) form.onFilesDrop(paths);
-                    else if (chat != null) chat.onFilesDrop(paths);
-                });
+                workspace.setFileDropHandler(paths -> { if (chat != null) chat.onFilesDrop(paths); });
             }
             // A new agent's draft comes once its settings load.
             if (screen instanceof AgentComposerScreen composer) {
@@ -232,18 +233,7 @@ public final class InventoryAgents {
             }
             sidebar.selected(selected);
             if (chat != null) chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
-            left = right = formPane = focus = pressed = null;
-        }
-        if (pendingModSettings) {
-            pendingModSettings = false;
-            openModSettings();
-            return true;
-        }
-        if (pendingForm != null) {
-            var next = pendingForm.apply(access.get(), parent);
-            pendingForm = null;
-            showForm(next);
-            return true;
+            left = right = focus = pressed = null;
         }
         if (screen instanceof AgentWorkspaceScreen) {
             details = null;
@@ -263,13 +253,18 @@ public final class InventoryAgents {
             if (right != null && composer.takeAnswering()) chat.answer();
             return true;
         }
-        var inventory = (AbstractContainerScreen<?>) screen;
-        int margin = 8;
-        int leftEdge = inventory.getGuiLeft();
-        if (screen instanceof InventoryScreen survival && survival.getRecipeBookComponent().isVisible()) leftEdge -= 154;
-        int rightEdge = inventory.getGuiLeft() + inventory.getXSize();
-        // Keep vanilla effect icons and their tooltips reachable beside the inventory.
-        if (!client.player.getActiveEffects().isEmpty()) rightEdge += 36;
+        int margin = 8, leftEdge, rightEdge;
+        if (screen instanceof SettingsFormScreen form) {
+            leftEdge = form.outerLeft();
+            rightEdge = form.outerRight();
+        } else {
+            var inventory = (AbstractContainerScreen<?>) screen;
+            leftEdge = inventory.getGuiLeft();
+            if (screen instanceof InventoryScreen survival && survival.getRecipeBookComponent().isVisible()) leftEdge -= 154;
+            rightEdge = inventory.getGuiLeft() + inventory.getXSize();
+            // Keep vanilla effect icons and their tooltips reachable beside the inventory.
+            if (!client.player.getActiveEffects().isEmpty()) rightEdge += 36;
+        }
         int rightSpace = Math.max(0, screen.width - rightEdge - margin * 2);
         int availableHeight = Math.max(1, screen.height - margin * 2);
         float scale = panelScale();
@@ -277,20 +272,18 @@ public final class InventoryAgents {
         float faces = faceScale();
         if (icons(screen)) {
             left = layout(left, sidebar, 0, 0, Math.round(InventoryAgentSidebar.RAIL * faces), screen.height, faces);
-            right = formPane = null;
+            right = null;
             details = null;
             return true;
         }
         left = layout(left, sidebar, 0, 0, Math.round(Math.max(InventoryAgentSidebar.RAIL * faces, Math.min(sidebar.preferredWidth() * faces, leftEdge - margin))), screen.height, faces);
         int chatWidth = Math.min(rightSpace, Math.round(540 * scale));
-        right = chat == null || form != null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
+        right = chat == null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
         // The chat's details fill the free space between the sidebar and the inventory, when it fits them.
         int gap0 = left == null ? 0 : left.x + Math.round(sidebar.visibleWidth() * faces), gap1 = Math.min(leftEdge - margin, gap0 + Math.round(TooManyAgentsClientSettings.get().detailsWidth() * scale));
         details = right != null && gap1 - gap0 >= ChatDetails.MIN * scale ? new int[] {gap0, gap1} : null;
         if (chat != null) chat.dockDetails(right == null || details == null ? null
             : new int[] {(int) Math.floor(right.localX(gap0)), (int) Math.ceil(right.localX(gap1))});
-        formPane = form == null ? null : layout(formPane, form, rightEdge + margin, margin,
-            Math.min(rightSpace, Math.round(540 * scale)), availableHeight, scale);
         return true;
     }
 
@@ -327,8 +320,7 @@ public final class InventoryAgents {
         int width = Math.max(1, screen.width - target - 2);
         float scale = panelScale();
         int x = edge + 2;
-        right = chat == null || form != null ? null : layout(right, chat, x, 4, width, height, scale);
-        formPane = form == null ? null : layout(formPane, form, x + 4, 8, width - 12, height - 8, scale);
+        right = chat == null ? null : layout(right, chat, x, 4, width, height, scale);
         if (focus == null && right != null) focus = right;
     }
 
@@ -344,7 +336,7 @@ public final class InventoryAgents {
      */
     private boolean keysShown() {
         boolean here = !overlay() && (focus == left || focus == right || focus == null && standalone());
-        return here && form == null && Composer.keys() && (chat == null || !chat.consumesEscape());
+        return here && Composer.keys() && (chat == null || !chat.consumesEscape());
     }
 
     public void openStandalone(String id) {
@@ -369,23 +361,49 @@ public final class InventoryAgents {
         else { access.get().markRead(id, 0); markedRead = now; }
     }
 
-    /** Opens a project's settings, or a new project for "", in the chat's place. */
+    /** Opens a project's settings, or a new project for "". */
     private void openProject(String projectId) {
-        showForm(projectId.isBlank() ? ProjectScreen.create(access.get(), parent) : ProjectScreen.edit(access.get(), parent, projectId));
+        var back = backTo(parent);
+        leaveFor(projectId.isBlank() ? ProjectScreen.create(access.get(), back) : ProjectScreen.edit(access.get(), projectId, back));
     }
 
     private void openModSettings() {
-        if (standalone()) { showForm(new TooManyAgentsSettingsScreen(parent, access.get())); return; }
-        // From the inventory, settings open in the agent view instead.
-        leaveFor(AgentWorkspaceScreen.modSettings());
+        if (!(parent instanceof TooManyAgentsSettingsScreen)) leaveFor(new TooManyAgentsSettingsScreen(access.get(), backTo(parent)));
+    }
+
+    private void openWorldLocation() {
+        if (!(parent instanceof WorldLocationScreen)) leaveFor(new WorldLocationScreen(access.get(), backTo(parent)));
     }
 
     private void openInFull(String agentId) { leaveFor(new AgentWorkspaceScreen(agentId)); }
 
-    /** Closes the inventory for the agent view. */
-    private void leaveFor(AgentWorkspaceScreen next) {
-        leaveContainer();
-        Minecraft.getInstance().setScreen(next);
+    /**
+     * Where a screen opened from screen goes back to: the workspace or settings as they were, the player's inventory
+     * opened afresh, an agent's inventory as that agent in the agent view, and for one form opened from another, where
+     * that one would have gone.
+     */
+    private Runnable backTo(Screen screen) {
+        if (screen instanceof SettingsFormScreen form) return form.back();
+        if (screen instanceof AgentInventoryScreen inventory) return () -> openStandalone(inventory.agentId());
+        if (screen instanceof AbstractContainerScreen<?>) return () -> {
+            // In creative, the survival inventory opens the creative one.
+            var player = Minecraft.getInstance().player;
+            if (player != null) Minecraft.getInstance().setScreen(new InventoryScreen(player));
+        };
+        return SettingsFormScreen.backTo(screen);
+    }
+
+    /** Leaves the open screen for next: a container closes first, and a form saves first, staying open if it can't. */
+    private void leaveFor(Screen next) {
+        Object requestWorld = world;
+        Screen requestParent = parent;
+        Runnable show = () -> {
+            if (world != requestWorld || Minecraft.getInstance().level == null) return;
+            if (requestParent instanceof AbstractContainerScreen<?>) leaveContainer();
+            Minecraft.getInstance().setScreen(next);
+        };
+        if (parent instanceof SettingsFormScreen form) form.closeThen(show);
+        else show.run();
     }
 
     /**
@@ -397,45 +415,6 @@ public final class InventoryAgents {
         if (player == null) return;
         player.connection.send(new net.minecraft.network.protocol.game.ServerboundContainerClosePacket(player.containerMenu.containerId));
         player.containerMenu = player.inventoryMenu;
-    }
-
-    private void showForm(SettingsFormScreen next) {
-        navigate(() -> showClosedForm(next));
-    }
-
-    private void showClosedForm(SettingsFormScreen next) {
-        newAgentRequest++;
-        next.dockWithHeader(() -> {
-            if (form != next) return;
-            form = null;
-            if (focus == formPane) focus = null;
-            formPane = null;
-            if (prepare(parent) && focus == null) focus = right;
-            // Closing settings opened from a project block returns there; going on to something else stays.
-            if (parent instanceof AgentWorkspaceScreen workspace && workspace.returns()) {
-                if (next.navigating()) workspace.stay();
-                else workspace.onClose();
-            }
-        });
-        form = next;
-        if (focus != null) focus.screen.setFocused(null);
-        prepare(parent);
-        focus = formPane;
-        parent.setFocused(null);
-    }
-
-    /** Saves and closes the open form; a failed save leaves it open with the error. */
-    private void closeForm() { if (form != null) form.onClose(); }
-
-    /** Keep the current pane visible until any edited settings have saved. */
-    private void navigate(Runnable next) {
-        Object requestWorld = world;
-        Screen requestParent = parent;
-        Runnable guarded = () -> {
-            if (world == requestWorld && parent == requestParent && Minecraft.getInstance().screen == requestParent) next.run();
-        };
-        if (form != null) form.closeThen(() -> navigate(guarded));
-        else guarded.run();
     }
 
     /**
@@ -453,8 +432,7 @@ public final class InventoryAgents {
     public void newAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
         if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, false));
-        if (!prepare(client.screen)) return;
-        navigate(() -> newClosedAgent(settings));
+        if (prepare(client.screen)) draftAgent(settings);
     }
 
     static AgentUiAccess access() { return instance == null ? null : instance.access.get(); }
@@ -508,7 +486,8 @@ public final class InventoryAgents {
         return self.chat.creationSettings();
     }
 
-    private void newClosedAgent(JsonObject settings) {
+    /** Opens a new agent's draft once BB's defaults for it arrive. */
+    private void draftAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
         // The global New thread action leaves project selection to the draft.
         String draftProject = AgentModels.text(settings, "projectId");
@@ -548,11 +527,9 @@ public final class InventoryAgents {
         if (!(client.screen instanceof AgentWorkspaceScreen)) openStandalone(null);
         if (!prepare(client.screen)) throw new IllegalStateException("The agent view isn't ready");
         sidebar.previewUpdates(updates);
-        navigate(() -> {
-            if (chat != null) chat.removed();
-            chat = preview;
-            showChat();
-        });
+        if (chat != null) chat.removed();
+        chat = preview;
+        showChat();
     }
 
     private void openDraft(String key, JsonObject settings, AgentUiAccess draftAccess) {
@@ -603,10 +580,6 @@ public final class InventoryAgents {
     }
 
     private void open(String id) {
-        navigate(() -> openClosed(id));
-    }
-
-    private void openClosed(String id) {
         newAgentRequest++;
         boolean keepInventory = inventoryTarget != null || parent instanceof AgentInventoryScreen;
         selected = id;
@@ -630,6 +603,8 @@ public final class InventoryAgents {
 
     private void toggleInventory() {
         if (inventoryTarget != null || parent instanceof AgentInventoryScreen) hideInventory();
+        // The agent's inventory takes this screen's place, so a form saves first.
+        else if (parent instanceof SettingsFormScreen form) form.closeThen(() -> { inventoryTarget = selected; requestInventory(); });
         else {
             inventoryTarget = selected;
             requestInventory();
@@ -666,10 +641,6 @@ public final class InventoryAgents {
     }
 
     private void closeChat() {
-        navigate(this::closeClosedChat);
-    }
-
-    private void closeClosedChat() {
         newAgentRequest++;
         if(chat!=null)chat.removed();
         dropEmptyDrafts();
@@ -699,7 +670,7 @@ public final class InventoryAgents {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             if (sidebar != null) sidebar.closePortraits();
             world = null; parent = null; sidebar = null; chat = null;
-            left = right = formPane = focus = pressed = null; selected = null; chats.clear(); drafts.clear(); form = null;
+            left = right = focus = pressed = null; selected = null; chats.clear(); drafts.clear();
             inventoryTarget = inventoryPending = null;
             return;
         }
@@ -709,8 +680,6 @@ public final class InventoryAgents {
             newAgentRequest++;
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             dropEmptyDrafts();
-            // Mod settings save as they change and stay open across their linked screens.
-            if (form instanceof ProjectScreen) closeForm();
         }
         hostOpen = open;
         if (!open) {
@@ -720,17 +689,15 @@ public final class InventoryAgents {
         if (!(parent instanceof AgentInventoryScreen) && inventoryPending == null) inventoryTarget = null;
         sidebar.tick();
         if (chat != null) chat.tick();
-        if (form != null) form.tick();
     }
 
     private void render(ScreenEvent.Render.Post event) {
         showCursor();
         if (!prepare(event.getScreen())) return;
         draw(event.getGuiGraphics(), right, event.getMouseX(), event.getMouseY(), event.getPartialTick());
-        draw(event.getGuiGraphics(), formPane, event.getMouseX(), event.getMouseY(), event.getPartialTick());
         // Last, so a face's tag can reach over the chat.
         draw(event.getGuiGraphics(), left, event.getMouseX(), event.getMouseY(), event.getPartialTick());
-        if (parent instanceof AgentWorkspaceScreen && chat == null && form == null) {
+        if (parent instanceof AgentWorkspaceScreen && chat == null) {
             String hint = TooManyAgentsClientSettings.get().sidebarCollapsed()
                 ? "Expand the sidebar to choose an agent" : "Choose an agent to start chatting";
             int start = left == null ? 8 : left.x + left.width + 12;
@@ -757,7 +724,6 @@ public final class InventoryAgents {
 
     private Pane at(double x, double y) {
         if (left != null && y >= left.y && y < left.y + left.height && sidebar.reaches(left.localX(x), left.localY(y))) return left;
-        if (formPane != null && formPane.contains(x, y)) return formPane;
         if (right != null && details != null && x >= details[0] && x < details[1] && y >= right.y && y < right.y + right.height) return right;
         return right != null && right.contains(x, y) ? right : null;
     }
@@ -822,16 +788,15 @@ public final class InventoryAgents {
         event.setCanceled(true);
         var focused = focus.screen.getFocused();
         // The chat always types.
-        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null
-            || focus.screen instanceof SettingsFormScreen form && form.capturesKeys();
+        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null;
         // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is
         // being typed; with the agent key held it leaves from the chat too.
         boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
-        if ((!text || Composer.keys()) && leave) navigate(parent::onClose);
+        if ((!text || Composer.keys()) && leave) parent.onClose();
         // Escape dismisses a popup, then anything the chat has open, then leaves the whole screen.
         else if (key == GLFW.GLFW_KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
         else if (key == GLFW.GLFW_KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(key, event.getScanCode(), event.getModifiers());
-        else if (key == GLFW.GLFW_KEY_ESCAPE && focus != formPane) navigate(parent::onClose);
+        else if (key == GLFW.GLFW_KEY_ESCAPE) parent.onClose();
         else focus.screen.keyPressed(key, event.getScanCode(), event.getModifiers());
     }
 
@@ -862,7 +827,6 @@ public final class InventoryAgents {
         if (prepare(Minecraft.getInstance().screen)) {
             if (left != null) describe(left, "sidebar", result, widgets);
             if (right != null) describe(right, "chat", result, widgets);
-            if (formPane != null) describe(formPane, "form", result, widgets);
             result.addProperty("sidebarOpen", sidebar.openness());
             result.add("sidebarState", sidebar.diagnostics());
             var numbered = new JsonArray();

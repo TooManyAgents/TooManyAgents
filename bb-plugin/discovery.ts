@@ -88,10 +88,10 @@ export function publishDiscovery(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       if (data.bbInstanceId !== instanceId)
         throw new ApiError("bb_instance_changed", "This request belongs to a different BB instance.");
       if (data.modVersion !== MOD_VERSION)
-        throw new ApiError("version_mismatch", `Too Many Agents mod ${String(data.modVersion ?? "unknown")} and plugin ${MOD_VERSION} must match. Open BB connection in mod settings.`);
+        throw new ApiError("version_mismatch", `Too Many Agents mod ${String(data.modVersion ?? "unknown")} and plugin ${MOD_VERSION} must match. Open Mod settings.`);
       // A development game names the exact staged bundle it was launched against.
       if ((data.developmentFingerprint ?? null) !== (development?.fingerprint ?? null))
-        throw new ApiError("plugin_changed", "This Too Many Agents plugin is not the one this game was set up for. Open BB connection in mod settings.");
+        throw new ApiError("plugin_changed", "This Too Many Agents plugin is not the one this game was set up for. Open Mod settings.");
       if ((preparing || updatingUntil > Date.now()) && data.op !== "session.detach")
         throw new ApiError("plugin_updating", "The Too Many Agents plugin is being updated. Retry shortly.");
     },

@@ -6,155 +6,292 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.IntFunction;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.GameRules;
+import toomanyagents.ui.AgentUiAccess;
+import toomanyagents.ui.Players;
 
-/** The Mod settings agents can read and change, named and explained as on the settings screen. Client thread, but for the world's gamerules (set). */
-final class ModSettings {
-    private record Setting(String key, String label, String description, String accepts, boolean readOnly,
-                           Supplier<JsonElement> value, Consumer<String> set) {}
+/**
+ * The Mod settings, as the settings screen shows them and agents read and change them: each with its label, what it does,
+ * the values it takes and its default. Client thread.
+ */
+public final class ModSettings {
+    /** The settings screen's tabs these settings appear on. */
+    public enum Section { CHAT, DISPLAY, NEW_AGENTS, MOBS, WORLD }
 
-    // The world's gamerules, for every player's agents in it; only a hosting player changes them here.
-    private static final Set<String> HOSTS = Set.of("agentWorkingDistance", "undoAgentEdits");
-    private static final List<String> BEHAVIORS =List.of("stand", "wander", "follow", "jump", "spin", "look");
-    private static final List<String> MODES = java.util.stream.Stream.concat(java.util.stream.Stream.of("world"),
-        Arrays.stream(BodySettings.Mode.values()).map(mode -> mode.id)).toList();
+    /** A choice's value; one that can't be chosen gives its reason. */
+    public record Option(String id, String label, boolean enabled, String reason) {
+        Option(String id, String label) { this(id, label, true, ""); }
+    }
+
+    /** The kind of value a setting holds, as JSON: a boolean, an option's id, a number, or a list of mob types or names. */
+    public sealed interface Kind {}
+    public record Toggle() implements Kind {}
+    public record Choice(List<Option> options) implements Kind {}
+    /** A whole number from min to max in steps; shown is how it reads, such as "3 chunks". */
+    public record Range(int min, int max, int step, IntFunction<String> shown) implements Kind {}
+    public record Mobs() implements Kind {}
+    public record Names() implements Kind {}
+
+    /**
+     * One setting. Locked says why this player can't change it here, or is blank; playerOnly settings agents can only read.
+     * One that doesn't apply, such as a provider's mobs while mobs aren't chosen by provider, still holds its value.
+     */
+    public record Setting(String key, Section section, String label, String description, Kind kind,
+                          JsonElement value, JsonElement defaultValue, String locked, boolean playerOnly, boolean applies,
+                          Function<JsonElement, CompletableFuture<?>> set) {
+        public boolean isDefault() { return value.equals(defaultValue); }
+        /** Changes it; a world's gamerule changes on its server thread, so this completes once it has. */
+        public CompletableFuture<?> change(JsonElement next) { return set.apply(next); }
+        public CompletableFuture<?> reset() { return change(defaultValue); }
+    }
+
+    private static final List<Option> PROJECT_BEHAVIORS = List.of(new Option("stand", "Stand"), new Option("wander", "Wander"),
+        new Option("follow", "Follow me"), new Option("jump", "Jump"), new Option("spin", "Spin"), new Option("look", "Look at me"));
+    private static final String[][] STATES = {{"working", "working"}, {"wants_you", "wanting you"}, {"idle", "idle"}};
+    // Every gamerule as a new world has it.
+    private static GameRules defaultRules;
 
     private ModSettings() {}
 
-    /** Every setting as a row; providers are BB's, by ID and display name. */
-    static JsonArray rows(AgentService agents, Map<String, String> providers) {
-        var rows = new JsonArray();
-        for (var setting : settings(agents, providers, new JsonArray()).values()) rows.add(row(setting));
-        return rows;
+    /** Every setting, in the settings screen's order. Providers are BB's, by id and display name; access is null outside a world. */
+    public static List<Setting> list(AgentUiAccess access, Map<String, String> providers) {
+        var all = new ArrayList<Setting>();
+        chat(all);
+        display(all);
+        newAgents(all);
+        mobsAndNames(all, providers);
+        world(all, access);
+        return all;
     }
 
-    /** Changes one setting and returns its new row. A world's gamerule is changed, and read back, on its server thread. */
-    static java.util.concurrent.CompletableFuture<JsonObject> set(AgentService agents, Map<String, String> providers, JsonArray bodies, String key, String value) {
-        var setting = settings(agents, providers, bodies).get(key);
-        if (setting == null) throw new IllegalArgumentException("Unknown setting: " + key + ". Run bb tma settings for the list.");
-        if (setting.readOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. "
-            + (!HOSTS.contains(key) ? "Ask your player to change it in Mod settings." : toomanyagents.ui.Players.guest() ? byHost()
-                : "It is saved with each world; it can be changed while your player is in one."));
-        Supplier<JsonObject> change = () -> { setting.set().accept(value.strip()); return row(setting); };
-        if (!HOSTS.contains(key)) return java.util.concurrent.CompletableFuture.completedFuture(change.get());
-        return net.minecraft.client.Minecraft.getInstance().getSingleplayerServer().submit(change);
+    private static void chat(List<Setting> all) {
+        all.add(toggle("repliesInChat", Section.CHAT, "Replies in chat",
+            "Your own agents' replies, questions and approvals in the game chat, with buttons to answer. Only your player sees them.",
+            TooManyAgentsClientSettings::repliesInChat, TooManyAgentsClientSettings::setRepliesInChat));
+        all.add(toggle("showAgentCommunication", Section.CHAT, "Agent messages in chat",
+            "A short preview in the game chat when one of your agents messages another. Only your player sees it.",
+            TooManyAgentsClientSettings::showAgentCommunication, TooManyAgentsClientSettings::setShowAgentCommunication));
+        all.add(choice("readAloud", Section.CHAT, "Read aloud",
+            "In the computer's voice. When you spoke: the agents your player talked to by voice answer aloud, and those nearby read out their questions.",
+            List.of(new Option("off", "Off"), new Option("spoken", "When you spoke"), new Option("nearby", "Always nearby")), false,
+            TooManyAgentsClientSettings::readAloud, TooManyAgentsClientSettings::setReadAloud));
+        all.add(toggle("modernChatFont", Section.CHAT, "Modern chat font",
+            "A smooth sans-serif font in the chat, for easier reading. Does not apply anywhere else.",
+            TooManyAgentsClientSettings::modernChatFont, TooManyAgentsClientSettings::setModernChatFont));
+        all.add(number("panelScaleStep", Section.CHAT, "Chat UI shrink",
+            "How many steps below the game's GUI scale the chat and sidebar draw. They never draw below scale 2.",
+            new Range(0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, 1, steps -> steps == 0 ? "Off" : steps + (steps == 1 ? " step" : " steps")),
+            TooManyAgentsClientSettings::panelScaleStep, TooManyAgentsClientSettings::setPanelScaleStep));
+        all.add(toggle("collapseNewChildThreads", Section.CHAT, "Collapse new child threads",
+            "Fold a thread's children under it when its first child appears.",
+            TooManyAgentsClientSettings::collapseNewChildThreads, TooManyAgentsClientSettings::setCollapseNewChildThreads));
+    }
+
+    private static void display(List<Setting> all) {
+        all.add(toggle("agentFaces", Section.DISPLAY, "Always show agent status bar",
+            "Agents on the left while playing. Holding " + agentKey() + " shows them either way.",
+            TooManyAgentsClientSettings::agentFaces, TooManyAgentsClientSettings::setAgentFaces));
+        all.add(choice("inventoryAgents", Section.DISPLAY, "Agents in inventory",
+            "What shows beside the inventory and these settings. Icons are the agents' faces: point at one for its actions, click it for its chat.",
+            List.of(new Option("off", "Off"), new Option("icons", "Icons"), new Option("full", "Full interface")), false,
+            TooManyAgentsClientSettings::inventoryAgents, TooManyAgentsClientSettings::setInventoryAgents));
+        all.add(toggle("speechBubbles", Section.DISPLAY, "Status on nametags", "What an agent is doing or saying, on its nametag.",
+            TooManyAgentsClientSettings::speechBubbles, TooManyAgentsClientSettings::setSpeechBubbles));
+        all.add(toggle("listenerGlow", Section.DISPLAY, "Highlight who hears you", "Outline the agent your player is talking to by voice.",
+            TooManyAgentsClientSettings::listenerGlow, TooManyAgentsClientSettings::setListenerGlow));
+        all.add(toggle("screenNames", Section.DISPLAY, "Always show screen nametags", "Otherwise a screen's name shows only while your player looks at it.",
+            TooManyAgentsClientSettings::screenNames, TooManyAgentsClientSettings::setScreenNames));
+        all.add(toggle("stationNames", Section.DISPLAY, "Always show station nametags", "Otherwise a station's name shows only while your player looks at it.",
+            TooManyAgentsClientSettings::stationNames, TooManyAgentsClientSettings::setStationNames));
+        all.add(toggle("projectNames", Section.DISPLAY, "Always show project nametags", "Otherwise a project block's name shows only while your player looks at it.",
+            TooManyAgentsClientSettings::projectNames, TooManyAgentsClientSettings::setProjectNames));
+    }
+
+    private static void newAgents(List<Setting> all) {
+        all.add(choice("worldBehavior", Section.NEW_AGENTS, "World agent behavior",
+            "What new agents under the project \"This world\", who play the game, do between tasks.",
+            List.of(new Option("stand", "Stand"), new Option("wander", "Wander"), new Option("follow", "Follow me")), false,
+            TooManyAgentsClientSettings::worldBehavior, TooManyAgentsClientSettings::setWorldBehavior));
+        // Modes above the player's own are greyed out; the saved one shows by its name even where it can't be chosen.
+        var cap = TooManyAgentsClient.modeCap();
+        var modes = new ArrayList<Option>();
+        modes.add(new Option("world", "Match world"));
+        for (var mode : BodySettings.Mode.values())
+            if (BodySettings.pickable(cap).contains(mode) || mode.id.equals(TooManyAgentsClientSettings.get().worldMode()))
+                modes.add(new Option(mode.id, mode.label, !mode.above(cap), BodySettings.aboveOwnMode(cap)));
+        all.add(choice("worldMode", Section.NEW_AGENTS, "World agent game mode",
+            "The game mode of new world agents. Match world gives them the one the world starts players in.", modes, true,
+            TooManyAgentsClientSettings::worldMode, TooManyAgentsClientSettings::setWorldMode));
+        for (String[] state : STATES)
+            all.add(setting("behaviors." + state[0], Section.NEW_AGENTS, "Project agents " + state[1],
+                "What new agents in your projects, who don't play the game, do when " + state[1] + ". Agents at a station follow its behaviors instead.",
+                new Choice(PROJECT_BEHAVIORS), false, s -> new JsonPrimitive(behavior(s.behaviors(), state[0])), (s, v) -> {
+                    var behaviors = s.behaviors();
+                    // Standing is no behavior.
+                    if (v.getAsString().equals("stand")) behaviors.remove(state[0]);
+                    else {
+                        var behavior = new JsonObject();
+                        behavior.addProperty("type", v.getAsString());
+                        if (v.getAsString().equals("look")) behavior.addProperty("target", "player");
+                        behaviors.add(state[0], behavior);
+                    }
+                    s.setBehaviors(behaviors);
+                }));
+
+        // Only the player decides whether anything leaves their machine.
+        all.add(setting("sendBugReports", Section.NEW_AGENTS, "Send API bug reports",
+            "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
+            new Toggle(), true, s -> new JsonPrimitive(s.sendBugReports()), (s, v) -> s.setSendBugReports(v.getAsBoolean())));
+    }
+
+    private static void mobsAndNames(List<Setting> all, Map<String, String> providers) {
+        all.add(toggle("onlySelectedBodies", Section.MOBS, "Choose only from selections",
+            "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
+            TooManyAgentsClientSettings::onlySelectedBodies, TooManyAgentsClientSettings::setOnlySelectedBodies));
+        all.add(toggle("bodiesByProvider", Section.MOBS, "Choose mobs by provider",
+            "Draw new agents' mobs from a list per provider instead of one list.",
+            TooManyAgentsClientSettings::bodiesByProvider, TooManyAgentsClientSettings::setBodiesByProvider));
+        boolean byProvider = TooManyAgentsClientSettings.get().bodiesByProvider();
+        all.add(mobs("defaultBodies", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
+            !byProvider, TooManyAgentsClientSettings::defaultBodies, TooManyAgentsClientSettings::setDefaultBodies));
+        providers.forEach((id, name) -> all.add(mobs("providerBodies." + id, "Mobs for " + (name.isBlank() ? id : name),
+            "New agents on this provider get one of these at random, when mobs are chosen by provider, unless you, their station or their parent choose a mob.",
+            byProvider, s -> s.providerBodies(id), (s, chosen) -> s.setProviderBodies(id, chosen))));
+        all.add(setting("defaultNames", Section.MOBS, "Default names", "New agents get one of these at random unless they are given a name.",
+            new Names(), false, s -> strings(s.defaultNames()), (s, v) -> s.setDefaultNames(strings(v))));
+    }
+
+    /** The world's records and gamerules: a hosting player changes the gamerules, a guest sees the host's. */
+    private static void world(List<Setting> all, AgentUiAccess access) {
+        // What your player's agents take from other players is only theirs to change, except in development clients, where test agents set it.
+        String level = access == null ? null : access.otherPlayers();
+        if (level != null) {
+            var levels = Arrays.stream(Listen.values()).map(l -> new Option(l.id, l.label)).toList();
+            all.add(new Setting("otherPlayers", Section.WORLD, "Other players in this world",
+                "Whether your agents hear other players' chat, and answer their @mentions. " + Listen.summary(), new Choice(levels),
+                new JsonPrimitive(level), new JsonPrimitive(Listen.DEFAULT.id), "", !DevelopmentClient.enabled(), true,
+                v -> { access.setOtherPlayers(v.getAsString()); return done(); }));
+        }
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        var rules = JsonState.obj(TooManyAgentsClient.worldInfo(), "rules");
+        if (server == null && (!Players.guest() || rules.isEmpty())) return;
+        String locked = server == null ? byHost() : "";
+        all.add(rule(AgentRules.WORKING_DISTANCE, "Agent working distance",
+            "How far around them agents that play the game keep the world loaded, see and act.",
+            new Range(16, 96, 16, blocks -> blocks / 16 + (blocks == 16 ? " chunk" : " chunks")), server, rules, locked));
+        all.add(rule(AgentRules.UNDO, "Undo creative agents' turns",
+            "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes.",
+            server, rules, locked));
+        all.add(rule(AgentRules.KEEP_INVENTORY, "Keep inventory", "Agents keep what they carry when they die.", server, rules, locked));
+        all.add(rule(AgentRules.RESPAWN_LIKE_PLAYERS, "Respawn at bed or world spawn",
+            "Where an agent comes back after it dies, as players do. Off: next to its player.", server, rules, locked));
+        all.add(rule(AgentRules.HOSTILES_HUNT, "Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", server, rules, locked));
+        var most = new Range(1, 1024, 1, Integer::toString);
+        all.add(rule(AgentRules.BODIES, "Agent bodies per player", "Bodies in this world at once. Archived agents' don't count.", most, server, rules, locked));
+        all.add(rule(AgentRules.STATIONS, "Stations per player", "Stations each player may place in this world.", most, server, rules, locked));
+        all.add(rule(AgentRules.SCREENS, "Screens per player", "Screens each player may place in this world.", most, server, rules, locked));
+        all.add(rule(AgentRules.ARCHIVED_BODIES, "Archived bodies per player",
+            "Kept to bring back as they were. Past this, the oldest agent gets a fresh body.", most, server, rules, locked));
     }
 
     /** Why a guest can't change the host's settings. */
     private static String byHost() {
-        String host = toomanyagents.ui.Players.host("");
-        return toomanyagents.ui.Players.setByHost() + " for every player's agents in this world" + (host.isBlank() ? "." : "; only " + host + " can change it.");
+        String host = Players.host("");
+        return Players.setByHost() + " for every player's agents in this world" + (host.isBlank() ? "." : "; only " + host + " can change it.");
+    }
+
+    /** The agent key, named as the player has bound it. */
+    private static String agentKey() {
+        return Arrays.stream(Minecraft.getInstance().options.keyMappings).filter(k -> k.getName().equals("Agent key"))
+            .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the agent key");
+    }
+
+    // Agents' rows
+
+    /** Every setting as a row for agents; providers are BB's, by id and display name. */
+    static JsonArray rows(AgentUiAccess access, Map<String, String> providers) {
+        var rows = new JsonArray();
+        for (var setting : list(access, providers)) rows.add(row(setting));
+        return rows;
+    }
+
+    /**
+     * Changes one setting for an agent and returns its new row. Mob lists take only the types in bodies, GameAccess.bodies
+     * rows; other settings ignore them.
+     */
+    static CompletableFuture<JsonObject> set(AgentUiAccess access, Map<String, String> providers, JsonArray bodies, String key, String value) {
+        var setting = list(access, providers).stream().filter(s -> s.key().equals(key)).findFirst()
+            .orElseThrow(() -> new IllegalArgumentException("Unknown setting: " + key + ". Run bb tma settings for the list."));
+        if (!setting.locked().isBlank()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. " + setting.locked());
+        if (setting.playerOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. Ask your player to change it in Mod settings.");
+        var mobs = new java.util.HashSet<String>();
+        bodies.forEach(body -> mobs.add(body.getAsJsonObject().get("id").getAsString()));
+        return setting.change(parse(setting, value.strip(), mobs)).thenApplyAsync(unused -> row(list(access, providers).stream()
+            .filter(s -> s.key().equals(key)).findFirst().orElseThrow()), Minecraft.getInstance());
     }
 
     private static JsonObject row(Setting setting) {
         var row = new JsonObject();
         row.addProperty("key", setting.key());
-        row.add("value", setting.value().get());
+        row.add("value", setting.value());
         row.addProperty("label", setting.label());
         row.addProperty("description", setting.description());
-        row.addProperty("accepts", setting.accepts());
-        row.addProperty("readOnly", setting.readOnly());
+        row.addProperty("accepts", accepts(setting.kind()));
+        row.addProperty("readOnly", setting.playerOnly() || !setting.locked().isBlank());
         return row;
     }
 
-    /** Bodies are GameAccess.bodies rows; only changing a body list needs them. */
-    private static Map<String, Setting> settings(AgentService agents, Map<String, String> providers, JsonArray bodies) {
-        var s = TooManyAgentsClientSettings.get();
-        var all = new LinkedHashMap<String, Setting>();
-        Consumer<Setting> add = setting -> all.put(setting.key(), setting);
-        var mobs = new HashSet<String>();
-        bodies.forEach(body -> mobs.add(body.getAsJsonObject().get("id").getAsString()));
-        add.accept(toggle("showAgentCommunication", "Agent messages in chat", "Show a short preview in the game chat when one of your agents messages another. Only your player sees it.",
-            s::showAgentCommunication, s::setShowAgentCommunication));
-        add.accept(toggle("agentFaces", "Always show agent status bar", "Show agents on the left while playing. The agent key shows them either way.",
-            s::agentFaces, s::setAgentFaces));
-        add.accept(choice("inventoryAgents", "Agents in inventory", "What shows beside the inventory: nothing, the agents' faces, or the sidebar and chat in full.",
-            List.of("off", "icons", "full"), false, s::inventoryAgents, s::setInventoryAgents));
-        add.accept(toggle("modernChatFont", "Modern chat font", "Use a smooth sans-serif font in the chat. Does not apply anywhere else.",
-            s::modernChatFont, s::setModernChatFont));
-        add.accept(toggle("collapseNewChildThreads", "Collapse new child threads", "Fold a thread's children under it when its first child appears.",
-            s::collapseNewChildThreads, s::setCollapseNewChildThreads));
-        add.accept(toggle("screenNames", "Always show screen nametags", "Otherwise a screen's name shows only while your player looks at it.",
-            s::screenNames, s::setScreenNames));
-        add.accept(toggle("stationNames", "Always show station nametags", "Otherwise a station's name shows only while your player looks at it.",
-            s::stationNames, s::setStationNames));
-        add.accept(toggle("projectNames", "Always show project nametags", "Otherwise a project block's name shows only while your player looks at it.",
-            s::projectNames, s::setProjectNames));
-        add.accept(new Setting("panelScaleStep", "Chat UI shrink", "How many steps below the game's GUI scale the chat and sidebar text draw.",
-            "0-" + TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, false,
-            () -> new JsonPrimitive(s.panelScaleStep()), v -> s.setPanelScaleStep(integer(v, 0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP))));
-        // These are the world's gamerules, as the world reports them; a hosting player's are read and changed on their own server's thread (set).
-        boolean guest = toomanyagents.ui.Players.guest();
-        var server = net.minecraft.client.Minecraft.getInstance().getSingleplayerServer();
-        var rules = JsonState.obj(TooManyAgentsClient.worldInfo(), "rules");
-        String hosts = guest ? " " + byHost() : "";
-        add.accept(new Setting("agentWorkingDistance", "Agent working distance",
-            "How far around them, in blocks, agents that play the game keep the world loaded so they can see and act." + hosts,
-            "16-96, a multiple of 16", server == null, () -> new JsonPrimitive(server != null ? AgentRules.workingDistance(server) : rules.has("agentWorkingDistance") ? rules.get("agentWorkingDistance").getAsInt() : 48), v -> {
-                int blocks = integer(v, 16, 96);
-                if (blocks % 16 != 0) throw new IllegalArgumentException("Use a multiple of 16 blocks.");
-                server.getGameRules().getRule(AgentRules.WORKING_DISTANCE).set(blocks, server);
-            }));
-        add.accept(choice("worldBehavior", "World agent behavior", "What new agents that play the game do between tasks.",
-            BodySettings.WORLD_BEHAVIORS, false, s::worldBehavior, s::setWorldBehavior));
-        add.accept(choice("worldMode", "World agent game mode", "The game mode of new agents that play the game; world matches the world's own. Only your player can change it.",
-            MODES, true, s::worldMode, s::setWorldMode));
-        for (String[] state : new String[][] {{"working", "working"}, {"wants_you", "wanting you"}, {"idle", "idle"}})
-            add.accept(choice("behaviors." + state[0], "Project agent behavior when " + state[1],
-                "What new project agents do when " + state[1] + ". Agents at a station follow its behaviors instead.", BEHAVIORS, false,
-                () -> s.behaviors().get(state[0]) instanceof JsonObject b && b.has("type") ? b.get("type").getAsString() : "stand",
-                v -> {
-                    var behaviors = s.behaviors();
-                    // Standing is no behavior.
-                    if (v.equals("stand")) behaviors.remove(state[0]);
-                    else {
-                        var behavior = new JsonObject();
-                        behavior.addProperty("type", v);
-                        if (v.equals("look")) behavior.addProperty("target", "player");
-                        behaviors.add(state[0], behavior);
-                    }
-                    s.setBehaviors(behaviors);
-                }));
-        // Only the player decides whether anything leaves their machine.
-        add.accept(toggle("sendBugReports", "Send API bug reports",
-            "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
-            true, s::sendBugReports, s::setSendBugReports));
-        add.accept(toggle("onlySelectedBodies", "Choose only from selections",
-            "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
-            s::onlySelectedBodies, s::setOnlySelectedBodies));
-        add.accept(toggle("undoAgentEdits", "Undo creative agents' turns",
-            "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes." + hosts,
-            server == null, () -> server != null ? server.getGameRules().getBoolean(AgentRules.UNDO) : !rules.has("undoAgentEdits") || JsonState.flag(rules, "undoAgentEdits"),
-            keep -> server.getGameRules().getRule(AgentRules.UNDO).set(keep, server)));
-        add.accept(toggle("bodiesByProvider", "Choose mobs by provider", "Draw new agents' mobs from a list per provider instead of one list.",
-            s::bodiesByProvider, s::setBodiesByProvider));
-        add.accept(bodies(mobs, "defaultBodies", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
-            s::defaultBodies, s::setDefaultBodies));
-        providers.forEach((id, name) -> add.accept(bodies(mobs, "providerBodies." + id, "Mobs for " + (name.isBlank() ? id : name),
-            "Used instead of the default mobs for this provider's new agents when mobs are chosen by provider.",
-            () -> s.providerBodies(id), chosen -> s.setProviderBodies(id, chosen))));
-        add.accept(names(s));
-        // What your player's agents take from other players is only theirs to change, except in development clients, where test agents set it.
-        if (agents.otherPlayers() != null) add.accept(new Setting("otherPlayers", "Other players in this world", Listen.summary(),
-            String.join(", ", Arrays.stream(Listen.values()).map(l -> l.id + " (" + l.label + ")").toList()), !DevelopmentClient.enabled(),
-            () -> new JsonPrimitive(agents.otherPlayers()), agents::setOtherPlayers));
-        return all;
+    private static String accepts(Kind kind) {
+        return switch (kind) {
+            case Toggle t -> "true or false";
+            case Choice c -> String.join(", ", c.options().stream().map(o -> o.label().equalsIgnoreCase(o.id()) ? o.id() : o.id() + " (" + o.label() + ")").toList());
+            case Range n -> n.min() + "-" + n.max() + (n.step() > 1 ? ", a multiple of " + n.step() : "");
+            case Mobs m -> "a JSON array of entity types, e.g. [\"minecraft:fox\",\"minecraft:cat\"]";
+            case Names n -> "a JSON array of names, e.g. [\"Hazel\",\"Otis\"]; [] goes back to the built-in names";
+        };
     }
 
-    private static Setting names(TooManyAgentsClientSettings s) {
-        return new Setting("defaultNames", "Default names", "New agents get one of these at random unless they are given a name.",
-            "a JSON array of names, e.g. [\"Hazel\",\"Otis\"]; [] goes back to the built-in names", false, () -> {
-                var array = new JsonArray();
-                s.defaultNames().forEach(array::add);
-                return array;
-            }, v -> s.setDefaultNames(list("Default names", v)));
+    /** An agent's value as the setting holds it, or why it can't be. */
+    private static JsonElement parse(Setting setting, String value, Set<String> mobs) {
+        String label = setting.label();
+        return switch (setting.kind()) {
+            case Toggle t -> {
+                if (!value.equals("true") && !value.equals("false")) throw new IllegalArgumentException(label + " takes true or false.");
+                yield new JsonPrimitive(value.equals("true"));
+            }
+            case Choice c -> {
+                if (c.options().stream().noneMatch(o -> o.id().equals(value)))
+                    throw new IllegalArgumentException(label + " takes one of: " + String.join(", ", c.options().stream().map(Option::id).toList()) + ".");
+                yield new JsonPrimitive(value);
+            }
+            case Range n -> {
+                int number;
+                try { number = Integer.parseInt(value); } catch (NumberFormatException invalid) { number = Integer.MIN_VALUE; }
+                if (number < n.min() || number > n.max()) throw new IllegalArgumentException("Use a whole number from " + n.min() + " to " + n.max() + ".");
+                if ((number - n.min()) % n.step() != 0) throw new IllegalArgumentException("Use a multiple of " + n.step() + ".");
+                yield new JsonPrimitive(number);
+            }
+            case Mobs m -> {
+                var chosen = list(label, value);
+                if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
+                for (var body : chosen) {
+                    var type = ResourceLocation.tryParse(body);
+                    if (type == null || !mobs.contains(type.toString()))
+                        throw new IllegalArgumentException("Unknown mob type: " + body + ". Use one such as minecraft:fox.");
+                }
+                yield strings(chosen);
+            }
+            case Names n -> strings(list(label, value));
+        };
     }
 
     /** A list arrives as a JSON array of strings, as BB's own list settings do. */
@@ -168,48 +305,86 @@ final class ModSettings {
         }
     }
 
-    private static Setting toggle(String key, String label, String description, Supplier<Boolean> value, Consumer<Boolean> set) {
-        return toggle(key, label, description, false, value, set);
+    // Building settings
+
+    /** A client setting: its value and default read the same way from the player's settings and a fresh installation's. */
+    private static Setting setting(String key, Section section, String label, String description, Kind kind, boolean playerOnly,
+                                   Function<TooManyAgentsClientSettings, JsonElement> get, BiConsumer<TooManyAgentsClientSettings, JsonElement> set) {
+        return setting(key, section, label, description, kind, playerOnly, true, get, set);
     }
 
-    private static Setting toggle(String key, String label, String description, boolean readOnly, Supplier<Boolean> value, Consumer<Boolean> set) {
-        return new Setting(key, label, description, "true or false", readOnly, () -> new JsonPrimitive(value.get()), v -> {
-            if (!v.equals("true") && !v.equals("false")) throw new IllegalArgumentException(label + " takes true or false.");
-            set.accept(v.equals("true"));
-        });
+    private static Setting setting(String key, Section section, String label, String description, Kind kind, boolean playerOnly,
+                                   boolean applies, Function<TooManyAgentsClientSettings, JsonElement> get, BiConsumer<TooManyAgentsClientSettings, JsonElement> set) {
+        var settings = TooManyAgentsClientSettings.get();
+        return new Setting(key, section, label, description, kind, get.apply(settings), get.apply(TooManyAgentsClientSettings.defaults()),
+            "", playerOnly, applies, v -> { set.accept(settings, v); return done(); });
     }
 
-    private static Setting choice(String key, String label, String description, List<String> values, boolean readOnly,
-                                  Supplier<String> value, Consumer<String> set) {
-        return new Setting(key, label, description, String.join(", ", values), readOnly, () -> new JsonPrimitive(value.get()), v -> {
-            if (!values.contains(v)) throw new IllegalArgumentException(label + " takes one of: " + String.join(", ", values) + ".");
-            set.accept(v);
-        });
+    private static Setting toggle(String key, Section section, String label, String description,
+                                  Function<TooManyAgentsClientSettings, Boolean> get, BiConsumer<TooManyAgentsClientSettings, Boolean> set) {
+        return setting(key, section, label, description, new Toggle(), false, s -> new JsonPrimitive(get.apply(s)), (s, v) -> set.accept(s, v.getAsBoolean()));
     }
 
-    private static Setting bodies(Set<String> mobs, String key, String label, String description,
-                                  Supplier<List<String>> value, Consumer<List<String>> set) {
-        return new Setting(key, label, description, "a JSON array of entity types, e.g. [\"minecraft:fox\",\"minecraft:cat\"]", false, () -> {
-            var array = new JsonArray();
-            value.get().forEach(array::add);
-            return array;
-        }, v -> {
-            var chosen = list(label, v);
-            if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
-            for (var body : chosen) {
-                var type = ResourceLocation.tryParse(body);
-                if (type == null || !mobs.contains(type.toString()))
-                    throw new IllegalArgumentException("Unknown mob type: " + body + ". Use one such as minecraft:fox.");
-            }
-            set.accept(List.copyOf(chosen));
-        });
+    private static Setting choice(String key, Section section, String label, String description, List<Option> options, boolean playerOnly,
+                                  Function<TooManyAgentsClientSettings, String> get, BiConsumer<TooManyAgentsClientSettings, String> set) {
+        return setting(key, section, label, description, new Choice(options), playerOnly, s -> new JsonPrimitive(get.apply(s)), (s, v) -> set.accept(s, v.getAsString()));
     }
 
-    private static int integer(String value, int min, int max) {
-        try {
-            int result = Integer.parseInt(value);
-            if (result >= min && result <= max) return result;
-        } catch (NumberFormatException ignored) {}
-        throw new IllegalArgumentException("Use a whole number from " + min + " to " + max + ".");
+    private static Setting number(String key, Section section, String label, String description, Range kind,
+                                  Function<TooManyAgentsClientSettings, Integer> get, BiConsumer<TooManyAgentsClientSettings, Integer> set) {
+        return setting(key, section, label, description, kind, false, s -> new JsonPrimitive(get.apply(s)), (s, v) -> set.accept(s, v.getAsInt()));
     }
+
+    private static Setting mobs(String key, String label, String description, boolean applies,
+                                Function<TooManyAgentsClientSettings, List<String>> get, BiConsumer<TooManyAgentsClientSettings, List<String>> set) {
+        return setting(key, Section.MOBS, label, description, new Mobs(), false, applies,
+            s -> strings(get.apply(s)), (s, v) -> set.accept(s, strings(v)));
+    }
+
+    /** A boolean gamerule: the hosting player's own, or as the world reports it to a guest. */
+    private static Setting rule(GameRules.Key<GameRules.BooleanValue> key, String label, String description,
+                                net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
+        String id = key.getId();
+        boolean fallback = defaultRules().getBoolean(key);
+        boolean value = server != null ? server.getGameRules().getBoolean(key) : rules.has(id) ? JsonState.flag(rules, id) : fallback;
+        return new Setting(id, Section.WORLD, label, gamerule(description, id), new Toggle(), new JsonPrimitive(value),
+            new JsonPrimitive(fallback), locked, false, true,
+            v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsBoolean(), server)));
+    }
+
+    /** A whole-number gamerule, as rule() above. */
+    private static Setting rule(GameRules.Key<GameRules.IntegerValue> key, String label, String description, Range kind,
+                                net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
+        String id = key.getId();
+        int fallback = defaultRules().getInt(key);
+        int value = server != null ? server.getGameRules().getInt(key) : rules.has(id) ? rules.get(id).getAsInt() : fallback;
+        return new Setting(id, Section.WORLD, label, gamerule(description, id), kind, new JsonPrimitive(value),
+            new JsonPrimitive(fallback), locked, false, true,
+            v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsInt(), server)));
+    }
+
+    private static String gamerule(String description, String id) { return description + " Saved with the world as the gamerule " + id + "."; }
+
+    private static GameRules defaultRules() {
+        if (defaultRules == null) defaultRules = new GameRules();
+        return defaultRules;
+    }
+
+    private static String behavior(JsonObject behaviors, String state) {
+        return behaviors.get(state) instanceof JsonObject b && b.has("type") ? b.get("type").getAsString() : "stand";
+    }
+
+    private static JsonArray strings(List<String> values) {
+        var array = new JsonArray();
+        values.forEach(array::add);
+        return array;
+    }
+
+    private static List<String> strings(JsonElement values) {
+        var result = new ArrayList<String>();
+        values.getAsJsonArray().forEach(v -> result.add(v.getAsString()));
+        return result;
+    }
+
+    private static CompletableFuture<Void> done() { return CompletableFuture.completedFuture(null); }
 }

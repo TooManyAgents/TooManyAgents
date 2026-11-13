@@ -11,44 +11,26 @@ import net.minecraft.network.chat.Component;
 public final class AgentWorkspaceScreen extends Screen {
     private final String initialAgentId;
     private Consumer<List<Path>> fileDropHandler;
-    private boolean modSettings;
-    private java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> form;
-    // Where leaving returns to, such as the project block this was opened from.
-    private Runnable back;
-    private boolean offeredSetup;
+    private boolean shown, offeredSetup;
 
     public AgentWorkspaceScreen(String agentId) {
         super(Component.literal("Agents"));
         initialAgentId = agentId == null ? "" : agentId;
     }
 
-    /** Opens with the mod settings in the chat's place. */
-    public static AgentWorkspaceScreen modSettings() {
-        var screen = new AgentWorkspaceScreen(null);
-        screen.modSettings = true;
-        return screen;
-    }
-
-    /** Opens with a block's settings form in the chat's place; leaving runs back. */
-    public static AgentWorkspaceScreen form(java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> form, Runnable back) {
-        var screen = new AgentWorkspaceScreen(null);
-        screen.form = form;
-        screen.back = back;
-        return screen;
-    }
-    public boolean returns() { return back != null; }
-    /** Going on to something else in the workspace keeps the player here. */
-    public void stay() { back = null; }
-
-    public boolean opensModSettings() { return modSettings; }
-    public java.util.function.BiFunction<AgentUiAccess, Screen, SettingsFormScreen> opensForm() { return form; }
+    /** Until BB is connected, the agent view first offers its setup, in the mod settings, which come back here. */
     @Override protected void init() {
-        if (!offeredSetup && !modSettings && !toomanyagents.BbSetup.get().view().ready()) {
-            offeredSetup = true;
-            modSettings = true;
-        }
+        if (offeredSetup || toomanyagents.BbSetup.get().view().ready()) return;
+        offeredSetup = true;
+        minecraft.setScreen(new TooManyAgentsSettingsScreen(InventoryAgents.access(), SettingsFormScreen.backTo(this)));
     }
     public String initialAgentId() { return initialAgentId; }
+    /** True the first time the agent panels take this screen, which then opens on its initial agent; later it keeps theirs. */
+    boolean firstShown() {
+        boolean first = !shown;
+        shown = true;
+        return first;
+    }
     public void setFileDropHandler(Consumer<List<Path>> handler) { fileDropHandler = handler; }
 
     /** The world blurs behind the workspace, by Minecraft's own menu blur setting, then darkens. */
@@ -62,12 +44,4 @@ public final class AgentWorkspaceScreen extends Screen {
     }
 
     @Override public boolean isPauseScreen() { return false; }
-
-    /** Leaves for where this was opened from, which takes this screen's place once it opens; otherwise for the game. */
-    @Override public void onClose() {
-        if (back == null) { super.onClose(); return; }
-        var returning = back;
-        back = null;
-        returning.run();
-    }
 }

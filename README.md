@@ -44,7 +44,7 @@ The mod JAR is `build/libs/too-many-agents-<version>.jar`.
 
 To use your own NeoForge installation, copy only that JAR into its `mods/`
 folder. The JAR includes its matching BB plugin. Open the agent interface (G),
-or **Mod settings**. BB connection appears at the top; opening the agent interface
+or **Mod settings**. The BB connection is on the first tab; opening the agent interface
 before setup is complete takes you there automatically. BB is detected for you;
 choose an instance only if more than one is found. Choose **Allow plugin installation
 and updates** to let the mod manage its Too Many Agents plugin. Manual location and repair

@@ -120,6 +120,8 @@ public final class InventoryAgentSidebar extends Screen {
     /** How much of the pane shows: the rail when collapsed, the whole width when open. */
     int visibleWidth() { return Math.round(lerp(RAIL, width, ease(open))); }
     /** Whether the sidebar is opening or open, as opposed to closing or closed. */
+    /** Whether this is the inventory's faces alone, which never open into the full sidebar. */
+    boolean icons() { return icons; }
     boolean opening() { return !icons && !TooManyAgentsClientSettings.get().sidebarCollapsed(); }
     float openness() { return ease(open); }
     /** Whether the pointer still belongs to the sidebar: open, its edge's grip reaches just past it; collapsed, so does a face's slid-out row. */

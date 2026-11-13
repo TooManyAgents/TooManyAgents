@@ -1,541 +1,707 @@
 package toomanyagents.ui;
 
-import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
-/** Shared row layout and dropdowns for the two native settings screens. */
+/**
+ * A settings page as a vanilla container: a stone panel with a sunken list of rows, tabs down its left edge when it has
+ * several, a search field when it has tabs, and Minecraft's Done under it. A row's description shows on hover, and a
+ * row with a default has a button that resets it. Subclasses describe their rows in build(); the form lays them out.
+ */
 public abstract class SettingsFormScreen extends Screen {
     /** A dropdown option; disabled options are shown but cannot be chosen, and hovering one gives its reason if it has one. */
     protected record Choice(String id, String label, boolean enabled, String reason) {
         Choice(String id, String label) { this(id, label, true, ""); }
         Choice(String id, String label, boolean enabled) { this(id, label, enabled, ""); }
     }
-    private record Placed(AbstractWidget widget, int offset) {}
-    // x and width are set only for labels above controls; others start at the form's left edge.
-    private record Text(String value, int offset, int color, boolean fullWidth, boolean rule, int x, int width) {
-        Text(String value,int offset,int color,boolean fullWidth,boolean rule) { this(value,offset,color,fullWidth,rule,-1,0); }
+
+    /** A row's widgets, placed with place(): x and width are the control column's, or the list's for a block; y is their top. */
+    @FunctionalInterface protected interface Controls {
+        void place(int x, int width, int y);
+        default int height(int width) { return 20; }
     }
-    protected int left, contentWidth, controlX, controlWidth, formTop, formBottom, rowY;
-    protected int scroll;
+
+    /** What a row's reset button restores; shown names the default, and the button is greyed out while it holds. */
+    protected record Reset(java.util.function.BooleanSupplier atDefault, String shown, Runnable action) {}
+
+    private sealed interface Line {}
+    private record Note(String text) implements Line {}
+    private record Row(String label, String description, String locked, int light, Controls controls, Reset reset) implements Line {}
+    private record Block(int height, Controls controls) implements Line {}
+    private record Section(Panel.Tab tab, List<Line> lines) {}
+    // A line where the list lays it out, in list coordinates.
+    private record Placed(Line line, int offset, int height, boolean shaded, List<FormattedCharSequence> label, boolean cut) {}
+    private record Widget(AbstractWidget widget, int offset) {}
+
+    private static final int MARGIN = 8, FOOTER = 45, ROW = 24, MAX_HEIGHT = 280,
+        TEXT = 0xFFFFFF, NOTE = 0xE0E0E0, SHADE = 0x12FFFFFF, HOVER = 0x20FFFFFF;
+
+    private final Runnable back;
+    // Set while closing on the way to something else, which runs instead of back.
+    private Runnable then;
     protected String feedback = "";
-    private final List<Placed> controls = new ArrayList<>();
-    private final List<Text> labels = new ArrayList<>();
-    private record Light(int offset, int color) {}
-    private final List<Light> lights = new ArrayList<>();
+    private int tab;
+    // A tab to show once build() has named the tabs.
+    private String openTab;
+    private String query = "";
+    private EditBox search;
+    private final List<Section> sections = new ArrayList<>();
+    private final List<Placed> placed = new ArrayList<>();
+    private final List<Widget> widgets = new ArrayList<>();
+    private int panelX, panelY, panelWidth, panelHeight, listX0, listY0, listX1, listY1, contentHeight, scroll;
+    private int labelX, labelWidth, controlX, controlWidth, resetX;
+    private boolean track, draggingScroll;
+    /** Where on the scroller the drag holds it. */
+    private double grip;
+    // The open dropdown or body picker, drawn over everything.
     private final List<Button> popupButtons = new ArrayList<>();
     private List<Choice> choices = List.of();
     private Consumer<String> choose;
     private Button anchor;
     private BodyPicker bodyPicker;
     private int popupX, popupY, popupWidth, popupRows, choiceOffset, choiceIndex;
-    private boolean draggingScroll;
-    // Set while the form is a pane beside or over a chat rather than its own screen.
-    private Runnable close;
-    private Runnable afterClose;
-    private boolean side, header;
-    protected List<Panel.Tab> tabs = List.of();
-    protected int tab;
-    protected int panelX, panelY, panelWidth, panelHeight;
-    private static final int INK = Panel.INK, FAINT = Panel.FAINT;
 
-    protected SettingsFormScreen(Component title) { super(title); }
+    /** Back is where Done and Escape go: the screen this opened from, or a block reopening its own container. */
+    protected SettingsFormScreen(Component title, Runnable back) {
+        super(title);
+        this.back = back;
+    }
 
-    /** Shows the form as a bare pane: no title or Done; closing runs the callback instead of changing screens. */
-    public void dock(Runnable close) { this.close = close; }
-    /** A docked form that stands in for the chat, with its own heading and close button. */
-    public void dockWithHeader(Runnable close) { this.close = close; header = true; }
+    /** Going back to screen; null is the game. */
+    public static Runnable backTo(Screen screen) { return () -> Minecraft.getInstance().setScreen(screen); }
+    /** Where this form goes back to, for another form opened in its place. */
+    public Runnable back() { return back; }
+
+    // What subclasses describe
+
+    /** Adds this form's rows, in order, with the methods below. Called on every rebuild. */
+    protected abstract void build();
+    /** The widest this form's panel grows. */
+    protected int preferredWidth() { return 300; }
+    /** The control column's width when the panel allows it. */
+    protected int preferredControlWidth() { return 130; }
+    /** The panel's title while there are no tabs. */
     protected String heading() { return title.getString(); }
-    protected boolean docked() { return close != null; }
-    /** Draws the form as a vanilla container: a stone-gray panel with creative tabs above it. */
-    protected void panel(Panel.Tab... tabs) { this.tabs = List.of(tabs); }
-    protected boolean paneled() { return !tabs.isEmpty() && !docked(); }
-    /** The panel's width and height; a small block's form can be as compact as a furnace. */
-    protected int[] panelSize() { return new int[] {Panel.WIDTH, Panel.HEIGHT}; }
-    /** Side panes use tighter padding than a pane covering a chat. */
-    public void side(boolean value) { if (side != value) { side = value; if (minecraft != null) rebuildForm(); } }
-    protected void leave(Screen parent) {
-        var next = afterClose;
-        if (close != null) close.run();
-        else if (minecraft.screen == this) minecraft.setScreen(parent);
-        afterClose = null;
-        if (next != null) next.run();
-    }
-    /** Navigation waits for a successful save; validation errors keep this form visible. */
-    void closeThen(Runnable next) { afterClose = next; onClose(); }
-    protected void cancelClose() { afterClose = null; }
-    /** Whether this form is closing to show something else, rather than just closing. */
-    boolean navigating() { return afterClose != null; }
+    /** The button under the panel, and what it does: Done closes, saving where the form saves on close. */
+    protected String doneLabel() { return "Done"; }
+    protected void done() { onClose(); }
 
-    protected void begin() {
-        closeDropdown(); bodyPicker = null; controls.clear(); labels.clear(); lights.clear(); rowY = 0;
-        if (paneled()) {
-            panelWidth = Math.min(panelSize()[0], width - 16); panelHeight = Math.min(panelSize()[1], height - (tabs.size() > 1 ? 36 : 12));
-            panelX = (width - panelWidth) / 2; panelY = Panel.top(height, panelHeight, tabs.size() > 1);
-            left = panelX + 8; contentWidth = panelWidth - 16; formTop = panelY + 20; formBottom = panelY + panelHeight - 8;
-        }
-        else if (docked()) { left = side ? 4 : 10; contentWidth = Math.max(60, width - left - (side ? 12 : 18)); formTop = header ? 36 : 6; formBottom = height - (header ? 38 : 16); }
-        else { contentWidth = Math.min(600, width - 32); left = (width - contentWidth) / 2; formTop = 34; formBottom = height - 48; }
-        int labelWidth = paneled() ? Math.min(84, contentWidth * 2 / 5) : Math.min(164, contentWidth * 2 / 5);
-        controlX = left + labelWidth + 12; controlWidth = contentWidth - labelWidth - 12;
-        if (controlColumn() > 0) {
-            // Controls keep to a column on the right, and the form stops growing, so they stay near their labels.
-            contentWidth = Math.min(contentWidth, controlColumn() * 3);
-            controlWidth = Math.min(controlColumn(), contentWidth / 2); controlX = left + contentWidth - controlWidth;
-        }
-        if (header) addRenderableWidget(new Button(left+contentWidth-14,9,14,14,Component.literal("×"),b -> onClose(),n -> n.get()) {
-            @Override protected void renderWidget(GuiGraphics g,int x,int y,float delta) {
-                if (isHoveredOrFocused()) g.fill(getX(),getY(),getRight(),getBottom(),Composer.HOVER);
-                g.drawCenteredString(font,"×",getX()+getWidth()/2,getY()+3,isHoveredOrFocused()?0xFFFFFFFF:0xFF9A9A9A);
-            }
-        });
-    }
-    /** The width of a right-hand control column; 0 splits each row between its label and control. */
-    protected int controlColumn() { return 0; }
+    /** Shows the tab with this title when the form next lays out. */
+    protected void showTab(String title) { openTab = title; }
+    protected String shownTab() { return sections.isEmpty() ? "" : sections.get(tab).tab().title(); }
 
-    /** Minecraft's centered Done; screens save as they close. */
-    protected void done() {
-        int w=Math.min(200,contentWidth);
-        // A panel closes like a vanilla container, with Escape or the inventory key.
-        if (!docked() && !paneled()) addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds((width-w)/2,height-26,w,20).build());
-        // A form in the chat's place keeps Done under its rows, beside the × that does the same.
-        else if (header) addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds(left+(contentWidth-w)/2,height-28,w,20).build());
-        layout();
-    }
-
-    /** Done beside one other footer action, as in vanilla's options screens. A docked pane has no footer, so the action becomes a row. */
-    protected void done(String label, Runnable action, boolean enabled) {
-        if (docked() || paneled()) { action("",label,action,enabled); done(); return; }
-        int w=Math.min(150,(contentWidth-8)/2), x=width/2-w-4;
-        addRenderableWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x,height-26,w,20).build()).active=enabled;
-        addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds(width/2+4,height-26,w,20).build());
-        layout();
-    }
-
-    /** A creation action sits right under the form it submits. */
-    protected void submit(String label, Runnable action, boolean enabled) {
-        rowY+=8;
-        int w=Math.max(100,font.width(label)+24);
-        place(Button.builder(Component.literal(label), b -> action.run()).bounds(left+contentWidth-w,0,w,20).build(),rowY).active=enabled;
-        rowY+=24;
-        layout();
-    }
-
-    protected void section(String text) {
-        if(rowY>0) rowY+=12;
-        labels.add(new Text(text,rowY+4,paneled()?INK:0xFFFFFF,true,true)); rowY+=20;
+    /** Starts a tab; rows added after it are its own. Forms without tabs don't call it. */
+    protected void tab(String title, ItemStack icon) { sections.add(new Section(new Panel.Tab(title, icon), new ArrayList<>())); }
+    /** Explanation that runs the list's width. */
+    protected void note(String text) { add(new Note(text)); }
+    protected void row(String label, String description, Controls controls) { row(label, description, "", controls, null); }
+    protected void row(String label, String description, Controls controls, Reset reset) { row(label, description, "", controls, reset); }
+    /** A row this player can't change here says why, after its description. Controls may be null for a label alone. */
+    protected void row(String label, String description, String locked, Controls controls, Reset reset) {
+        add(new Row(label, description, locked, 0, controls, reset));
     }
     /** A row whose label follows a small colored square, like a status light. */
-    protected int status(String label,int color) {
-        int y=rowY; lights.add(new Light(y+6,color)); label(left+11,controlX-left-27,y+6,label,0xD4D4D4); rowY+=24; return y;
-    }
-    /** Space between groups of rows. */
-    protected void gap() { rowY+=16; }
-    protected void note(String text) {
-        // Store plain text here; native wrapping has already determined each row.
-        for(var line:font.split(Component.literal(text),contentWidth-12)) {
-            labels.add(new Text(plain(line),rowY,paneled()?FAINT:0xAAAAAA,true,false)); rowY+=12;
-        }
-        rowY+=6;
-    }
-    protected int row(String label) {
-        return row(label,"");
-    }
-    /** A heading and description for the rows below it. */
-    protected void group(String label,String description) {
-        labels.add(new Text(label,rowY+1,paneled()?INK:0xD4D4D4,false,false));
-        var lines=font.split(Component.literal(description),contentWidth);
-        for(int i=0;i<lines.size();i++)labels.add(new Text(plain(lines.get(i)),rowY+13+i*10,paneled()?FAINT:0x8C8C8C,true,false));
-        rowY+=13+lines.size()*10+6;
+    protected void status(String label, int light, Controls controls) { add(new Row(label, "", "", light, controls, null)); }
+    /** Widgets across the list's width, such as a text box, height tall. */
+    protected void block(int height, Controls controls) { add(new Block(height, controls)); }
+
+    private void add(Line line) {
+        if (sections.isEmpty()) tab(heading(), ItemStack.EMPTY);
+        sections.getLast().lines().add(line);
     }
 
-    /**
-     * A label beside its control. A label too long for its column wraps, and a description wraps under it in grey; the
-     * control then aligns with the label's top.
-     */
-    protected int row(String label,String description) {
-        int y=rowY,color=paneled()?INK:0xD4D4D4;
-        var names=font.split(Component.literal(label),labelWidth());
-        if(description.isBlank()&&names.size()==1){labels.add(new Text(label,y+6,color,false,false));rowY+=24;return y;}
-        for(int i=0;i<names.size();i++)labels.add(new Text(plain(names.get(i)),y+1+i*10,color,false,false));
-        var lines=description.isBlank()?List.<net.minecraft.util.FormattedCharSequence>of():font.split(Component.literal(description),labelWidth());
-        int below=y+3+names.size()*10;
-        for(int i=0;i<lines.size();i++)labels.add(new Text(plain(lines.get(i)),below+i*10,paneled()?FAINT:0x8C8C8C,false,false));
-        rowY=Math.max(y+24,below+lines.size()*10+8);
-        return y;
-    }
-    private int labelWidth() { return controlX-left-(paneled()?6:16); }
-    private static String plain(net.minecraft.util.FormattedCharSequence line) {
-        StringBuilder value=new StringBuilder(); line.accept((i,style,point)->{value.appendCodePoint(point);return true;});
-        return value.toString();
-    }
-    protected <T extends AbstractWidget> T place(T widget,int offset) {
-        controls.add(new Placed(addWidget(widget),offset)); widget.setY(formTop+offset-scroll); return widget;
-    }
-    protected EditBox input(String label,String value,int limit,Consumer<String> change,boolean enabled) {
-        int y=row(label);
-        var field=new EditBox(font,controlX,0,controlWidth,20,Component.literal(label));
-        field.setMaxLength(limit);field.setValue(value);field.setResponder(change);field.setEditable(enabled);
-        return place(field,y);
-    }
-    protected EditBox value(String label,String value) {
-        int y=row(label);
-        boolean paneled=paneled();
-        var field=new EditBox(font,controlX,0,controlWidth,12,Component.literal(label)){
-            // A long value keeps its end, which matters most for paths. Outside panels it aligns right with the other controls.
-            @Override public void renderWidget(GuiGraphics g,int x,int y,float delta) {
-                String text=getValue();
-                if(font.width(text)>getWidth())text="…"+font.plainSubstrByWidth(text,getWidth()-font.width("…"),true);
-                if(paneled)g.drawString(font,text,getX(),getY(),INK,false);
-                else g.drawString(font,text,getRight()-font.width(text),getY(),0xAAAAAA);
+    // Layout
+
+    @Override protected void init() {
+        closeDropdown(); bodyPicker = null; sections.clear(); placed.clear(); widgets.clear();
+        build();
+        if (sections.isEmpty()) tab(heading(), ItemStack.EMPTY);
+        for (int i = 0; openTab != null && i < sections.size(); i++) if (sections.get(i).tab().title().equals(openTab)) tab = i;
+        openTab = null;
+        tab = Math.clamp(tab, 0, sections.size() - 1);
+        boolean tabbed = sections.size() > 1;
+        int reach = tabbed ? Panel.TAB_REACH : 0;
+        int sides = MARGIN + reach + InventoryAgents.reserve(this);
+        panelWidth = Math.max(Math.min(200, width - MARGIN * 2), Math.min(preferredWidth(), width - sides * 2));
+        panelX = (width - panelWidth + reach) / 2;
+        // Tabbed forms keep one size and their scrollbar; a single list grows to fit and shows a scrollbar only when it must.
+        int available = height - MARGIN - FOOTER;
+        int tabsHeight = tabbed ? 8 + sections.size() * Panel.TAB_STEP : 0;
+        track = tabbed;
+        columns();
+        int tallest = sections.stream().mapToInt(s -> measure(s.lines())).max().orElse(0);
+        if (!track && 28 + tallest > available) { track = true; columns(); tallest = measure(sections.getFirst().lines()); }
+        panelHeight = Math.max(Math.min(Math.max(28 + tallest, tabsHeight), Math.min(MAX_HEIGHT, available)), Math.min(available, 80));
+        panelY = MARGIN + (available - panelHeight) / 2;
+        listY0 = panelY + 18; listY1 = panelY + panelHeight - 8;
+        columns();
+
+        if (tabbed) {
+            if (search == null) {
+                search = new EditBox(font, 0, 0, 0, 9, Component.literal("Search"));
+                search.setBordered(false); search.setTextColor(TEXT); search.setMaxLength(50);
+                search.setHint(Component.literal("Search").withColor(0xFFC0C0C0));
+                search.setResponder(text -> { if (!text.equals(query)) { query = text; scroll = 0; rebuildForm(); } });
             }
+            int searchWidth = Math.min(120, panelWidth / 3);
+            search.setX(panelX + panelWidth - 8 - searchWidth + 2); search.setY(panelY + 6); search.setWidth(searchWidth - 4);
+            addRenderableWidget(search);
+        } else search = null;
+        addRenderableWidget(Button.builder(Component.literal(doneLabel()), b -> done()).bounds(width / 2 - 100, height - 27, 200, 20).build());
+        lay(searching() ? results() : sections.get(tab).lines());
+        layout();
+    }
+
+    /** The list's columns at the panel's width: labels on the left, controls on the right, then any reset buttons. */
+    private void columns() {
+        listX0 = panelX + 8; listX1 = panelX + panelWidth - 8 - (track ? 17 : 0);
+        int x0 = listX0 + 1, x1 = listX1 - 1;
+        boolean resets = sections.stream().anyMatch(s -> s.lines().stream().anyMatch(l -> l instanceof Row r && r.reset() != null));
+        resetX = x1 - 3 - 20;
+        int right = resets ? resetX - 2 : x1 - 3;
+        controlWidth = Math.max(Math.min(preferredControlWidth(), (x1 - x0) / 2), Math.min(80, (x1 - x0) / 2));
+        controlX = right - controlWidth;
+        labelX = x0 + 5;
+        labelWidth = controlX - 6 - labelX;
+    }
+
+    private int measure(List<Line> lines) {
+        int total = 0;
+        for (var line : lines) total += height(line);
+        return total;
+    }
+
+    private int height(Line line) {
+        return switch (line) {
+            case Note n -> font.split(Component.literal(n.text()), noteWidth()).size() * 10 + 8;
+            case Row r -> Math.max(ROW, r.controls() == null ? 0 : r.controls().height(controlWidth) + 4);
+            case Block b -> b.height() + 6;
         };
-        field.setMaxLength(8192);field.setValue(value);field.setEditable(false);
-        field.setBordered(false);field.setTextColorUneditable(paneled()?INK:0xAAAAAA);
-        if(font.width(value)>controlWidth)field.setTooltip(Tooltip.create(Component.literal(value)));
-        return place(field,y+6);
     }
-    protected Checkbox toggle(String label,String description,boolean checked,Consumer<Boolean> change,boolean enabled) {
-        int first=labels.size(),y=row(label,description);
-        // A checkbox is narrow, so its label may run up to it.
-        var title=labels.get(first);
-        labels.set(first,new Text(title.value(),title.offset(),title.color(),false,false,left,contentWidth-Checkbox.getBoxSize(font)-6));
-        var widget=Checkbox.builder(Component.empty(),font).pos(left+contentWidth-Checkbox.getBoxSize(font),0).selected(checked)
-            .onValueChange((box,v)->change.accept(v)).build();
-        // One that can't be changed is dimmed, as vanilla's own stays bright.
-        widget.active=enabled;if(!enabled)widget.setAlpha(0.45F);return place(widget,y+1);
+
+    private int noteWidth() { return listX1 - listX0 - 12; }
+
+    private void lay(List<Line> lines) {
+        int offset = 0, shade = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            var line = lines.get(i);
+            int h = height(line);
+            List<FormattedCharSequence> label = List.of();
+            boolean cut = false;
+            if (line instanceof Row r) {
+                int width = labelWidth - (r.light() != 0 ? 11 : 0);
+                var parts = font.getSplitter().splitLines(r.label(), width, net.minecraft.network.chat.Style.EMPTY);
+                cut = parts.size() > 2;
+                label = cut ? shortened(r.label(), parts.getFirst().getString(), width) : font.split(Component.literal(r.label()), width);
+            }
+            boolean shaded = line instanceof Row && shade++ % 2 == 1;
+            placed.add(new Placed(line, offset, h, shaded, label, cut));
+            if (line instanceof Row r && r.controls() != null) {
+                int controls = r.controls().height(controlWidth);
+                r.controls().place(controlX, controlWidth, offset + (h - controls) / 2);
+            }
+            if (line instanceof Block b) b.controls().place(listX0 + 5, listX1 - listX0 - 10, offset + 3);
+            if (line instanceof Row r && r.reset() != null) place(new ResetButton(r.reset(), r.locked().isBlank()), offset + (h - 20) / 2);
+            offset += h;
+        }
+        contentHeight = offset;
     }
-    /** One button per value. The chosen one looks like a button and the rest look disabled, though they stay clickable. */
-    protected void segments(String label,String description,List<String> values,int selected,java.util.function.IntConsumer change) {
-        int y=row(label,description),count=values.size();
-        for(int i=0;i<count;i++) {
-            int index=i,x0=controlX+controlWidth*i/count,x1=controlX+controlWidth*(i+1)/count;
-            var button=new Button(x0,0,x1-x0,20,Component.literal(values.get(i)),b->change.accept(index),n->n.get()) {
-                @Override protected void renderWidget(GuiGraphics g,int x,int y,float delta) {
-                    boolean lit=index==selected||isHoveredOrFocused();
-                    g.blitSprite(SPRITES.get(lit,isHoveredOrFocused()),getX(),getY(),getWidth(),getHeight());
-                    renderString(g,font,lit?0xFFFFFFFF:0xFFA0A0A0);
+
+    /** A label too long for two lines ends its second in an ellipsis, and shows in full on hover. */
+    private List<FormattedCharSequence> shortened(String label, String first, int width) {
+        String rest = label.substring(first.length()).strip();
+        return List.of(Component.literal(first).getVisualOrderText(),
+            Component.literal(font.plainSubstrByWidth(rest, width - font.width("…")) + "…").getVisualOrderText());
+    }
+
+    private boolean searching() { return search != null && !query.isBlank(); }
+
+    /** Rows matching every word searched for, by label or description; what follows a row stays with it. */
+    private List<Line> results() {
+        var words = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
+        var found = new ArrayList<Line>();
+        for (var section : sections) {
+            boolean keep = false;
+            for (var line : section.lines()) {
+                if (line instanceof Row row) {
+                    String text = (row.label() + " " + row.description()).toLowerCase(Locale.ROOT);
+                    keep = !row.label().isBlank() && java.util.Arrays.stream(words).allMatch(text::contains);
+                }
+                if (!keep) continue;
+                found.add(line);
+            }
+        }
+        if (found.isEmpty()) found.add(new Note("Nothing matches \"" + query.strip() + "\"."));
+        return found;
+    }
+
+    /** Adds a list widget at a list offset; the list scrolls and clips it. */
+    protected <T extends AbstractWidget> T place(T widget, int offset) {
+        widgets.add(new Widget(addWidget(widget), offset));
+        widget.setY(listY0 + 1 + offset - scroll);
+        return widget;
+    }
+
+    private int viewHeight() { return listY1 - listY0 - 2; }
+    private int maxScroll() { return Math.max(0, contentHeight - viewHeight()); }
+    /** The scroller is as long, within its track, as the view is within the list. */
+    private int scrollerLength() {
+        int track = listY1 - listY0 - 2;
+        return maxScroll() == 0 ? track : Math.clamp(Math.round(track * viewHeight() / (float) contentHeight), Panel.SCROLLER_HEIGHT, track);
+    }
+    private int scrollerTop() {
+        int travel = listY1 - listY0 - 2 - scrollerLength();
+        return listY0 + 1 + (maxScroll() == 0 ? 0 : Math.round(travel * scroll / (float) maxScroll()));
+    }
+
+    private void layout() {
+        scroll = Math.clamp(scroll, 0, maxScroll());
+        for (var w : widgets) {
+            var widget = w.widget();
+            widget.setY(listY0 + 1 + w.offset() - scroll);
+            // Partly visible rows are clipped while drawing; clicks outside the list never reach them.
+            widget.visible = widget.getY() + widget.getHeight() > listY0 + 1 && widget.getY() < listY1 - 1;
+        }
+    }
+
+    /** Rebuilds the rows from build(), keeping the scroll and a focused field that survives the rebuild. */
+    protected void rebuildForm() {
+        var focused = getFocused();
+        rebuildWidgets();
+        if (focused != null && children().contains(focused)) setFocused(focused);
+    }
+
+    private void selectTab(int index) {
+        tab = index; scroll = 0; feedback = "";
+        if (search != null) { search.setValue(""); query = ""; }
+        rebuildForm();
+    }
+
+    /** The panel's left and right edges, tabs included, for what draws beside it. */
+    int outerLeft() { return panelX - (sections.size() > 1 ? Panel.TAB_REACH : 0); }
+    int outerRight() { return panelX + panelWidth; }
+
+    // Closing
+
+    /** Closes, saving first where the form saves on close, then runs next instead of going back. A failed save stays open. */
+    public void closeThen(Runnable next) { then = next; onClose(); }
+    /** A save failed, so the form stays open and forgets where it was going. */
+    protected void cancelClose() { then = null; }
+    /** Goes where closing was headed: back, or what closeThen asked for. */
+    protected void leave() {
+        var next = then != null ? then : back;
+        then = null;
+        next.run();
+    }
+    @Override public void onClose() { leave(); }
+    @Override public boolean isPauseScreen() { return false; }
+
+    // Controls
+
+    protected Controls checkbox(boolean checked, Consumer<Boolean> change, boolean enabled) {
+        return (x, width, y) -> place(new Tick(x + width - 20, checked, change, enabled), y);
+    }
+
+    protected Controls button(String caption, Runnable run, boolean enabled) {
+        return (x, width, y) -> place(Button.builder(Component.literal(caption), b -> run.run()).bounds(x, 0, width, 20).build(), y).active = enabled;
+    }
+
+    /** Two buttons side by side. */
+    protected Controls buttons(String first, Runnable a, String second, Runnable b, boolean enabled) {
+        return (x, width, y) -> {
+            int half = (width - 4) / 2;
+            place(Button.builder(Component.literal(first), button -> a.run()).bounds(x, 0, half, 20).build(), y).active = enabled;
+            place(Button.builder(Component.literal(second), button -> b.run()).bounds(x + half + 4, 0, width - half - 4, 20).build(), y).active = enabled;
+        };
+    }
+
+    protected Controls field(String value, int limit, Consumer<String> change, boolean enabled) {
+        return (x, width, y) -> {
+            var box = new EditBox(font, x, 0, width, 20, Component.empty());
+            box.setMaxLength(limit); box.setValue(value); box.setResponder(change); box.setEditable(enabled);
+            place(box, y);
+        };
+    }
+
+    /** Text that can't be changed here; a long value keeps its end, which matters most for paths, and shows in full on hover. */
+    protected Controls value(String value) {
+        return (x, width, y) -> place(new AbstractWidget(x, 0, width, 20, Component.literal(value)) {
+            {
+                active = false;
+                if (font.width(value) > width) setTooltip(Tooltip.create(Component.literal(value)));
+            }
+            @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+                String shown = font.width(value) <= getWidth() ? value : "…" + font.plainSubstrByWidth(value, getWidth() - font.width("…"), true);
+                g.drawString(font, shown, getRight() - font.width(shown), getY() + 6, NOTE);
+            }
+            @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
+        }, y);
+    }
+
+    /** − value + at the control column's right. */
+    protected Controls stepper(int value, int min, int max, int step, IntConsumer set, boolean enabled) {
+        return (x, width, y) -> new Stepper(font, value, min, max, step, set, enabled).at(x + width - Stepper.WIDTH, 0).widgets().forEach(w -> place(w, y));
+    }
+
+    /** A slider over min to max in steps, labeled by shown. Dragging sets the value once let go; arrow keys set it at once. */
+    protected Controls slider(int value, int min, int max, int step, IntFunction<String> shown, IntConsumer set, boolean enabled) {
+        int steps = (max - min) / step;
+        return (x, width, y) -> place(new AbstractSliderButton(x, 0, width, 20, Component.empty(), (value - min) / (double) (max - min)) {
+            private boolean dragging;
+            { updateMessage(); active = enabled; }
+            private int current() { return min + (int) Math.round(this.value * steps) * step; }
+            @Override protected void updateMessage() { setMessage(Component.literal(shown.apply(current()))); }
+            @Override protected void applyValue() { if (!dragging) set.accept(current()); }
+            @Override public void onClick(double mouseX, double mouseY) { dragging = true; super.onClick(mouseX, mouseY); }
+            @Override public void onRelease(double mouseX, double mouseY) {
+                super.onRelease(mouseX, mouseY);
+                if (dragging) { dragging = false; set.accept(current()); }
+            }
+        }, y);
+    }
+
+    protected Controls dropdown(String selected, List<Choice> options, Consumer<String> change, boolean enabled) {
+        return (x, width, y) -> {
+            String text = options.stream().filter(o -> o.id().equals(selected)).map(Choice::label).findFirst().orElse(selected.isBlank() ? "Choose…" : selected);
+            var button = Button.builder(Component.literal(font.plainSubstrByWidth(text, width - 24) + " ▾"), b -> openDropdown(b, options, selected, change))
+                .bounds(x, 0, width, 20).build();
+            if (font.width(text) > width - 24) button.setTooltip(Tooltip.create(Component.literal(text)));
+            button.active = enabled && !options.isEmpty();
+            place(button, y);
+        };
+    }
+
+    /** A body dropdown: portraits and typed search. A blank selection is the fallback, labeled as given. */
+    protected Controls bodyDropdown(String selected, String fallback, List<String> bodies, Consumer<String> change, boolean enabled) {
+        return (x, width, y) -> {
+            var all = new ArrayList<BodyPicker.Body>();
+            all.add(new BodyPicker.Body("", fallback));
+            for (String body : bodies) all.add(new BodyPicker.Body(body, Composer.bodyLabel(body)));
+            if (!selected.isBlank() && !bodies.contains(selected)) all.add(new BodyPicker.Body(selected, Composer.bodyLabel(selected)));
+            String label = selected.isBlank() ? fallback : Composer.bodyLabel(selected);
+            var button = new Button(x, 0, width, 20, Component.literal(label), b -> {
+                closeDropdown();
+                bodyPicker = new BodyPicker(all, selected, v -> { bodyPicker = null; change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
+            }, n -> n.get()) {
+                @Override public void renderString(GuiGraphics g, net.minecraft.client.gui.Font font, int color) {
+                    String text = font.plainSubstrByWidth(label, getWidth() - 40) + " ▾";
+                    int at = getX() + (getWidth() - 14 - 4 - font.width(text)) / 2;
+                    BodyPicker.icon(g, selected, at, getY() + (getHeight() - 14) / 2, 14);
+                    g.drawString(font, text, at + 18, getY() + (getHeight() - 8) / 2, color);
                 }
             };
-            place(button,y);
-        }
-    }
-    protected Button action(String label,String caption,Runnable run,boolean enabled) {
-        int y=row(label);
-        var widget=Button.builder(Component.literal(caption),b->run.run()).bounds(controlX,0,controlWidth,20).build();
-        widget.active=enabled;return place(widget,y);
-    }
-    protected Button[] actions(String label,String first,Runnable a,String second,Runnable b,boolean enabled) {
-        int y=row(label), w=(controlWidth-6)/2;
-        var one=Button.builder(Component.literal(first),button->a.run()).bounds(controlX,0,w,20).build();
-        var two=Button.builder(Component.literal(second),button->b.run()).bounds(controlX+w+6,0,controlWidth-w-6,20).build();
-        one.active=two.active=enabled;place(one,y);place(two,y);return new Button[]{one,two};
-    }
-    protected Button choice(String label,String selected,List<Choice> options,Consumer<String> change,boolean enabled) {
-        return dropdown(controlX,controlWidth,row(label),selected,options,change,enabled);
-    }
-    /** A dropdown anywhere in the form, at a row offset. */
-    protected Button dropdown(int x,int width,int offset,String selected,List<Choice> options,Consumer<String> change,boolean enabled) {
-        String text=options.stream().filter(o->o.id().equals(selected)).map(Choice::label).findFirst().orElse(selected.isBlank()?"Choose…":selected);
-        var button=Button.builder(Component.literal(font.plainSubstrByWidth(text,width-24)+" ▾"),b->openDropdown(b,options,selected,change))
-            .bounds(x,0,width,20).build();
-        if(font.width(text)>width-24)button.setTooltip(Tooltip.create(Component.literal(text)));
-        button.active=enabled&&!options.isEmpty();
-        return place(button,offset);
-    }
-    /** A body dropdown: portraits and typed search. A blank selection is the fallback, labeled as given. */
-    protected Button bodyDropdown(int x,int width,int offset,String selected,String fallback,List<String> bodies,Consumer<String> change,boolean enabled) {
-        var all=new ArrayList<BodyPicker.Body>();
-        all.add(new BodyPicker.Body("",fallback));
-        for(String body:bodies)all.add(new BodyPicker.Body(body,Composer.bodyLabel(body)));
-        if(!selected.isBlank()&&!bodies.contains(selected))all.add(new BodyPicker.Body(selected,Composer.bodyLabel(selected)));
-        String label=selected.isBlank()?fallback:Composer.bodyLabel(selected);
-        var button=new Button(x,0,width,20,Component.literal(label),b->{
-            closeDropdown();
-            bodyPicker=new BodyPicker(all,selected,v->{bodyPicker=null;change.accept(v);},b.getX(),b.getY(),b.getWidth(),height);
-        },n->n.get()) {
-            @Override public void renderString(GuiGraphics g,net.minecraft.client.gui.Font font,int color) {
-                String text=font.plainSubstrByWidth(label,getWidth()-40)+" ▾";
-                int at=getX()+(getWidth()-14-4-font.width(text))/2;
-                BodyPicker.icon(g,selected,at,getY()+(getHeight()-14)/2,14);
-                g.drawString(font,text,at+18,getY()+(getHeight()-8)/2,color);
-            }
+            button.active = enabled;
+            place(button, y);
         };
-        button.active=enabled;
-        return place(button,offset);
     }
-    /** A dropdown for choosing several bodies, which saves each change as it happens. None chosen reads as Random. */
-    protected Button bodiesDropdown(int x,int width,int offset,List<String> selected,List<String> bodies,Consumer<List<String>> change) {
-        var all=new ArrayList<BodyPicker.Body>();
-        for(String body:bodies)all.add(new BodyPicker.Body(body,Composer.bodyLabel(body)));
-        for(String body:selected)if(!bodies.contains(body))all.add(new BodyPicker.Body(body,Composer.bodyLabel(body)));
-        // The button follows the open list without rebuilding the form.
-        var current=new ArrayList<>(selected);
-        var button=new Button(x,0,width,20,Component.empty(),b->{
-            closeDropdown();
-            bodyPicker=new BodyPicker(all,current,v->{current.clear();current.addAll(v);change.accept(v);},b.getX(),b.getY(),b.getWidth(),height);
-        },n->n.get()) {
-            @Override public void renderString(GuiGraphics g,net.minecraft.client.gui.Font font,int color) {
-                // Up to three portraits, overlapping, then the names when they fit or else a count.
-                int icons=Math.min(3,current.size()), iconsWidth=icons==0?0:14+(icons-1)*8+4;
-                String names=current.isEmpty()?"Random":String.join(", ",current.stream().map(Composer::bodyLabel).toList());
-                String text=(font.width(names)<=getWidth()-24-iconsWidth?names:current.size()+" mobs")+" ▾";
-                int at=getX()+(getWidth()-iconsWidth-font.width(text))/2;
-                for(int i=icons-1;i>=0;i--)BodyPicker.icon(g,current.get(i),at+i*8,getY()+(getHeight()-14)/2,14);
-                g.drawString(font,text,at+iconsWidth,getY()+(getHeight()-8)/2,color);
-            }
-        };
-        return place(button,offset);
-    }
-    /** A grey label above a control in this row; returns the control's offset. The caller advances rowY past the row. */
-    protected int above(int x,int width,String label) {
-        label(x,width,rowY,label,paneled()?FAINT:0xA0A0A0);
-        return rowY+11;
-    }
-    protected static final int GAP = 8;
-    /** The x of column i of count equal columns across the form. */
-    protected int column(int count,int i) { return left+i*(columnWidth(count)+GAP); }
-    protected int columnWidth(int count) { return (contentWidth-(count-1)*GAP)/count; }
-    /** Labels above count equal columns; returns the controls' offset. Leave the row with next(offset). */
-    protected int columns(int count,String... labels) {
-        for(int i=0;i<labels.length;i++)above(column(count,i),columnWidth(count),labels[i]);
-        return rowY+11;
-    }
-    /** Moves past a labeled row of 20-high controls. */
-    protected void next(int offset) { rowY=offset+28; }
-    protected String behaviorType(JsonObject behaviors,String state) {
-        String kind=behaviors.get(state) instanceof JsonObject b?AgentModels.text(b,"type"):"";
-        return kind.isBlank()?"stand":kind;
-    }
-    protected List<Choice> behaviorOptions() {
-        return options("stand","Stand","wander","Wander","follow","Follow me","jump","Jump","spin","Spin","look","Look at me");
-    }
-    protected static JsonObject behavior(String type) {
-        var behavior=new JsonObject();
-        behavior.addProperty("type",type);if(type.equals("look"))behavior.addProperty("target","player");
-        return behavior;
-    }
-    /** Plain text at a row offset, cut to its width. */
-    protected void label(int x,int width,int offset,String value,int color) {
-        labels.add(new Text(value,offset,color,false,false,x,width));
-    }
-    /** − value +, clamped so only valid values can be reached. The value can also be typed. Returns its width. */
-    protected int stepper(int x,int offset,int value,int min,int max,int step,java.util.function.IntConsumer set,boolean enabled) {
-        var current=new int[]{value};
-        var field=new EditBox(font,x+21,0,26,20,Component.literal(Integer.toString(value))){
-            // Leaving the field shows the nearest valid value, which is what was stored.
-            @Override public void setFocused(boolean focused) {
-                super.setFocused(focused);
-                if(!focused)setValue(Integer.toString(current[0]));
-            }
-        };
-        var minus=Button.builder(Component.literal("-"),b->field.setValue(Integer.toString(Math.max(min,current[0]-step)))).bounds(x,0,20,20).build();
-        var plus=Button.builder(Component.literal("+"),b->field.setValue(Integer.toString(Math.min(max,current[0]+step)))).bounds(x+48,0,20,20).build();
-        // Only digits, and never more than the maximum.
-        field.setFilter(text->text.isEmpty()||text.matches("\\d+")&&text.length()<=Integer.toString(max).length()&&Integer.parseInt(text)<=max);
-        field.setValue(Integer.toString(value));field.setEditable(enabled);
-        field.setResponder(text->{
-            if(!text.isEmpty())set.accept(current[0]=valid(Integer.parseInt(text),min,max,step));
-            minus.active=enabled&&current[0]>min;plus.active=enabled&&current[0]<max;
-        });
-        minus.active=enabled&&value>min;plus.active=enabled&&value<max;
-        place(minus,offset);place(field,offset);place(plus,offset);
-        return 68;
-    }
-    private static int valid(int value,int min,int max,int step) { return Math.clamp(min+Math.round((value-min)/(float)step)*step,min,max); }
-    protected List<Choice> options(String... pairs) {
-        var result=new ArrayList<Choice>();for(int i=0;i<pairs.length;i+=2)result.add(new Choice(pairs[i],pairs[i+1]));return result;
-    }
-    protected void rebuildForm() { rebuildWidgets(); }
-    /** Scrolls so a row offset (from row()) is in view. */
-    protected void reveal(int offset) { scroll=Math.clamp(offset-12,0,maxScroll()); }
 
-    private int scrollX() { return paneled() ? panelX+panelWidth-6 : left+contentWidth+4; }
-    /** Shows another tab; a subclass may instead open a tab that is its own screen. */
-    protected void selectTab(int index) { tab=index;scroll=0;feedback="";rebuildForm(); }
-    private int maxScroll() { return Math.max(0,rowY-(formBottom-formTop)); }
-    private void layout() {
-        scroll=Math.clamp(scroll,0,maxScroll());
-        for(var placed:controls) {
-            var widget=placed.widget();widget.setY(formTop+placed.offset()-scroll);
-            // Partly visible rows are clipped while drawing; clicks outside the form never reach them.
-            widget.visible=widget.getY()+widget.getHeight()>formTop&&widget.getY()<formBottom;
+    /** A dropdown for choosing several bodies, which saves each change as it happens. None chosen reads as Random. */
+    protected Controls bodiesDropdown(List<String> selected, List<String> bodies, Consumer<List<String>> change, boolean enabled) {
+        return (x, width, y) -> {
+            var all = new ArrayList<BodyPicker.Body>();
+            for (String body : bodies) all.add(new BodyPicker.Body(body, Composer.bodyLabel(body)));
+            for (String body : selected) if (!bodies.contains(body)) all.add(new BodyPicker.Body(body, Composer.bodyLabel(body)));
+            // The button follows the open list without rebuilding the form.
+            var current = new ArrayList<>(selected);
+            var button = new Button(x, 0, width, 20, Component.empty(), b -> {
+                closeDropdown();
+                bodyPicker = new BodyPicker(all, current, v -> { current.clear(); current.addAll(v); change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
+            }, n -> n.get()) {
+                @Override public void renderString(GuiGraphics g, net.minecraft.client.gui.Font font, int color) {
+                    // Up to three portraits, overlapping, then the names when they fit or else a count.
+                    int icons = Math.min(3, current.size()), iconsWidth = icons == 0 ? 0 : 14 + (icons - 1) * 8 + 4;
+                    String names = current.isEmpty() ? "Random" : String.join(", ", current.stream().map(Composer::bodyLabel).toList());
+                    String text = (font.width(names) <= getWidth() - 24 - iconsWidth ? names : current.size() + " mobs") + " ▾";
+                    int at = getX() + (getWidth() - iconsWidth - font.width(text)) / 2;
+                    for (int i = icons - 1; i >= 0; i--) BodyPicker.icon(g, current.get(i), at + i * 8, getY() + (getHeight() - 14) / 2, 14);
+                    g.drawString(font, text, at + iconsWidth, getY() + (getHeight() - 8) / 2, color);
+                }
+            };
+            button.active = enabled;
+            place(button, y);
+        };
+    }
+
+    /** A curved arrow back to the start, on a vanilla button. */
+    /** Vanilla's checkbox at its sprites' own 20 pixels, where vanilla shrinks it to the font, so it lines up with the reset button. */
+    private static final class Tick extends AbstractButton {
+        private static final ResourceLocation BOX = ResourceLocation.withDefaultNamespace("widget/checkbox"),
+            BOX_HIGHLIGHTED = ResourceLocation.withDefaultNamespace("widget/checkbox_highlighted"),
+            TICKED = ResourceLocation.withDefaultNamespace("widget/checkbox_selected"),
+            TICKED_HIGHLIGHTED = ResourceLocation.withDefaultNamespace("widget/checkbox_selected_highlighted");
+        private boolean checked;
+        private final Consumer<Boolean> change;
+
+        Tick(int x, boolean checked, Consumer<Boolean> change, boolean enabled) {
+            super(x, 0, 20, 20, Component.empty());
+            this.checked = checked;
+            this.change = change;
+            active = enabled;
+            // One that can't be changed is dimmed, as vanilla's own stays bright.
+            if (!enabled) setAlpha(0.45F);
+        }
+
+        @Override public void onPress() { checked = !checked; change.accept(checked); }
+
+        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            g.setColor(1, 1, 1, alpha);
+            boolean lit = isHoveredOrFocused() && active;
+            g.blitSprite(checked ? (lit ? TICKED_HIGHLIGHTED : TICKED) : (lit ? BOX_HIGHLIGHTED : BOX), getX(), getY(), 20, 20);
+            g.setColor(1, 1, 1, 1);
+        }
+
+        @Override protected void updateWidgetNarration(NarrationElementOutput output) {
+            output.add(net.minecraft.client.gui.narration.NarratedElementType.TITLE, Component.translatable(checked ? "options.on" : "options.off"));
         }
     }
-    private void openDropdown(Button button,List<Choice> options,String selected,Consumer<String> change) {
-        closeDropdown();anchor=button;choices=List.copyOf(options);choose=change;
-        choiceIndex=0;for(int i=0;i<choices.size();i++)if(choices.get(i).id().equals(selected))choiceIndex=i;
-        popupWidth=button.getWidth();popupX=button.getX();
-        popupRows=Math.max(1,Math.min(7,(height-40)/22));popupRows=Math.min(popupRows,choices.size());
-        int h=popupRows*22+4;
-        popupY=Math.clamp(button.getY()+22,8,height-h-8);
-        choiceOffset=Math.clamp(choiceIndex-popupRows/2,0,choices.size()-popupRows);
+
+    private final class ResetButton extends Button {
+        private static final String[] ARROW = {"..#......", ".##......", "#######..", ".##....#.", "..#.....#", "........#", ".......#.", "..#####.."};
+
+        private final Reset reset;
+        private final boolean enabled;
+
+        ResetButton(Reset reset, boolean enabled) {
+            super(resetX, 0, 20, 20, Component.literal("Reset"), b -> reset.action().run(), n -> n.get());
+            this.reset = reset;
+            this.enabled = enabled;
+            setTooltip(Tooltip.create(Component.literal("Reset to default" + (reset.shown().isBlank() ? "" : ": " + reset.shown()))));
+        }
+
+        // A value can change without a rebuild, as while typing in a stepper.
+        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+            active = enabled && !reset.atDefault().getAsBoolean();
+            g.blitSprite(SPRITES.get(active, isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight());
+            int color = active ? 0xFFFFFFFF : 0xFF707070;
+            Draw.pattern(g, ARROW, getX() + 6, getY() + 6, 1, color);
+        }
+    }
+
+    // Drawing
+
+    @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        // In a world the game dims behind the panel, as behind a container; the title screen keeps its panorama.
+        if (minecraft.level == null) super.renderBackground(g, mouseX, mouseY, delta);
+        else renderTransparentBackground(g);
+        var tabs = sections.stream().map(Section::tab).toList();
+        Panel.frame(g, tabs, tab, panelX, panelY, panelWidth, panelHeight);
+        String title = searching() ? "Search" : sections.size() > 1 ? sections.get(tab).tab().title() : heading();
+        int titleWidth = (search != null ? search.getX() - 6 : panelX + panelWidth - 8) - panelX - 8;
+        g.drawString(font, font.plainSubstrByWidth(title, titleWidth), panelX + 8, panelY + 6, Panel.INK, false);
+        if (search != null) Panel.field(g, search.getX() - 2, panelY + 4, search.getX() + search.getWidth() + 2, panelY + 15);
+        Panel.recess(g, listX0, listY0, listX1, listY1);
+        if (track) Panel.scrollbar(g, listX1 + 3, listY0, listY1, scrollerTop(), scrollerLength(), maxScroll() > 0);
+    }
+
+    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        layout();
+        super.render(g, mouseX, mouseY, delta);
+        boolean popup = anchor != null || bodyPicker != null;
+        int x0 = listX0 + 1, y0 = listY0 + 1, x1 = listX1 - 1, y1 = listY1 - 1;
+        Placed hovered = null;
+        g.enableScissor(x0, y0, x1, y1);
+        for (var line : placed) {
+            int top = y0 + line.offset() - scroll, bottom = top + line.height();
+            if (bottom <= y0 || top >= y1) continue;
+            boolean over = !popup && mouseX >= x0 && mouseX < x1 && mouseY >= Math.max(top, y0) && mouseY < Math.min(bottom, y1);
+            switch (line.line()) {
+                case Note n -> {
+                    var lines = font.split(Component.literal(n.text()), noteWidth());
+                    for (int i = 0; i < lines.size(); i++) g.drawString(font, lines.get(i), x0 + 5, top + 4 + i * 10, NOTE);
+                }
+                case Row r -> {
+                    if (line.shaded()) g.fill(x0, top, x1, bottom, SHADE);
+                    boolean explains = !r.description().isBlank() || !r.locked().isBlank() || line.cut();
+                    // The explanation is the label's: it shows anywhere in the row up to where the label ends.
+                    int labelEnd = labelX + (r.light() != 0 ? 11 : 0) + line.label().stream().mapToInt(font::width).max().orElse(0);
+                    if (over && explains && mouseX < labelEnd) { g.fill(x0, top, x1, bottom, HOVER); hovered = line; }
+                    int x = labelX;
+                    if (r.light() != 0) {
+                        int ly = top + (line.height() - 6) / 2;
+                        g.fill(x + 1, ly + 1, x + 7, ly + 7, 0xFF000000 | (r.light() >> 2 & 0x3F3F3F));
+                        g.fill(x, ly, x + 6, ly + 6, 0xFF000000 | r.light());
+                        x += 11;
+                    }
+                    int ty = top + (line.height() - line.label().size() * 10 + 2) / 2;
+                    for (int i = 0; i < line.label().size(); i++) g.drawString(font, line.label().get(i), x, ty + i * 10, r.locked().isBlank() ? TEXT : 0xD0D0D0);
+                }
+                case Block b -> {}
+            }
+        }
+        for (var w : widgets) if (w.widget().visible) w.widget().render(g, mouseX, mouseY, delta);
+        g.disableScissor();
+        if (hovered != null) setTooltipForNextRenderPass(explanation(hovered));
+        if (!feedback.isBlank()) {
+            String shown = font.plainSubstrByWidth(feedback, width - 16);
+            g.drawCenteredString(font, shown, width / 2, height - 40, 0xFFE0E0E0);
+            if (!shown.equals(feedback) && mouseY >= height - 42 && mouseY < height - 30) setTooltipForNextRenderPass(Component.literal(feedback));
+        }
+        if (!popup && sections.size() > 1) {
+            int over = Panel.tabAt(sections.stream().map(Section::tab).toList(), panelX, panelY, mouseX, mouseY);
+            if (over >= 0) setTooltipForNextRenderPass(Component.literal(sections.get(over).tab().title()));
+        }
+        if (anchor != null) renderDropdown(g, mouseX, mouseY, delta);
+        if (bodyPicker != null) bodyPicker.render(g, mouseX, mouseY);
+    }
+
+    /** A row's tooltip: its label when cut short, what it does, and why it can't be changed here. */
+    private List<FormattedCharSequence> explanation(Placed line) {
+        var row = (Row) line.line();
+        var lines = new ArrayList<FormattedCharSequence>();
+        int wrap = Math.min(220, width / 2);
+        if (line.cut()) lines.addAll(font.split(Component.literal(row.label()), wrap));
+        if (!row.description().isBlank()) lines.addAll(font.split(Component.literal(row.description()).withColor(row.locked().isBlank() ? 0xFFFFFF : 0xE0E0E0), wrap));
+        if (!row.locked().isBlank()) lines.addAll(font.split(Component.literal(row.locked()).withColor(0xA0A0A0), wrap));
+        return lines;
+    }
+
+    // Dropdowns
+
+    private void openDropdown(Button button, List<Choice> options, String selected, Consumer<String> change) {
+        closeDropdown(); anchor = button; choices = List.copyOf(options); choose = change;
+        choiceIndex = 0;
+        for (int i = 0; i < choices.size(); i++) if (choices.get(i).id().equals(selected)) choiceIndex = i;
+        popupWidth = button.getWidth(); popupX = button.getX();
+        popupRows = Math.min(Math.max(1, Math.min(7, (height - 40) / 22)), choices.size());
+        int h = popupRows * 22 + 4;
+        popupY = Math.clamp(button.getY() + 22, 8, height - h - 8);
+        choiceOffset = Math.clamp(choiceIndex - popupRows / 2, 0, choices.size() - popupRows);
         popupWidgets();
     }
+
     private void popupWidgets() {
-        popupButtons.forEach(this::removeWidget);popupButtons.clear();
-        for(int i=0;i<popupRows;i++) {
-            int index=choiceOffset+i;var option=choices.get(index);
-            var button=addWidget(new Button(popupX+2,popupY+2+i*22,popupWidth-4,22,Component.literal(option.label()),b->selectChoice(index),n->n.get()) {
-                @Override protected void renderWidget(GuiGraphics g,int x,int y,float delta) {
-                    if(index==choiceIndex||option.enabled()&&isHoveredOrFocused())g.fill(getX(),getY(),getX()+getWidth(),getY()+22,0xFF505050);
-                    g.drawString(font,font.plainSubstrByWidth(option.label(),getWidth()-12),getX()+6,getY()+7,option.enabled()?0xFFFFFF:0x777777);
+        popupButtons.forEach(this::removeWidget); popupButtons.clear();
+        for (int i = 0; i < popupRows; i++) {
+            int index = choiceOffset + i; var option = choices.get(index);
+            var button = addWidget(new Button(popupX + 2, popupY + 2 + i * 22, popupWidth - 4, 22, Component.literal(option.label()), b -> selectChoice(index), n -> n.get()) {
+                @Override protected void renderWidget(GuiGraphics g, int x, int y, float delta) {
+                    if (index == choiceIndex || option.enabled() && isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + 22, 0xFF505050);
+                    g.drawString(font, font.plainSubstrByWidth(option.label(), getWidth() - 12), getX() + 6, getY() + 7, option.enabled() ? 0xFFFFFF : 0x777777);
                 }
             });
             popupButtons.add(button);
         }
     }
-    private void selectChoice(int index) {
-        if(!choices.get(index).enabled())return;
-        String id=choices.get(index).id();var callback=choose;closeDropdown();callback.accept(id);
-    }
-    private void closeDropdown() {
-        popupButtons.forEach(this::removeWidget);popupButtons.clear();anchor=null;choices=List.of();
-    }
-    @Override public boolean mouseClicked(double x,double y,int button) {
-        if(bodyPicker!=null){if(!bodyPicker.mouseClicked(x,y))bodyPicker=null;return true;}
-        if(anchor!=null) {
-            for(var item:List.copyOf(popupButtons))if(item.mouseClicked(x,y,button))return true;
-            closeDropdown();return true;
+
+    private void renderDropdown(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        g.pose().pushPose(); g.pose().translate(0, 0, 300);
+        g.fill(popupX - 1, popupY - 1, popupX + popupWidth + 1, popupY + popupRows * 22 + 5, 0xFFAAAAAA);
+        g.fill(popupX, popupY, popupX + popupWidth, popupY + popupRows * 22 + 4, 0xFF252525);
+        for (var button : popupButtons) button.render(g, mouseX, mouseY, delta);
+        if (choices.size() > popupRows) g.fill(popupX + popupWidth - 3, popupY + 2 + choiceOffset * popupRows * 22 / choices.size(),
+            popupX + popupWidth - 1, popupY + 2 + (choiceOffset + popupRows) * popupRows * 22 / choices.size(), 0xFFB0B0B0);
+        g.pose().popPose();
+        for (int i = 0; i < popupButtons.size(); i++) {
+            var option = choices.get(choiceOffset + i);
+            if (!option.enabled() && !option.reason().isEmpty() && popupButtons.get(i).isMouseOver(mouseX, mouseY))
+                g.renderTooltip(font, Component.literal(option.reason()), mouseX, mouseY);
         }
-        int clickedTab=button==0&&paneled()?Panel.tabAt(tabs,panelX,panelY,x,y):-1;
-        if(clickedTab>=0) {
-            if(clickedTab!=tab){minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK,1));selectTab(clickedTab);}
+    }
+
+    private void selectChoice(int index) {
+        if (!choices.get(index).enabled()) return;
+        String id = choices.get(index).id(); var callback = choose; closeDropdown(); callback.accept(id);
+    }
+
+    private void closeDropdown() { popupButtons.forEach(this::removeWidget); popupButtons.clear(); anchor = null; choices = List.of(); }
+
+    // Input
+
+    private boolean onScrollbar(double x, double y) { return track && maxScroll() > 0 && x >= listX1 + 3 && x < listX1 + 17 && y >= listY0 && y < listY1; }
+    /** Holds the scroller where it was grabbed; a click on the track grabs it by the middle. */
+    private void grabScroller(double y) {
+        int top = scrollerTop(), length = scrollerLength();
+        grip = y >= top && y < top + length ? y - top : length / 2.0;
+        draggingScroll = true;
+        dragScroll(y);
+    }
+    private void dragScroll(double y) {
+        int travel = listY1 - listY0 - 2 - scrollerLength();
+        scroll = (int) Math.round((y - grip - listY0 - 1) / travel * maxScroll());
+        layout();
+    }
+
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (bodyPicker != null) { if (!bodyPicker.mouseClicked(x, y)) bodyPicker = null; return true; }
+        if (anchor != null) {
+            for (var item : List.copyOf(popupButtons)) if (item.mouseClicked(x, y, button)) return true;
+            closeDropdown(); return true;
+        }
+        int clickedTab = button == 0 ? Panel.tabAt(sections.stream().map(Section::tab).toList(), panelX, panelY, x, y) : -1;
+        if (clickedTab >= 0) {
+            if (clickedTab != tab) { minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1)); selectTab(clickedTab); }
             return true;
         }
-        if(button==0 && maxScroll()>0 && x>=scrollX()-1 && x<=scrollX()+(paneled()?4:9) && y>=formTop && y<=formBottom) {
-            draggingScroll=true;scroll=(int)((y-formTop)/(formBottom-formTop)*maxScroll());layout();return true;
-        }
-        if(y<formTop||y>formBottom)for(var placed:controls)placed.widget().visible=false;
-        try{return super.mouseClicked(x,y,button);}finally{layout();}
+        if (button == 0 && onScrollbar(x, y)) { grabScroller(y); return true; }
+        if (y < listY0 || y >= listY1) for (var w : widgets) w.widget().visible = false;
+        try { return super.mouseClicked(x, y, button); } finally { layout(); }
     }
-    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
-        if(draggingScroll){scroll=(int)((y-formTop)/(formBottom-formTop)*maxScroll());layout();return true;}
-        return anchor!=null || bodyPicker!=null || super.mouseDragged(x,y,button,dx,dy);
+
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (draggingScroll) { dragScroll(y); return true; }
+        return anchor != null || bodyPicker != null || super.mouseDragged(x, y, button, dx, dy);
     }
-    @Override public boolean mouseReleased(double x,double y,int button) {
-        draggingScroll=false;return super.mouseReleased(x,y,button);
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        draggingScroll = false;
+        return super.mouseReleased(x, y, button);
     }
-    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
-        if(bodyPicker!=null){bodyPicker.scrolled(vertical);return true;}
-        if(anchor!=null) {
-            choiceOffset=Math.clamp(choiceOffset-(int)Math.signum(vertical),0,choices.size()-popupRows);popupWidgets();return true;
-        }
-        if(y>=formTop&&y<=formBottom){scroll-=(int)(vertical*28);layout();return true;}
-        return super.mouseScrolled(x,y,horizontal,vertical);
+
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (bodyPicker != null) { bodyPicker.scrolled(vertical); return true; }
+        if (anchor != null) { choiceOffset = Math.clamp(choiceOffset - (int) Math.signum(vertical), 0, choices.size() - popupRows); popupWidgets(); return true; }
+        if (x >= listX0 && x < listX1 + (track ? 17 : 0) && y >= listY0 && y < listY1) { scroll -= (int) (vertical * ROW); layout(); return true; }
+        return super.mouseScrolled(x, y, horizontal, vertical);
     }
-    /** True while the form takes every key itself, such as while a popup is open or a key bind waits for its key. */
-    public boolean capturesKeys() { return anchor!=null || bodyPicker!=null; }
-    @Override public boolean keyPressed(int key,int scan,int modifiers) {
-        if(bodyPicker!=null){if(!bodyPicker.keyPressed(key))bodyPicker=null;return true;}
-        if(anchor!=null) {
-            if(key==GLFW.GLFW_KEY_ESCAPE){closeDropdown();return true;}
-            if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){selectChoice(choiceIndex);return true;}
-            if(key==GLFW.GLFW_KEY_UP||key==GLFW.GLFW_KEY_DOWN) {
-                choiceIndex=Math.clamp(choiceIndex+(key==GLFW.GLFW_KEY_UP?-1:1),0,choices.size()-1);
-                if(choiceIndex<choiceOffset)choiceOffset=choiceIndex;
-                if(choiceIndex>=choiceOffset+popupRows)choiceOffset=choiceIndex-popupRows+1;
+
+    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+        if (bodyPicker != null) { if (!bodyPicker.keyPressed(key)) bodyPicker = null; return true; }
+        if (anchor != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) { closeDropdown(); return true; }
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) { selectChoice(choiceIndex); return true; }
+            if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
+                choiceIndex = Math.clamp(choiceIndex + (key == GLFW.GLFW_KEY_UP ? -1 : 1), 0, choices.size() - 1);
+                if (choiceIndex < choiceOffset) choiceOffset = choiceIndex;
+                if (choiceIndex >= choiceOffset + popupRows) choiceOffset = choiceIndex - popupRows + 1;
                 popupWidgets();
             }
             return true;
         }
-        if(paneled()&&minecraft.options.keyInventory.matches(key,scan)
-            &&!(getFocused() instanceof EditBox||getFocused() instanceof net.minecraft.client.gui.components.MultiLineEditBox)){onClose();return true;}
-        if(key==GLFW.GLFW_KEY_PAGE_DOWN||key==GLFW.GLFW_KEY_PAGE_UP){scroll+=(key==GLFW.GLFW_KEY_PAGE_DOWN?1:-1)*(formBottom-formTop);layout();return true;}
-        return super.keyPressed(key,scan,modifiers);
+        boolean typing = getFocused() instanceof EditBox || getFocused() instanceof MultiLineEditBox;
+        // The inventory key closes, as it does a container.
+        if (!typing && minecraft.options.keyInventory.matches(key, scan)) { onClose(); return true; }
+        if (key == GLFW.GLFW_KEY_PAGE_DOWN || key == GLFW.GLFW_KEY_PAGE_UP) { scroll += (key == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1) * viewHeight(); layout(); return true; }
+        return super.keyPressed(key, scan, modifiers);
     }
-    @Override public boolean charTyped(char character,int modifiers) {
-        if(bodyPicker!=null){bodyPicker.charTyped(character);return true;}
-        return anchor!=null || super.charTyped(character,modifiers);
+
+    @Override public boolean charTyped(char character, int modifiers) {
+        if (bodyPicker != null) { bodyPicker.charTyped(character); return true; }
+        if (anchor != null) return true;
+        // Typing with nothing focused searches, as in the creative inventory.
+        if (search != null && getFocused() == null && !Character.isWhitespace(character)) { setFocused(search); return search.charTyped(character, modifiers); }
+        return super.charTyped(character, modifiers);
     }
-    @Override public void renderBackground(GuiGraphics g,int x,int y,float delta) {
-        // Block panels dim the world like vanilla containers, without the menu blur.
-        if (paneled()) renderTransparentBackground(g);
-        else if (!docked()) super.renderBackground(g,x,y,delta);
-        if (!paneled()) return;
-        Panel.frame(g,tabs,tab,panelX,panelY,panelWidth,panelHeight);
-        g.drawString(font,tabs.size()>1?tabs.get(tab).title():heading(),panelX+8,panelY+7,INK,false);
-    }
-    @Override public void render(GuiGraphics g,int x,int y,float delta) {
-        if (!docked()) { renderForm(g,x,y,delta); return; }
-        // Widget tooltips normally go to Minecraft's current screen; keep them in this pane's coordinates.
-        var tooltips=new java.util.LinkedHashMap<AbstractWidget,Tooltip>();
-        Tooltip hovered=null;
-        for(var child:children()) {
-            if(!(child instanceof AbstractWidget widget)||widget.getTooltip()==null)continue;
-            tooltips.put(widget,widget.getTooltip());
-            // Bounds, not isMouseOver, so disabled controls still explain themselves.
-            if(anchor==null&&bodyPicker==null&&widget.visible&&x>=widget.getX()&&x<widget.getRight()&&y>=widget.getY()&&y<widget.getBottom()&&y>=formTop&&y<formBottom)hovered=widget.getTooltip();
-            widget.setTooltip(null);
-        }
-        try { renderForm(g,x,y,delta); }
-        finally { tooltips.forEach(AbstractWidget::setTooltip); }
-        if(hovered!=null)setTooltipForNextRenderPass(hovered.toCharSequence(minecraft),
-            (screenWidth,screenHeight,tx,ty,tooltipWidth,tooltipHeight)->new org.joml.Vector2i(
-                Math.max(4,Math.min(tx+10,width-tooltipWidth-4)),Math.max(4,Math.min(ty+10,height-tooltipHeight-4))),true);
-    }
-    private void renderForm(GuiGraphics g,int x,int y,float delta) {
-        layout();
-        super.render(g,x,y,delta);
-        boolean paneled=paneled();
-        if (!docked() && !paneled) g.drawCenteredString(font,title,width/2,12,0xFFFFFF);
-        if (header) g.drawString(font,heading(),left,12,0xFFFFFF);
-        g.flush();
-        g.enableScissor(left-2,formTop,left+contentWidth+2,formBottom);
-        for(var label:labels) {
-            int yy=formTop+label.offset()-scroll;
-            if(yy+9<=formTop||yy>=formBottom)continue;
-            int lx=label.x()<0?left:label.x(),lw=label.x()>=0?label.width():label.fullWidth()?contentWidth:labelWidth();
-            g.drawString(font,font.plainSubstrByWidth(label.value(),lw),lx,yy,label.color(),!paneled);
-            // A faint rule after each section heading.
-            if(label.rule())g.fill(left+font.width(label.value())+8,yy+4,left+contentWidth,yy+5,paneled?0xFF8B8B8B:0x30FFFFFF);
-        }
-        for(var light:lights) {
-            int yy=formTop+light.offset()-scroll;
-            g.fill(left+2,yy+1,left+8,yy+7,0xFF000000|(light.color()>>2&0x3F3F3F));
-            g.fill(left+1,yy,left+7,yy+6,0xFF000000|light.color());
-        }
-        for(var placed:controls)if(placed.widget().visible)placed.widget().render(g,x,y,delta);
-        g.flush();
-        g.disableScissor();
-        // Tabs should fit their panel; a thin bar appears only when a larger GUI scale squeezes it.
-        if(paneled&&maxScroll()>0){int h=formBottom-formTop,thumb=Math.max(16,h*h/(h+maxScroll()));int yy=formTop+(h-thumb)*scroll/maxScroll();
-            g.fill(scrollX(),formTop,scrollX()+2,formBottom,0xFF8B8B8B);g.fill(scrollX(),yy,scrollX()+2,yy+thumb,0xFF373737);}
-        else if(maxScroll()>0){int h=formBottom-formTop,thumb=Math.max(16,h*h/(h+maxScroll()));int yy=formTop+(h-thumb)*scroll/maxScroll();
-            g.fill(left+contentWidth+7,formTop,left+contentWidth+9,formBottom,0xFF333333);g.fill(left+contentWidth+6,yy,left+contentWidth+10,yy+thumb,0xFFAAAAAA);}
-        int feedbackY=docked()?(header?height-37:height-11):height-43,feedbackWidth=contentWidth;
-        if(paneled) {
-            // Saving and errors wrap onto the panel's last two lines, which tabs leave free.
-            var lines=font.split(Component.literal(feedback),contentWidth);
-            for(int i=0;i<Math.min(2,lines.size());i++)g.drawString(font,lines.get(i),left,panelY+panelHeight-28+i*10+(lines.size()==1?10:0),0xA02020,false);
-            feedbackWidth=Integer.MAX_VALUE;
-        }
-        else g.drawString(font,font.plainSubstrByWidth(feedback,contentWidth),left,feedbackY,0xD8CFAF);
-        if(paneled&&tabs.size()>1&&anchor==null){int hovered=Panel.tabAt(tabs,panelX,panelY,x,y);if(hovered>=0)g.renderTooltip(font,Component.literal(tabs.get(hovered).title()),x,y);}
-        if(font.width(feedback)>feedbackWidth&&y>=feedbackY-3&&y<feedbackY+(paneled?10:14))g.renderTooltip(font,font.split(Component.literal(feedback),contentWidth),x,y);
-        if(anchor!=null) {
-            g.pose().pushPose();g.pose().translate(0,0,300);
-            g.fill(popupX-1,popupY-1,popupX+popupWidth+1,popupY+popupRows*22+5,0xFFAAAAAA);
-            g.fill(popupX,popupY,popupX+popupWidth,popupY+popupRows*22+4,0xFF252525);
-            for(var button:popupButtons)button.render(g,x,y,delta);
-            if(choices.size()>popupRows)g.fill(popupX+popupWidth-3,popupY+2+choiceOffset*popupRows*22/choices.size(),popupX+popupWidth-1,popupY+2+(choiceOffset+popupRows)*popupRows*22/choices.size(),0xFFB0B0B0);
-            g.pose().popPose();
-            for(int i=0;i<popupButtons.size();i++) {
-                var option=choices.get(choiceOffset+i);
-                if(!option.enabled()&&!option.reason().isEmpty()&&popupButtons.get(i).isMouseOver(x,y))g.renderTooltip(font,Component.literal(option.reason()),x,y);
-            }
-        }
-        if(bodyPicker!=null)bodyPicker.render(g,x,y);
-    }
-    @Override public boolean isPauseScreen() { return false; }
 }

@@ -16,8 +16,10 @@ import net.neoforged.fml.loading.FMLPaths;
 public final class TooManyAgentsClientSettings {
     public static final int MAX_PANEL_SCALE_STEP = 4;
     private static TooManyAgentsClientSettings instance;
-    private final Path path = FMLPaths.CONFIGDIR.get().resolve("too-many-agents-client.json");
-    private volatile boolean showAgentCommunication = false;
+    // A fresh installation's settings, never read or saved: what each setting resets to.
+    private static final TooManyAgentsClientSettings DEFAULTS = new TooManyAgentsClientSettings(null);
+    private final Path path;
+    private volatile boolean showAgentCommunication = true;
     private boolean sidebarCollapsed, detailsCollapsed;
     // In the sidebar's and the chat's own units, so both follow their scales.
     private int sidebarWidth = 170, detailsWidth = 168;
@@ -58,12 +60,16 @@ public final class TooManyAgentsClientSettings {
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {
-        if (instance == null) instance = new TooManyAgentsClientSettings();
+        if (instance == null) instance = new TooManyAgentsClientSettings(FMLPaths.CONFIGDIR.get().resolve("too-many-agents-client.json"));
         return instance;
     }
 
-    private TooManyAgentsClientSettings() {
-        if (!Files.exists(path)) return;
+    /** Every setting as a fresh installation has it. Only read it. */
+    public static TooManyAgentsClientSettings defaults() { return DEFAULTS; }
+
+    private TooManyAgentsClientSettings(Path path) {
+        this.path = path;
+        if (path == null || !Files.exists(path)) return;
         try (var reader = Files.newBufferedReader(path)) {
             var json = JsonParser.parseReader(reader).getAsJsonObject();
             if (json.has("showAgentCommunication")) showAgentCommunication = json.get("showAgentCommunication").getAsBoolean();
@@ -261,6 +267,7 @@ public final class TooManyAgentsClientSettings {
     }
 
     private synchronized void save() {
+        if (path == null) return;
         try {
             Files.createDirectories(path.getParent());
             var json = new JsonObject();

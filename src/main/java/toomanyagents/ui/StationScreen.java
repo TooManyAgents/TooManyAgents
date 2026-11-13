@@ -9,14 +9,13 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.MultiLineEditBox;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import toomanyagents.stations.Station;
 
 /** One placed station on one page: its name and area, how its agent behaves, and the defaults for its next spawn. */
 public final class StationScreen extends SettingsFormScreen {
     private final AgentUiAccess access;
-    private final Screen parent;
     private final BlockPos pos;
     private final String dimension, id;
     private JsonObject draft, saved;
@@ -27,11 +26,15 @@ public final class StationScreen extends SettingsFormScreen {
     private final AgentModels models = new AgentModels();
     // Terminal folders, asked of BB once each; a terminal's address names only its id.
     private final Map<String, String> terminalFolders = new HashMap<>();
-    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "body"};
+    // Kept across rebuilds, so what is being typed stays.
+    private MultiLineEditBox instructions;
+    private static final String[][] STATES = {{"working", "When working", "working"}, {"wants_you", "When wanting you", "wanting you"}, {"idle", "When idle", "idle"}};
+    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "body"};
 
-    public StationScreen(AgentUiAccess access, Screen parent, JsonObject station) {
-        super(Component.literal("Station settings"));
-        this.access = access; this.parent = parent; this.dimension = AgentModels.text(station, "dimension"); this.id = AgentModels.text(station, "id");
+    /** Back reopens the station's own container. */
+    public StationScreen(AgentUiAccess access, JsonObject station, Runnable back) {
+        super(Component.literal("Station settings"), back);
+        this.access = access; this.dimension = AgentModels.text(station, "dimension"); this.id = AgentModels.text(station, "id");
         var p = station.getAsJsonArray("pos"); pos = new BlockPos(p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt());
         draft = station.deepCopy(); saved = fields();
     }
@@ -52,44 +55,57 @@ public final class StationScreen extends SettingsFormScreen {
         return text("agentId");
     }
 
-    @Override protected int controlColumn() { return 140; }
-    @Override protected void init() {
+    @Override protected int preferredWidth() { return 320; }
+
+    @Override protected void build() {
         requestCatalog();
         liveLinks = live();
-        begin();
         boolean enabled = !busy, choices = enabled && !loadingCatalog;
 
-        int radius = draft.get("radius").getAsInt();
-        stepper(controlX + controlWidth - 68, row("Area width", "In blocks. Screens placed inside the area link to this station."), radius * 2 + 1, 1, 99, 2, v -> draft.addProperty("radius", (v - 1) / 2), enabled);
-        stepper(controlX + controlWidth - 68, row("Area up", "Blocks above the station's layer."), draft.get("up").getAsInt(), 0, 99, 1, v -> draft.addProperty("up", v), enabled);
-        stepper(controlX + controlWidth - 68, row("Area down", "Blocks below the station's layer."), draft.get("down").getAsInt(), 0, 99, 1, v -> draft.addProperty("down", v), enabled);
         if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean() && AgentModels.bbConnected(access))
             note("Project unavailable. Choose a project at this station to reconnect it.");
-        gap();
 
-        group("Behavior", "What agents at this station do in each state.");
-        for (String[] state : new String[][] {{"working", "Working"}, {"wants_you", "Wanting you"}, {"idle", "Idle"}})
-            dropdown(controlX, controlWidth, row(state[1]), behaviorType(AgentModels.object(draft, "behaviors"), state[0]), behaviorOptions(), v -> {
-                var all = AgentModels.object(draft, "behaviors").deepCopy(); all.add(state[0], behavior(v)); draft.add("behaviors", all); rebuildForm();
-            }, enabled);
-        gap();
+        for (String[] state : STATES)
+            row(state[1], "What agents at this station do when " + state[2] + ".",
+                dropdown(behaviorType(state[0]), BEHAVIORS, v -> { setBehavior(state[0], v); rebuildForm(); }, enabled), null);
 
-        group("Next agent", occupant().isBlank() ? "Settings for the next agent spawned here." : "Settings for the next agent spawned here. The agent here now keeps its own.");
+        if (!occupant().isBlank()) note("These are for the next agent here. The one here now keeps its own.");
         executionRows(choices);
         var bodies = new ArrayList<String>();
         for (var body : AgentModels.array(catalog, "bodies")) bodies.add(body.getAsString());
-        bodyDropdown(controlX, controlWidth, row("Mob"), text("body"), "Mod default", bodies, value -> { change("body", value); rebuildForm(); }, choices);
-        row("Instructions", "Added before its first task.");
-        var instructions = new MultiLineEditBox(font, left, 0, contentWidth, 64, Component.literal(""), Component.literal("Instructions"));
-        instructions.setCharacterLimit(64000); instructions.setValue(text("instructions")); instructions.setValueListener(v -> change("instructions", v)); instructions.active = enabled;
-        place(instructions, rowY);
+        row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
+            bodyDropdown(text("body"), "Mod default", bodies, value -> { change("body", value); rebuildForm(); }, choices), null);
+        row("Instructions", "Added before its first task.", null);
+        if (instructions == null) {
+            instructions = new MultiLineEditBox(font, 0, 0, 100, 64, Component.literal(""), Component.literal("Instructions"));
+            instructions.setCharacterLimit(Station.MAX_INSTRUCTIONS); instructions.setValue(text("instructions"));
+            instructions.setValueListener(v -> change("instructions", v));
+        }
+        instructions.active = enabled;
         // The box counts characters on the line below it.
-        rowY += 82;
-        gap();
+        block(78, (x, width, y) -> { instructions.setX(x); instructions.setWidth(width); place(instructions, y); });
 
         screens();
-        done();
     }
+
+
+    private static final List<Choice> BEHAVIORS = List.of(new Choice("stand", "Stand"), new Choice("wander", "Wander"), new Choice("follow", "Follow me"),
+        new Choice("jump", "Jump"), new Choice("spin", "Spin"), new Choice("look", "Look at me"));
+
+    private String behaviorType(String state) {
+        String kind = AgentModels.object(draft, "behaviors").get(state) instanceof JsonObject b ? AgentModels.text(b, "type") : "";
+        return kind.isBlank() ? "stand" : kind;
+    }
+
+    private void setBehavior(String state, String type) {
+        var behavior = new JsonObject();
+        behavior.addProperty("type", type);
+        if (type.equals("look")) behavior.addProperty("target", "player");
+        var all = AgentModels.object(draft, "behaviors").deepCopy();
+        all.add(state, behavior);
+        draft.add("behaviors", all);
+    }
+
     // Provider, model, reasoning and approvals; blank is whatever BB would choose.
     private void executionRows(boolean enabled) {
         var providers = defaults("BB default");
@@ -97,7 +113,7 @@ public final class StationScreen extends SettingsFormScreen {
             var provider = item.getAsJsonObject();
             providers.add(new Choice(AgentModels.text(provider, "id"), AgentModels.text(provider, "displayName"), provider.has("available") && provider.get("available").getAsBoolean()));
         }
-        pinned(controlX, controlWidth, row("Provider"), "providerId", providers, enabled);
+        pinned("Provider", "Who runs it. BB default is the project's provider.", "providerId", providers, enabled);
         // A blank model is the one BB would pick, so its reasoning choices apply.
         models.model = text("model").isBlank() ? inheritedModel : text("model"); models.load(catalog);
         var modelChoices = defaults("BB default");
@@ -105,23 +121,22 @@ public final class StationScreen extends SettingsFormScreen {
             String id = AgentModels.text(model, "model"), name = AgentModels.text(model, "displayName");
             modelChoices.add(new Choice(id, name.isBlank() ? id : name));
         }
-        pinned(controlX, controlWidth, row("Model"), "model", modelChoices, enabled);
+        pinned("Model", "", "model", modelChoices, enabled);
         var reasoning = defaults("BB default"); for (String effort : models.efforts()) reasoning.add(new Choice(effort, effort));
-        pinned(controlX, controlWidth, row("Reasoning"), "reasoningLevel", reasoning, enabled);
+        pinned("Reasoning", "", "reasoningLevel", reasoning, enabled);
         var approvals = defaults("BB default");
         for (var item : AgentModels.array(catalog, "providers")) {
             var provider = item.getAsJsonObject(); if (!AgentModels.text(provider, "id").equals(effectiveProvider)) continue;
             for (String mode : AgentModels.permissionModes(provider)) approvals.add(new Choice(mode, AgentModels.permissionLabel(mode)));
         }
-        pinned(controlX, controlWidth, row("Approvals"), "permissionMode", approvals, enabled);
+        pinned("Approvals", "Which of its actions wait for you to approve them.", "permissionMode", approvals, enabled);
     }
     private void screens() {
         var links = new ArrayList<JsonObject>();
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "screenLinks"))
             if (AgentModels.text(item.getAsJsonObject(), "stationId").equals(id)) links.add(item.getAsJsonObject());
-        group("Screens", links.isEmpty() ? "None yet. Screens placed inside the area link to this station." : "Screens inside the area, and what they show.");
         // A page is known only on its owner's client: this one's own screens show theirs.
-        for (var link : links) value(AgentModels.text(link, "screenName"), address(toomanyagents.screens.ScreenViews.url(AgentModels.text(link, "screenId"))));
+        for (var link : links) row(AgentModels.text(link, "screenName"), "A screen linked to this station, and the page it shows.", value(address(toomanyagents.screens.ScreenViews.url(AgentModels.text(link, "screenId")))));
     }
     /** Built-in pages read as what they show; web pages drop their scheme. */
     private String address(String url) {
@@ -134,7 +149,7 @@ public final class StationScreen extends SettingsFormScreen {
                     terminalFolders.put(terminal, "");
                     access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
                         terminalFolders.put(terminal, error == null ? AgentModels.text(result, "cwd") : "");
-                        if (minecraft != null && (docked() || minecraft.screen == this)) rebuildForm();
+                        if (minecraft != null && minecraft.screen == this) rebuildForm();
                     }));
                 }
                 String folder = terminalFolders.get(terminal);
@@ -149,15 +164,18 @@ public final class StationScreen extends SettingsFormScreen {
         return url.replaceFirst("^https?://", "");
     }
     private ArrayList<Choice> defaults(String label) { var choices = new ArrayList<Choice>(); choices.add(new Choice("", label)); return choices; }
-    // A saved value the catalog no longer lists stays visible; changing a provider or model resets what depends on it.
-    private void pinned(int x, int width, int offset, String field, List<Choice> choices, boolean enabled) {
+    // A saved value the catalog no longer lists stays visible. Blank is BB's own choice.
+    private void pinned(String label, String description, String field, List<Choice> choices, boolean enabled) {
         if (!text(field).isBlank() && choices.stream().noneMatch(c -> c.id().equals(text(field)))) choices.add(new Choice(text(field), text(field)));
-        dropdown(x, width, offset, text(field), choices, value -> {
-            change(field, value);
-            if (field.equals("providerId")) for (String dependent : new String[]{"model", "reasoningLevel", "serviceTier", "permissionMode"}) change(dependent, "");
-            if (field.equals("model")) { change("reasoningLevel", ""); change("serviceTier", ""); }
-            rebuildForm();
-        }, enabled);
+        row(label, description, dropdown(text(field), choices, value -> pin(field, value), enabled), null);
+    }
+
+    // Changing a provider or model resets what depends on it.
+    private void pin(String field, String value) {
+        change(field, value);
+        if (field.equals("providerId")) for (String dependent : new String[]{"model", "reasoningLevel", "serviceTier", "permissionMode"}) change(dependent, "");
+        if (field.equals("model")) { change("reasoningLevel", ""); change("serviceTier", ""); }
+        rebuildForm();
     }
     private void requestCatalog() {
         String key = text("providerId") + ":" + text("projectId") + ":" + text("machine"); if (key.equals(catalogKey)) return;
@@ -175,7 +193,7 @@ public final class StationScreen extends SettingsFormScreen {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
             else feedback = "Choices unavailable: " + Errors.sentence(error);
-            if (minecraft != null && (docked() || minecraft.screen == this)) rebuildForm();
+            if (minecraft != null && minecraft.screen == this) rebuildForm();
         }));
     }
 
@@ -191,10 +209,9 @@ public final class StationScreen extends SettingsFormScreen {
             busy = false; feedback = error == null ? "" : Errors.sentence(error);
             if (error == null) { for (String key : FIELDS) if (result.has(key)) draft.add(key, result.get(key).deepCopy()); saved = fields(); done.run(); }
             else cancelClose();
-            if (docked() || minecraft.screen == this) rebuildForm();
+            if (minecraft.screen == this) rebuildForm();
         }));
     }
-    private void leave() { leave(parent); }
     // Set when closing could not save; an immediate second Escape discards the draft.
     private boolean closing, discardOnEscape;
     @Override public void onClose() { closing = true; saveThen(this::leave); }

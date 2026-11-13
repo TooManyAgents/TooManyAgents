@@ -8,8 +8,8 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.DyeItem;
@@ -24,24 +24,22 @@ public final class ProjectScreen extends SettingsFormScreen {
         Folder(String id,String path,boolean local,String machine){this.id=id;this.path=path;this.local=local;this.machine=machine;}
     }
     private final AgentUiAccess access;
-    private final Screen parent;
     private JsonObject data;
     private String projectId,name="",color="",saved="";
     private final List<Folder> folders=new ArrayList<>();
     private boolean busy,choosing;
     private Consumer<String> created;
-    // Set by a project block, which reopens its own container instead of returning to a parent screen.
-    private Runnable back;
 
-    public static ProjectScreen create(AgentUiAccess access,Screen parent){return new ProjectScreen(access,parent,"");}
-    public static ProjectScreen create(AgentUiAccess access,Screen parent,Consumer<String> created){var screen=create(access,parent);screen.created=created;return screen;}
-    public static ProjectScreen edit(AgentUiAccess access,Screen parent,String projectId){
+    /** A new project; back is where cancelling goes. */
+    public static ProjectScreen create(AgentUiAccess access,Runnable back){return new ProjectScreen(access,"",back);}
+    /** A new project handed to created once made, instead of opening its settings. */
+    public static ProjectScreen create(AgentUiAccess access,Runnable back,Consumer<String> created){var screen=create(access,back);screen.created=created;return screen;}
+    public static ProjectScreen edit(AgentUiAccess access,String projectId,Runnable back){
         for(var item:array(access.projects(),"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId)&&Set.of("world","personal").contains(text(item.getAsJsonObject(),"kind")))throw new IllegalArgumentException("This project has no settings.");
-        return new ProjectScreen(access,parent,projectId);}
-    ProjectScreen returningTo(Runnable back){this.back=back;return this;}
-    private ProjectScreen(AgentUiAccess access,Screen parent,String projectId){
-        super(Component.literal(projectId.isBlank()?"New project":"Project settings"));
-        this.access=access;this.parent=parent;this.projectId=projectId;data=access.projects();
+        return new ProjectScreen(access,projectId,back);}
+    private ProjectScreen(AgentUiAccess access,String projectId,Runnable back){
+        super(Component.literal(projectId.isBlank()?"New project":"Project settings"),back);
+        this.access=access;this.projectId=projectId;data=access.projects();
         var p=project();name=text(p,"name");
         color=projectId.isBlank()?unusedColor():ProjectColor.of(p);
         for(var item:array(p,"folders")){var f=item.getAsJsonObject();
@@ -64,55 +62,62 @@ public final class ProjectScreen extends SettingsFormScreen {
         for(var item:array(data,"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId))return item.getAsJsonObject();
         return new JsonObject();
     }
-    @Override protected int controlColumn(){return 140;}
-    @Override protected String heading(){return projectId.isBlank()?"New project":name.isBlank()?"Project settings":name;}
+    @Override protected String heading(){
+        if(WorldLocationScreen.newer(world()))return "Saved by a newer version";
+        if(deciding())return "World location changed";
+        return projectId.isBlank()?"New project":name.isBlank()?"Project settings":name;
+    }
+    @Override protected String doneLabel(){return projectId.isBlank()&&!deciding()?"Create project":"Done";}
+    // Creating is Done's; Escape leaves without it.
+    @Override protected void done(){if(projectId.isBlank()&&!deciding())save();else onClose();}
     public String projectId(){return projectId;}
     private boolean deciding(){return world().has("needsDecision")&&world().get("needsDecision").getAsBoolean();}
 
-    @Override protected void init(){
-        begin();
-        if(WorldLocationScreen.newer(world())){
-            section("Saved by a newer version");note(toomanyagents.TooManyAgents.NEWER_FORMAT);done();return;
-        }
-        if(deciding()&&Players.guest()){section("World location changed");note(WorldLocationScreen.hostChooses());done();return;}
+    @Override protected void build(){
+        if(WorldLocationScreen.newer(world())){note(toomanyagents.TooManyAgents.NEWER_FORMAT);return;}
+        if(deciding()&&Players.guest()){note(WorldLocationScreen.hostChooses());return;}
         if(deciding()){
-            section("World location changed");note("Is this the original world in a new location, or a separate copy?");
-            action("Original save","Moved original",()->resolve("move"),!busy);
-            action("Copied save","Separate copy",()->resolve("copy"),!busy);
+            note("Is this the original world in a new location, or a separate copy?");
+            row("Original save","",button("Moved original",()->resolve("move"),!busy));
+            row("Copied save","",button("Separate copy",()->resolve("copy"),!busy));
             note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
-            done();return;
+            return;
         }
         boolean creating=projectId.isBlank();
-        var nameField=input("Name",name,80,v->name=v,!busy);if(creating)setInitialFocus(nameField);
-        colorRow(!busy);
+        row("Name","",(x,width,y)->{
+            var field=place(new EditBox(font,x,0,width,20,Component.literal("Name")),y);
+            field.setMaxLength(80);field.setValue(name);field.setResponder(v->name=v);field.setEditable(!busy);
+            if(creating)setInitialFocus(field);
+        });
+        row("Color","The project's color on its agents, blocks and screens.",new Swatches(!busy));
         for(var folder:folders)folderRow(folder,!busy);
         String url=text(project(),"url");
-        if(creating)submit("Create project",this::save,!busy);
-        else {
-            if(!url.isBlank()){gap();place(Button.builder(Component.literal("Show in BB…"),b->net.minecraft.Util.getPlatform().openUri(url))
-                .bounds(controlX,0,controlWidth,20).build(),row("BB project"));}
-            done();
-        }
+        if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->net.minecraft.Util.getPlatform().openUri(url),true));
     }
-    private void colorRow(boolean enabled){
-        var dyes=ProjectColor.CHOICES;
-        // Dyes wrap into rows of slots inside the control column.
-        int y=row("Color"), step=20, perRow=Math.max(1,controlWidth/step);
-        rowY+=(dyes.size()-1)/perRow*step;
-        for(int i=0;i<dyes.size();i++){
-            var dye=dyes.get(i);String name=dye.getSerializedName();
-            var icon=new ItemStack(DyeItem.byColor(dye));
-            var swatch=new Button(controlX+i%perRow*step,0,step,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
-                @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta){
-                    int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
-                    // The chosen dye sits in an inventory slot; hovering highlights like a slot.
-                    if(color.equals(name))Panel.slot(g,x0,y0);
-                    g.renderItem(icon,x0,y0);
-                    if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
-                }
-            };
-            swatch.setTooltip(Tooltip.create(swatch.getMessage()));
-            swatch.active=enabled;place(swatch,y+i/perRow*step);
+
+    /** The dyes as inventory slots, wrapping in the control column; the chosen one sits in a slot. */
+    private final class Swatches implements Controls {
+        private static final int STEP=20;
+        private final boolean enabled;
+        Swatches(boolean enabled){this.enabled=enabled;}
+        private int perRow(int width){return Math.max(1,width/STEP);}
+        @Override public int height(int width){return (ProjectColor.CHOICES.size()+perRow(width)-1)/perRow(width)*STEP;}
+        @Override public void place(int x,int width,int y){
+            var dyes=ProjectColor.CHOICES;int perRow=perRow(width);
+            for(int i=0;i<dyes.size();i++){
+                var dye=dyes.get(i);String name=dye.getSerializedName();
+                var icon=new ItemStack(DyeItem.byColor(dye));
+                var swatch=new Button(x+i%perRow*STEP,0,STEP,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
+                    @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta){
+                        int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
+                        if(color.equals(name))Panel.slot(g,x0,y0);
+                        g.renderItem(icon,x0,y0);
+                        if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
+                    }
+                };
+                swatch.setTooltip(Tooltip.create(swatch.getMessage()));
+                swatch.active=enabled;ProjectScreen.this.place(swatch,y+i/perRow*STEP);
+            }
         }
     }
     // A new project takes a dye no other project uses, when one is left.
@@ -122,13 +127,10 @@ public final class ProjectScreen extends SettingsFormScreen {
         var pool=free.isEmpty()?ProjectColor.CHOICES.stream().map(DyeColor::getSerializedName).toList():free;
         return pool.get(new Random().nextInt(pool.size()));
     }
-    // The path reads as the row's description; this computer's is changed with the native picker, other machines' in BB.
+    // This computer's folder is chosen with the native picker, from its button; other machines' change in BB.
     private void folderRow(Folder folder,boolean enabled){
-        String path=folder.path.isBlank()?"None chosen":home(folder.path);
-        if(!folder.local){row(folder.machine,path+" - change it in BB.");return;}
-        var choose=Button.builder(Component.literal("Choose…"),b->chooseFolder(folder)).bounds(controlX,0,controlWidth,20).build();
-        choose.active=enabled&&!choosing;
-        place(choose,row("Folder",path));
+        if(!folder.local){row(folder.machine,"This project's folder on that machine. Change it in BB.",value(folder.path.isBlank()?"None chosen":home(folder.path)));return;}
+        row("Folder","Where agents work on this computer.",button(folder.path.isBlank()?"Choose…":home(folder.path),()->chooseFolder(folder),enabled&&!choosing));
     }
     // Home folders read as ~ on any machine; the tooltip keeps the full path.
     static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}
@@ -173,10 +175,9 @@ public final class ProjectScreen extends SettingsFormScreen {
             // Creation is complete even if the caller's follow-up (such as binding a block) fails.
             projectId=id;saved=fields();
             if(created!=null){var callback=created;created=null;callback.accept(id);return;}
-            if(!docked()){minecraft.setScreen(edit(access,parent,id).returningTo(back));return;}
+            minecraft.setScreen(edit(access,id,back()));
         });
     }
-    private void leave(){if(back!=null&&!docked())back.run();else leave(parent);}
     private void resolve(String choice){var req=request("world-resolve");req.addProperty("choice",choice);run(req,r->{});}
     private void run(JsonObject req,Consumer<JsonObject> done){
         busy=true;feedback="Working…";rebuildForm();
@@ -184,7 +185,7 @@ public final class ProjectScreen extends SettingsFormScreen {
             busy=false;data=access.projects();feedback=error==null?"":Errors.sentence(error);
             if(error!=null)cancelClose();
             if(error==null)done.accept(result);
-            if(docked()||minecraft.screen==this)rebuildForm();
+            if(minecraft.screen==this)rebuildForm();
         }));
     }
     // Edits save on the way out; leaving a new project unsubmitted discards it.

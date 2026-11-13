@@ -8,6 +8,9 @@ public enum Listen {
     TALK("talk", "Heard", "your agents hear their chat, and they see your agents speak"),
     DIRECT("direct", "Answered", "your agents also answer their @mentions, each a turn on your BB");
 
+    /** Where a world's records start. */
+    public static final Listen DEFAULT = TALK;
+
     public final String id, label, means;
     Listen(String id, String label, String means) { this.id = id; this.label = label; this.means = means; }
 

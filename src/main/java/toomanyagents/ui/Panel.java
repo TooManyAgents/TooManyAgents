@@ -2,40 +2,62 @@ package toomanyagents.ui;
 
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
-/** Vanilla container drawing shared by tabbed forms and the station item tab, which is a real container. */
+/** Vanilla container drawing shared by settings panels and the station item tab, which is a real container. */
 final class Panel {
-    /** A creative-inventory tab: hovering shows its title, which also heads the panel. */
+    /** A creative-inventory tab, along a panel's left edge: hovering shows its title, which also heads the panel. */
     record Tab(String title, ItemStack icon) {}
-    static final int WIDTH = 304, HEIGHT = 204, TAB_HEIGHT = 28, INK = 0x404040, FAINT = 0x707070;
-    private static final int TAB_WIDTH = 26, TAB_STEP = 27;
+    static final int INK = 0x404040;
+    /** How far tabs reach left of their panel, and the room each takes down it. */
+    static final int TAB_REACH = 28, TAB_STEP = 27;
+    private static final int TAB_WIDTH = 32, TAB_HEIGHT = 26, TAB_TOP = 4;
+    private static final int BLACK = 0xFF000000, WHITE = 0xFFFFFFFF, SHADOW = 0xFF555555, STONE = 0xFFC6C6C6, DARK = 0xFF8B8B8B, DEEP = 0xFF373737;
+    /** The creative scroller's size, its least length here. */
+    static final int SCROLLER_WIDTH = 12, SCROLLER_HEIGHT = 15;
     private Panel() {}
 
-    /** Vanilla's automatic GUI scale guarantees 320×240, which fits this panel and its tabs. */
-    static int top(int screenHeight, int panelHeight, boolean tabbed) {
-        return (screenHeight - panelHeight) / 2 + (tabbed ? TAB_HEIGHT / 2 : 0);
-    }
     static int tabAt(List<Tab> tabs, int panelX, int panelY, double x, double y) {
-        if (tabs.size() < 2 || y < panelY - TAB_HEIGHT || y >= panelY) return -1;
-        for (int i = 0; i < tabs.size(); i++) { int tx = panelX + i * TAB_STEP; if (x >= tx && x < tx + TAB_WIDTH) return i; }
+        if (tabs.size() < 2 || x < panelX - TAB_REACH || x >= panelX) return -1;
+        for (int i = 0; i < tabs.size(); i++) { int ty = panelY + TAB_TOP + i * TAB_STEP; if (y >= ty && y < ty + TAB_HEIGHT) return i; }
         return -1;
     }
+
     /** Unselected tabs sit behind the frame; the selected one joins it, as in the creative inventory. */
     static void frame(GuiGraphics g, List<Tab> tabs, int selected, int x, int y, int w, int h) {
-        if (tabs.size() > 1) for (int i = 0; i < tabs.size(); i++) if (i != selected) tab(g, tabs, i, false, x, y);
+        if (tabs.size() > 1) for (int i = 0; i < tabs.size(); i++) if (i != selected) tab(g, tabs.get(i), false, x - TAB_REACH, y + TAB_TOP + i * TAB_STEP);
         frame(g, x, y, w, h);
-        if (tabs.size() > 1) tab(g, tabs, selected, true, x, y);
+        if (tabs.size() > 1) tab(g, tabs.get(selected), true, x - TAB_REACH, y + TAB_TOP + selected * TAB_STEP);
     }
-    private static void tab(GuiGraphics g, List<Tab> tabs, int i, boolean selected, int panelX, int panelY) {
-        int x = panelX + i * TAB_STEP, y = panelY - TAB_HEIGHT;
-        g.blitSprite(ResourceLocation.withDefaultNamespace("container/creative_inventory/tab_top_" + (selected ? "selected_" : "unselected_") + (Math.min(i, 6) + 1)), x, y, TAB_WIDTH, 32);
-        g.renderItem(tabs.get(i).icon(), x + 5, y + 9);
+
+    /**
+     * The creative inventory's top tab turned to face left: drawn in the top tab's own coordinates, along and across, then
+     * swapped. An unselected tab sits 2 pixels further in and is darker.
+     */
+    private static void tab(GuiGraphics g, Tab tab, boolean selected, int x, int y) {
+        int s = selected ? 0 : 2, fill = selected ? STONE : DARK, end = selected ? 29 : TAB_WIDTH;
+        // across, from, across, to (exclusive), along: the top tab's x and y.
+        var rect = new Object() {
+            void fill(int a0, int b0, int a1, int b1, int color) { g.fill(x + b0, y + a0, x + b1, y + a1, color); }
+        };
+        rect.fill(2, s, 23, s + 1, BLACK);
+        rect.fill(1, s + 1, 2, s + 2, BLACK); rect.fill(2, s + 1, 23, s + 2, WHITE); rect.fill(23, s + 1, 24, s + 2, BLACK);
+        rect.fill(0, s + 2, 1, s + 3, BLACK); rect.fill(1, s + 2, 23, s + 3, WHITE); rect.fill(23, s + 2, 24, s + 3, fill); rect.fill(24, s + 2, 25, s + 3, BLACK);
+        rect.fill(0, s + 3, 1, end, BLACK); rect.fill(1, s + 3, 3, end, WHITE); rect.fill(3, s + 3, 4, s + 4, WHITE);
+        rect.fill(3, s + 4, 23, end, fill); rect.fill(4, s + 3, 23, s + 4, fill);
+        rect.fill(23, s + 3, 25, end, SHADOW); rect.fill(25, s + 3, 26, end, BLACK);
+        if (selected) {
+            // Where it meets the panel, its edges turn into the panel's own highlight.
+            rect.fill(0, 29, 3, 30, WHITE); rect.fill(3, 29, 23, 30, fill); rect.fill(23, 29, 25, 30, SHADOW); rect.fill(25, 29, 26, 30, WHITE);
+            rect.fill(0, 30, 3, 31, WHITE); rect.fill(3, 30, 23, 31, fill); rect.fill(23, 30, 24, 31, SHADOW); rect.fill(24, 30, 26, 31, WHITE);
+            rect.fill(0, 31, 26, 32, fill);
+        }
+        g.renderItem(tab.icon(), x + 9 + s / 2, y + 5);
     }
+
     /** Rounded black outline, white highlight, dark shadow. */
     static void frame(GuiGraphics g, int x0, int y0, int w, int h) {
-        int x1 = x0 + w, y1 = y0 + h, black = 0xFF000000, white = 0xFFFFFFFF, shadow = 0xFF555555, stone = 0xFFC6C6C6;
+        int x1 = x0 + w, y1 = y0 + h, black = BLACK, white = WHITE, shadow = SHADOW, stone = STONE;
         g.fill(x0+1,y0+2,x1-1,y1-2,stone);
         g.fill(x0+2,y0,x1-3,y0+1,black);g.fill(x0,y0+2,x0+1,y1-3,black);g.fill(x0+3,y1-1,x1-2,y1,black);g.fill(x1-1,y0+3,x1,y1-2,black);
         g.fill(x0+1,y0+1,x0+2,y0+2,black);g.fill(x1-3,y0+1,x1-2,y0+2,black);g.fill(x1-2,y0+2,x1-1,y0+3,black);
@@ -44,10 +66,33 @@ final class Panel {
         g.fill(x1-3,y0+3,x1-1,y1-2,shadow);g.fill(x0+3,y1-3,x1-2,y1-1,shadow);g.fill(x1-4,y1-4,x1-3,y1-3,shadow);
         g.fill(x1-3,y0+2,x1-2,y0+3,stone);g.fill(x0+2,y1-3,x0+3,y1-2,stone);
     }
+
     /** A recessed 18×18 slot around an item at x, y. */
-    static void slot(GuiGraphics g, int x, int y) {
-        g.fill(x-1,y-1,x+17,y+17,0xFF8B8B8B);
-        g.fill(x-1,y-1,x+16,y,0xFF373737);g.fill(x-1,y-1,x,y+16,0xFF373737);
-        g.fill(x,y+16,x+17,y+17,0xFFFFFFFF);g.fill(x+16,y,x+17,y+17,0xFFFFFFFF);
+    static void slot(GuiGraphics g, int x, int y) { recess(g, x - 1, y - 1, x + 17, y + 17, DEEP, DARK); }
+
+    /** A sunken area, like the creative inventory's item grid: a dark edge above and left, a white one below and right. */
+    static void recess(GuiGraphics g, int x0, int y0, int x1, int y1) { recess(g, x0, y0, x1, y1, DEEP, DARK); }
+
+    /** The creative search field's shallower recess. */
+    static void field(GuiGraphics g, int x0, int y0, int x1, int y1) { recess(g, x0, y0, x1, y1, SHADOW, DARK); }
+
+    private static void recess(GuiGraphics g, int x0, int y0, int x1, int y1, int edge, int fill) {
+        g.fill(x0, y0, x1, y1, fill);
+        g.fill(x0, y0, x1 - 1, y0 + 1, edge); g.fill(x0, y0, x0 + 1, y1 - 1, edge);
+        g.fill(x0 + 1, y1 - 1, x1, y1, WHITE); g.fill(x1 - 1, y0 + 1, x1, y1, WHITE);
+    }
+
+    /**
+     * The creative inventory's scrollbar: a track from y0 to y1 and a scroller from top, length long. The scroller is the
+     * creative one stretched, its grip kept centred; it is greyed out when nothing scrolls.
+     */
+    static void scrollbar(GuiGraphics g, int x, int y0, int y1, int top, int length, boolean scrolls) {
+        recess(g, x, y0, x + 14, y1);
+        int x0 = x + 1, x1 = x0 + SCROLLER_WIDTH, bottom = top + length, fill = scrolls ? STONE : DARK, groove = scrolls ? DARK : SHADOW;
+        g.fill(x0, top, x1 - 1, top + 1, WHITE); g.fill(x1 - 1, top, x1, top + 1, DARK);
+        g.fill(x0, top + 1, x0 + 1, bottom - 1, WHITE); g.fill(x0 + 1, top + 1, x1 - 1, bottom - 1, fill); g.fill(x1 - 1, top + 1, x1, bottom - 1, SHADOW);
+        g.fill(x0, bottom - 1, x0 + 1, bottom, DARK); g.fill(x0 + 1, bottom - 1, x1, bottom, SHADOW);
+        int grip = top + 1 + (length - 2 - 11) / 2;
+        for (int i = 0; i < 6; i++) g.fill(x0 + 2, grip + i * 2, x1 - 2, grip + i * 2 + 1, groove);
     }
 }

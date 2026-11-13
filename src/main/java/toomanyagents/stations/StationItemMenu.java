@@ -17,6 +17,8 @@ public final class StationItemMenu extends AbstractContainerMenu {
     private final BooleanSupplier valid;
     private final UnaryOperator<ItemStack> convert;
     private final boolean server;
+    /** A station's container width, which its screen draws at. */
+    public static final int STATION_WIDTH = 230;
     private final SimpleContainer input = new SimpleContainer(1) {
         @Override public void setChanged() { super.setChanged(); StationItemMenu.this.slotsChanged(this); }
     };
@@ -25,11 +27,15 @@ public final class StationItemMenu extends AbstractContainerMenu {
     /** The client's copy; the server's result arrives as slot updates. */
     public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory) { this(type, id, inventory, () -> true, stack -> ItemStack.EMPTY); }
 
-    /** Both blocks' containers are vanilla's width; a station has its name and two more rows of buttons above the slots. */
+    /**
+     * A project block's container is vanilla's width. A station's is as wide as its area row, like a beacon's, with the slots
+     * centred, and has its name, a row more of buttons and its area above them.
+     */
     public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory, BooleanSupplier valid, UnaryOperator<ItemStack> convert) {
         super(type, id);
-        int below = type == Stations.ITEM_MENU.get() ? 63 : 0;
-        int inX = 62, outX = 114, slotY = 68 + below, invX = 8, invY = 100 + below;
+        boolean station = type == Stations.ITEM_MENU.get();
+        int below = station ? 46 : 0, across = station ? STATION_WIDTH - 176 >> 1 : 0;
+        int inX = 62 + across, outX = 114 + across, slotY = 68 + below, invX = 8 + across, invY = 100 + below;
         this.valid = valid;
         this.convert = convert;
         server = !inventory.player.level().isClientSide;

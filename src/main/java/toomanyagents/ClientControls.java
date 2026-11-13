@@ -478,7 +478,7 @@ public final class ClientControls {
                     case "locator" -> { result.complete(toomanyagents.ui.AgentLocator.diagnostics()); return; }
                     case "vanilla_chat" -> client.setScreen(new ChatScreen(""));
                     case "mod_settings" -> client.setScreen(TooManyAgentsSettingsScreen.open(null));
-                    case "archive_view" -> client.setScreen(new toomanyagents.ui.ArchiveScreen(agents, null));
+                    case "archive_view" -> client.setScreen(new toomanyagents.ui.ArchiveScreen(agents, toomanyagents.ui.SettingsFormScreen.backTo(null)));
                     case "inventory" -> {
                         if (agentId == null || agentId.isBlank()) throw new IllegalArgumentException("agentId is required");
                         agents.openInventory(agentId).whenComplete((unused, failure) -> {
@@ -756,10 +756,9 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.WorldLocationScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.StationScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.ProjectScreen || screen instanceof AgentChatScreen
-            || screen instanceof toomanyagents.ui.ArchiveScreen
+        return screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.TrustWarning
-            || screen instanceof AgentInventoryScreen || screen instanceof TooManyAgentsSettingsScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
+            || screen instanceof AgentInventoryScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
 
     private JsonObject widgets() {

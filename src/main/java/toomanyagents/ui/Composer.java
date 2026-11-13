@@ -216,15 +216,10 @@ final class Composer {
                 var cap = toomanyagents.TooManyAgentsClient.modeCap();
                 return BodySettings.pickable(cap).stream().map(m -> {
                     boolean current = m.id.equals(behaviors.get().mode);
-                    return m.above(cap) ? Option.disabled(m.id, m.label, current, aboveOwnMode(cap)) : new Option(m.id, m.label, 0, false, current);
+                    return m.above(cap) ? Option.disabled(m.id, m.label, current, BodySettings.aboveOwnMode(cap)) : new Option(m.id, m.label, 0, false, current);
                 }).toList();
             },
                 id -> { behaviors.get().mode = id; behaviorsChanged.run(); });
-    }
-
-    /** Why a game mode is greyed out: it's above the player's own, which is the most it may be, so cap is theirs. */
-    static String aboveOwnMode(BodySettings.Mode cap) {
-        return "Higher than your own game mode" + (cap == null ? "" : " (" + cap.label + ")") + " - operators can choose any";
     }
 
     private Runnable revealDetails = () -> {};

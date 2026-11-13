@@ -128,11 +128,12 @@ public final class SurveyMode {
         return shown;
     }
 
+    /** Active wards in this dimension; one that's off protects nothing, so it isn't shown. */
     private List<Wards.Ward> wards() {
         var client = Minecraft.getInstance();
         if (!on || client.level == null) return List.of();
         String dimension = client.level.dimension().location().toString();
-        return wards.stream().filter(ward -> ward.dimension().equals(dimension)).toList();
+        return wards.stream().filter(ward -> ward.active() && ward.dimension().equals(dimension)).toList();
     }
 
     private static AABB area(Wards.Ward ward) { return AABB.encapsulatingFullBlocks(ward.min(), ward.max()); }
@@ -161,22 +162,21 @@ public final class SurveyMode {
 
         var lines = buffers.getBuffer(LINES);
         for (var box : shown) outline(pose, lines, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.85F);
-        // An inactive ward shows faintly.
-        for (var ward : wards) outline(pose, lines, area(ward).inflate(0.004).move(camera.reverse()), WARD, ward.active() ? 0.85F : 0.3F);
+        for (var ward : wards) outline(pose, lines, area(ward).inflate(0.004).move(camera.reverse()), WARD, 0.85F);
         linkedScreens(pose,lines,camera,shown);
         buffers.endBatch(LINES);
 
         // Faint copies through blocks keep areas readable behind walls and floors.
         var ghosts = buffers.getBuffer(GHOST_LINES);
         for (var box : shown) outline(pose, ghosts, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.18F);
-        for (var ward : wards) outline(pose, ghosts, area(ward).inflate(0.004).move(camera.reverse()), WARD, ward.active() ? 0.18F : 0.08F);
+        for (var ward : wards) outline(pose, ghosts, area(ward).inflate(0.004).move(camera.reverse()), WARD, 0.18F);
         buffers.endBatch(GHOST_LINES);
 
         for (var ward : wards) {
             var area = area(ward);
             var at = new Vec3(area.getCenter().x, area.maxY + 0.3, area.getCenter().z);
             float alpha = (float) Math.clamp((48 - at.distanceTo(camera)) / 8, 0, 1);
-            if (alpha > 0) label(pose, buffers, event, camera, at, Component.literal(ward.active() ? "Ward" : "Ward - off").withColor(WARD), alpha);
+            if (alpha > 0) label(pose, buffers, event, camera, at, Component.literal("Ward").withColor(WARD), alpha);
         }
 
         for (var box : shown) {
@@ -271,6 +271,9 @@ public final class SurveyMode {
         var result = new JsonObject();
         result.addProperty("on", on);
         result.addProperty("visibleBoxes", visible().size());
+        var wardsShown = new JsonArray();
+        for (var ward : wards()) wardsShown.add(ward.pos().toShortString());
+        result.add("visibleWards", wardsShown);
         result.add("screenLinks", AgentModels.array(AgentModels.object(data,"world"),"screenLinks").deepCopy());
         return result;
     }

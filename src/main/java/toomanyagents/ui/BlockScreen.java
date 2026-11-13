@@ -18,6 +18,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import toomanyagents.ProjectColor;
 import toomanyagents.stations.ProjectBlockEntity;
+import toomanyagents.stations.Station;
 import toomanyagents.stations.StationBlockEntity;
 import toomanyagents.stations.StationItemMenu;
 import toomanyagents.stations.Stations;
@@ -52,6 +53,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private int scroll;
     /** A station's name, at the top in place of the title. It saves on Enter or when the screen closes. */
     private EditBox name;
+    /** A station's width, above and below as being set; they save when the screen closes or shows the area. */
+    private int[] area;
+    private AreaRow areaRow;
 
     /** Asks the server to open the block's container; the screen appears when it does. A project block has no station id. */
     public static void open(AgentUiAccess access, BlockPos pos, String dimension, String stationId) {
@@ -85,8 +89,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         super(menu, inventory, title);
         block = opening; opening = null;
         readProject();
-        imageWidth = 176; imageHeight = station() ? 245 : 182;
-        titleLabelX = 8; titleLabelY = 6; inventoryLabelX = 8; inventoryLabelY = imageHeight - 94;
+        imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;
+        titleLabelX = 8; titleLabelY = 6; inventoryLabelY = imageHeight - 94;
+        // Over the inventory's first slot, which a station centres.
+        inventoryLabelX = menu.getSlot(2).x;
     }
     @Override protected void containerTick() {
         super.containerTick();
@@ -128,8 +134,22 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             if (client.screen == this) field.setValue(stationName());
         }));
     }
+    /** Saves a changed area; a refusal says why above the hotbar. */
+    private void saveArea() {
+        var row = stationRow();
+        if (area == null || row.size() == 0) return;
+        int radius = (area[0] - 1) / 2;
+        if (radius == number(row, "radius") && area[1] == number(row, "up") && area[2] == number(row, "down")) return;
+        var fields = new JsonObject(); fields.addProperty("radius", radius); fields.addProperty("up", area[1]); fields.addProperty("down", area[2]);
+        action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
+            var player = Minecraft.getInstance().player;
+            if (error != null && player != null) player.displayClientMessage(Component.literal("Area not saved: " + Errors.sentence(error)), true);
+        }));
+    }
+    private static int number(JsonObject row, String key) { return row.has(key) ? row.get(key).getAsInt() : 0; }
     @Override public void removed() {
         rename();
+        saveArea();
         super.removed();
     }
     @Override protected void renderLabels(GuiGraphics g, int x, int y) {
@@ -233,16 +253,26 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         boolean ready = block != null && !busy;
         String agent = occupant();
         readMachines();
+        // A station pairs its controls two to a row: name and agent, project and where it runs.
+        int half = (inner() - 2) / 2, right = leftPos + 9 + half;
         if (station()) {
             // Rebuilding keeps what you've typed.
             var typed = name;
-            name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, 162, 20, Component.literal("Name")));
+            name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")));
             name.setMaxLength(32);
             name.setValue(typed != null ? typed.getValue() : stationName());
             name.setFocused(typed != null && typed.isFocused());
             name.setEditable(block != null);
+            if (agent.isBlank()) {
+                var spawn = addRenderableWidget(Button.builder(Component.literal("Spawn agent here"), b -> spawn()).bounds(right, topPos + 7, half, 20).build());
+                spawn.active = ready && !projectId.isBlank() && !machineOffline();
+                if (projectId.isBlank()) spawn.setTooltip(Tooltip.create(Component.literal("Choose a project first.")));
+                else if (machineOffline()) spawn.setTooltip(Tooltip.create(Component.literal(stationMachine().size() == 0
+                    ? "This station's machine was removed from BB. Choose another machine."
+                    : AgentModels.text(stationMachine(), "name") + " is offline. Reconnect it in BB, or choose another machine.")));
+            } else addRenderableWidget(occupantButton(agent, right, topPos + 7, half)).active = ready;
         }
-        var project = addRenderableWidget(new Button(leftPos + 7, projectY(), 162, 20, Component.literal("Project"), b -> open(false), n -> n.get()) {
+        var project = addRenderableWidget(new Button(leftPos + 7, projectY(), station() ? half : inner(), 20, Component.literal("Project"), b -> open(false), n -> n.get()) {
             @Override public void renderString(GuiGraphics g, Font font, int color) {
                 var choice = current();
                 int x = getX() + 6, y = getY() + (getHeight() - 8) / 2;
@@ -255,10 +285,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (!connected) project.setTooltip(Tooltip.create(Component.literal("Connect BB to change the project.")));
         else if (projectMissing) project.setTooltip(Tooltip.create(Component.literal("Choose a project to reconnect this block. Its settings are kept.")));
         else if (!agent.isBlank() && !projectId.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
-        int y = projectY() + 23;
         if (station()) {
             // Where the station's agents run: a machine, and its checkout or a worktree.
-            var where = addRenderableWidget(new Button(leftPos + 7, y, 162, 20, Component.literal("Where"), b -> open(true), n -> n.get()) {
+            var where = addRenderableWidget(new Button(right, projectY(), half, 20, Component.literal("Where"), b -> open(true), n -> n.get()) {
                 @Override public void renderString(GuiGraphics g, Font font, int color) {
                     int x = getX() + 6, ty = getY() + (getHeight() - 8) / 2;
                     g.drawString(font, font.plainSubstrByWidth(whereLabel(), getX() + getWidth() - 16 - x), x, ty, machineOffline() ? 0xFFFF9A9A : color);
@@ -267,29 +296,33 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             });
             where.active = ready && agent.isBlank() && !machines.isEmpty();
             if (!agent.isBlank()) where.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change where this station's agents run.")));
-            y += 23;
-            if (agent.isBlank()) {
-                var spawn = addRenderableWidget(Button.builder(Component.literal("Spawn agent here"), b -> spawn()).bounds(leftPos + 7, y, 162, 20).build());
-                spawn.active = ready && !projectId.isBlank() && !machineOffline();
-                if (projectId.isBlank()) spawn.setTooltip(Tooltip.create(Component.literal("Choose a project first.")));
-                else if (machineOffline()) spawn.setTooltip(Tooltip.create(Component.literal(stationMachine().size() == 0
-                    ? "This station's machine was removed from BB. Choose another machine."
-                    : AgentModels.text(stationMachine(), "name") + " is offline. Reconnect it in BB, or choose another machine.")));
-            } else addRenderableWidget(occupantButton(agent, y)).active = ready;
-            y += 23;
         }
-        var area = addRenderableWidget(Button.builder(Component.literal(station() ? "Show area" : "Show areas"), b -> { InventoryAgents.leaveContainer(); SurveyMode.start(); })
-            .bounds(leftPos + 7, y, 80, 20).build());
-        area.active = ready;
-        var settings = addRenderableWidget(Button.builder(Component.literal("Settings…"), b -> settings()).bounds(leftPos + 89, y, 80, 20).build());
+        int y = projectY() + 23;
+        // Leaving the container saves the area first, so the area shown is the one just set.
+        var show = addRenderableWidget(Button.builder(Component.literal(station() ? "Show area" : "Show areas"), b -> { InventoryAgents.leaveContainer(); SurveyMode.start(); })
+            .bounds(leftPos + 7, y, half, 20).build());
+        show.active = ready;
+        var settings = addRenderableWidget(Button.builder(Component.literal("Settings…"), b -> settings()).bounds(right, y, half, 20).build());
         settings.active = ready && (station() || !personal() && choices().stream().anyMatch(c -> !c.id().isBlank() && c.id().equals(projectId)));
+        areaRow = null;
+        var row = stationRow();
+        if (station() && row.size() > 0) {
+            if (area == null) area = new int[] {number(row, "radius") * 2 + 1, number(row, "up"), number(row, "down")};
+            areaRow = new AreaRow(leftPos + 7, y + 23,
+                new Stepper(font, area[0], 1, Station.MAX_RADIUS * 2 + 1, 2, v -> area[0] = v, ready),
+                new Stepper(font, area[1], 0, Station.MAX_HEIGHT, 1, v -> area[1] = v, ready),
+                new Stepper(font, area[2], 0, Station.MAX_HEIGHT, 1, v -> area[2] = v, ready));
+            areaRow.widgets().forEach(this::addRenderableWidget);
+        }
     }
+    /** The width of a full row of controls, 7 in from each side. */
+    private int inner() { return imageWidth - 14; }
     // The occupant's name, with what it is doing at the right; clicking opens its chat.
-    private Button occupantButton(String agent, int y) {
+    private Button occupantButton(String agent, int x, int y, int width) {
         var snapshot = block.access().snapshot(agent);
         String name = AgentModels.text(snapshot, "name").isBlank() ? agent : AgentModels.text(snapshot, "name");
         boolean working = AgentOrder.working(snapshot);
-        return new Button(leftPos + 7, y, 162, 20, Component.literal(name), b -> { InventoryAgents.leaveContainer(); minecraft.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
+        return new Button(x, y, width, 20, Component.literal(name), b -> { InventoryAgents.leaveContainer(); minecraft.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
             @Override public void renderString(GuiGraphics g, Font font, int color) {
                 String state = working ? "working" : "idle";
                 int ty = getY() + (getHeight() - 8) / 2, right = getX() + getWidth() - 6 - font.width(state);
@@ -308,12 +341,11 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             var row = stationRow();
             if (row.size() == 0) return;
             InventoryAgents.leaveContainer();
-            minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> new StationScreen(access, parent, row), reopen()));
+            minecraft.setScreen(new StationScreen(block.access(), row, reopen()));
             return;
         }
         InventoryAgents.leaveContainer();
-        var project = projectId;
-        minecraft.setScreen(AgentWorkspaceScreen.form((access, parent) -> ProjectScreen.edit(access, parent, project), reopen()));
+        minecraft.setScreen(ProjectScreen.edit(block.access(), projectId, reopen()));
     }
     // A ghost waits on the station with its saved defaults; the agent appears once you talk to it or send from its composer.
     private void spawn() {
@@ -330,7 +362,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private void create() {
         InventoryAgents.leaveContainer();
         var b = block;
-        minecraft.setScreen(ProjectScreen.create(b.access(), null, id -> bind(b, id, reopen())).returningTo(reopen()));
+        minecraft.setScreen(ProjectScreen.create(b.access(), reopen(), id -> bind(b, id, reopen())));
     }
     private static void bind(Block block, String id, Runnable then) {
         var fields = new JsonObject(); fields.addProperty("projectId", id);
@@ -391,7 +423,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             g.renderFakeItem(new ItemStack(Stations.STATION_ITEM.get()), leftPos + input.x, topPos + input.y);
             g.fill(net.minecraft.client.renderer.RenderType.guiGhostRecipeOverlay(), leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);
         }
-        int arrowX = leftPos + 85, arrowY = topPos + input.y + 1;
+        if (areaRow != null) areaRow.render(g, font);
+        int arrowX = leftPos + input.x + 23, arrowY = topPos + input.y + 1;
         g.blit(ANVIL, arrowX, arrowY, 102, 48, 22, 15);
         if (input.hasItem() && !menu.getSlot(1).hasItem()) g.blitSprite(ERROR, arrowX - 3, arrowY - 3, 28, 21);
     }
@@ -412,35 +445,35 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     // A dark list over the container, as tall as the screen allows.
     private int dropdownX() { return leftPos + 7; }
     /** The project button's top: under the title, or under a station's name. */
-    private int projectY() { return topPos + (station() ? 34 : 17); }
-    private int dropdownY() { return projectY() + (choosingMachine ? 43 : 20); }
+    private int projectY() { return topPos + (station() ? 30 : 17); }
+    private int dropdownY() { return projectY() + 20; }
     private int rowAt(double x, double y) {
         int rx = dropdownX(), ry = dropdownY();
-        if (x < rx || x >= rx + 162 || y < ry + 1 || y >= ry + 1 + visibleRows() * ROW) return -1;
+        if (x < rx || x >= rx + inner() || y < ry + 1 || y >= ry + 1 + visibleRows() * ROW) return -1;
         return scroll + (int) ((y - ry - 1) / ROW);
     }
     private void dropdown(GuiGraphics g, int mx, int my) {
         var rows = rows();
         int x = dropdownX(), y = dropdownY(), shown = visibleRows(), hovered = rowAt(mx, my);
         g.pose().pushPose(); g.pose().translate(0, 0, 400);
-        g.fill(x, y, x + 162, y + shown * ROW + 2, 0xFFA0A0A0);
-        g.fill(x + 1, y + 1, x + 161, y + shown * ROW + 1, 0xF0101010);
+        g.fill(x, y, x + inner(), y + shown * ROW + 2, 0xFFA0A0A0);
+        g.fill(x + 1, y + 1, x + inner() - 1, y + shown * ROW + 1, 0xF0101010);
         for (int i = 0; i < shown && scroll + i < rows.size(); i++) {
             int index = scroll + i, ry = y + 1 + i * ROW;
             var row = rows.get(index);
-            if (index == hovered && row.enabled()) g.fill(x + 1, ry, x + 161, ry + ROW, 0xFF3A3A3A);
+            if (index == hovered && row.enabled()) g.fill(x + 1, ry, x + inner() - 1, ry + ROW, 0xFF3A3A3A);
             int tx = x + 6, ty = ry + 2;
             if (row.heading()) {
                 // A machine's dot is filled while it is connected and hollow while offline.
                 if (row.swatch() != 0) g.fill(tx, ty + 2, tx + 4, ty + 6, row.swatch()); else g.renderOutline(tx, ty + 2, 4, 4, 0xFF808080);
                 int note = row.note().isEmpty() ? 0 : font.width(row.note()) + 6;
-                g.drawString(font, font.plainSubstrByWidth(row.label(), 150 - 8 - note), tx + 8, ty, 0xA0A0A0);
-                if (note > 0) g.drawString(font, row.note(), x + 156 - font.width(row.note()), ty, 0x707070);
+                g.drawString(font, font.plainSubstrByWidth(row.label(), inner() - 20 - note), tx + 8, ty, 0xA0A0A0);
+                if (note > 0) g.drawString(font, row.note(), x + inner() - 6 - font.width(row.note()), ty, 0x707070);
                 continue;
             }
             if (row.swatch() != 0) g.fill(tx, ty, tx + 8, ty + 8, row.swatch());
             int color = !row.enabled() || row.id() == null ? 0xA0A0A0 : row.current() ? 0xFFFFA0 : 0xFFFFFF;
-            g.drawString(font, font.plainSubstrByWidth(row.label(), 140), tx + 12, ty, color);
+            g.drawString(font, font.plainSubstrByWidth(row.label(), inner() - 22), tx + 12, ty, color);
         }
         g.pose().popPose();
     }
@@ -464,10 +497,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (choosing && key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { choosing = false; return true; }
-        // Typing a name takes every key but Escape, so the inventory key doesn't close the screen.
-        if (name != null && name.isFocused() && key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) { rename(); name.setFocused(false); setFocused(null); return true; }
-            return name.keyPressed(key, scan, modifiers) || name.canConsumeInput();
+        // Typing a name or a number takes every key but Escape, so the inventory key doesn't close the screen.
+        if (getFocused() instanceof EditBox box && box.isFocused() && key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) { if (box == name) rename(); box.setFocused(false); setFocused(null); return true; }
+            return box.keyPressed(key, scan, modifiers) || box.canConsumeInput();
         }
         return super.keyPressed(key, scan, modifiers);
     }

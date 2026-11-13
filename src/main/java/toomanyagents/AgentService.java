@@ -51,7 +51,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      */
     private JsonObject projectRefs = new JsonObject();
     /** What these agents take from every other player in this world: "none", "talk" or "direct". Saved with the world's records. */
-    private String otherPlayers = "talk";
+    private String otherPlayers = Listen.DEFAULT.id;
     private String loadedSession, loadedWorldId, callbackUrl, callbackToken, connectedInstance = "", error = "";
     private boolean connected, closed;
     private String connectionId = UUID.randomUUID().toString();
@@ -224,7 +224,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         records=LocalState.world(worldId).resolve("agents.json");
         projectRefs=obj(LocalState.read(LocalState.world(worldId).resolve("stations.json")),"projects").deepCopy();
         var saved=LocalState.read(records);
-        otherPlayers=Listen.of(saved.has("otherPlayers") ? text(saved,"otherPlayers") : "talk").id;
+        otherPlayers=Listen.of(saved.has("otherPlayers") ? text(saved,"otherPlayers") : Listen.DEFAULT.id).id;
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
         // One invalid agent sets aside only its own record.
         if(saved.size()>0) try {
