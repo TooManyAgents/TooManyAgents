@@ -186,7 +186,7 @@ public final class AgentAvatars {
 
     /** The sidebar row's mark beside a face: "?" when it wants you, a dot when it has something unread. */
     static void mark(GuiGraphics graphics, boolean wanting, boolean unread, int x, int middle) {
-        if (wanting) graphics.drawString(Minecraft.getInstance().font, "?", x, middle - 4, AgentRequest.GOLD, true);
+        if (wanting) graphics.drawString(Minecraft.getInstance().font, "?", x, middle - 4, 0xFFFFFFFF, true);
         else if (unread) {
             // Shadowed as the font shadows white text.
             dot(graphics, x + 1, middle - 1, 0xFF3F3F3F);

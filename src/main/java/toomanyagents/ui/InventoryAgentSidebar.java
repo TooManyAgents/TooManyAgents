@@ -420,7 +420,7 @@ public final class InventoryAgentSidebar extends Screen {
                 Draw.pattern(g, unread ? READ : UNREAD, right - 19, y + 1, 7 / 9F, alpha(overUnread ? WHITE : MUTED, alpha));
                 if (overUnread) actionTooltip = unread ? "Mark read" : "Mark unread";
                 hits.add(new Hit(right - 21, y - 1, right - 10, y + 10, () -> { if (unread) access.markRead(row.id(), 0); else markUnread(row.id()); }));
-            } else label(g, "?", working ? right - width("?") : right - 17, y + 2, alpha(AgentRequest.GOLD, alpha), type(), true);
+            } else label(g, "?", working ? right - width("?") : right - 17, y + 2, alpha(WHITE, alpha), type(), true);
             if (!working) {
                 boolean overArchive = within(mouseX, mouseY, right - 9, y - 1, right + 2, y + 10);
                 Draw.pattern(g, confirming ? CONFIRM : ARCHIVE, right - 7, y + 1, 7 / 9F,
@@ -429,7 +429,7 @@ public final class InventoryAgentSidebar extends Screen {
                 hits.add(new Hit(right - 9, y - 1, right + 2, y + 10, () -> { if (confirming) archive(row.id()); else archivePending = row.id(); }));
             }
         } else if (wanting) {
-            label(g, "?", right - width("?"), y + 2, alpha(AgentRequest.GOLD, alpha), type(), true);
+            label(g, "?", right - width("?"), y + 2, alpha(WHITE, alpha), type(), true);
             if (!pinned) actionsX = right - width("?") - 4;
         } else if (!working && AgentModels.unread(agent)) {
             AgentAvatars.dot(g, right - 4, y + 3, alpha(WHITE, alpha));

@@ -169,7 +169,7 @@ final class ChatRequests {
         if (pending.isEmpty() || font == null) return;
         var request = open();
         int bottom = y + openHeight(request);
-        // Gold, as the mark by its name: the agent is waiting on you.
+        // Gold: the agent is waiting on you.
         Composer.panel(graphics, x0, y, x1, bottom, AgentRequest.GOLD);
         tip = null;
         renderOpen(graphics, request, x0, x1, y, mouseX, mouseY);

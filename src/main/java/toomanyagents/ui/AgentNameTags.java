@@ -297,7 +297,7 @@ public final class AgentNameTags {
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
                 if (rows[row].charAt(col) == '#') quad(icon, plate, col, row, col + 1, row + 1, 0, ARCHIVE_RED, light);
         } else if (hearing) waveform(levels, small, plate, 1, 4, light);
-        else if (layout.mark() == Mark.ASKS) text("?", x, top + 1, AgentRequest.GOLD, 1, matrix, buffers, light, seeThrough);
+        else if (layout.mark() == Mark.ASKS) text("?", x, top + 1, WHITE, 1, matrix, buffers, light, seeThrough);
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) icon(small, buffers, layout.provider(), 0, 0, light); }
         else {
             // Seven pixels square, as beside a face in the strip.
