@@ -6,7 +6,7 @@ How Too Many Agents works with more than one player in a world.
 
 - Friends in a trusted world: plain Open to LAN, any tunnel the players choose (Tailscale, Essential, e4mc), or a dedicated server. We build no tunnel. Not for public servers.
 - Every player brings their own agents from their own BB. Agents only ever come from a player's own client.
-- A shared world behaves like singleplayer with more people in it. No rule applies to a guest that doesn't apply to the host.
+- A shared world behaves like singleplayer with more people in it. No rule applies to a guest that doesn't apply to the host, except who may change the game with packs (below).
 - Singleplayer stays exactly as it is.
 
 ## Shape
@@ -43,6 +43,8 @@ Accepted cost: opening your own pre-multiplayer world on a new account leaves it
 - Anyone may break any station, project block, ward or screen, as any block.
 - A ward applies to every agent and never to players. Anyone places, breaks, switches and resizes one.
 - An agent plays with the lower of the game mode chosen for it and its player's own, unless its player is an operator or cheats are on. When that changes, the player and the agent are told once. This holds for every player, alone or not.
+- Changing the game itself, Gamemaster mode's packs, is only for the agents of the player whose own game hosts the world, with cheats on. Guests' agents stop at Creative + commands, and on a dedicated server no one's go further. This is the one rule a guest has that the host doesn't, on purpose: a pack is files written on the host's computer.
+- A pack's KubeJS startup scripts and assets are installed only in the host's game: friends joining a world whose packs add blocks or items need the same KubeJS scripts and assets in their own game first, and a restart.
 - As for players in vanilla: command, structure and jigsaw blocks, and the contents of spawners, signs and lecterns in a plan, need a creative body whose player is an operator.
 - An agent's chat name is in italics, with whose agent it is on hover, so it can't pass for a player.
 

@@ -6,6 +6,7 @@ const modes: Record<string, string> = {
   survival_invulnerable: "Survival (invulnerable) - Survival, but you can't be hurt and don't get hungry",
   creative: "Creative - you can't be hurt, can fly, and can take any item",
   creative_commands: "Creative + commands - Creative, and you can run commands",
+  gamemaster: "Gamemaster - Creative + commands, and you can change the game itself with packs",
 };
 const mode = (settings: ObjectValue) => modes[String(settings.mode ?? "survival")] ?? String(settings.mode);
 /** minecraft:glow_squid reads as "a glow squid". */
@@ -45,6 +46,8 @@ export function explain(message: string) {
   if (message === "entity_is_not_your_agent_body")
     return "entity_is_not_your_agent_body: that body isn't yours; it may be another player's agent. Act only through your own body.";
   if (message === "not_your_agent") return "not_your_agent: that agent belongs to another player. You can only act on your player's own agents.";
+  if (message === "gamemaster_required")
+    return "gamemaster_required: changing the game with packs needs Gamemaster mode, which only the player hosting the world can give their own agents, with cheats on.";
   if (message.endsWith("the outcome is unknown.")) return `${message} Check the world before acting again; never just repeat it.`;
   return message;
 }

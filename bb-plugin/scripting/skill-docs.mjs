@@ -17,6 +17,8 @@ const areas = [
   ['entities.ts', 'Entities and items in hand', 'references/entities.md'],
   ['chat.ts', 'Chat and events', 'references/events.md'],
   ['creative.ts', 'Creative', 'references/creative.md'],
+  ['packs.ts', 'Packs', 'references/packs.md'],
+  ['resourcepacks.ts', 'Resource packs and assets', 'references/resourcepacks.md'],
   ['files.ts', 'Files', 'references/world.md'],
 ];
 

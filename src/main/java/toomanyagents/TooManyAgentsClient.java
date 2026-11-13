@@ -125,12 +125,36 @@ public final class TooManyAgentsClient {
         NeoForge.EVENT_BUS.addListener(this::serverSnapshot);
         NeoForge.EVENT_BUS.addListener(this::clientTick);
         NeoForge.EVENT_BUS.addListener(this::chatReceived);
+        // Before KubeJS decides whether to show its error screen instead of the title screen.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGH,
+            (net.neoforged.neoforge.client.event.ScreenEvent.Opening event) -> KubePacks.OnClient.opening(event));
+        // Agents' packs that stopped the world opening, and KubeJS scripts that failed as the game started: their agents and the player hear of it in the world.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) -> {
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            if (server == null) return;
+            server.execute(() -> {
+                var untold = new java.util.ArrayList<>(PackGuard.untold(server));
+                if (KubePacks.installed()) untold.addAll(KubePacks.untold(server));
+                for (var told : untold) {
+                    AgentReplies.line(told.line());
+                    if (agents != null && !told.agent().isBlank()) agents.packNotice(told.agent(), told.text());
+                }
+            });
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) -> {
             if (event.getLevel().isClientSide() && event.getEntity() instanceof net.minecraft.world.entity.animal.Bee bee)
                 Minecraft.getInstance().getSoundManager().queueTickingSound(new BeeHoverSound(bee));
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
-            TooManyAgentsClientSettings.get().giveOldWorldRules(event.getServer()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) -> {
+            TooManyAgentsClientSettings.get().giveOldWorldRules(event.getServer());
+            var rolledBack = PackGuard.opened(event.getServer());
+            KubePacks.reconcile(event.getServer(), rolledBack);
+        });
+        // A pack turned off with /datapack takes its KubeJS files with it; a pack change sees to its own.
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.OnDatapackSyncEvent event) -> {
+            var server = event.getPlayerList().getServer();
+            if (event.getPlayer() == null) server.execute(() -> { if (!Packs.busy()) KubePacks.reconcile(server, java.util.List.of()); });
+        });
     }
 
     private void setup(FMLClientSetupEvent event) {
@@ -345,7 +369,7 @@ public final class TooManyAgentsClient {
         paused = mc.isPaused();
         TooManyAgents.paused = paused;
         TooManyAgents.game.expireQueued();
-        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2));
+        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2), mc.hasSingleplayerServer());
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);

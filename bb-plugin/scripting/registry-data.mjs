@@ -5,7 +5,7 @@ export function selectRegistryData(minecraftData) {
   const registry = minecraftData('1.21.1');
   const fields = [
     'blocksArray', 'blockCollisionShapes',
-    'biomesArray', 'itemsArray', 'foodsArray', 'recipes', 'instrumentsArray',
+    'biomesArray', 'itemsArray', 'foodsArray', 'instrumentsArray',
     'materials', 'enchantmentsArray', 'entitiesArray',
     'effectsArray', 'attributesArray', 'particlesArray', 'language',
     'blockLootArray', 'entityLootArray',

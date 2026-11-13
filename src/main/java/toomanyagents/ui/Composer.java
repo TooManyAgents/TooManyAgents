@@ -214,7 +214,7 @@ final class Composer {
             .label(() -> BodySettings.mode(behaviors.get().mode).label)
             .options(() -> {
                 var cap = toomanyagents.TooManyAgentsClient.modeCap();
-                return java.util.Arrays.stream(BodySettings.Mode.values()).map(m -> {
+                return BodySettings.pickable(cap).stream().map(m -> {
                     boolean current = m.id.equals(behaviors.get().mode);
                     return m.above(cap) ? Option.disabled(m.id, m.label, current, aboveOwnMode(cap)) : new Option(m.id, m.label, 0, false, current);
                 }).toList();

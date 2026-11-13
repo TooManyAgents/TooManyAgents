@@ -36,7 +36,9 @@
     "ScreenMixin",
     "ScreenTypingMixin",
     "MinecraftCloseMixin",
-    "MinecraftGlowMixin"
+    "MinecraftGlowMixin",
+    "WorldOpenFlowsMixin",
+    "KubeJSLaunchMixin"
   ],
   "injectors": {
     "defaultRequire": 1

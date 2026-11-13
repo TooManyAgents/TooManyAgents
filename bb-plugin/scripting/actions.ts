@@ -421,7 +421,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
       flags[name] = options[name] ?? false;
       need(typeof flags[name] === 'boolean', 'InvalidOptions', `${name} must be boolean`);
     }
-    need(snapshot().hands.mode === 'creative_commands', 'CommandPermissionRequired', 'Command editing requires creative_commands mode');
+    need(['creative_commands', 'gamemaster'].includes(snapshot().hands.mode), 'CommandPermissionRequired', 'Command editing requires creative_commands or gamemaster mode');
     const block = bot.blockAt(pos);
     need(block && ['command_block', 'chain_command_block', 'repeating_command_block'].includes(block.name),
       'InvalidCommandBlock', 'The observed block is not a command block');

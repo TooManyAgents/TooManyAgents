@@ -628,7 +628,10 @@ public final class ClientControls {
             if (result.isDone()) return;
             try {
                 Screen screen = Minecraft.getInstance().screen;
-                if (!ours(screen) && !inventoryAgents.supports(screen)) throw new IllegalStateException("Open a Too Many Agents screen first");
+                // Reopening a test world with a pack's dimensions first asks to confirm its experimental settings, or shows a pack's failure to load.
+                boolean worldPrompt = DevelopmentWorld.ENABLED && (screen instanceof net.minecraft.client.gui.screens.BackupConfirmScreen
+                    || screen instanceof net.minecraft.client.gui.screens.DatapackLoadFailureScreen);
+                if (!ours(screen) && !inventoryAgents.supports(screen) && !worldPrompt) throw new IllegalStateException("Open a Too Many Agents screen first");
                 switch (request.get("action").getAsString()) {
                     case "click" -> {
                         double x = request.get("x").getAsDouble();

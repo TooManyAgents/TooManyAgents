@@ -176,8 +176,15 @@ settings and the body is random. Worktrees are a spawn-time choice
 World-agent modes combine physical abilities and command access: `survival` uses
 inventory and tools; `creative` grants Creative physical actions; `creative_commands`
 also permits world commands using its player's permissions. The UI labels
-that last choice **Creative + commands**. Children cannot gain abilities their
+that choice **Creative + commands**. `gamemaster` (**Gamemaster**) adds changing the
+game itself: its scripts install packs (`bot.pack.apply`) into the open world's
+`datapacks/`. Only the agents of the player hosting the world, singleplayer or
+over LAN or a tunnel, can have it, and only with cheats on; guests' agents and
+dedicated servers stop at Creative + commands. Children cannot gain abilities their
 caller lacks. There is no separate command-access setting.
+Resource packs are separate from modes: any agent can read the game's assets
+(`bot.assets`) and install a resource pack (`bot.resourcePack.apply`) into its own
+player's game's `resourcepacks/`, which changes only that player's game.
 
 Minecraft instructions ask agents to use embodied spawning; they do not disable
 native subagents or change unrelated BB threads' settings.

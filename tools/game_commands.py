@@ -45,7 +45,7 @@ def main():
     spawn.add_argument('--json', default='{}', help='Additional native BB spawn fields as a JSON object')
     spawn.add_argument('--service-tier', help='Native BB speed tier; omit to use BB defaults')
     spawn.add_argument('--behavior', choices=['stand', 'wander', 'follow'], help='Ambient behavior for a world agent')
-    spawn.add_argument('--mode', choices=['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands'])
+    spawn.add_argument('--mode', choices=['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands', 'gamemaster'])
     transcript = commands.add_parser('transcript', help='Read the native BB conversation timeline')
     transcript.add_argument('id')
     transcript.add_argument('--json', default='{}', help='Native BB timeline query fields')

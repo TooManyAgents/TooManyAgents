@@ -146,6 +146,8 @@ final class AgentActions {
     boolean scripted() { return scriptId != null; }
     String currentScriptId() { return scriptId; }
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
+    /** Whether that script still has its lease, now. */
+    boolean holdsScript(String id) { expireScript(); return controlsScript(id); }
     /** Whether the script has the body. A turn's script always does; an idle script that only waits leaves it to the agent's behavior until it acts. */
     boolean drivesBody() {
         return scripted() && (!idleScript || pinned || busy() || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight);

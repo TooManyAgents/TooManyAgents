@@ -308,6 +308,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // What agents are to be told once BB is connected, by agent id: {text} with news and {settings: {mode}} with the mode it plays with.
     private final Map<String,JsonObject> notices=new HashMap<>();
 
+    /** Tells an agent that a pack it applied failed, starting its turn if it is idle so it can fix it. */
+    synchronized void packNotice(String id,String text) {
+        notices.computeIfAbsent(id,key -> new JsonObject()).addProperty("wake",true);
+        notice(id,text);
+    }
+
     /** Tells an agent what happened to it in the game.get(). */
     private synchronized void notice(String id,String text) {
         var notice=notices.computeIfAbsent(id,key -> new JsonObject());
@@ -1174,6 +1180,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 }
                 case "station.configure": return allowBody(text(obj(request,"settings"),"body"))
                     .thenCompose(ok -> game.get().configureStation(text(request,"station"),obj(request,"settings"),session,expiresAt));
+                case "resourcepack": {
+                    // A player's agents' resource packs and assets are their own game's, whoever hosts the world: this never reaches the world.
+                    if(GameAccess.expired(expiresAt)) return failed("expired_before_execution");
+                    var agent=require(text(request,"agentId"));
+                    if(agent.archived() || agent.deleted() || agent.threadId.isBlank() || !agent.threadId.equals(text(request,"threadId")))
+                        return failed("conversation_unavailable");
+                    var arguments=obj(request,"arguments"); String script=text(arguments,"scriptId");
+                    return ResourcePacks.run(arguments,agent.id,() -> { synchronized(this) { return script.equals(runScripts.get(agent.id)) || script.equals(idleScripts.get(agent.id)); } });
+                }
                 case "screen": {
                     // Screen tools are for every agent, with or without a body or Minecraft access.
                     // Refusals are lifecycle failures, which the agent reads as screen errors.

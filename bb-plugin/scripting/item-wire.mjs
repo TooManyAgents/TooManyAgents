@@ -1,4 +1,4 @@
-import { ownItems } from './own-registry.mjs';
+import { extraItems, ownItems } from './own-registry.mjs';
 import items from 'minecraft-data/minecraft-data/data/pc/1.21.1/items.json' with { type: 'json' };
 import protocol from 'minecraft-data/minecraft-data/data/pc/1.21.1/protocol.json' with { type: 'json' };
 import protodef from 'protodef';
@@ -6,8 +6,8 @@ import nbt from 'prismarine-nbt';
 import minecraftTypes from 'minecraft-protocol/src/datatypes/compiler-minecraft.js';
 
 // Only the pinned game's wire schema and item IDs belong in the host bundle.
-const guestItemIds = new Map([...items.map(item => [`minecraft:${item.name}`, item.id]),
-  ...ownItems(items).map(item => [item.name, item.id])]);
+const guestItems = [...items, ...ownItems(items)];
+const guestItemIds = new Map(guestItems.map(item => [item.name.includes(':') ? item.name : `minecraft:${item.name}`, item.id]));
 const codecs = new Map();
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 65536;
@@ -45,7 +45,8 @@ function createItemCodec (registries) {
   const particles = registries?.particles == null ? null : registryEntries(registries.particles, 'particles');
   const fingerprint = JSON.stringify([items, components, serializers, particles]);
   if (codecs.has(fingerprint)) return codecs.get(fingerprint);
-  const itemIds = new Map(items.map(([id, name]) => [id, guestItemIds.get(name)]));
+  const extra = new Map(extraItems(guestItems, items.map(([, name]) => name)).map(item => [item.name, item.id]));
+  const itemIds = new Map(items.map(([id, name]) => [id, guestItemIds.get(name) ?? extra.get(name)]));
   const types = correctedTypes();
   const metadataType = types.entityMetadataEntry[1].find(field => field.name === 'type');
   const particleType = types.Particle[1].find(field => field.name === 'type');

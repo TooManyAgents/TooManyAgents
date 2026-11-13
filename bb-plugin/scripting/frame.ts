@@ -7,6 +7,7 @@ import type { installBossBars } from './boss-bars.js';
 import type { installScoreboards } from './scoreboard.js';
 import type { installBlockEvents } from './block-events.js';
 import type { createParticleClass } from './particle.js';
+import type { ServerRecipe } from './recipes.js';
 
 export type Point = { x: number; y: number; z: number };
 export interface StackObservation {
@@ -57,7 +58,9 @@ export interface Frame {
 export type FrameChanges = Omit<Partial<Frame>, 'entities'> & { unchanged: (keyof Frame)[]; entities: (EntityObservation | number)[] };
 
 export interface InitialFrame extends Frame {
-  itemRegistries: { references: Record<string, string[]> };
+  itemRegistries: { items: (string | null)[]; stackSizes?: number[]; references: Record<string, string[]> };
+  /** The server's crafting recipes when the script began. */
+  recipes: ServerRecipe[];
   ownBlocks: unknown;
   registryCodecs: unknown;
 }

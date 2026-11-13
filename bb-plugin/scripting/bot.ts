@@ -28,6 +28,7 @@ import { createRegistry } from './registry.js';
 import { guardBot, noLook } from './guard.js';
 import { installPorcelain } from './porcelain.js';
 import { installBuilding } from './building.js';
+import { installPacks } from './packs.js';
 
 // Only native observation fields may be copied onto a shared Entity instance.
 const entityFields = ['uuid', 'width', 'height', 'onGround', 'eyePosition', 'alive',
@@ -63,7 +64,7 @@ function mergeEntityMetadata(entity: ObservedEntity, frames: MetadataFrame[] | u
 
 export function createBot(initial: InitialFrame) {
   if (!initial.registryCodecs) throw new Error('Native registry codecs are missing');
-  const registry = createRegistry(withOwnBlocks(data, initial.ownBlocks), initial.registryCodecs);
+  const registry = createRegistry(withOwnBlocks(data, initial.ownBlocks, initial.itemRegistries.items, initial.itemRegistries.stackSizes), initial.registryCodecs);
   const biomeNames = initial.itemRegistries.references['minecraft:worldgen/biome'];
   if (!Array.isArray(biomeNames) || biomeNames.length !== registry.biomesArray.length
     || biomeNames.some((name, id) => registry.biomesArray[id].name !== name.replace(/^minecraft:/, '')))
@@ -74,7 +75,7 @@ export function createBot(initial: InitialFrame) {
   const Item = createItemClass(registry);
   const ChatMessage = createChatMessageClass(registry);
   const Entity = createEntityClass(registry, { Item, ChatMessage });
-  const recipeFactory = createRecipeFactory(registry);
+  const recipeFactory = createRecipeFactory(registry, initial.recipes);
   const { createWindow } = createWindowFactory();
   const windowKeys = new WeakMap<Window, (string | null)[] & { generation?: number; carried?: string }>();
   const equipmentKeys = new WeakMap<ObservedEntity, string[]>();
@@ -405,8 +406,8 @@ export function createBot(initial: InitialFrame) {
       left.push(player);
     }
     const game: Game = { minY: next.minY, height: next.height, dimension: next.dimension.replace(/^minecraft:/, ''),
-      // Commands are a permission on top of Creative, not a game mode.
-      gameMode: next.hands.mode === 'creative_commands' ? 'creative' : next.hands.mode as Game['gameMode'] };
+      // Commands and packs are permissions on top of Creative, not game modes.
+      gameMode: ['creative_commands', 'gamemaster'].includes(next.hands.mode) ? 'creative' : next.hands.mode as Game['gameMode'] };
     for (const key of ['difficulty', 'hardcore'] as const)
       if (next.worldState?.[key] !== undefined) Object.assign(game, { [key]: next.worldState[key] });
     Object.assign(bot.game ??= {} as Bot['game'], game);
@@ -553,11 +554,13 @@ export function createBot(initial: InitialFrame) {
   const porcelainMethods = installPorcelain(bot, inventory.transferStack, Item, action);
   const buildingMethods = building.methods;
   Object.assign(bot, buildingMethods);
+  const packMethods = installPacks(request, recipeFactory.setRecipes);
+  Object.assign(bot, packMethods);
   // Each method group is the object its installer actually attached. Check their
   // combined surface independently of the reference used during construction.
   type Installed = typeof core & typeof stationMethods & typeof entityMethods & typeof worldMethods
     & typeof columns.methods & typeof patternMethods & typeof scoreboards.methods & typeof bossBars.methods
-    & typeof recipeMethods & typeof porcelainMethods & typeof buildingMethods & typeof actions.methods & typeof inventory.methods
+    & typeof recipeMethods & typeof porcelainMethods & typeof buildingMethods & typeof packMethods & typeof actions.methods & typeof inventory.methods
     & { creative: typeof inventory.methods.creative & typeof actions.creativeMethods;
         settings: typeof settings; heldItem: ReturnType<typeof heldItem>; tablist: typeof tablist }
     // Observed state, assigned by update() and installState.

@@ -86,7 +86,7 @@ final class WorldServer {
     // within the burst; so can they all be restored or removed.
     private static final int HEAVY = 50, CAMERA = 20, ARCHIVE = 4;
     // Script operations that search, scan or build much on the server thread.
-    private static final Set<String> HEAVY_SCRIPT = Set.of("findPath", "begin", "schematic", "diff", "schematicFile");
+    private static final Set<String> HEAVY_SCRIPT = Set.of("findPath", "begin", "recipes", "schematic", "diff", "schematicFile");
     // Requests that make a body, finding it a place. Discarding a spawn that never arrived is light: it only looks among
     // the bodies, and is retried until it's done.
     private static final Set<String> HEAVY_REQUESTS = Set.of("spawn", "spawnNear", "spawnAtStation", "recoverBody", "respawnBody");

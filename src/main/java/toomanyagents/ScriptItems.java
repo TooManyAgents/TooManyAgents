@@ -67,6 +67,13 @@ final class ScriptItems {
     static JsonObject registries(ServerLevel level) {
         var result = new JsonObject();
         result.add("items", names(BuiltInRegistries.ITEM));
+        // By native item ID, for other mods' items a script's own tables don't have.
+        var stackSizes = new JsonArray();
+        for (int id = 0; id < BuiltInRegistries.ITEM.size(); id++) {
+            var item = BuiltInRegistries.ITEM.byId(id);
+            stackSizes.add(item == null ? 64 : item.getDefaultMaxStackSize());
+        }
+        result.add("stackSizes", stackSizes);
         result.add("components", names(BuiltInRegistries.DATA_COMPONENT_TYPE));
         result.add("metadataSerializers", ScriptMetadata.serializers());
         result.add("particles", names(BuiltInRegistries.PARTICLE_TYPE));

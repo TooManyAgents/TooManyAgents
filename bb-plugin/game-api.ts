@@ -159,11 +159,11 @@ export function registerGameApi(
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
       // News from the game, and in settings the game mode the agent now plays with, its player's own having changed.
-      case "agent.notice":
-        return agents.quietNotice(requireAgent(), [
-          ...(data.text ? [string(data.text, "text")] : []),
-          ...(data.settings ? [capped(object(data.settings))] : []),
-        ]);
+      case "agent.notice": {
+        const texts = [...(data.text ? [string(data.text, "text")] : []), ...(data.settings ? [capped(object(data.settings))] : [])];
+        // What the agent must act on, like a pack of its that failed, starts its turn.
+        return data.wake ? agents.notice(requireAgent(), texts, "queue-if-active") : agents.quietNotice(requireAgent(), texts);
+      }
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

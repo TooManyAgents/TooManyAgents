@@ -153,6 +153,8 @@ final class GameAccess {
     private static final Object clock = new Object();
     private static long activeNanos, clockNanos = System.nanoTime();
     private static boolean clockPaused = true;
+    // Work holding the server thread, as a pack's checks and reload do: the clock stops for it as for a pause.
+    private static int clockHeld;
     private volatile CompletableFuture<Void> resumed = new CompletableFuture<>();
 
     /** One registered agent turn. Closing it revokes every call that has not started. */
@@ -223,7 +225,7 @@ final class GameAccess {
     static long activeNanos() {
         synchronized (clock) {
             long now = System.nanoTime();
-            if (!clockPaused) activeNanos += now - clockNanos;
+            if (!clockPaused && clockHeld == 0) activeNanos += now - clockNanos;
             clockNanos = now;
             return activeNanos;
         }
@@ -236,6 +238,13 @@ final class GameAccess {
     }
 
     static boolean expired(long gameDeadline) { return activeNanos() >= gameDeadline; }
+
+    /** Runs work that holds the server thread longer than a heartbeat may take: no script's lease or queued call lapses meanwhile. */
+    static <T> T holdingClock(Supplier<T> work) {
+        synchronized (clock) { activeNanos(); clockHeld++; }
+        try { return work.get(); }
+        finally { synchronized (clock) { activeNanos(); clockHeld--; } }
+    }
 
     private static ToolScope own(World.Scope scope) {
         if (scope == null || scope instanceof ToolScope) return (ToolScope) scope;
@@ -382,7 +391,7 @@ final class GameAccess {
                         else call.result.complete(result);
                     });
                 } else call.result.complete(executeOperation(current, call.body, call.operation, call.args));
-            } catch (Exception | LinkageError failure) { call.result.completeExceptionally(failure); }
+            } catch (Exception | LinkageError | StackOverflowError failure) { call.result.completeExceptionally(failure); }
         }
     }
 
@@ -1816,7 +1825,9 @@ final class GameAccess {
         var mob = body(current, body);
         var controller = actions(body,mob);
         return switch (operation) {
-            case SCRIPT -> AgentEdits.as(controller.hands, agentState(mob).active(), () -> script(current, body, mob, controller, arguments));
+            // A pack's reload runs other queued server work while it blocks, which must not count as this agent's edits.
+            case SCRIPT -> "pack".equals(JsonState.text(arguments, "operation")) ? script(current, body, mob, controller, arguments)
+                : AgentEdits.as(controller.hands, agentState(mob).active(), () -> script(current, body, mob, controller, arguments));
             case SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE -> throw error("screen_tools_use_their_own_callback");
         };
     }
@@ -1837,6 +1848,7 @@ final class GameAccess {
                     snapshot.add("itemRegistries", registries.items());
                     snapshot.add("registryCodecs", registries.codecs());
                     snapshot.add("ownBlocks", registries.ownBlocks());
+                    snapshot.add("recipes", registries.recipes());
                 }
                 yield snapshot;
             }
@@ -1846,6 +1858,10 @@ final class GameAccess {
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
             case "findPath" -> controller.findPath(args);
+            case "pack" -> holdingClock(() -> Packs.run(current, agentState(mob).mode(), mob.getPersistentData().getString("too_many_agents_agent"), args,
+                () -> controller.holdsScript(id)));
+            // After a pack change: the reload dropped the old registries, so these are the new recipes.
+            case "recipes" -> JsonState.object("recipes", scriptRegistries((ServerLevel) mob.level()).recipes());
             case "resumeBehavior" -> { controller.resumeBehavior(); yield new JsonObject(); }
             case "schematic" -> {
                 var plan = controller.plan(args);
@@ -1865,7 +1881,7 @@ final class GameAccess {
     }
 
     /** The server's registries as a script's begin gives them. Every begin shares them, so they are read-only. */
-    private record ScriptRegistries(MinecraftServer server, JsonObject items, JsonArray codecs, JsonArray ownBlocks) {}
+    private record ScriptRegistries(MinecraftServer server, JsonObject items, JsonArray codecs, JsonArray ownBlocks, JsonArray recipes) {}
     // Server thread: built once per server, whose registries are fixed while it runs; dropped when it stops or reloads.
     private ScriptRegistries scriptRegistries;
 
@@ -1873,7 +1889,7 @@ final class GameAccess {
         var known = scriptRegistries;
         if (known != null && known.server() == level.getServer()) return known;
         scriptRegistries = new ScriptRegistries(level.getServer(), ScriptItems.registries(level), ScriptRegistryData.snapshot(level),
-            ScriptRegistryData.ownBlocks(level));
+            ScriptRegistryData.ownBlocks(level), ScriptRecipes.snapshot(level.getServer()));
         return scriptRegistries;
     }
 
@@ -1924,9 +1940,11 @@ final class GameAccess {
         var state = states == null ? null : states.get(mob.getPersistentData().getString("too_many_agents_agent"));
         if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", new JsonObject());
         // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
+        // Gamemaster is only ever the host's, whose own game runs this world.
         var player = mob.getServer().getPlayerList().getPlayer(ownerId(mob));
-        if (player == null) return state;
-        var cap = BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), player.hasPermissions(2));
+        boolean host = toomanyagents.stations.Stations.isHost(mob.getServer(), ownerId(mob));
+        var cap = player != null ? BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), player.hasPermissions(2), host)
+            : host ? null : BodySettings.Mode.CREATIVE_COMMANDS;
         return !state.mode().above(cap) ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
             state.body(), state.threadId(), state.active(), cap, state.behavior(), state.behaviors());
     }

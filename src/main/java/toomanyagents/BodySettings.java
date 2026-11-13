@@ -40,15 +40,23 @@ public final class BodySettings {
         SURVIVAL("survival", "Survival", false, false, true),
         SURVIVAL_INVULNERABLE("survival_invulnerable", "Survival (invulnerable)", false, false, false),
         CREATIVE("creative", "Creative", true, false, false),
-        CREATIVE_COMMANDS("creative_commands", "Creative + commands", true, true, false);
+        CREATIVE_COMMANDS("creative_commands", "Creative + commands", true, true, false),
+        // Creative + commands, and it may change the game itself by installing datapacks into the world.
+        GAMEMASTER("gamemaster", "Gamemaster", true, true, false, true);
 
         public final String id, label;
         public final boolean creative, commands;
         /** Mortal bodies take damage and get hungry, as players do. */
         public final boolean mortal;
+        /** May change the game itself: datapacks installed into the open world. */
+        public final boolean game;
 
         Mode(String id, String label, boolean creative, boolean commands, boolean mortal) {
-            this.id = id; this.label = label; this.creative = creative; this.commands = commands; this.mortal = mortal;
+            this(id, label, creative, commands, mortal, false);
+        }
+
+        Mode(String id, String label, boolean creative, boolean commands, boolean mortal, boolean game) {
+            this.id = id; this.label = label; this.creative = creative; this.commands = commands; this.mortal = mortal; this.game = game;
         }
 
         /** Whether this is more than cap allows; a null cap is not yet known and limits nothing. */
@@ -58,9 +66,12 @@ public final class BodySettings {
         public Mode atMost(Mode cap) { return above(cap) ? cap : this; }
     }
 
-    /** The most an owner's agents get: no more than the owner's own game mode, unless the owner is an operator. */
-    public static Mode cap(net.minecraft.world.level.GameType own, net.minecraft.world.level.GameType before, boolean operator) {
-        if (operator) return Mode.CREATIVE_COMMANDS;
+    /**
+     * The most an owner's agents get: no more than the owner's own game mode, unless the owner is an operator. An
+     * operator's agents can have any mode, but Gamemaster only if the operator is host: the player whose own game runs this world.
+     */
+    public static Mode cap(net.minecraft.world.level.GameType own, net.minecraft.world.level.GameType before, boolean operator, boolean host) {
+        if (operator) return host ? Mode.GAMEMASTER : Mode.CREATIVE_COMMANDS;
         // Spectating passes, after a death or a look around: agents keep what their player had before it.
         if (own == net.minecraft.world.level.GameType.SPECTATOR && before != null) own = before;
         return switch (own) {
@@ -70,8 +81,16 @@ public final class BodySettings {
         };
     }
 
+    /** The modes a picker offers: those above cap greyed out, but Gamemaster, the host's alone, only to whoever may choose it. */
+    public static List<Mode> pickable(Mode cap) {
+        return java.util.Arrays.stream(Mode.values()).filter(mode -> !mode.game || cap != null && !mode.above(cap)).toList();
+    }
+
     /** Why a mode above cap is refused, naming the highest allowed. */
     public static String aboveCap(Mode cap) {
+        // Only Gamemaster is above an operator's cap.
+        if (cap == Mode.CREATIVE_COMMANDS)
+            return "Only the player whose own game runs this world can make an agent " + Mode.GAMEMASTER.label + ".";
         return "An agent can have at most " + cap.label + " here: no higher than its player's own game mode, unless they're an operator.";
     }
 
@@ -85,7 +104,7 @@ public final class BodySettings {
         throw new IllegalArgumentException("invalid_agent_mode: " + id);
     }
 
-    /** The mode a player starts with in this world: its game mode, and commands if it allows cheats. */
+    /** The mode a player starts with in this world: its game mode, and commands if it allows cheats. Never Gamemaster. */
     public static Mode forWorld(net.minecraft.server.MinecraftServer server) {
         if (server == null) return Mode.SURVIVAL;
         return switch (server.getDefaultGameType()) {

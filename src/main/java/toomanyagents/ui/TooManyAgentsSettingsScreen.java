@@ -114,7 +114,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         var cap = toomanyagents.TooManyAgentsClient.modeCap();
         dropdown(controlX, controlWidth, row("Game mode"), settings.worldMode(),
             java.util.stream.Stream.concat(java.util.stream.Stream.of(new Choice("world", "Match world")),
+                // The saved choice shows by its name even where it can't be picked, as from the title screen.
                 java.util.Arrays.stream(toomanyagents.BodySettings.Mode.values())
+                    .filter(m -> toomanyagents.BodySettings.pickable(cap).contains(m) || m.id.equals(settings.worldMode()))
                     .map(m -> new Choice(m.id, m.label, !m.above(cap), Composer.aboveOwnMode(cap)))).toList(),
             v -> { settings.setWorldMode(v); rebuildForm(); }, true);
         toggle("Send API bug reports", "Let agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",

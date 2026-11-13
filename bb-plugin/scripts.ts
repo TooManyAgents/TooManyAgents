@@ -62,6 +62,137 @@ async function readWorkingFile(bb: BbPluginApi, threadId: string, path: unknown)
   return Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8');
 }
 
+// A pack crosses to the game as its files: text as text, everything else (structures, images) as base64.
+// The same extensions as the game's Packs.TEXT.
+const PACK_TEXT = /\.(json|mcfunction|mcmeta|js|txt|lang|md|snbt|toml|cfg|properties|yml|yaml|csv)$/i;
+// It goes in parts, each well within the game's 4 MiB request and brief on its server thread: about 2 MB of
+// content and 200 files. A file larger than that goes in base64 pieces of 1.5 MB.
+const PART_BYTES = 2_000_000, PART_FILES = 200, PIECE_BYTES = 1_500_000;
+type PackFile = { path: string; text: string } | { path: string; base64: string };
+
+// The game's Packs.validName, the same rule: a folder name on every system, never a zip the game would read instead.
+function packName(name: unknown) {
+  if (typeof name === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(name) && !name.endsWith('.') && !name.endsWith('.zip')
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/.test(name)) return name;
+  throw new Error(`${JSON.stringify(name)} can't name a pack: use 1 to 64 of a-z, 0-9, _, - and ., starting with a letter or digit,`
+    + ' not ending in . or .zip, and not a name Windows keeps for itself, like con or nul');
+}
+
+// A pack call holds the game's server thread through its checks and reload, so any script's heartbeats and cadence
+// calls may time out or fail meanwhile, and just after: the game doesn't count that time against them. Every
+// script's timers stand still meanwhile, as when the game is paused.
+let packCalls = 0, packCallEnded = 0;
+const packHolding = () => packCalls > 0 || Date.now() - packCallEnded < 10_000;
+const packHolds = new Set<(held: boolean) => void>();
+
+// BB lists folders by machine, the local one too.
+async function machine(bb: BbPluginApi, file: { hostId?: string }) {
+  const hostId = file.hostId ?? (await bb.sdk.system.config()).primaryHostId;
+  if (!hostId) throw new Error("BB's local host is unavailable");
+  return hostId;
+}
+
+// Sends every file under a folder in the working folder to the game in parts, as one upload; returns the pack's name
+// and the upload its apply names. BB's listing leaves out hidden names.
+async function sendPack(bb: BbPluginApi, threadId: string, folder: unknown, name: unknown, put: (values: Record<string, unknown>) => Promise<Record<string, unknown>>) {
+  const root = await workingFile(bb, threadId, folder);
+  const style = pathStyle(root.path);
+  const pack = packName(name ?? style.basename(root.path));
+  const hostId = await machine(bb, root);
+  const paths: string[] = [];
+  const walk = async (directory: string): Promise<void> => {
+    const listing = await bb.sdk.hosts.directory({ hostId, path: directory }).catch(error => {
+      if (directory === root.path) throw new Error(`${folder} isn't a folder in your working folder (${describe(error)})`);
+      throw error;
+    });
+    for (const entry of listing.entries) {
+      const path = style.join(directory, entry.name);
+      if (entry.kind === 'directory') await walk(path);
+      else paths.push(path);
+    }
+  };
+  await walk(root.path);
+  if (!paths.length) throw new Error(`${folder} is empty`);
+  let upload: unknown, part: PackFile[] = [], size = 0;
+  const send = async () => {
+    upload = (await put({ action: 'put', name: pack, ...(upload ? { upload } : {}), files: part })).upload;
+    part = [];
+    size = 0;
+  };
+  const add = async (piece: PackFile, length: number) => {
+    if (part.length && (size + length > PART_BYTES || part.length >= PART_FILES)) await send();
+    part.push(piece);
+    size += length;
+  };
+  // A few read at a time: the folder may be on another machine.
+  for (let start = 0; start < paths.length; start += 16) {
+    const batch = paths.slice(start, start + 16);
+    const contents = await Promise.all(batch.map(async path => {
+      const file = await bb.sdk.files.read({ ...root, path });
+      return Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8');
+    }));
+    for (const [index, content] of contents.entries()) {
+      const path = relativeInside(root.path, batch[index])!;
+      // Text that isn't valid UTF-8 would be damaged as a string.
+      const text = content.toString('utf8');
+      const length = PACK_TEXT.test(path) && Buffer.from(text, 'utf8').equals(content) ? Buffer.byteLength(JSON.stringify(text)) : Infinity;
+      if (length <= PART_BYTES) { await add({ path, text }, length); continue; }
+      for (let at = 0; at === 0 || at < content.length; at += PIECE_BYTES) {
+        const base64 = content.subarray(at, at + PIECE_BYTES).toString('base64');
+        await add({ path, base64 }, base64.length);
+      }
+    }
+  }
+  await send();
+  return { name: pack, upload };
+}
+
+// Files read from the game in parts (an installed pack, or assets), written into a folder in the working folder; with
+// fresh, a new one. read asks for the part after next.
+async function receiveFiles(bb: BbPluginApi, threadId: string, folder: unknown, fresh: boolean, read: (next: unknown) => Promise<Record<string, unknown>>) {
+  const root = await workingFile(bb, threadId, folder);
+  const hostId = await machine(bb, root);
+  const existing = fresh && await bb.sdk.hosts.directory({ hostId, path: root.path }).catch(() => undefined);
+  if (existing && existing.entries.length) throw new Error(`${folder} already has files; pull into a new folder, or remove this one first`);
+  const written: string[] = [];
+  const style = pathStyle(root.path);
+  // A file comes whole or in pieces, each continuing the one before with the same path.
+  let file: { path: string; pieces: Buffer[] } | undefined;
+  // Written a few at a time: the folder may be on another machine.
+  const writing = new Set<Promise<void>>();
+  let failed: unknown;
+  const write = async () => {
+    if (!file) return;
+    const { path, pieces } = file;
+    const done: Promise<void> = bb.sdk.files.write({ ...root, path: style.join(root.path, ...path.split('/')), content: Buffer.concat(pieces).toString('base64'),
+      contentEncoding: 'base64', createParents: true })
+      .then(() => { written.push(`${String(folder).replace(/\/+$/, '')}/${path}`); }, error => { failed ??= error; })
+      .finally(() => { writing.delete(done); });
+    writing.add(done);
+    if (writing.size >= 16) await Promise.race(writing);
+    if (failed) throw failed;
+  };
+  let next: unknown;
+  try {
+    do {
+      const reply = await read(next);
+      for (const piece of reply.files as PackFile[]) {
+        if (typeof piece.path !== 'string' || !piece.path || piece.path.startsWith('/') || /[\\:]/.test(piece.path)
+          || piece.path.split('/').some(part => !part || part === '.' || part === '..'))
+          throw new Error(`The game sent a file with a bad path: ${JSON.stringify(piece.path)}`);
+        if (file?.path !== piece.path) { await write(); file = { path: piece.path, pieces: [] }; }
+        file.pieces.push('text' in piece ? Buffer.from(piece.text, 'utf8') : Buffer.from(piece.base64, 'base64'));
+      }
+      next = reply.next;
+    } while (next);
+    await write();
+  } finally {
+    await Promise.all(writing);
+  }
+  if (failed) throw failed;
+  return written.sort();
+}
+
 // The plugin took the body from an idle script (for its agent's turn, or to replace it): not an ending to report or count.
 const handover = (message: string) => Object.assign(new Error(message), { handover: true });
 // The game's codes for a body that died, unloaded or left with its world, and those of them where the world itself went.
@@ -176,6 +307,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const scriptId = randomUUID();
     // The native lease and its deadline count only unpaused game time.
     const pause: { set?: (paused: boolean) => void } = {};
+    let gamePaused = false;
+    const onHold = (held: boolean) => pause.set?.(held || gamePaused);
+    packHolds.add(onHold);
     const state = { bridgeOperations: 0 };
     const actions: Array<Record<string, unknown>> = [];
     // The code the game gave once the body or its world was gone, from a refused call, the stream's end or an action's end.
@@ -229,6 +363,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
           catch { release = 'unconfirmed; the lease expires without heartbeats'; }
         }
         if (contexts.get(key)?.scriptId === scriptId) contexts.delete(key);
+        packHolds.delete(onHold);
         resolve(release);
       })();
     }, { once: true }));
@@ -346,8 +481,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
           while (!signal.aborted && !terminalReadRejection) {
             await delay(2000, undefined, { signal });
             if (terminalReadRejection) break;
-            const beat = await call('heartbeat', {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
-            pause.set?.(beat.paused === true);
+            const beat = await call('heartbeat', {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)])).catch(error => {
+              // While any script's pack call holds the game, and just after; that call's own reply says how it went.
+              if (packHolding()) return undefined;
+              throw error;
+            });
+            if (beat) { gamePaused = beat.paused === true; pause.set?.(gamePaused || packCalls > 0); }
           }
         } catch (error) {
           if (signal.aborted || deferToStream(error)) return;
@@ -367,7 +506,14 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
             while (cadence !== undefined && !signal.aborted) {
               const next = cadence;
               cadence = undefined;
-              await call('cadence', object(next));
+              try { await call('cadence', object(next)); }
+              catch (error) {
+                // As with heartbeats, a pack call's hold on the server thread can fail this: send it again.
+                if (!packHolding()) throw error;
+                cadence ??= next;
+                await delay(1000, undefined, { signal });
+                continue;
+              }
               lastCadence = object(next);
             }
           } catch (error) { if (!signal.aborted) controller.abort(error); }
@@ -462,7 +608,51 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
           await bb.sdk.files.write({ ...await workingFile(bb, threadId, request.path), content: base64 as string, contentEncoding: 'base64', createParents: true });
           return null;
         }
-        if (operation === 'configureProjectBlock' || operation === 'findPath' || operation === 'schematic' || operation === 'diff')
+        // Packs change the game itself; the game checks who may and installs them. A reload can take seconds.
+        if (operation === 'pack') {
+          const { action } = request;
+          const packCall = async (values: Record<string, unknown>) => {
+            if (packCalls++ === 0) for (const hold of packHolds) hold(true);
+            try { return await call('pack', values, requestSignal); }
+            finally {
+              packCallEnded = Date.now();
+              if (--packCalls === 0) for (const hold of packHolds) hold(false);
+            }
+          };
+          // Parts are only file IO in the game, so they don't hold it; the apply that checks and reloads does.
+          const part = (values: Record<string, unknown>) => call('pack', values, requestSignal);
+          if (action === 'apply') {
+            const { name, upload } = await sendPack(bb, threadId, request.folder, request.name, part);
+            return packCall({ action, name, upload });
+          }
+          if (action === 'pull') {
+            const name = packName(request.name);
+            return { paths: await receiveFiles(bb, threadId, request.folder ?? name, true, next => part({ action: 'read', name, ...(next ? { next } : {}) })) };
+          }
+          if (action === 'enable' || action === 'disable') return packCall({ action, name: packName(request.name) });
+          if (action === 'list') return packCall({ action });
+          throw new Error(`Unknown pack action: ${action}`);
+        }
+        // Resource packs and assets are this agent's own player's game's, host or guest: they go to that game, never the world.
+        if (operation === 'resourcePack' || operation === 'assets') {
+          const local = async (values: Record<string, unknown>) => object(await worlds.toolCallback(live, { threadId, signal: requestSignal }, 'resourcepack',
+            { agentId, arguments: { ...values, scriptId } }), 'resource pack response');
+          const { action } = request;
+          if (operation === 'assets') {
+            if (typeof request.pattern !== 'string' || !request.pattern) throw new Error('Expected an asset pattern like minecraft:textures/block/*_ore.png');
+            if (action === 'list') return (await local({ action: 'assets', pattern: request.pattern })).ids;
+            if (action === 'save') return receiveFiles(bb, threadId, request.folder, false, next => local({ action: 'assetFiles', pattern: request.pattern, ...(next ? { next } : {}) }));
+          } else {
+            if (action === 'apply') {
+              const { name, upload } = await sendPack(bb, threadId, request.folder, request.name, local);
+              return local({ action, name, upload });
+            }
+            if (action === 'enable' || action === 'disable') return local({ action, name: packName(request.name) });
+            if (action === 'list') return (await local({ action })).packs;
+          }
+          throw new Error(`Unknown ${operation} action: ${action}`);
+        }
+        if (operation === 'configureProjectBlock' || operation === 'findPath' || operation === 'schematic' || operation === 'diff' || operation === 'recipes')
           return call(operation, request, requestSignal);
         if (operation === 'startAction') return startAction(request, requestSignal);
         if (operation === 'awaitAction') return awaitAction(request.id, requestSignal);

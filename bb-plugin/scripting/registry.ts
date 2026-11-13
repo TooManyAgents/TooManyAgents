@@ -11,7 +11,7 @@ export function createRegistry(data: VersionData, nativeCodecs: unknown) {
   const registry = {
     blocksArray: data.blocksArray, itemsArray: data.itemsArray,
     blockCollisionShapes: data.blockCollisionShapes, materials: data.materials,
-    language: data.language, recipes: data.recipes,
+    language: data.language,
     blocksByName: index(data.blocksArray, 'name'),
     items: index(data.itemsArray, 'id'), itemsByName: index(data.itemsArray, 'name'),
     effects: index(data.effectsArray, 'id'), effectsByName: index(data.effectsArray, 'name'),
