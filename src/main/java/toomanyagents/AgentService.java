@@ -620,8 +620,19 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         else if(!error.isBlank()) state.addProperty("error",error);
         return state;
     }
-    @Override public CompletableFuture<Void> markUnread(String id) { return agentRpc("agent.markUnread",id,new JsonObject()).thenApply(done -> null); }
-    @Override public synchronized void markRead(String id,long version) { if(currentSession(loadedSession) && connected && !require(id).threadId.isBlank()) agentRpc("agent.markRead",id,new JsonObject()).exceptionally(f -> null); }
+    @Override public CompletableFuture<Void> markUnread(String id) { showRead(id,false); return agentRpc("agent.markUnread",id,new JsonObject()).thenApply(done -> null); }
+    @Override public synchronized void markRead(String id,long version) {
+        if(!currentSession(loadedSession) || !connected || require(id).threadId.isBlank()) return;
+        showRead(id,true);
+        agentRpc("agent.markRead",id,new JsonObject()).exceptionally(f -> null);
+    }
+    /** Shows an agent read or unread at once. BB's own word on it follows with the next sync and replaces this. */
+    private synchronized void showRead(String id,boolean read) {
+        var agent=agents.get(id); if(agent==null) return;
+        agent.remote.addProperty("lastReadAt",read ? Math.max(System.currentTimeMillis(),JsonState.time(agent.remote,"latestAttentionAt")) : 0);
+        // An unread reply is what the agent says; once read it says nothing.
+        if(read && text(obj(agent.remote,"speech"),"kind").equals("reply")) agent.remote.add("speech",JsonNull.INSTANCE);
+    }
     public CompletableFuture<JsonObject> backendStatus() { return rpc("backend.status",new JsonObject()).thenApply(value -> { var status=value.getAsJsonObject(); status.addProperty("connected",connected); status.addProperty("error",error); return status; }).exceptionally(failure -> object("connected",false,"error",message(failure))); }
     @Override public CompletableFuture<JsonObject> backendConfig() { return rpc("system.config",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId) {

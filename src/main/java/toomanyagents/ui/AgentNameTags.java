@@ -31,8 +31,8 @@ import toomanyagents.ProjectColor;
 
 /**
  * Replaces the vanilla badge for embodied agents. The nametag is always there, at the game's own nametag size: the
- * name in its project's color, then one small slot that holds your voice while it hears you, else the agent's mark,
- * else its provider's icon. A second plate above the name shows what
+ * name in its project's color, then one small slot. It holds a red archive box while a hit would archive the agent,
+ * else your voice while it hears you, else the agent's mark, else its provider's icon. A second plate above the name shows what
  * it says for as long as chat shows a line, or while it reads it aloud. After that the crosshair on the agent brings
  * back the last thing it said in this visit to the world; "Working..." when it has started on something new and
  * said nothing yet; or its task when it has said nothing at all.
@@ -46,7 +46,7 @@ public final class AgentNameTags {
     private static final int PAD = 1, NAME_HEIGHT = 10, SLOT = 6, GAP = 2, BOTTOM = 9, MAX_NAME = 110;
     // In the line's own pixels: where it wraps, and a line's height.
     private static final int WRAP = 160, LINE = 10;
-    private static final int WHITE = 0xFFFFFFFF;
+    private static final int WHITE = 0xFFFFFFFF, ARCHIVE_RED = 0xFFFF6858;
     // What the plate says of an agent that works and has said nothing yet; drawn with its dots rolling.
     private static final List<String> WORKING = List.of("Working...");
     // New speech shows by itself within this many blocks, about as far as it can be read; the crosshair brings it back from this near.
@@ -229,15 +229,16 @@ public final class AgentNameTags {
         boolean hearing = entity.getUUID().equals(listening);
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
         float[] levels = hearing ? voice : talking ? chatter() : null;
-        // A voice needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever one tag.
-        var layout = hearing || talking ? Layout.of(agent, true) : byBody.get(entity.getUUID());
+        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever one tag.
+        boolean archive = RodCasting.archivable(entity);
+        var layout = hearing || talking || archive ? Layout.of(agent, true) : byBody.get(entity.getUUID());
         // A tag with no kind of speech only repeats what the agent said before.
         var last = said.get(entity.getUUID());
         boolean fresh = !agent.speechKind().isEmpty() && dispatcher.distanceToSqr(entity) <= LEGIBLE * LEGIBLE
             && (talking || last != null && System.currentTimeMillis() - last.since() < AgentChatLines.SHOWN_MS);
         boolean line = !layout.lines().isEmpty() && (fresh || entity.getUUID().equals(aimed));
         lifts.put(entity.getUUID(), line ? (layout.lineHeight() + 1) * UNIT : 0F);
-        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(layout, line, hearing || talking, levels, matrix, buffers, light, seeThrough));
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(layout, line, archive, hearing || talking, levels, matrix, buffers, light, seeThrough));
     }
 
     /** The nearest agent with the crosshair on its body or its tag within AIM blocks, and no block in the way. */
@@ -271,7 +272,7 @@ public final class AgentNameTags {
         return levels;
     }
 
-    private static void draw(Layout layout, boolean line, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
+    private static void draw(Layout layout, boolean line, boolean archive, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
         var plate = background(buffers, seeThrough);
         float top = BOTTOM - NAME_HEIGHT, x = -layout.width() / 2F;
         if (line) {
@@ -287,9 +288,15 @@ public final class AgentNameTags {
         quad(matrix, plate, x - PAD, top, -x + PAD, BOTTOM, -0.01F, Draw.background(), light);
         text(layout.name(), x, top + 1, 0xFF000000 | layout.color(), 1, matrix, buffers, light, seeThrough);
         x += layout.nameWidth() + GAP;
-        // The slot, level with the name's letters: a voice, else the mark, else the provider's icon.
+        // The slot, level with the name's letters: that a hit would archive it, else a voice, else the mark, else the provider's icon.
         var small = new Matrix4f(matrix).translate(x, top + 1.5F, 0).scale(SMALL, SMALL, 1);
-        if (hearing) waveform(levels, small, plate, 1, 4, light);
+        if (archive) {
+            // The sidebar's archive box, seven rows of its nine, in its red.
+            var icon = new Matrix4f(small).translate(0, 1, 0);
+            var rows = InventoryAgentSidebar.ARCHIVE;
+            for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
+                if (rows[row].charAt(col) == '#') quad(icon, plate, col, row, col + 1, row + 1, 0, ARCHIVE_RED, light);
+        } else if (hearing) waveform(levels, small, plate, 1, 4, light);
         else if (layout.mark() == Mark.ASKS) text("?", x, top + 1, AgentRequest.GOLD, 1, matrix, buffers, light, seeThrough);
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) icon(small, buffers, layout.provider(), 0, 0, light); }
         else {

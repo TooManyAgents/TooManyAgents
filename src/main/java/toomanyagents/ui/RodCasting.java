@@ -84,6 +84,9 @@ public final class RodCasting {
     /** The body waiting for its second hit, outlined until the wait runs out. */
     private static Entity armed;
     private static long armedUntil;
+    /** Your own agent under the crosshair while you hold the rod or the agent key, and whether a hit would archive it. */
+    private static Entity hovered;
+    private static boolean archivable;
 
     /**
      * What a cast sends, apart from the reasoning level, and the provider and model it shows. levels runs lowest first;
@@ -190,6 +193,7 @@ public final class RodCasting {
             armed = null;
         }
         if (armed != null && player.level().getGameTime() > armedUntil) disarm();
+        hover(client);
         // Fetch ahead, so the first tap already knows its choices.
         for (var hand : InteractionHand.values())
             if (player.getItemInHand(hand).getItem() instanceof SummoningRod) plan(SummoningRod.settings(player.getItemInHand(hand)));
@@ -326,6 +330,25 @@ public final class RodCasting {
     }
 
     public static boolean armed(Entity body) { return body == armed && body.level().getGameTime() <= armedUntil; }
+
+    private void hover(Minecraft client) {
+        hovered = null;
+        archivable = false;
+        var access = agents.get();
+        boolean ready = AgentKey.held() || client.player.getMainHandItem().getItem() instanceof SummoningRod;
+        if (!ready || access == null || client.screen != null || !(client.hitResult instanceof EntityHitResult aimed)) return;
+        String id = agentOf.apply(aimed.getEntity());
+        if (id == null) return;
+        hovered = aimed.getEntity();
+        var agent = access.snapshot(id);
+        archivable = !AgentModels.text(agent, "conversation").equals("archived") && !AgentModels.text(agent, "activity").equals("working");
+    }
+
+    /** Whether the crosshair is on one of your agents while you hold the rod or the agent key. */
+    static boolean hovering() { return hovered != null; }
+
+    /** Whether hitting this body now would arm or archive it, which its nametag shows. */
+    static boolean archivable(Entity body) { return archivable && body == hovered; }
 
     /** Calls off an archive in waiting, and its prompt: when the wait runs out, or the player talks to an agent instead. */
     public static void disarm() {

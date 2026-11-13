@@ -194,10 +194,11 @@ public final class SpawnGhost {
     /** The space on top of the block under the crosshair, as the server picks it for a new body. */
     static BlockPos lookedAt() { return lookedAt(64); }
 
-    /** The space on top of the block under the crosshair, if it's within the player's reach: where the agent key spawns. */
+    /** Where the agent key spawns: the space on top of the block under the crosshair, within the player's reach, unless the ghost already waits there. */
     static BlockPos inReach() {
         var player = Minecraft.getInstance().player;
-        return player == null ? null : lookedAt(player.blockInteractionRange());
+        var spot = player == null ? null : lookedAt(player.blockInteractionRange());
+        return spot != null && standing() != null && spot.equals(waitingAt()) ? null : spot;
     }
 
     private static BlockPos lookedAt(double range) {
@@ -280,7 +281,7 @@ public final class SpawnGhost {
 
     /** Right-click the waiting ghost to type to it; punch it to let it go. */
     private static void click(InputEvent.InteractionKeyMappingTriggered event) {
-        if (Minecraft.getInstance().screen != null || AgentKey.spawnAccess() != null || !aimed()) return;
+        if (Minecraft.getInstance().screen != null || !aimed()) return;
         if (event.isAttack()) {
             event.setCanceled(true);
             clear();
@@ -298,8 +299,9 @@ public final class SpawnGhost {
         Vec3 camera = event.getCamera().getPosition();
         var buffers = client.renderBuffers().bufferSource();
         var access = AgentKey.spawnAccess();
-        if (client.screen == null && access != null && AgentModels.bbConnected(access)) {
-            var spot = inReach();
+        if (client.screen == null && access != null && AgentModels.bbConnected(access) && !aimed()) {
+            // No box offers a new agent while the crosshair is on one of yours.
+            var spot = RodCasting.hovering() ? null : inReach();
             if (spot == null) return;
             LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), new AABB(spot).move(-camera.x, -camera.y, -camera.z).deflate(0.02), 1, 1, 1, 0.6F);
             buffers.endBatch(RenderType.lines());

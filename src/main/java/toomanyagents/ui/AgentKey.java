@@ -22,8 +22,9 @@ import org.lwjgl.system.macosx.ObjCRuntime;
 
 /**
  * The agent key. Hold it and press a number to open that agent's chat, or scroll to one and let go; hold it and
- * right-click a block to spawn an agent there, or hit an agent twice to archive it. In the chats, holding it turns
- * letters and numbers into commands. It takes only the keys it uses, so you can keep walking.
+ * right-click a block to spawn an agent there, or hit an agent twice to archive it, which its nametag shows it would.
+ * In the chats, holding it turns letters and numbers into commands. It takes only the keys it uses, so you can keep
+ * walking.
  */
 public final class AgentKey {
     private static AgentKey instance;
@@ -161,7 +162,8 @@ public final class AgentKey {
         var client = Minecraft.getInstance();
         var current = access.get();
         if (!held || client.screen != null || current == null) return;
-        if (!event.isUseItem()) return;
+        // On one of your agents or the waiting ghost, the click is theirs.
+        if (!event.isUseItem() || RodCasting.hovering() || SpawnGhost.aimed()) return;
         event.setCanceled(true);
         event.setSwingHand(false);
         choosing = null;
