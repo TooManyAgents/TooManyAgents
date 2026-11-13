@@ -270,7 +270,8 @@ public final class ClientControls {
         else throw new IllegalArgumentException("No station or project block at that position.");
     }
 
-    // Clicking your own agent's body opens its chat. The server refuses what the click would do to a mob (AgentRules.register).
+    // Clicking your own agent's body opens its chat; sneaking, it marks a reply read or opens just the composer.
+    // The server refuses what the click would do to a mob (AgentRules.register).
     private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         String agent = event.getLevel().isClientSide ? managed(event.getTarget()) : null;
         if (agent == null) return;
@@ -329,7 +330,9 @@ public final class ClientControls {
         var agents = service.get();
         if (agents != null && event.getEntity() == client.player && TooManyAgentsClient.inWorld()) {
             selectedAgent = agent;
-            if (client.screen == null) inventoryAgents.openStandalone(agent);
+            if (client.screen != null) return;
+            if (client.player.isShiftKeyDown()) inventoryAgents.sneakClick(agent);
+            else inventoryAgents.openStandalone(agent);
         }
     }
 

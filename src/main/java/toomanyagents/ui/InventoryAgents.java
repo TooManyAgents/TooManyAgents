@@ -356,6 +356,19 @@ public final class InventoryAgents {
         Minecraft.getInstance().setScreen(new AgentComposerScreen(id, true));
     }
 
+    // When a sneak-click last marked a reply read. The use key held a moment longer clicks again, which must not go on to open the composer.
+    private long markedRead;
+
+    /** A sneak-click on an agent's body marks its unread reply read. With nothing to mark, or a question waiting, it opens the composer over the world. */
+    public void sneakClick(String id) {
+        long now = System.currentTimeMillis();
+        if (now - markedRead < 500) return;
+        var agent = access.get().snapshot(id);
+        boolean wanting = AgentOrder.blocked(agent);
+        if (wanting || !AgentModels.unread(agent)) Minecraft.getInstance().setScreen(new AgentComposerScreen(id, wanting));
+        else { access.get().markRead(id, 0); markedRead = now; }
+    }
+
     /** Opens a project's settings, or a new project for "", in the chat's place. */
     private void openProject(String projectId) {
         showForm(projectId.isBlank() ? ProjectScreen.create(access.get(), parent) : ProjectScreen.edit(access.get(), parent, projectId));
