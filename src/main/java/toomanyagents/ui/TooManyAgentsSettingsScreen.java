@@ -72,25 +72,25 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         gap();
         keyBinds();
         gap();
-        toggle("Agent messages in chat", "Show a short preview in the game chat when one agent messages another.",
+        toggle("Agent messages in chat", "Show a short preview in the game chat when one of your agents messages another. Only you see it.",
             settings.showAgentCommunication(), v -> { settings.setShowAgentCommunication(v); rebuildForm(); }, true);
         gap();
         group("Agent replies", "How agents' replies, questions and approvals reach you.");
-        toggle("Speech bubbles", "Over agents' heads: yours, and other players' agents whose players let you see them speak.",
+        toggle("Speech bubbles", "What an agent is doing or saying, above its name.",
             settings.speechBubbles(), v -> { settings.setSpeechBubbles(v); rebuildForm(); }, true);
-        toggle("In chat", "Your own agents' replies, questions and approvals, whispered to you in chat.",
+        toggle("In chat", "Your own agents' replies, questions and approvals in the game chat, with buttons to answer. Only you see them.",
             settings.repliesInChat(), v -> { settings.setRepliesInChat(v); rebuildForm(); }, true);
         dropdown(controlX, controlWidth, row("Read aloud", "In your computer's voice. When you spoke: your agents you talked to by voice answer aloud, and those nearby read out their questions."),
             settings.readAloud(), options("off", "Off", "spoken", "When you spoke", "nearby", "Always nearby"), v -> { settings.setReadAloud(v); rebuildForm(); }, true);
         gap();
         otherPlayers();
         // Name the agent key as the player has bound it.
-        String quickKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Agent key"))
+        String agentKey = java.util.Arrays.stream(minecraft.options.keyMappings).filter(k -> k.getName().equals("Agent key"))
             .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the agent key");
-        toggle("Always show agent status bar", "Show agents on the left while playing the game. You can always press " + quickKey + " for quick actions.",
+        toggle("Always show agent status bar", "Show agents on the left while playing the game. Holding " + agentKey + " shows them either way.",
             settings.agentFaces(), v -> { settings.setAgentFaces(v); rebuildForm(); }, true);
-        toggle("Show chat UI in inventory", "Show the agents sidebar and the open chat beside your inventory.",
-            settings.inventoryAgents(), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true);
+        dropdown(controlX, controlWidth, row("Agents in inventory", "What shows beside your inventory. Icons are your agents' faces: point at one for its actions, click it for its chat."),
+            settings.inventoryAgents(), options("off", "Off", "icons", "Icons", "full", "Full interface"), v -> { settings.setInventoryAgents(v); rebuildForm(); }, true);
         toggle("Modern chat font", "Use a smooth sans-serif font for better readability in the chat. Does not apply anywhere else.",
             settings.modernChatFont(), v -> { settings.setModernChatFont(v); rebuildForm(); }, true);
         toggle("Collapse new child threads", "", settings.collapseNewChildThreads(), v -> { settings.setCollapseNewChildThreads(v); rebuildForm(); }, true);
@@ -279,8 +279,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 ? Component.literal("> ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.UNDERLINE)).append(" <").withStyle(ChatFormatting.YELLOW)
                 : key.getTranslatedKeyMessage();
             place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(controlX, 0, controlWidth, 20).build(), row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
-                case "Agent key" -> "Tap to answer the agent that most needs you. Hold and press a number or scroll to pick another, or hold and right-click a block to spawn an agent there. In the chats, hold it to use the lettered settings.";
-                case "Locate agent" -> "In an agent's quick card, show where it is: its face leaves the strip and points the way. Press again to stop.";
+                case "Agent key" -> "Hold and press a number to open that agent's chat, or scroll to one and let go. Hold and right-click a block to spawn an agent there. In the chats, hold it to use the lettered settings.";
                 default -> "";
             }));
         }

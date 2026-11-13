@@ -27,7 +27,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
-import toomanyagents.ui.OverheadAgentCards.Other;
+import toomanyagents.ui.AgentNameTags.Other;
 
 /**
  * Mentions: "@Hazel come here" typed in vanilla chat, or spoken. The line is ordinary chat, seen by everyone, and the

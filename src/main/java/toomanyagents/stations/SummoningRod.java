@@ -78,8 +78,8 @@ public final class SummoningRod extends Item {
         var stack = caster.getItemInHand(hand);
         if (!(stack.getItem() instanceof SummoningRod) || caster.getCooldowns().isOnCooldown(stack.getItem())) return;
         var rod = settings(stack);
-        // A rod without a project casts into this world, in the world project's light gray.
-        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(rod.hasProject() ? rod.color() : "light_gray"), spawn));
+        // A rod without a project casts into this world, in the world project's white.
+        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(rod.hasProject() ? rod.color() : "white"), spawn));
         caster.getCooldowns().addCooldown(stack.getItem(), COOLDOWN);
         caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.TRIDENT_THROW.value(), SoundSource.PLAYERS, 0.5F, 1.5F);
         caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);

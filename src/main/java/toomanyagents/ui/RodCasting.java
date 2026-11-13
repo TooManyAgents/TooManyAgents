@@ -170,8 +170,8 @@ public final class RodCasting {
 
     private static float height(int level, Plan plan) { return START + (1 - START) * (level + 1) / plan.levels.size(); }
 
-    /** A rod without a project casts into this world, in the world project's light gray. */
-    private static String color(SummoningRod.Settings rod) { return rod.hasProject() ? rod.color() : "light_gray"; }
+    /** A rod without a project casts into this world, in the world project's white. */
+    private static String color(SummoningRod.Settings rod) { return rod.hasProject() ? rod.color() : "white"; }
 
     private static ItemStack charging(LocalPlayer player) {
         return player != null && player.isUsingItem() && player.getUseItem().getItem() instanceof SummoningRod ? player.getUseItem() : ItemStack.EMPTY;
@@ -285,7 +285,7 @@ public final class RodCasting {
     /** An attack while holding the agent key, aimed at your own agent, arms it instead, and nothing reaches the server. */
     private void keyHit(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
-        if (!event.isAttack() || !AgentQuickCard.held() || !(client.hitResult instanceof EntityHitResult aimed)) return;
+        if (!event.isAttack() || !AgentKey.held() || !(client.hitResult instanceof EntityHitResult aimed)) return;
         String id = agentOf.apply(aimed.getEntity());
         if (id == null) return;
         event.setCanceled(true);

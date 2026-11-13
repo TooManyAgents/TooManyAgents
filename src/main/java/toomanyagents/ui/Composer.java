@@ -288,7 +288,7 @@ final class Composer {
     boolean focused() { return focused.getAsBoolean(); }
 
     /** While the agent key is held, letters and numbers are commands and their keys show. */
-    static boolean keys() { return AgentQuickCard.down(); }
+    static boolean keys() { return AgentKey.down(); }
 
     /** Keys show only where they act: on the composer that has the keyboard. */
     private boolean keysShown() { return keys() && focused(); }
@@ -688,12 +688,12 @@ final class Composer {
             graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
             graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
             if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
-        } else graphics.drawString(font, AgentCard.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
+        } else graphics.drawString(font, Draw.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
         y = next;
         // B: a text-sized face and the body's name.
         next = detailRow(graphics, body, 10, x, y, x1, open == body, clipTop, clipBottom, mouseX, mouseY);
         PORTRAITS.render(graphics, body.markValue.get(), at, y, 10);
-        graphics.drawString(font, AgentCard.ellipsis(bodyLabel(body.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
+        graphics.drawString(font, Draw.ellipsis(bodyLabel(body.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
         // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
         if (!behaviors.get().station) {
@@ -703,14 +703,14 @@ final class Composer {
             for (int i = 0; i < rows.size(); i++) {
                 int rowY = y + 1 + i * 12;
                 graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
-                graphics.drawString(font, AgentCard.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
+                graphics.drawString(font, Draw.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
             }
             y = next;
         }
         // C: a world agent's game mode.
         if (mode.shown.getAsBoolean()) {
             next = detailRow(graphics, mode, 10, x, y, x1, open == mode, clipTop, clipBottom, mouseX, mouseY);
-            graphics.drawString(font, AgentCard.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
+            graphics.drawString(font, Draw.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
         y = clickedRow(graphics, idle, STOP, false, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
@@ -725,12 +725,12 @@ final class Composer {
         var lines = new ArrayList<FormattedCharSequence>();
         for (String line : control.label.get().split("\n")) {
             if (wrap) lines.addAll(font.split(Component.literal(line), x1 - at));
-            else lines.add(Component.literal(AgentCard.ellipsis(line, x1 - at)).getVisualOrderText());
+            else lines.add(Component.literal(Draw.ellipsis(line, x1 - at)).getVisualOrderText());
         }
         int next = detailRow(graphics, control, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
         int color = usable(control) ? control.color.getAsInt() : DIM;
         // Icons are drawn seven pixels wide.
-        AgentCard.pattern(graphics, icon, x + 1, y + 1, 7F / icon[0].length(), color);
+        Draw.pattern(graphics, icon, x + 1, y + 1, 7F / icon[0].length(), color);
         for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), at, y + 1 + i * 12, color, false);
         return next;
     }
@@ -872,7 +872,7 @@ final class Composer {
         }
         if (control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
         else graphics.drawString(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
-        if (control == corner) AgentCard.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
+        if (control == corner) Draw.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
         return x1;
     }
 

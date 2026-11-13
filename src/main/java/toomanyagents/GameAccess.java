@@ -543,7 +543,7 @@ final class GameAccess {
         var snapshot = sources.state().deepCopy();
         var index = StationIndex.snapshot(current);
         var stations = index == null ? new JsonArray() : index.getAsJsonArray("stations");
-        // For a refusal or a card that names its owner, online or not.
+        // For a refusal or a nametag that names its owner, online or not.
         for (var row : stations) {
             String owner = JsonState.text(row.getAsJsonObject(), "owner");
             row.getAsJsonObject().addProperty("ownerName", toomanyagents.stations.Stations.ownerName(current, owner.isBlank() ? null : UUID.fromString(owner)));
@@ -3058,7 +3058,7 @@ final class GameAccess {
         return JsonState.object("status", "sent");
     }
 
-    /** An agent's line in chat. Like its speech bubble, it reaches its owner and the players its owner lets hear it. */
+    /** An agent's line in chat. Like its speech above its name, it reaches its owner and the players its owner lets hear it. */
     private void chat(Mob mob, String text) {
         var current = mob.getServer();
         var formatted = Component.translatable("chat.type.text", agentName(mob), Component.literal(text));

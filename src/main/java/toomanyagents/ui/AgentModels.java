@@ -58,15 +58,6 @@ final class AgentModels {
 
     boolean available() { return !models.isEmpty(); }
 
-    void nextModel() {
-        if (models.isEmpty()) return;
-        int index = 0;
-        for (int i = 0; i < models.size(); i++) if (text(models.get(i), "model").equals(model)) index = i;
-        model = text(models.get((index + 1) % models.size()), "model");
-        effort = "";
-        normalize();
-    }
-
     /** An agent's saved body settings with its identity and execution filled in from the snapshot. */
     static JsonObject settings(JsonObject snapshot) {
         var result = toomanyagents.BodySettings.copy(object(snapshot, "settings"));
@@ -85,18 +76,6 @@ final class AgentModels {
         return result;
     }
 
-    void nextEffort() {
-        var choices = efforts();
-        if (!choices.isEmpty()) effort = choices.get((choices.indexOf(effort) + 1) % choices.size());
-    }
-
-    void nextServiceTier() {
-        var choices = serviceTiers();
-        int index = -1;
-        for (int i = 0; i < choices.size(); i++) if (text(choices.get(i), "id").equals(serviceTier)) index = i;
-        if (!choices.isEmpty()) serviceTier = text(choices.get((index + 1) % choices.size()), "id");
-    }
-
     /** Fast is the first tier that isn't standard; pressing it again goes back to standard. */
     void toggleFast() {
         String fast = serviceTiers().stream().map(tier -> text(tier, "id")).filter(id -> !id.equals("default")).findFirst().orElse("default");
@@ -112,13 +91,6 @@ final class AgentModels {
 
     static String speedLabel(String tier) {
         return tier.equals("priority") || tier.equals("fast") ? "Fast" : tier.isBlank() || tier.equals("default") ? "Standard" : tier;
-    }
-
-    String speedTooltip() {
-        String description = text(selectedTier(), "description");
-        return "Next new turn speed: " + speedLabel() + (description.isBlank() ? "" : " - " + description)
-            + ". Queued messages keep this choice; steering keeps the current turn's speed."
-            + (hasSpeedChoices() ? " Click to change." : " No other speed is available for this model.");
     }
 
     void normalize() {
@@ -198,6 +170,12 @@ final class AgentModels {
 
     static JsonArray array(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonArray() ? object.getAsJsonArray(key) : new JsonArray();
+    }
+
+    /** Whether the agent has wanted you since you last read it. */
+    static boolean unread(JsonObject agent) {
+        return agent.has("latestAttentionAt") && !agent.get("latestAttentionAt").isJsonNull() && agent.get("latestAttentionAt").getAsLong()
+            > (agent.has("lastReadAt") && !agent.get("lastReadAt").isJsonNull() ? agent.get("lastReadAt").getAsLong() : 0);
     }
 
     static boolean flag(JsonObject object, String key) {

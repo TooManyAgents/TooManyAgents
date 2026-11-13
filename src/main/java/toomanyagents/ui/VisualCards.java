@@ -107,11 +107,11 @@ final class VisualCards {
             boolean current = last != null && last.id().equals(choice.id());
             String distance = choice.distance() == null ? "elsewhere" : choice.distance() + " m";
             int end = x1 - 6, distanceX = end - (current ? font.width("✔") + 6 : 0) - font.width(distance);
-            graphics.drawString(font, AgentCard.ellipsis(font, choice.name(), distanceX - x - 14), x + 6, ry + 2, Composer.WHITE, false);
+            graphics.drawString(font, Draw.ellipsis(font, choice.name(), distanceX - x - 14), x + 6, ry + 2, Composer.WHITE, false);
             graphics.drawString(font, distance, distanceX, ry + 2, Composer.DIM, false);
             if (current) graphics.drawString(font, "✔", end - font.width("✔"), ry + 2, Composer.WHITE, false);
             String tag = choice.station() ? " - station" : choice.opened() ? " - opened by agent" : "";
-            graphics.drawString(font, AgentCard.ellipsis(font, choice.showing() + tag, MENU_WIDTH - 12), x + 6, ry + 12, Composer.MUTED, false);
+            graphics.drawString(font, Draw.ellipsis(font, choice.showing() + tag, MENU_WIDTH - 12), x + 6, ry + 12, Composer.MUTED, false);
         }
         graphics.pose().popPose();
         menuBounds = new int[] {x, y, x1, y + height, listY};

@@ -393,7 +393,7 @@ final class ComposerMentions {
             graphics.drawString(font, label, at, y + 2, index == highlight ? Composer.WHITE : Composer.SOFT, false);
             int detailX = at + font.width(label) + 6;
             if (!item.detail().isEmpty() && x0 + width - 6 - detailX > 20)
-                graphics.drawString(font, AgentCard.ellipsis(item.detail().replaceAll("\\s+", " "), x0 + width - 6 - detailX), detailX, y + 2, Composer.DIM, false);
+                graphics.drawString(font, Draw.ellipsis(item.detail().replaceAll("\\s+", " "), x0 + width - 6 - detailX), detailX, y + 2, Composer.DIM, false);
         }
         graphics.pose().popPose();
     }

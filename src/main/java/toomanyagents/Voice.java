@@ -26,15 +26,14 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
-import toomanyagents.ui.AgentQuickCard;
-import toomanyagents.ui.OverheadAgentCards;
+import toomanyagents.ui.AgentNameTags;
 import toomanyagents.ui.SpawnGhost;
 
 /**
  * Talking to agents. Hold the key and let go to send, or tap it to start and tap again to send.
  * You speak to the agent you're looking at as you start, else the nearest one in earshot; with nobody in earshot the microphone stays shut.
  * BB's chosen voice service turns the speech into text, which goes where a typed mention would. Any screen cancels.
- * A small waveform under the crosshair shows the microphone is open, and the same waveform shows on the card of whoever hears it.
+ * A small waveform under the crosshair shows the microphone is open, and the same waveform shows on the nametag of whoever hears it.
  */
 final class Voice {
     private static final AudioFormat FORMAT = new AudioFormat(16000, 16, 1, true, false);
@@ -80,8 +79,6 @@ final class Voice {
         NeoForge.EVENT_BUS.addListener(this::tick);
     }
 
-    KeyMapping key() { return key; }
-
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         var agents = service.get();
@@ -116,7 +113,7 @@ final class Voice {
         levels[head] = recording != null ? recording.level : 0;
         head = (head + 1) % BARS;
         var hearing = recording != null ? target : transcribing;
-        OverheadAgentCards.listening(hearing == null ? null : hearing.body, hearing == null ? null : hearing.agent, recording == null ? null : recent());
+        AgentNameTags.listening(hearing == null ? null : hearing.body, hearing == null ? null : hearing.agent, recording == null ? null : recent());
     }
 
     /** The levels oldest first. */
@@ -199,17 +196,8 @@ final class Voice {
         }));
     }
 
-    /**
-     * The agent whose card is open, wherever it is. Otherwise the agent you're looking at, else the nearest, within earshot;
-     * the ghost of an agent waiting to be spawned counts as one.
-     */
+    /** The agent you're looking at, else the nearest, within earshot; the ghost of an agent waiting to be spawned counts as one. */
     private static Listener target(Minecraft client, AgentService agents) {
-        String card = AgentQuickCard.talk();
-        if (card != null) {
-            UUID body = null;
-            for (var entry : agents.bodies().entrySet()) if (entry.getValue().equals(card)) body = entry.getKey();
-            return new Listener(card, body, -1);
-        }
         var player = client.player;
         var eye = player.getEyePosition();
         var look = player.getViewVector(1);

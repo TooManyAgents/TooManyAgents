@@ -28,8 +28,6 @@ final class ChatFont {
     private static final ResourceLocation CODE = id("code"), CODE_BOLD = id("code_bold"), BOLD = id("inter_bold");
     private static final Font[] fonts = new Font[SCALES + 1];
     private static final Loaded[] loaded = new Loaded[SCALES + 1];
-    /** Box-drawing ornaments keep Minecraft's glyphs, which span the whole line. */
-    static final Style PIXEL = Style.EMPTY.withFont(id("pixel"));
 
     private ChatFont() {}
 

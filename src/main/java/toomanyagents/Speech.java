@@ -37,7 +37,7 @@ public final class Speech {
 
     private Speech() {}
 
-    /** The one line both bubbles, chat and voice use for an agent's approval, question, working message or reply. */
+    /** The one line nametags, chat and voice use for an agent's approval, question, working message or reply. */
     public static synchronized Line said(String kind, String markdown) {
         // An approval's summary is plain text: commands and paths, not Markdown.
         if (kind.equals("approval")) {

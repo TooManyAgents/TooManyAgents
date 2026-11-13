@@ -76,8 +76,8 @@ public final class RodPicker {
         var lines = event.getToolTip();
         lines.add(Component.literal(rod.providerId().isEmpty() ? "Default provider" : providerName(rod.providerId())).withStyle(ChatFormatting.GRAY));
         var project = project(rod.projectId());
-        // A rod without a project summons world agents, shown in the world project's light gray.
-        if (!rod.hasProject()) lines.add(Component.literal("This world").withColor(ProjectColor.rgb("light_gray")));
+        // A rod without a project summons world agents, shown in the world project's white.
+        if (!rod.hasProject()) lines.add(Component.literal("This world").withColor(ProjectColor.rgb("white")));
         else if (project == null) lines.add(Component.literal("Unknown project").withStyle(ChatFormatting.DARK_GRAY));
         else lines.add(Component.literal(AgentModels.text(project, "name")).withColor(ProjectColor.rgb(rod.color())));
     }

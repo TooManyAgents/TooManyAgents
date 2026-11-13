@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.AgentUiAccess;
-import toomanyagents.ui.OverheadAgentCards.NameTag;
+import toomanyagents.ui.AgentNameTags.NameTag;
 import static toomanyagents.JsonState.*;
 import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
@@ -534,7 +534,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 try { bodies.put(UUID.fromString(agent.body.entityUuid()), agent.id); } catch (IllegalArgumentException ignored) {}
         return bodies;
     }
-    /** Only the fields drawn above bodies. Read once per client tick for both cards and speech. */
+    /** Who an agent's line in your chat is from. */
+    private toomanyagents.ui.AgentChatLines.Who who(Agent agent) {
+        var project = ownsConnection(agent) ? projectLabel(agent.projectId) : null;
+        return new toomanyagents.ui.AgentChatLines.Who(agent.id, agent.name, project == null ? text(agent.remote, "projectColor") : project.color());
+    }
+    /** Only the fields drawn above bodies. Read once per client tick for both nametags and what agents say. */
     synchronized Map<UUID, NameTag> nameTags() {
         if (!currentSession(loadedSession)) return Map.of();
         var tags = new HashMap<UUID, NameTag>();
@@ -549,14 +554,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             var speech = speaking && waiting == null ? obj(view, "speech") : null;
             String kind = waiting != null ? AgentInteractions.kind(waiting) : speech != null ? text(speech, "kind") : "";
             var said = kind.isEmpty() ? null : Speech.said(kind, waiting != null ? AgentInteractions.said(waiting) : text(speech, "text"));
+            // A request is from when it was asked, a reply from when the agent last wanted you; a turn's passing words carry no time.
+            long saidAt = waiting != null ? JsonState.time(waiting, "createdAt") : kind.equals("reply") ? JsonState.time(view, "latestAttentionAt") : 0;
             var tag = new NameTag(agent.name, text(agent.threadId.isBlank() ? agent.spawn : view, "providerId"),
                 project == null ? text(view, "projectColor") : project.color(), toomanyagents.ui.AgentUiAccess.task(view),
-                kind, said == null ? "" : said.text(), said != null && said.more(), waiting == null ? "" : text(waiting, "id"), idleScripts.containsKey(agent.id) || runScripts.containsKey(agent.id));
+                kind, said == null ? "" : said.text(), said != null && said.more(), saidAt, waiting == null ? "" : text(waiting, "id"), idleScripts.containsKey(agent.id) || runScripts.containsKey(agent.id));
             try { tags.put(UUID.fromString(agent.body.entityUuid()), tag); } catch (IllegalArgumentException ignored) {}
         }
         return tags;
     }
-    /** What other players see of these agents: the card and speech, without the task or a pending approval or question. */
+    /** What other players see of these agents: the nametag and speech, without the task or a pending approval or question. */
     JsonObject publicTags() {
         var rows = new JsonObject();
         nameTags().forEach((body, tag) -> {
@@ -1150,7 +1157,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     String preview=text(request,"message");
                     // Only between agents with bodies in this world.
                     if(TooManyAgentsClientSettings.get().showAgentCommunication() && game.get().belongsToCurrentWorld(sender.body) && game.get().belongsToCurrentWorld(recipient.body))
-                        AgentReplies.messaged(sender.name,recipient.name,preview);
+                        toomanyagents.ui.AgentChatLines.messaged(who(sender),who(recipient),preview);
                     return CompletableFuture.completedFuture(new JsonObject());
                 }
                 case "cancel": {

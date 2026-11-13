@@ -273,7 +273,7 @@ final class ChatDetails {
         if (draft.getAsBoolean()) return station.isBlank() ? y : row(g, STATION, station, x, y, x1, at) - ROW + LINE;
         g.fill(x + 1, y + 1, x + 7, y + 7, 0xFF000000 | ProjectColor.rgb(projectColor.get()));
         String project = projectName.get();
-        text(g, AgentCard.ellipsis(project.isBlank() ? "No project" : project, x1 - at), at, y, SOFT);
+        text(g, Draw.ellipsis(project.isBlank() ? "No project" : project, x1 - at), at, y, SOFT);
         y += ROW;
         y = row(g, STATION, station, x, y, x1, at);
         var environment = AgentModels.object(state.get(), "environment");
@@ -283,7 +283,7 @@ final class ChatDetails {
         String path = AgentModels.text(environment, "path"), home = System.getProperty("user.home", "");
         if (!home.isBlank() && (path.equals(home) || path.startsWith(home + "/"))) path = "~" + path.substring(home.length());
         if (!path.isBlank()) {
-            AgentCard.pattern(g, FOLDER, x, y, 1, PAST);
+            Draw.pattern(g, FOLDER, x, y, 1, PAST);
             // Long folders keep their end, where the project's own name is.
             String shown = font.width(path) <= x1 - at ? path : "…" + font.plainSubstrByWidth(path, x1 - at - font.width("…"), true);
             text(g, shown, at, y, SOFT);
@@ -291,9 +291,9 @@ final class ChatDetails {
         }
         String branch = AgentModels.text(environment, "branchName");
         if (flag(environment, "isGitRepo") && !branch.isBlank()) {
-            if (flag(environment, "isWorktree")) AgentCard.worktree(g, x - 1, y - 1, 1, PAST);
-            else AgentCard.pattern(g, BRANCH, x, y, 1, PAST);
-            text(g, AgentCard.ellipsis(branch, x1 - at), at, y, SOFT);
+            if (flag(environment, "isWorktree")) Draw.worktree(g, x - 1, y - 1, 1, PAST);
+            else Draw.pattern(g, BRANCH, x, y, 1, PAST);
+            text(g, Draw.ellipsis(branch, x1 - at), at, y, SOFT);
             y += ROW;
         }
         return y - ROW + LINE;
@@ -301,8 +301,8 @@ final class ChatDetails {
 
     private int row(GuiGraphics g, String[] icon, String value, int x, int y, int x1, int at) {
         if (value.isBlank()) return y;
-        AgentCard.pattern(g, icon, x, y, 1, PAST);
-        text(g, AgentCard.ellipsis(value, x1 - at), at, y, SOFT);
+        Draw.pattern(g, icon, x, y, 1, PAST);
+        text(g, Draw.ellipsis(value, x1 - at), at, y, SOFT);
         return y + ROW;
     }
 
@@ -326,7 +326,7 @@ final class ChatDetails {
             if (number(file, "insertions") > 0) counts.add(new Stat("+" + number(file, "insertions"), ADDED));
             if (number(file, "deletions") > 0) counts.add(new Stat("-" + number(file, "deletions"), REMOVED));
             int end = stats(g, counts, x1, y);
-            String shownName = AgentCard.ellipsis(name, end - 6 - at);
+            String shownName = Draw.ellipsis(name, end - 6 - at);
             text(g, shownName, at, y, SOFT);
             int folderX = at + font.width(shownName) + 4;
             // A folder too cut to place the file is left out.
@@ -357,7 +357,7 @@ final class ChatDetails {
         for (int i = 0; i < Math.min(lines.size(), 8); i++) { g.drawString(font, lines.get(i), at, y, BRIGHT, false); y += LINE; }
         String tokens = String.format(Locale.ROOT, "%,d", number(goal, "tokensUsed"));
         if (goal.has("tokenBudget") && !goal.get("tokenBudget").isJsonNull()) tokens += String.format(Locale.ROOT, " / %,d", number(goal, "tokenBudget"));
-        text(g, AgentCard.ellipsis(tokens + " tokens", x1 - at), at, y + 2, PAST);
+        text(g, Draw.ellipsis(tokens + " tokens", x1 - at), at, y + 2, PAST);
         return y + 2 + LINE;
     }
 
@@ -374,7 +374,7 @@ final class ChatDetails {
             if (status.equals("pending")) g.renderOutline(x + 1, y + 1, 5, 5, box);
             else g.fill(x + 1, y + 1, x + 6, y + 6, box);
             int color = switch (status) { case "completed" -> PAST; case "in_progress" -> WHITE; default -> TEXT; };
-            text(g, AgentCard.ellipsis(AgentModels.text(todo, "text"), x1 - at), at, y, color);
+            text(g, Draw.ellipsis(AgentModels.text(todo, "text"), x1 - at), at, y, color);
             y += LINE;
         }
         return y;
@@ -394,7 +394,7 @@ final class ChatDetails {
             String time = number(task, "startedAt") > 0 && elapsed > 1000 ? ChatTimeline.compactDuration(elapsed) : "";
             int end = x1 - (time.isEmpty() ? 0 : font.width(time) + 6);
             if (!time.isEmpty()) text(g, time, x1 - font.width(time), y, PAST);
-            text(g, AgentCard.ellipsis(AgentModels.text(task, "description").replaceAll("\\s+", " ").strip(), end - at), at, y, TEXT);
+            text(g, Draw.ellipsis(AgentModels.text(task, "description").replaceAll("\\s+", " ").strip(), end - at), at, y, TEXT);
             y += LINE;
         }
         return y;
@@ -409,11 +409,11 @@ final class ChatDetails {
         if (over) g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
         hits.add(new Hit(x - 3, y - 2, x1 + 3, y + 10, toggle));
         int ink = over ? BRIGHT : TEXT;
-        AgentCard.pattern(g, icon, x, y, 1, ink);
-        if (open) AgentCard.pattern(g, OPEN, x1 - 5, y + 2, 1, ink);
-        else AgentCard.pattern(g, CLOSED, x1 - 4, y + 1, 1, ink);
+        Draw.pattern(g, icon, x, y, 1, ink);
+        if (open) Draw.pattern(g, OPEN, x1 - 5, y + 2, 1, ink);
+        else Draw.pattern(g, CLOSED, x1 - 4, y + 1, 1, ink);
         int start = stats(g, stats, x1 - 10, y);
-        text(g, AgentCard.ellipsis(title, start - 2 - at), at, y, ink);
+        text(g, Draw.ellipsis(title, start - 2 - at), at, y, ink);
         return y + LINE;
     }
 

@@ -37,8 +37,8 @@ final class KeyBadge {
      * shows the keys alone. Nothing shows while the agent key is held, when the badges are already out, or while it is unbound.
      */
     static void tooltip(GuiGraphics graphics, String name, String key, int mouseX, int mouseY, int right, int bottom) {
-        String agent = AgentQuickCard.keyName();
-        if (agent.isEmpty() || AgentQuickCard.down()) return;
+        String agent = AgentKey.keyName();
+        if (agent.isEmpty() || AgentKey.down()) return;
         var font = Minecraft.getInstance().font;
         int nameWidth = name.isEmpty() ? 0 : font.width(name) + 5;
         int width = nameWidth + width(agent) + 2 + width(key);
@@ -66,7 +66,7 @@ final class KeyBadge {
         graphics.pose().scale(scale, scale, 1);
         graphics.fill(0, 0, width, ROW, 0xFF3A3A3A);
         graphics.fill(0, ROW - 1, width, ROW, 0xFF1A1A1A);
-        if (label.equals(OPTION)) AgentCard.pattern(graphics, OPTION_ICON, 2, 2.5F, 1, 0xFFFFFFFF);
+        if (label.equals(OPTION)) Draw.pattern(graphics, OPTION_ICON, 2, 2.5F, 1, 0xFFFFFFFF);
         else graphics.drawString(font, label, 2, 1, 0xFFFFFFFF, false);
         graphics.pose().popPose();
     }

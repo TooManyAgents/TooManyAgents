@@ -24,7 +24,10 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.TooManyAgentsClientSettings;
 
-/** Shared sidebar and chat, arranged around the inventory or together in a standalone screen. */
+/**
+ * Shared sidebar and chat, arranged around the inventory or together in a standalone screen. Beside the inventory they
+ * are the player's choice: nothing, only the agents' faces, or the sidebar and chat in full.
+ */
 public final class InventoryAgents {
     private static InventoryAgents instance;
     private final Supplier<AgentUiAccess> access;
@@ -160,10 +163,15 @@ public final class InventoryAgents {
         }
     }
 
+    /** Whether a screen is the player's inventory showing only the agents' faces. */
+    private static boolean icons(Screen screen) {
+        return (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) && TooManyAgentsClientSettings.get().inventoryAgents().equals("icons");
+    }
+
     public boolean supports(Screen screen) {
         var client = Minecraft.getInstance();
         boolean inventory = screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen;
-        return (inventory && TooManyAgentsClientSettings.get().inventoryAgents()
+        return (inventory && !TooManyAgentsClientSettings.get().inventoryAgents().equals("off")
             || screen instanceof AgentInventoryScreen || screen instanceof AgentWorkspaceScreen || screen instanceof AgentComposerScreen)
             && client.level != null && toomanyagents.TooManyAgentsClient.inWorld() && access.get() != null;
     }
@@ -181,8 +189,9 @@ public final class InventoryAgents {
             newAgentRequest++;
             parent = screen;
             if (sidebar != null) sidebar.closePortraits();
-            sidebar = new InventoryAgentSidebar(access.get(), parent, this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
-                () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown, () -> !chatClaimsNumbers());
+            // A face among the inventory's icons opens its agent's chat in full.
+            sidebar = new InventoryAgentSidebar(access.get(), parent, icons(screen) ? this::openInFull : this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
+                () -> showForm(new WorldLocationScreen(access.get(),parent)), this::keysShown, () -> !chatClaimsNumbers(), icons(screen));
             if (form instanceof TooManyAgentsSettingsScreen) form = null;
             if (screen instanceof AgentWorkspaceScreen workspace) {
                 pendingModSettings = workspace.opensModSettings();
@@ -266,6 +275,12 @@ public final class InventoryAgents {
         float scale = panelScale();
         // The sidebar sits in the corner at the faces' scale, its faces where the HUD strip draws them.
         float faces = faceScale();
+        if (icons(screen)) {
+            left = layout(left, sidebar, 0, 0, Math.round(InventoryAgentSidebar.RAIL * faces), screen.height, faces);
+            right = formPane = null;
+            details = null;
+            return true;
+        }
         left = layout(left, sidebar, 0, 0, Math.round(Math.max(InventoryAgentSidebar.RAIL * faces, Math.min(sidebar.preferredWidth() * faces, leftEdge - margin))), screen.height, faces);
         int chatWidth = Math.min(rightSpace, Math.round(540 * scale));
         right = chat == null || form != null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
@@ -336,6 +351,11 @@ public final class InventoryAgents {
         Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id));
     }
 
+    /** Opens an agent's composer over the world, on the question it waits on. */
+    public void answer(String id) {
+        Minecraft.getInstance().setScreen(new AgentComposerScreen(id, true));
+    }
+
     /** Opens a project's settings, or a new project for "", in the chat's place. */
     private void openProject(String projectId) {
         showForm(projectId.isBlank() ? ProjectScreen.create(access.get(), parent) : ProjectScreen.edit(access.get(), parent, projectId));
@@ -344,9 +364,16 @@ public final class InventoryAgents {
     private void openModSettings() {
         if (standalone()) { showForm(new TooManyAgentsSettingsScreen(parent, access.get())); return; }
         // From the inventory, settings open in the agent view instead.
+        leaveFor(AgentWorkspaceScreen.modSettings());
+    }
+
+    private void openInFull(String agentId) { leaveFor(new AgentWorkspaceScreen(agentId)); }
+
+    /** Closes the inventory for the agent view. */
+    private void leaveFor(AgentWorkspaceScreen next) {
         var client = Minecraft.getInstance();
         if (client.player != null) client.player.closeContainer();
-        client.setScreen(AgentWorkspaceScreen.modSettings());
+        client.setScreen(next);
     }
 
     private void showForm(SettingsFormScreen next) {
@@ -402,7 +429,7 @@ public final class InventoryAgents {
 
     public void newAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
-        if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, false, () -> {}));
+        if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, false));
         if (!prepare(client.screen)) return;
         navigate(() -> newClosedAgent(settings));
     }
@@ -706,7 +733,7 @@ public final class InventoryAgents {
     }
 
     private Pane at(double x, double y) {
-        if (left != null && left.contains(x, y) && x < left.x + sidebar.reach() * left.scale) return left;
+        if (left != null && y >= left.y && y < left.y + left.height && sidebar.reaches(left.localX(x), left.localY(y))) return left;
         if (formPane != null && formPane.contains(x, y)) return formPane;
         if (right != null && details != null && x >= details[0] && x < details[1] && y >= right.y && y < right.y + right.height) return right;
         return right != null && right.contains(x, y) ? right : null;
@@ -767,7 +794,8 @@ public final class InventoryAgents {
         int key = event.getKeyCode();
         // The digit isn't typed: the agent key is still held when its character comes.
         if (keysShown() && !chatClaimsNumbers() && sidebar.shortcut(key)) { event.setCanceled(true); return; }
-        if (focus == null) return;
+        // The sidebar types nothing: after a click on it, only Escape is its key, and the rest stay the inventory's.
+        if (focus == null || focus == left && key != GLFW.GLFW_KEY_ESCAPE) return;
         event.setCanceled(true);
         var focused = focus.screen.getFocused();
         // The chat always types.
@@ -785,13 +813,13 @@ public final class InventoryAgents {
     }
 
     private void keyReleased(ScreenEvent.KeyReleased.Pre event) {
-        if (!prepare(event.getScreen()) || focus == null) return;
+        if (!prepare(event.getScreen()) || focus == null || focus == left) return;
         event.setCanceled(true);
         focus.screen.keyReleased(event.getKeyCode(), event.getScanCode(), event.getModifiers());
     }
 
     private void character(ScreenEvent.CharacterTyped.Pre event) {
-        if (!prepare(event.getScreen()) || focus == null) return;
+        if (!prepare(event.getScreen()) || focus == null || focus == left) return;
         event.setCanceled(true);
         focus.screen.charTyped(event.getCodePoint(), event.getModifiers());
     }

@@ -349,8 +349,8 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const saved = await Promise.all(rows.map((project) => bb.storage.kv.get<string>(`project-color:${project.id}`)));
     for (const [index, project] of rows.entries()) {
       const stored = saved[index];
-      if (project.kind === "world") colors.set(project.id, "light_gray");
-      else if (project.kind === "personal") colors.set(project.id, "white");
+      if (project.kind === "world") colors.set(project.id, "white");
+      else if (project.kind === "personal") colors.set(project.id, "light_gray");
       else if (stored && DYES.includes(stored)) colors.set(project.id, stored);
     }
     for (const project of rows) {

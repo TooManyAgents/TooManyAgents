@@ -54,8 +54,6 @@ public final class FileRepository {
     }
 
     public String repositoryRoot() { return repositoryRoot; }
-    public String scopePrefix() { return prefix; }
-    public List<String> metadataRoots() { return git.path().equals(common.path()) ? List.of(git.path()) : List.of(git.path(), common.path()); }
 
     /** Finds a containing repository. A returned repository never changes the supplied content grant. */
     public static FileRepository discover(ConfinedFiles.Root scope) throws IOException {

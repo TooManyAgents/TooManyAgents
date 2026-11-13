@@ -197,7 +197,7 @@ final class ChatQueue {
         boolean hover = Composer.within(mouseX, mouseY, x, y0 + 2, right, y1 - 2);
         if (prominent || hover) graphics.fill(x, y0 + 2, right, y1 - 2, hover ? 0x40FFFFFF : Composer.HOVER);
         int color = hover ? Composer.WHITE : prominent ? Composer.SOFT : Composer.MUTED;
-        if (icon != null) AgentCard.pattern(graphics, icon, x + 4, y0 + (y1 - y0 - icon.length) / 2, 1, color);
+        if (icon != null) Draw.pattern(graphics, icon, x + 4, y0 + (y1 - y0 - icon.length) / 2, 1, color);
         if (!label.isEmpty()) graphics.drawString(font, label, x + 4 + iconWidth + gap, y0 + (y1 - y0 - font.lineHeight) / 2 + 1, color, false);
         hits.add(new Hit(x, y0 + 2, right, y1 - 2, action));
         return x - 2;

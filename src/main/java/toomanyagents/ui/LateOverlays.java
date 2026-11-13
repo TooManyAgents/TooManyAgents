@@ -18,10 +18,10 @@ import net.neoforged.neoforge.common.NeoForge;
 
 /**
  * Translucent overlays above entities, drawn once every entity and block entity has been. Drawn among entities, one
- * would hide whatever happened to render after it, such as a screen behind a speech bubble.
+ * would hide whatever happened to render after it, such as a screen behind a nametag.
  *
- * <p>The game's shared buffer draws whenever the render type changes, which a card does several times. Here each type
- * gathers every card and bubble and draws once: what shows through walls, then what doesn't; in each, backgrounds
+ * <p>The game's shared buffer draws whenever the render type changes, which a nametag does several times. Here each type
+ * gathers every nametag and draws once: what shows through walls, then what doesn't; in each, backgrounds
  * first, so text lands on them, then the rest in the order first used. A type the game sorts draws far to near, as in
  * the game's own buffer; the rest in the order given.
  */
@@ -52,7 +52,7 @@ public final class LateOverlays {
         Minecraft.getInstance().renderBuffers().bufferSource().endLastBatch();
         for (var draw : pending) draw.accept(LateOverlays::buffer);
         pending.clear();
-        // What shows through walls first, so a nearer card or bubble covers a farther one's dim label.
+        // What shows through walls first, so a nearer nametag covers a farther one's dim label.
         for (boolean seeThrough : new boolean[] {true, false}) {
             for (var type : List.copyOf(started.keySet())) if (BACKGROUNDS.contains(type) && seeThrough(type) == seeThrough) end(type);
             for (var type : List.copyOf(started.keySet())) if (seeThrough(type) == seeThrough) end(type);

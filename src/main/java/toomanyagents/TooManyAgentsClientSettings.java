@@ -23,7 +23,9 @@ public final class TooManyAgentsClientSettings {
     private int sidebarWidth = 170, detailsWidth = 168;
     // How many steps below the game's GUI scale the panels draw; faces draw one step larger.
     private int panelScaleStep = 1;
-    private boolean agentFaces = true, inventoryAgents = true, modernChatFont;
+    private boolean agentFaces = true, modernChatFont;
+    // What shows beside your inventory: "off", "icons" for the agents' faces, or "full" for the sidebar and chat.
+    private String inventoryAgents = "icons";
     private boolean sortByStatus;
     // Whether a thread's child threads start folded under it when its first one appears.
     private boolean collapseNewChildThreads = true;
@@ -71,7 +73,8 @@ public final class TooManyAgentsClientSettings {
             if (json.has("detailsWidth")) detailsWidth = json.get("detailsWidth").getAsInt();
             if (json.has("panelScaleStep")) panelScaleStep = Math.clamp(json.get("panelScaleStep").getAsInt(), 0, MAX_PANEL_SCALE_STEP);
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
-            if (json.has("inventoryAgents")) inventoryAgents = json.get("inventoryAgents").getAsBoolean();
+            // Once on or off: on is the default now, the faces; off stays off.
+            if (json.has("inventoryAgents")) inventoryAgents = switch (json.get("inventoryAgents").getAsString()) { case "off", "false" -> "off"; case "full" -> "full"; default -> "icons"; };
             if (json.has("modernChatFont")) modernChatFont = json.get("modernChatFont").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.has("collapseNewChildThreads")) collapseNewChildThreads = json.get("collapseNewChildThreads").getAsBoolean();
@@ -114,8 +117,8 @@ public final class TooManyAgentsClientSettings {
     public void setPanelScaleStep(int steps) { panelScaleStep = Math.clamp(steps, 0, MAX_PANEL_SCALE_STEP); save(); }
     public boolean agentFaces() { return agentFaces; }
     public void setAgentFaces(boolean shown) { agentFaces = shown; save(); }
-    public boolean inventoryAgents() { return inventoryAgents; }
-    public void setInventoryAgents(boolean shown) { inventoryAgents = shown; save(); }
+    public String inventoryAgents() { return inventoryAgents; }
+    public void setInventoryAgents(String shown) { inventoryAgents = shown; save(); }
     /** The chat sets its text in Inter and its code in JetBrains Mono. */
     public boolean modernChatFont() { return modernChatFont; }
     public void setModernChatFont(boolean modern) { modernChatFont = modern; save(); }

@@ -59,7 +59,7 @@ final class ChatRequests {
             String status = AgentModels.text(interaction, "status");
             if (status.equals("pending") || status.equals("resolving")) waiting.add(interaction);
         }
-        // Open the one the quick card and overhead show: a pending approval before questions, then the oldest.
+        // Open the one overhead shows: a pending approval before questions, then the oldest.
         var shown = AgentInteractions.pending(interactions);
         if (shown != null) { waiting.remove(shown); waiting.addFirst(shown); }
         pending = waiting;
@@ -73,7 +73,7 @@ final class ChatRequests {
 
     void blur() { focused = false; if (editor != null) editor.setFocused(false); }
 
-    /** Starts writing the open question's answer, as choosing Other does, after the answers already given in the quick card. */
+    /** Starts writing the open question's answer, as choosing Other does. */
     void write() {
         var request = open();
         if (request == null || !request.writing()) return;
@@ -169,8 +169,8 @@ final class ChatRequests {
         if (pending.isEmpty() || font == null) return;
         var request = open();
         int bottom = y + openHeight(request);
-        // Gold, like the bubbles: the agent is waiting on you.
-        Composer.panel(graphics, x0, y, x1, bottom, AgentQuickCard.GOLD);
+        // Gold, as the mark by its name: the agent is waiting on you.
+        Composer.panel(graphics, x0, y, x1, bottom, AgentRequest.GOLD);
         tip = null;
         renderOpen(graphics, request, x0, x1, y, mouseX, mouseY);
         if (tip != null) KeyBadge.tooltip(graphics, "", tip, mouseX, mouseY, x1, Integer.MAX_VALUE);

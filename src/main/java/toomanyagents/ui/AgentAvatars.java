@@ -6,7 +6,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -22,8 +21,8 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * This world's agents as faces on the HUD, a step larger than the panels, up to the game's own GUI scale. The border is the project color:
- * circling while working, dashes crawling round it while the idle script runs, and the face hops when it wants you.
- * Hidden while a screen is open, where the sidebar takes over. The quick card shows it even when it's turned off.
+ * circling while working, dashes crawling round it while the idle script runs. Beside it, "?" when it wants you.
+ * Hidden while a screen is open, where the sidebar takes over. The agent key shows it even when it's turned off.
  */
 public final class AgentAvatars {
     // Faces sit where the sidebar's rows do: a header's room above each group, then a row per agent.
@@ -41,15 +40,13 @@ public final class AgentAvatars {
     private int chosenFor;
     private Set<String> chosenShown;
     private int ticks;
-    // Set by the quick card: the agent it's about, whether to outline it, whether to number the faces, and whether the card is open.
+    // Set by the agent key: the agent its scroll wheel is on, outlined, and whether to number the faces.
     private String focus;
-    private boolean outline, numbered, card;
+    private boolean numbered;
     // Set by the locator: this face has left the strip, its slot kept empty.
     private String located;
-    // Last frame's layout, for the quick card to anchor to.
-    private final Map<String, Integer> centers = new HashMap<>();
     private List<String> numberedIds = List.of();
-    // While the quick card is on a folded agent, the strip scrolls; this is the first face shown.
+    // While the agent key's choice is a folded agent, the strip scrolls; this is the first face shown.
     private int scroll;
 
     // headers: how many group headers the sidebar puts directly above this face, counting empty groups.
@@ -85,18 +82,16 @@ public final class AgentAvatars {
                 next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
                     activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
-                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentCard.unread(agent), AgentModels.object(agent, "vitals")));
+                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentModels.unread(agent), AgentModels.object(agent, "vitals")));
                 headers = 0;
             }
         }
         faces = List.copyOf(next);
     }
 
-    void quick(String focus, boolean outline, boolean numbered, boolean card) {
+    void choosing(String focus, boolean numbered) {
         this.focus = focus;
-        this.outline = outline;
         this.numbered = numbered;
-        this.card = card;
     }
 
     void locating(String id) { located = id; }
@@ -118,21 +113,13 @@ public final class AgentAvatars {
     /** The faces the unscrolled strip shows, top to bottom; numbers 1-9 belong to these even while scrolled. */
     List<String> numbered() { return numberedIds; }
 
-    /** The vertical middle of an agent's face last frame in GUI units, or -1 if it wasn't drawn. */
-    int center(String id) { return centers.getOrDefault(id, -1); }
-
-    /** Where a bubble beside the faces starts in GUI units, leaving room for the bubble's tail. */
-    static int right() { return Math.round((EDGE + CELL) * InventoryAgents.faceScale()) + 8; }
-
     static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof AgentComposerScreen; }
 
     private void render(GuiGraphics graphics) {
         var client = Minecraft.getInstance();
-        centers.clear();
         numberedIds = List.of();
-        boolean quick = focus != null || numbered;
         if (faces.isEmpty() || client.options.hideGui || client.player == null || !visibleOver(client.screen)
-            || !quick && !TooManyAgentsClientSettings.get().agentFaces()) return;
+            || focus == null && !numbered && !TooManyAgentsClientSettings.get().agentFaces()) return;
         float scale = InventoryAgents.faceScale();
         int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
         // Choosing tries every count of faces, so it runs again only when what it chooses from has changed.
@@ -147,7 +134,7 @@ public final class AgentAvatars {
         int above = 0, below = faces.size() - visible.size(), y = TOP;
         int focusAt = order().indexOf(focus);
         if (focusAt >= 0 && visible.stream().noneMatch(face -> face.id.equals(focus))) {
-            // The card is on a folded agent: show a run of the strip around it, with what's above and below folded.
+            // The choice is a folded agent: show a run of the strip around it, with what's above and below folded.
             int start = Math.clamp(scroll, 0, focusAt), end;
             while ((end = fit(start, available)) <= focusAt) start++;
             scroll = start;
@@ -171,16 +158,14 @@ public final class AgentAvatars {
                 if (face.stacked) stack(graphics, face.color, EDGE, y);
                 face(graphics, portraits, face.body, face.activity, face.color, face.vitals, EDGE, y, now);
             }
-            centers.put(face.id, Math.round((y + CELL / 2f) * scale));
-            if (outline && face.id.equals(focus)) {
+            if (face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
                 graphics.fill(EDGE - 2, y + CELL + 1, EDGE + CELL + 2, y + CELL + 2, 0xFFFFFFFF);
                 graphics.fill(EDGE - 2, y - 1, EDGE - 1, y + CELL + 1, 0xFFFFFFFF);
                 graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
             }
-            if (face.id.equals(OverheadAgentCards.listeningAgent())) voice(graphics, EDGE + CELL + 5, y + CELL / 2, OverheadAgentCards.voice(), now);
-            // The open card, or the focused face's pill, would cover the mark; they say the same.
-            else if (!card && !face.id.equals(located) && !face.id.equals(focus)) mark(graphics, face, EDGE + CELL + 4, y + CELL / 2);
+            if (face.id.equals(AgentNameTags.listeningAgent())) voice(graphics, EDGE + CELL + 5, y + CELL / 2, AgentNameTags.voice(), now);
+            else if (!face.id.equals(located)) mark(graphics, face.wanting, face.unread, EDGE + CELL + 4, y + CELL / 2);
             int number = numberedIds.indexOf(face.id) + 1;
             if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
             y += ROW;
@@ -200,9 +185,9 @@ public final class AgentAvatars {
     }
 
     /** The sidebar row's mark beside a face: "?" when it wants you, a dot when it has something unread. */
-    private static void mark(GuiGraphics graphics, Face face, int x, int middle) {
-        if (face.wanting) graphics.drawString(Minecraft.getInstance().font, "?", x, middle - 4, AgentQuickCard.GOLD, true);
-        else if (face.unread) {
+    static void mark(GuiGraphics graphics, boolean wanting, boolean unread, int x, int middle) {
+        if (wanting) graphics.drawString(Minecraft.getInstance().font, "?", x, middle - 4, AgentRequest.GOLD, true);
+        else if (unread) {
             // Shadowed as the font shadows white text.
             dot(graphics, x + 1, middle - 1, 0xFF3F3F3F);
             dot(graphics, x, middle - 2, 0xFFFFFFFF);
@@ -274,18 +259,24 @@ public final class AgentAvatars {
         for (int i = 0; i < 24; i++) if (dash(i, now)) { int[] point = perimeter(i, 6); pixel.at(point[0], point[1]); }
     }
 
+    interface Shade { void at(int x, int y, int alpha); }
+
+    /** The working mark, the same square: the face's circling border in miniature. */
+    static void workingMark(long now, Shade pixel) {
+        int head = (int) (now / 80 % 24);
+        for (int i = 0; i < 24; i++) {
+            int behind = Math.floorMod(head - i, 24);
+            int[] point = perimeter(i, 6);
+            pixel.at(point[0], point[1], behind < 10 ? 255 - behind * 14 : 110);
+        }
+    }
+
     /** Whether a border's pixel is lit while an idle script runs: two on, two off, crawling clockwise. */
     private static boolean dash(int i, long now) { return Math.floorMod(i - (int) (now / 180), 4) < 2; }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
     static void face(GuiGraphics graphics, AgentPortraits portraits, String body, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
-        if (activity.equals("wants_you")) {
-            // A two-pixel hop, then a rest.
-            long phase = now % 900;
-            if (phase < 300) y -= (int) Math.round(2 * Math.sin(Math.PI * phase / 300));
-        }
-        int top = y;
         // The border pixel by pixel, drawn together rather than a draw each.
         graphics.drawManaged(() -> {
             if (activity.equals("working")) {
@@ -294,19 +285,19 @@ public final class AgentAvatars {
                     int behind = Math.floorMod(head - i, PERIMETER);
                     int alpha = behind < 10 ? 255 - behind * 20 : 64;
                     int[] point = perimeter(i, CELL - 1);
-                    graphics.fill(x + point[0], top + point[1], x + point[0] + 1, top + point[1] + 1, alpha << 24 | rgb);
+                    graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
                 }
             } else if (activity.equals("scripted")) {
                 for (int i = 0; i < PERIMETER; i++) {
                     int[] point = perimeter(i, CELL - 1);
-                    graphics.fill(x + point[0], top + point[1], x + point[0] + 1, top + point[1] + 1, (dash(i, now) ? 255 : 64) << 24 | rgb);
+                    graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, (dash(i, now) ? 255 : 64) << 24 | rgb);
                 }
             } else {
-                outline(graphics, x, top, 0xFF000000 | rgb);
+                outline(graphics, x, y, 0xFF000000 | rgb);
             }
         });
         portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
-        graphics.drawManaged(() -> vitals(graphics, vitals, x, top));
+        graphics.drawManaged(() -> vitals(graphics, vitals, x, y));
     }
 
     /** A mortal body's food as the face's bottom edge, with its health just above. */

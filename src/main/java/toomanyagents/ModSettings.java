@@ -71,12 +71,12 @@ final class ModSettings {
         Consumer<Setting> add = setting -> all.put(setting.key(), setting);
         var mobs = new HashSet<String>();
         bodies.forEach(body -> mobs.add(body.getAsJsonObject().get("id").getAsString()));
-        add.accept(toggle("showAgentCommunication", "Agent messages in chat", "Show a short preview in the game chat when one agent messages another.",
+        add.accept(toggle("showAgentCommunication", "Agent messages in chat", "Show a short preview in the game chat when one of your agents messages another. Only your player sees it.",
             s::showAgentCommunication, s::setShowAgentCommunication));
         add.accept(toggle("agentFaces", "Always show agent status bar", "Show agents on the left while playing. The agent key shows them either way.",
             s::agentFaces, s::setAgentFaces));
-        add.accept(toggle("inventoryAgents", "Show chat UI in inventory", "Show the agents sidebar and the open chat beside the inventory.",
-            s::inventoryAgents, s::setInventoryAgents));
+        add.accept(choice("inventoryAgents", "Agents in inventory", "What shows beside the inventory: nothing, the agents' faces, or the sidebar and chat in full.",
+            List.of("off", "icons", "full"), false, s::inventoryAgents, s::setInventoryAgents));
         add.accept(toggle("modernChatFont", "Modern chat font", "Use a smooth sans-serif font in the chat. Does not apply anywhere else.",
             s::modernChatFont, s::setModernChatFont));
         add.accept(toggle("collapseNewChildThreads", "Collapse new child threads", "Fold a thread's children under it when its first child appears.",

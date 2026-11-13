@@ -1,22 +1,17 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
-import com.mojang.blaze3d.platform.InputConstants;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -24,22 +19,23 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Finds one agent. Its face leaves the strip, keeping its slot, and points the way: at the screen's edge while the agent
- * is out of view, just above its head when in view. Start it from the agent's quick card; the same key stops it.
- * It lasts until stopped or replaced, through screens, which hide it like the rest of the HUD.
+ * is out of view, just above its head when in view. The agent's row in the sidebar starts and stops it; Esc in the game
+ * stops it too, as does reaching the agent. Until then it lasts through screens, which hide it like the rest of the HUD.
  */
 public final class AgentLocator {
     private static final int MARGIN = 6;
-    // The overhead card's top sits about this far above its anchor, in blocks.
-    private static final float CARD_TOP = 0.75F;
+    // Within this many blocks you have reached the agent; an agent already that close still shows for a moment.
+    private static final double REACHED = 4;
+    private static final long SHOWN_MS = 3000;
+    private static AgentLocator instance;
 
     private final Supplier<? extends AgentUiAccess> access;
     private final AgentAvatars avatars;
-    private final SpeechBubbles speech;
+    private final AgentNameTags tags;
     private final BooleanSupplier surveying;
-    final KeyMapping key = new KeyMapping("Locate agent", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "Too Many Agents");
 
     private String target;
+    private long startedMs;
     private JsonObject agent = new JsonObject();
     // Where the target was in the last frame, in clip space, or null when unknown or in another dimension.
     private Vector4f clip;
@@ -47,27 +43,38 @@ public final class AgentLocator {
     private float faceX = -1, faceY = -1;
     private boolean inView;
 
-    public AgentLocator(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, SpeechBubbles speech, BooleanSupplier surveying) {
+    public AgentLocator(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentNameTags tags, BooleanSupplier surveying) {
         this.access = access;
         this.avatars = avatars;
-        this.speech = speech;
+        this.tags = tags;
         this.surveying = surveying;
-        modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
+        instance = this;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
             ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> render(graphics)));
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::renderLevel);
     }
 
-    String target() { return target; }
+    /** The agent being located, or null. */
+    static String target() { return instance == null ? null : instance.target; }
 
     /** Locates this agent, or stops if it already is the one. */
-    void toggle(String id) {
-        if (id.equals(target)) stop();
-        else { target = id; agent = access.get().snapshot(id); avatars.locating(id); }
+    static void toggle(String id) {
+        var self = instance;
+        if (self == null) return;
+        if (id.equals(self.target)) self.stop();
+        else { self.target = id; self.startedMs = System.currentTimeMillis(); self.agent = self.access.get().snapshot(id); self.avatars.locating(id); }
     }
 
-    void stop() {
+    /** Esc in the game stops locating instead of pausing. Returns whether the key was taken. */
+    public static boolean keyPress(int key, int action) {
+        var self = instance;
+        if (self == null || self.target == null || Minecraft.getInstance().screen != null || key != GLFW.GLFW_KEY_ESCAPE) return false;
+        if (action == GLFW.GLFW_PRESS) self.stop();
+        return true;
+    }
+
+    private void stop() {
         target = null;
         clip = null;
         avatars.locating(null);
@@ -82,10 +89,18 @@ public final class AgentLocator {
     private void tick(ClientTickEvent.Post event) {
         var current = access.get();
         if (target == null) return;
-        // Stopping takes the key, so an unbound key would leave no way out.
-        if (Minecraft.getInstance().level == null || current == null || key.isUnbound()) { stop(); return; }
+        var client = Minecraft.getInstance();
+        if (client.level == null || current == null) { stop(); return; }
         agent = current.snapshot(target);
-        if (!locatable(agent)) stop();
+        var body = body();
+        if (!locatable(agent) || body != null && System.currentTimeMillis() - startedMs >= SHOWN_MS
+            && body.distanceToSqr(client.player) <= REACHED * REACHED) stop();
+    }
+
+    /** The agent's body while this client tracks it. */
+    private net.minecraft.world.entity.Entity body() {
+        try { return Minecraft.getInstance().level.getEntities().get(UUID.fromString(AgentModels.text(AgentModels.object(agent, "body"), "entityUuid"))); }
+        catch (IllegalArgumentException unknown) { return null; }
     }
 
     // --- where it is
@@ -100,18 +115,13 @@ public final class AgentLocator {
         clip = at;
     }
 
-    /** Just above the agent's overhead card while its body is tracked here, else where the server last saw it. */
+    /** Just above the agent's nametag while its body is tracked here, else where the server last saw it. */
     private Vec3 point(float partial, Vec3 camera) {
         var client = Minecraft.getInstance();
-        String uuid = AgentModels.text(AgentModels.object(agent, "body"), "entityUuid");
-        try {
-            var entity = client.level.getEntities().get(UUID.fromString(uuid));
-            if (entity != null) {
-                var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(partial));
-                double top = (anchor == null ? entity.getBbHeight() : anchor.y) + CARD_TOP + speech.lift(entity.getUUID());
-                return entity.getPosition(partial).add(0, top, 0);
-            }
-        } catch (IllegalArgumentException ignored) {}
+        var entity = body();
+        if (entity != null) {
+            return entity.getPosition(partial).add(0, tags.top(entity, partial), 0);
+        }
         var position = AgentModels.object(agent, "position");
         if (position.isEmpty() || !AgentModels.text(position, "dimension").equals(client.level.dimension().location().toString())) return null;
         // An unloaded body has no height; level with the player keeps it pointing sideways.
@@ -164,7 +174,7 @@ public final class AgentLocator {
     private void hint(GuiGraphics graphics) {
         var font = Minecraft.getInstance().font;
         String name = AgentModels.text(agent, "name"), lead = "Locating ";
-        String rest = elsewhere() + ", press " + key.getTranslatedKeyMessage().getString() + " to stop";
+        String rest = elsewhere() + "  Esc - Stop";
         int width = font.width(lead + name + rest), x = (graphics.guiWidth() - width) / 2;
         int y = graphics.guiHeight() - 78 - (surveying.getAsBoolean() ? 20 : 0);
         graphics.fill(x - 6, y - 4, x + width + 6, y + 12, 0xD0101010);
@@ -191,12 +201,14 @@ public final class AgentLocator {
         return object.has(key) && object.get(key).isJsonPrimitive() && object.get(key).getAsBoolean();
     }
 
-    JsonObject diagnostics() {
+    public static JsonObject diagnostics() {
         var result = new JsonObject();
-        result.addProperty("target", target);
-        result.addProperty("known", clip != null);
-        result.addProperty("inView", clip != null && inView);
-        if (faceX >= 0) { result.addProperty("faceX", faceX); result.addProperty("faceY", faceY); }
+        var self = instance;
+        if (self == null) return result;
+        result.addProperty("target", self.target);
+        result.addProperty("known", self.clip != null);
+        result.addProperty("inView", self.clip != null && self.inView);
+        if (self.faceX >= 0) { result.addProperty("faceX", self.faceX); result.addProperty("faceY", self.faceY); }
         return result;
     }
 }

@@ -181,7 +181,6 @@ public final class AgentChatScreen extends Screen {
     /** A system error that ends the chat opens once and stays open as later rows arrive. */
     private final Set<String> openedErrors = new java.util.HashSet<>();
     private final java.util.Map<String, Integer> outputOffsets = new java.util.HashMap<>();
-    private int groupOffset;
     /** Running rows whose verb shimmers, drawn ahead of the rest of their line. */
     private record ShimmerLine(String verb, FormattedCharSequence rest) {}
     private final java.util.Map<Integer, ShimmerLine> shimmerLines = new java.util.HashMap<>();
@@ -341,6 +340,9 @@ public final class AgentChatScreen extends Screen {
         var buttons=replyButtons();
         if(buttons==null)return;
         String[] labels={"Reply","Side chat"};
+        // Above the transcript's text, which is drawn later than these fills would be.
+        graphics.pose().pushPose();
+        graphics.pose().translate(0,0,200);
         for(int i=0;i<2;i++) {
             var b=buttons[i];
             if(b[2]==b[0])continue;
@@ -349,6 +351,7 @@ public final class AgentChatScreen extends Screen {
             graphics.renderOutline(b[0],b[1],b[2]-b[0],b[3]-b[1],hover?0x80FFFFFF:Composer.EDGE);
             graphics.drawString(font,labels[i],b[0]+4,b[1]+3,hover?0xFFFFFFFF:0xFFE0E0E0,false);
         }
+        graphics.pose().popPose();
     }
 
     /** Quotes the selection in the composer, leaving the caret on the line below. */
@@ -1966,7 +1969,7 @@ public final class AgentChatScreen extends Screen {
             for(var icon:icons) {
                 var hit=new ActionHit(x-2,y-2,x+9,y+9,icon.action());
                 boolean over=hit.contains(mouseX,mouseY);
-                AgentCard.pattern(graphics,icon.pattern(),x,y,1,over?0xFFFFFFFF:0xFF8E8E8E);
+                Draw.pattern(graphics,icon.pattern(),x,y,1,over?0xFFFFFFFF:0xFF8E8E8E);
                 if(over)hovered=icon.label();
                 actionHits.add(hit);
                 x+=step;
@@ -1985,7 +1988,7 @@ public final class AgentChatScreen extends Screen {
                 copiedLine=line;copiedUntil=System.currentTimeMillis()+2000;
             });
             boolean over=hit.contains(mouseX,mouseY);
-            AgentCard.pattern(graphics,copied?COPIED:COPY,x,y,1,over?0xFFFFFFFF:0xFF8E8E8E);
+            Draw.pattern(graphics,copied?COPIED:COPY,x,y,1,over?0xFFFFFFFF:0xFF8E8E8E);
             if(over)hovered="Copy code";
             actionHits.add(hit);
         }
@@ -2229,12 +2232,6 @@ public final class AgentChatScreen extends Screen {
         }));
     }
 
-    private void inlineWidget(AbstractWidget widget, int height) {
-        disclosures.add(new Disclosure(addWidget(widget), lines.size()));
-        for (int i = 0; i < height / LINE_HEIGHT; i++)
-            lines.add(new Line(Component.empty().getVisualOrderText(), 0, 0));
-    }
-
     /** Sends an answer; a preview settles it in its own state. */
     private CompletableFuture<Void> respond(JsonObject pending, JsonObject resolution) {
         if (preview != null) {
@@ -2262,7 +2259,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     /**
-     * Over the world, a message is said instead of the open prompt, as the quick card offers. BB holds a message while
+     * Over the world, a message is said instead of the open prompt. BB holds a message while
      * a provider prompt is pending and can't cancel one, so stopping the turn interrupts it; a plugin's form, such as
      * a Codex question, doesn't hold the turn and is cancelled on its own.
      */
@@ -2426,7 +2423,7 @@ public final class AgentChatScreen extends Screen {
                 continue;
             }
             if (!panel.table()) {
-                graphics.fill(x,y-2,x+panel.width,bottom-2,AgentCard.background());
+                graphics.fill(x,y-2,x+panel.width,bottom-2,Draw.background());
             }
             graphics.enableScissor(x,transcriptTop+4,x+panel.width,transcriptBottom-4);
             if (panel.table()) {
@@ -2521,13 +2518,18 @@ public final class AgentChatScreen extends Screen {
         if(messageBubbles==null || attachmentControls==null)rebuildTranscript();
         if (composerOnly()) {
             super.render(graphics, mouseX, mouseY, partialTick);
-            // Framed like the quick card, so the identity and settings read over a bright world. The frame keeps the
-            // game's GUI size, like the card's, whatever the chat's scale.
+            // Framed, so the identity and settings read over a bright world: as dark as vanilla chat, with a border
+            // one GUI pixel wide whatever the chat's scale, its corners left out.
             float scale = InventoryAgents.panelScale();
             graphics.pose().pushPose();
             graphics.pose().scale(1 / scale, 1 / scale, 1);
-            AgentQuickCard.frame(graphics, Math.round((left - 4) * scale), Math.round((composerTop() - 4) * scale),
-                Math.round((left + contentWidth + 4) * scale), (int) (height * scale) - 1, 0, WHITE);
+            int x0 = Math.round((left - 4) * scale), y0 = Math.round((composerTop() - 4) * scale);
+            int x1 = Math.round((left + contentWidth + 4) * scale), y1 = (int) (height * scale) - 1;
+            graphics.fill(x0, y0, x1, y1, minecraft.options.getBackgroundColor(0.5F));
+            graphics.fill(x0, y0 - 1, x1, y0, WHITE);
+            graphics.fill(x0, y1, x1, y1 + 1, WHITE);
+            graphics.fill(x0 - 1, y0, x0, y1, WHITE);
+            graphics.fill(x1, y0, x1 + 1, y1, WHITE);
             graphics.pose().popPose();
             renderQueue(graphics, mouseX, mouseY, partialTick);
             renderBar(graphics, mouseX, mouseY, partialTick);
@@ -2625,13 +2627,13 @@ public final class AgentChatScreen extends Screen {
         if (side != null) {
             var close = closeButton();
             boolean hover = Composer.within(mouseX, mouseY, close[0], close[1], close[2], close[3]);
-            graphics.drawString(minecraft.font, AgentCard.ellipsis("Side chat", close[0] - left - 8), left + 4, headerTop + 1, WHITE, false);
+            graphics.drawString(minecraft.font, Draw.ellipsis("Side chat", close[0] - left - 8), left + 4, headerTop + 1, WHITE, false);
             graphics.drawCenteredString(minecraft.font, "×", (close[0] + close[2]) / 2, headerTop + 1, hover ? WHITE : MUTED);
             return;
         }
         String title = draft() ? "New agent" : AgentModels.text(state, "taskTitle");
         if (title.isBlank()) title = agentName();
-        graphics.drawString(minecraft.font, AgentCard.ellipsis(title, contentWidth), left, 7, draft() ? MUTED : WHITE, true);
+        graphics.drawString(minecraft.font, Draw.ellipsis(title, contentWidth), left, 7, draft() ? MUTED : WHITE, true);
     }
 
     /** A pixel ring fills clockwise, leaving the font's descender space blank. */

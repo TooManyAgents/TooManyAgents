@@ -13,13 +13,15 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import net.minecraft.client.Minecraft;
-import toomanyagents.Speech;
 
 /**
- * An approval or question waiting on you, and your answer so far. The quick card and the agent chat show the same
- * one, so an answer started in either carries on in the other; only how it's drawn differs.
+ * An approval or question waiting on you, and your answer so far. The game chat's buttons and the agent chat answer
+ * the same one, so an answer started in either carries on in the other.
  */
 final class AgentRequest {
+    /** Minecraft's gold: an agent waiting on you. */
+    static final int GOLD = 0xFFFFAA00;
+
     /** One choice: a decision, an option or Other. */
     record Choice(String label, String description, boolean checked, Runnable pick) {}
 
@@ -41,6 +43,8 @@ final class AgentRequest {
     private final Map<String, Answer> answers = new HashMap<>();
     private boolean sending, sent;
     private String error;
+    // What was sent, once it went.
+    private JsonObject resolution;
 
     private AgentRequest() {}
 
@@ -70,10 +74,52 @@ final class AgentRequest {
         return questions.get(page).getAsJsonObject();
     }
 
+    /** Whether one pick answers it: an approval, or a lone question with one choice to make. */
+    boolean oneClick() {
+        var question = question();
+        return approval() || question != null && questions().size() == 1 && !flag(question, "multiSelect") && !AgentModels.array(question, "options").isEmpty();
+    }
+
     /** "Approval", "Question", or "Question 2 of 3". */
     String heading() {
         int count = questions().size();
         return approval() ? "Approval" : count > 1 ? "Question " + (page + 1) + " of " + count : "Question";
+    }
+
+    /**
+     * What a request was answered with, if it was answered from this game: the decision, or the options chosen and
+     * anything written. Blank otherwise; BB's list of what waits on you doesn't keep answers.
+     */
+    static String answered(String id) {
+        var request = OPEN.get(id);
+        if (request == null || !request.sent) return "";
+        if (request.approval()) return switch (AgentModels.text(request.resolution, "decision")) {
+            case "allow_once" -> "allowed";
+            case "allow_for_session" -> "allowed for this session";
+            case "deny" -> "denied";
+            default -> "";
+        };
+        var answers = AgentModels.object(request.resolution, "answers");
+        var parts = new ArrayList<String>();
+        for (var asked : request.questions()) {
+            var question = asked.getAsJsonObject();
+            var given = AgentModels.object(answers, AgentModels.text(question, "id"));
+            for (var selected : AgentModels.array(given, "selected")) {
+                String label = selected.getAsString();
+                for (var option : AgentModels.array(question, "options"))
+                    if (AgentModels.text(option.getAsJsonObject(), "value").equals(label)) label = AgentModels.text(option.getAsJsonObject(), "label");
+                parts.add(label);
+            }
+            String written = AgentModels.text(given, "freeText");
+            if (!written.isBlank()) parts.add(written);
+        }
+        return String.join(", ", parts).replaceAll("\\s+", " ");
+    }
+
+    /** Whether an answer to this request is on its way. */
+    static boolean answering(String id) {
+        var request = OPEN.get(id);
+        return request != null && request.sending;
     }
 
     /** Forgets every answer, for a chat preview that reuses its interactions' ids. */
@@ -87,9 +133,6 @@ final class AgentRequest {
 
     /** What's asked, in full: the approval's reason and subject, the open question, or the form's title. */
     String text() { return AgentInteractions.said(interaction); }
-
-    /** What's asked as one bounded line, as overhead says it. */
-    Speech.Line line() { return Speech.said(AgentInteractions.kind(interaction), text()); }
 
     /** A line under what's asked: how to answer, or that it can't be answered here. */
     String note() {
@@ -210,7 +253,7 @@ final class AgentRequest {
         operation.whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
             sending = false;
             // Kept, answered, until the agent's view drops it, so neither view starts it over meanwhile.
-            if (failure == null) sent = true;
+            if (failure == null) { sent = true; this.resolution = resolution; }
             else error = Errors.sentence(failure);
             changed.run();
         }));

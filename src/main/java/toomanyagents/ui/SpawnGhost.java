@@ -35,7 +35,7 @@ import toomanyagents.TooManyAgentsClientSettings;
  * Where a new agent will stand. Holding the agent key outlines the block a right-click would spawn on. A new agent placed in
  * the world, by that right-click, a summoning rod's cast or a station, waits there as a ghost for its first message: talk to it, or
  * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
- * The ghost is a body only this client sees, so it has an agent's card and glow, and it stays until the real body replaces it.
+ * The ghost is a body only this client sees, so it has an agent's nametag and glow, and it stays until the real body replaces it.
  * A draft started from the agent sidebar instead has its body drawn beside the player while its composer shows.
  */
 public final class SpawnGhost {
@@ -168,12 +168,12 @@ public final class SpawnGhost {
     /** The waiting ghost's body, while you can talk to it; null once it's spawning, by voice or from its composer. */
     public static Entity standing() { return becoming == null ? standing : null; }
 
-    /** The ghost's card, as an agent's would show, while its body stands. */
-    public static Map.Entry<UUID, OverheadAgentCards.NameTag> card() {
+    /** The ghost's nametag, as an agent's would show, while its body stands. */
+    public static Map.Entry<UUID, AgentNameTags.NameTag> tag() {
         var draft = waiting();
         if (standing == null || draft == null) return null;
-        return Map.entry(standing.getUUID(), new OverheadAgentCards.NameTag(AgentModels.text(draft, "name"),
-            AgentModels.text(draft, "providerId"), color(draft), "", "", "", false, "", false));
+        return Map.entry(standing.getUUID(), new AgentNameTags.NameTag(AgentModels.text(draft, "name"),
+            AgentModels.text(draft, "providerId"), color(draft), "", "", "", false, 0, "", false));
     }
 
     /** Whether the crosshair is on the waiting ghost, before any block. */
@@ -280,7 +280,7 @@ public final class SpawnGhost {
 
     /** Right-click the waiting ghost to type to it; punch it to let it go. */
     private static void click(InputEvent.InteractionKeyMappingTriggered event) {
-        if (Minecraft.getInstance().screen != null || AgentQuickCard.spawnAccess() != null || !aimed()) return;
+        if (Minecraft.getInstance().screen != null || AgentKey.spawnAccess() != null || !aimed()) return;
         if (event.isAttack()) {
             event.setCanceled(true);
             clear();
@@ -297,7 +297,7 @@ public final class SpawnGhost {
         pose.mulPose(event.getModelViewMatrix());
         Vec3 camera = event.getCamera().getPosition();
         var buffers = client.renderBuffers().bufferSource();
-        var access = AgentQuickCard.spawnAccess();
+        var access = AgentKey.spawnAccess();
         if (client.screen == null && access != null && AgentModels.bbConnected(access)) {
             var spot = inReach();
             if (spot == null) return;
@@ -320,7 +320,7 @@ public final class SpawnGhost {
         } else {
             // The placed ghost draws itself; it is outlined until it glows, hearing you, or starts becoming its agent.
             ghost = standing();
-            if (ghost == null || ghost.getUUID().equals(OverheadAgentCards.listener())) return;
+            if (ghost == null || ghost.getUUID().equals(AgentNameTags.listener())) return;
             shown = waiting();
             alpha = (float) Math.clamp((EARSHOT - distance()) / FADE, 0.15, 1);
         }

@@ -7,6 +7,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import java.nio.file.Files;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -52,7 +53,7 @@ public final class ClientControls {
     private final KeyMapping chatKey = new KeyMapping("Open chat interface", KeyConflictContext.IN_GAME,
         InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "Too Many Agents");
     private boolean openInventoryOnTick;
-    private String openChatOnTick;
+    private String openChatOnTick, answerOnTick;
     private String selectedAgent;
     private CompletableFuture<JsonObject> pendingScreenshot;
     private InputConstants.Key heldButton;
@@ -86,8 +87,7 @@ public final class ClientControls {
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id, chatKey);
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         toomanyagents.ui.LateOverlays.register();
-        var speech = new toomanyagents.ui.SpeechBubbles();
-        new toomanyagents.ui.OverheadAgentCards(() -> {
+        var nameTags = new toomanyagents.ui.AgentNameTags(() -> {
             var agents = service.get();
             if (agents == null) return java.util.Map.of();
             var others = agents.others();
@@ -95,7 +95,7 @@ public final class ClientControls {
             var tags = new java.util.HashMap<>(others);
             tags.putAll(agents.nameTags());
             return tags;
-        }, speech);
+        });
         new toomanyagents.ui.BlockLabels(modBus, id -> {
             var project = projectLabel(id);
             return project == null ? "" : project.name();
@@ -103,9 +103,9 @@ public final class ClientControls {
         new toomanyagents.ui.RodPicker(modBus, () -> service.get());
         toomanyagents.ui.RodModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
-        var locator = new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, speech, survey::on);
-        var voice = new Voice(modBus, service, mentions, new AgentReplies(service));
-        new toomanyagents.ui.AgentQuickCard(modBus, () -> service.get(), avatars, locator, chatKey, voice.key());
+        new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, nameTags, survey::on);
+        new Voice(modBus, service, mentions, new AgentReplies(service));
+        new toomanyagents.ui.AgentKey(modBus, () -> service.get(), avatars, id -> openChatOnTick = id);
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
         toomanyagents.ui.WardRenderer.register(modBus);
@@ -143,11 +143,34 @@ public final class ClientControls {
             // ChatScreen closes after command dispatch; wait until it has finished.
             openInventoryOnTick = true;
             return 1;
-        }).then(Commands.literal("open").then(Commands.argument("agent", com.mojang.brigadier.arguments.StringArgumentType.word())
+        }).then(Commands.literal("open").then(Commands.argument("agent", StringArgumentType.word())
             .executes(context -> {
-                openChatOnTick = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "agent");
+                openChatOnTick = StringArgumentType.getString(context, "agent");
                 return 1;
-            }))));
+            })))
+        // What the buttons on an agent's line in chat run.
+        .then(Commands.literal("read").then(Commands.argument("agent", StringArgumentType.word())
+            .executes(context -> {
+                var agents = service.get();
+                if (agents != null) agents.markRead(StringArgumentType.getString(context, "agent"), 0);
+                return 1;
+            })))
+        .then(Commands.literal("answer").then(Commands.argument("agent", StringArgumentType.word())
+            .executes(context -> {
+                answerOnTick = StringArgumentType.getString(context, "agent");
+                return 1;
+            })))
+        .then(Commands.literal("pick").then(Commands.argument("agent", StringArgumentType.word())
+            .then(Commands.argument("choice", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0))
+            .then(Commands.argument("request", StringArgumentType.greedyString())
+            .executes(context -> {
+                var agents = service.get();
+                String agent = StringArgumentType.getString(context, "agent");
+                // Other is written in the agent's composer.
+                if (agents != null && toomanyagents.ui.AgentChatLines.pick(agents, agent, StringArgumentType.getString(context, "request"),
+                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "choice"))) answerOnTick = agent;
+                return 1;
+            }))))));
     }
 
     /** Why this world has no agents yet: its host hasn't answered, or runs no version with guests. Null once it has. */
@@ -165,13 +188,16 @@ public final class ClientControls {
         var client = Minecraft.getInstance();
         DevelopmentClient.tick(service.get(), inventoryAgents);
         if (heldButton != null && --heldTicks <= 0) { KeyMapping.set(heldButton, false); heldButton = null; }
-        if (openChatOnTick != null) {
-            String id = openChatOnTick;
-            openChatOnTick = null;
+        if (openChatOnTick != null || answerOnTick != null) {
+            // A button on an agent's line in chat answers in its composer, over the world; anything else opens the chat in full.
+            boolean answer = openChatOnTick == null;
+            String id = answer ? answerOnTick : openChatOnTick;
+            openChatOnTick = answerOnTick = null;
             var agents = service.get();
             if (agents != null && TooManyAgentsClient.inWorld() && client.level != null && !"unavailable".equals(agents.snapshot(id).get("status").getAsString())) {
                 selectedAgent = id;
-                inventoryAgents.openStandalone(id);
+                if (answer) inventoryAgents.answer(id);
+                else inventoryAgents.openStandalone(id);
             }
         }
         String archived = AgentChatScreen.archived;
@@ -192,8 +218,6 @@ public final class ClientControls {
             if (agents == null || client.level == null) continue;
             String waiting = unavailable();
             if (waiting != null) { client.player.displayClientMessage(Component.literal(waiting), true); continue; }
-            String card = toomanyagents.ui.AgentQuickCard.openAgent();
-            if (card != null) selectedAgent = card;
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
             boolean hidden = JsonState.text(selected, "bodyState").equals("removed")
                 || JsonState.text(selected, "conversation").equals("archived");
@@ -447,7 +471,8 @@ public final class ClientControls {
                             throw new IllegalStateException("Could not open the world to LAN");
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
-                    case "quick_card" -> { result.complete(toomanyagents.ui.AgentQuickCard.currentDiagnostics()); return; }
+                    case "agent_key" -> { result.complete(toomanyagents.ui.AgentKey.diagnostics()); return; }
+                    case "locator" -> { result.complete(toomanyagents.ui.AgentLocator.diagnostics()); return; }
                     case "vanilla_chat" -> client.setScreen(new ChatScreen(""));
                     case "mod_settings" -> client.setScreen(TooManyAgentsSettingsScreen.open(null));
                     case "archive_view" -> client.setScreen(new toomanyagents.ui.ArchiveScreen(agents, null));

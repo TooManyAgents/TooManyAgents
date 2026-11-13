@@ -313,16 +313,6 @@ public abstract class SettingsFormScreen extends Screen {
     }
     /** Moves past a labeled row of 20-high controls. */
     protected void next(int offset) { rowY=offset+28; }
-    /** While working, Wants you and When idle as one row. */
-    protected void behaviorRow(JsonObject behaviors,java.util.function.BiConsumer<String,JsonObject> set,boolean enabled) {
-        String[][] states={{"working","While working"},{"wants_you","Wants you"},{"idle","When idle"}};
-        int y=columns(3,states[0][1],states[1][1],states[2][1]);
-        for(int i=0;i<3;i++) {
-            String state=states[i][0];
-            dropdown(column(3,i),columnWidth(3),y,behaviorType(behaviors,state),behaviorOptions(),v->set.accept(state,behavior(v)),enabled);
-        }
-        next(y);
-    }
     protected String behaviorType(JsonObject behaviors,String state) {
         String kind=behaviors.get(state) instanceof JsonObject b?AgentModels.text(b,"type"):"";
         return kind.isBlank()?"stand":kind;
