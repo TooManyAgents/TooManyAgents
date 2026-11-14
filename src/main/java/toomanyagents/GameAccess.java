@@ -62,6 +62,8 @@ import toomanyagents.stations.StationIndex;
 final class GameAccess {
     private static final Logger LOG = LogUtils.getLogger();
     private static final long QUEUE_SECONDS = 5;
+    /** How long a screen call waits for a paused game. Its own limit of 40 seconds counts the wait, so this leaves it some to run in. */
+    private static final long SCREEN_PAUSE_SECONDS = 25;
     enum Operation { SCRIPT,
         SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE }
     // What an agent's body perceives by default.
@@ -403,13 +405,21 @@ final class GameAccess {
     /**
      * A screen tool call: resolved and leased on the server, carried out on the client, and settled off both threads.
      * Closing the scope fails the wait; work already handed to a page can't be recalled, and its lease still ends.
+     * A paused game's screens are frozen, so the call waits for the game as physical work does and counts as pending
+     * meanwhile. A pause that outlasts the wait fails it, before anything has run.
      */
     CompletableFuture<JsonObject> screen(UUID actor, World.Scope turn, ScreenTools.Caller caller, String tool, JsonObject args, long expiresAt) {
         var scope = own(turn);
         var arguments = args == null ? new JsonObject() : args.deepCopy();
-        var resolved = schedule(scope.session, expiresAt, true, current -> {
+        var resolved = schedule(scope.session, expiresAt, false, current -> {
             synchronized (queueLock) { if (scope.closed != null) throw error(scope.closed); }
             return ScreenCalls.begin(current, actor, caller, tool, arguments, () -> live(current, scope.session, Long.MAX_VALUE, scope));
+        });
+        synchronized (queueLock) { scope.pending++; }
+        resolved.whenComplete((call, failure) -> { synchronized (queueLock) { scope.pending--; } });
+        // Closing the scope fails the call and keeps it from beginning when the game resumes.
+        CompletableFuture.delayedExecutor(SCREEN_PAUSE_SECONDS, TimeUnit.SECONDS).execute(() -> {
+            if (paused.getAsBoolean() && !resolved.isDone()) scope.close("game_paused");
         });
         // Bounded overall, even if a game thread stalls before a step starts. Once the result is in, the scope closes,
         // so no step still queued can run, and the call's waits and lease end.
@@ -2644,7 +2654,7 @@ final class GameAccess {
         return schedule(expectedSession, expiresAt, false, work);
     }
 
-    /** Screens and read-only metadata remain available while paused; physical actions wait for the game. */
+    /** Read-only metadata and a script's upkeep remain available while paused; physical actions and screen calls wait for the game. */
     private <T> CompletableFuture<T> schedule(String expectedSession, long expiresAt, boolean whilePaused, Function<MinecraftServer, T> work) {
         var current = server.get();
         if (current == null || expectedSession == null || !expectedSession.equals(worldSession.get())) {

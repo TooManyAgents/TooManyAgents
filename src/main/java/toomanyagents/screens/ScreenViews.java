@@ -271,6 +271,10 @@ public final class ScreenViews {
             // Pages change from elsewhere too, such as agents' calls; follow them even while the screen isn't drawn.
             view.sync(record.screen());
             view.setLive(tracked && distance <= LIVE_DISTANCE && now - view.lastSeen < 500_000_000L);
+            ScreenAudio.tick(view);
+            // A paused game's pages stand still with it: scripts, drawing, media and sound. Only a singleplayer game
+            // pauses. A browser still being created takes no DevTools calls yet, so it follows once its page has begun.
+            if (view.browser != null && view.browser.ready()) view.browser.freeze(mc.isPaused());
             if (pollPages) HtmlPages.poll(view);
         }
     }

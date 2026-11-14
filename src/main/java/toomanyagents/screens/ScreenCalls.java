@@ -247,6 +247,8 @@ public final class ScreenCalls {
     private static ScreenError lifecycle(String reason) {
         var details = object("reason", reason);
         return switch (reason) {
+            case "game_paused" -> new ScreenError("paused",
+                "The game is paused, so its screens are frozen. Nothing ran; try again once the user unpauses.", details);
             case "expired_before_execution" -> new ScreenError("timeout",
                 "Minecraft didn't get to the call in time. Part of it may have run; check the screen before acting again.", details);
             case "world_session_changed", "world_closed", "minecraft_closed", "bb_changed", "bb_disconnected" ->
@@ -560,10 +562,15 @@ public final class ScreenCalls {
         return object("screen", id, "url", view.url, "title", view.title);
     }
 
-    /** Gives up waiting on the page after this long. The page's own work isn't undone, only no longer awaited. */
+    /**
+     * Gives up waiting on the page after this long. The page's own work isn't undone, only no longer awaited. A page
+     * frozen by a pause that began meanwhile answers nothing until the game resumes.
+     */
     private static <T> CompletableFuture<T> wait(Set<CompletableFuture<?>> waiters, CompletableFuture<T> waiter, long seconds, String message) {
         waiters.add(waiter);
-        CompletableFuture.delayedExecutor(seconds, TimeUnit.SECONDS).execute(() -> waiter.completeExceptionally(new ScreenError("timeout", message)));
+        CompletableFuture.delayedExecutor(seconds, TimeUnit.SECONDS).execute(() -> waiter.completeExceptionally(Minecraft.getInstance().isPaused()
+            ? new ScreenError("paused", "The game was paused while this ran, so the page is frozen. The outcome is unknown; check the screen once the user unpauses, before acting again.")
+            : new ScreenError("timeout", message)));
         return waiter;
     }
 
@@ -657,9 +664,12 @@ public final class ScreenCalls {
         "DOMDebugger", "DOMSnapshot", "DOMStorage", "Debugger", "DeviceOrientation", "Emulation", "EventBreakpoints", "Fetch", "HeapProfiler",
         "IO", "IndexedDB", "Input", "Inspector", "LayerTree", "Log", "Media", "Network", "Overlay", "Page", "Performance",
         "PerformanceTimeline", "Profiler", "Runtime", "Schema", "Storage", "WebAudio");
-    /** Methods in those domains that read or write local files, or close the browser out from under the screen. */
+    /**
+     * Methods in those domains that read or write local files, close the browser out from under the screen, or change
+     * what freezing a paused game's page depends on.
+     */
     private static final Set<String> CDP_REFUSED = Set.of("DOM.setFileInputFiles", "Page.handleFileChooser", "Page.setDownloadBehavior",
-        "Page.close", "Network.loadNetworkResource");
+        "Page.close", "Network.loadNetworkResource", "Page.setWebLifecycleState", "Emulation.setFocusEmulationEnabled");
 
     /** Checked on the client after view_only, so a built-in page always answers view_only. */
     static void refuseUnsafe(String method, JsonElement params) {

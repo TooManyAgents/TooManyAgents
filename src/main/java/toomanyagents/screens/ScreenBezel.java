@@ -36,14 +36,29 @@ final class ScreenBezel {
 
     private ScreenBezel() {}
 
-    /** Keys' icons as 7x7 masks: back, forward, reload and power. */
-    static final String[][] ICON_ROWS = {
-        {"...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."},
-        {"...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."},
-        {"..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."},
-        {"...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###.."}};
-    private static final Stroke[][] ICONS = java.util.Arrays.stream(ICON_ROWS).map(ScreenBezel::carve).toArray(Stroke[][]::new);
-    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.POWER};
+    /** A key's icon as a 7x7 mask, and its carving. */
+    record Icon(String[] rows, Stroke[] strokes) {
+        Icon(String... rows) { this(rows, carve(rows)); }
+    }
+    private static final Icon
+        BACK_ICON = new Icon("...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."),
+        FORWARD_ICON = new Icon("...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."),
+        RELOAD_ICON = new Icon("..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."),
+        SOUND_ICON = new Icon("..#....", ".##..#.", "###...#", "###.#.#", "###...#", ".##..#.", "..#...."),
+        MUTED_ICON = new Icon("..#....", ".##....", "###.#.#", "###..#.", "###.#.#", ".##....", "..#...."),
+        POWER_ICON = new Icon("...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###..");
+    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.SOUND, ScreenView.Part.POWER};
+
+    /** A key's icon. The sound key's shows whether the screen is muted. */
+    static Icon icon(ScreenView view, ScreenView.Part part) {
+        return switch (part) {
+            case BACK -> BACK_ICON;
+            case FORWARD -> FORWARD_ICON;
+            case RELOAD -> RELOAD_ICON;
+            case SOUND -> ScreenAudio.muted(view) ? MUTED_ICON : SOUND_ICON;
+            default -> POWER_ICON;
+        };
+    }
 
     static void draw(PoseStack pose, MultiBufferSource buffers, ScreenView view, int light, int tint) {
         load();
@@ -64,7 +79,7 @@ final class ScreenBezel {
         var address = ScreenView.Part.ADDRESS;
         recess(stone, p, column(view.start(address)), bandTop, column(view.end(address)), bandBottom, FRONT + view.relief,
             ScreenInput.fieldText(view, address) != null ? 1.6F : 1, light);
-        for (int i = 0; i < KEYS.length; i++) key(stone, p, view, KEYS[i], ICONS[i], bandTop, bandBottom, light);
+        for (var part : KEYS) key(stone, p, view, part, icon(view, part).strokes, bandTop, bandBottom, light);
 
         // The veins glow while the screen takes your input: a little while pointed at, further while typed into.
         boolean typing = ScreenInput.typing(view);
@@ -87,6 +102,7 @@ final class ScreenBezel {
             case BACK -> view.canGoBack;
             case FORWARD -> view.canGoForward;
             case RELOAD -> view.awake();
+            case SOUND -> view.owned;
             default -> !view.url.isBlank() || view.picker != null;
         };
     }
@@ -148,8 +164,8 @@ final class ScreenBezel {
                 top + (stroke.row + 1) * ch, z - 0.0005, stroke.cut ? cut : lip, light);
     }
 
-    /** Adjacent pixels of the same shade share a textured face. All four icons are fixed. */
-    private record Stroke(int left, int right, int row, boolean cut) {}
+    /** Adjacent pixels of the same shade share a textured face. */
+    record Stroke(int left, int right, int row, boolean cut) {}
 
     private static Stroke[] carve(String... icon) {
         var strokes = new ArrayList<Stroke>();

@@ -49,7 +49,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         double perPixel = fit >= 1 ? Math.floor(fit) : Math.max(fit, 0.1);
         scale = perPixel * view.pixelWidth / gui / view.pageWidth;
         int innerWidth = (int) Math.ceil(view.pageWidth * scale), innerHeight = (int) Math.ceil(view.pageHeight * scale);
-        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + KEY);
+        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + 2 * KEY + 2);
         left = (width - panelWidth) / 2;
         right = left + panelWidth;
         top = (height - innerHeight - frameHeight) / 2;
@@ -83,12 +83,11 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         pose.popPose();
 
         var hovered = ScreenInput.pointerLocked() ? null : part(mouseX, mouseY);
-        for (int i = 0; i < ScreenBezel.KEYS.length; i++) {
-            var part = ScreenBezel.KEYS[i];
+        for (var part : ScreenBezel.KEYS) {
             int x = keyLeft(part), y = barTop();
             boolean enabled = ScreenBezel.enabled(view, part);
             graphics.blitSprite(!enabled ? BUTTON_DISABLED : hovered == part ? BUTTON_HOVERED : BUTTON, x, y, KEY, KEY);
-            icon(graphics, ScreenBezel.ICON_ROWS[i], x + 7, y + 6, enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
+            icon(graphics, ScreenBezel.icon(view, part).rows(), x + 7, y + 6, enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
         }
         address(graphics);
 
@@ -145,9 +144,15 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     }
 
     private int barTop() { return wellBottom + GAP; }
-    private int keyLeft(ScreenView.Part part) { return part == ScreenView.Part.POWER ? right - PAD - KEY : left + PAD + (part.ordinal() - 1) * (KEY + 2); }
+    private int keyLeft(ScreenView.Part part) {
+        return switch (part) {
+            case POWER -> right - PAD - KEY;
+            case SOUND -> right - PAD - 2 * KEY - 2;
+            default -> left + PAD + (part.ordinal() - 1) * (KEY + 2);
+        };
+    }
     private int addressLeft() { return keyLeft(ScreenView.Part.RELOAD) + KEY + 3; }
-    private int addressRight() { return keyLeft(ScreenView.Part.POWER) - 3; }
+    private int addressRight() { return keyLeft(ScreenView.Part.SOUND) - 3; }
 
     /** The bar control at a GUI position, or null. */
     private ScreenView.Part part(double x, double y) {

@@ -589,6 +589,7 @@ public final class ScreenInput {
             case BACK -> view.back();
             case FORWARD -> view.forward();
             case RELOAD -> view.reload();
+            case SOUND -> ScreenAudio.toggle(view);
             case POWER -> view.powerOff();
             case ADDRESS -> startField(view, part, view.url);
         }

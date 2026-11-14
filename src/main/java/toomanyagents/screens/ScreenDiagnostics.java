@@ -80,6 +80,15 @@ public final class ScreenDiagnostics {
                 screen.addProperty("crashed", view.crashed);
                 screen.addProperty("editable", view.editable);
                 screen.addProperty("cursor", view.cursor);
+                screen.addProperty("muted", ScreenAudio.muted(view));
+                var sound = ScreenAudio.sound(view.browser);
+                if (sound != null) {
+                    var audio = new JsonObject();
+                    audio.addProperty("frames", sound.frames.size());
+                    audio.addProperty("gain", sound.gain);
+                    audio.addProperty("pan", sound.pan);
+                    screen.add("audio", audio);
+                }
                 screen.addProperty("label", view.labelText == null ? "" : view.labelText);
                 // Each bar control's local span and world-space centre, for aiming real clicks at it.
                 var controls = new JsonObject();

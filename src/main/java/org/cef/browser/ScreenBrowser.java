@@ -79,6 +79,10 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
     private CefRegistration observer;
     private CompletableFuture<Void> observing;
     private boolean closed;
+    /** The last change between frozen and running, so the next begins only once it is done. */
+    private CompletableFuture<?> lifecycle = CompletableFuture.completedFuture(null);
+    private boolean frozen;
+    private static final String FOCUSED = "{\"enabled\":true}", UNFOCUSED = "{\"enabled\":false}";
 
     /**
      * A null context means the shared web profile. The browser starts on a blank page of its own kind, which the
@@ -125,6 +129,7 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
         var params = new com.google.gson.JsonObject();
         params.addProperty("source", script);
         return devTools("Page.enable", "{}")
+            .thenCompose(ignored -> devTools("Emulation.setFocusEmulationEnabled", FOCUSED))
             .thenCompose(ignored -> devTools("Page.addScriptToEvaluateOnNewDocument", params.toString()))
             .thenCombine(started, (result, ignored) -> {
                 navigationRequested = true;
@@ -232,6 +237,23 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
         started.completeExceptionally(failure);
         for (var call : unanswered) call.completeExceptionally(failure);
         super.close(force);
+    }
+
+    /**
+     * Stops the whole page, or lets it go on: scripts, drawing, media and sound, in every frame. Chromium only freezes a
+     * hidden page, hides it to do so and never shows it again, and jcef can't show a windowless browser. A page that
+     * emulates focus counts as visible, so every page emulates focus, except while it is frozen.
+     */
+    public synchronized void freeze(boolean value) {
+        if (frozen == value) return;
+        frozen = value;
+        String focus = "Emulation.setFocusEmulationEnabled", state = "Page.setWebLifecycleState";
+        // Each step is sent from a task of its own: Chromium objects to one sent from inside the last one's answer.
+        // The second follows whatever became of the first, so a failed step never leaves a running page hidden.
+        lifecycle = lifecycle.handle((done, failure) -> null)
+            .thenComposeAsync(ignored -> value ? devTools(focus, UNFOCUSED) : devTools(state, "{\"state\":\"active\"}"))
+            .handle((done, failure) -> null)
+            .thenComposeAsync(ignored -> value ? devTools(state, "{\"state\":\"frozen\"}") : devTools(focus, FOCUSED));
     }
 
     /** The blank page has loaded, or failed to. */

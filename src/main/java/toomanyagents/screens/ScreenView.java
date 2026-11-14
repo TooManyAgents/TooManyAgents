@@ -57,7 +57,7 @@ final class ScreenView implements ScreenBrowser.View {
     ScreenBezel.Veins veins;
 
     /** The screen's controls: its name label, then the bar's, left to right. */
-    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, POWER }
+    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, SOUND, POWER }
     /** Each bar control's left and right edge across the bar, in blocks. */
     private final double[] partStart = new double[Part.values().length], partEnd = new double[Part.values().length];
     /** A nametag's font pixel, in blocks, so screen names match the names over stations. */
@@ -178,6 +178,13 @@ final class ScreenView implements ScreenBrowser.View {
 
     Vec3 center() { return topLeft.add(rightVector.scale(pageWidth / 2)).add(upVector.scale(-pageHeight / 2)); }
 
+    /** The point of the page nearest to a position. */
+    Vec3 nearest(Vec3 position) {
+        Vec3 offset = position.subtract(topLeft);
+        return topLeft.add(rightVector.scale(Math.clamp(offset.dot(rightVector), 0, pageWidth)))
+            .add(upVector.scale(-Math.clamp(-offset.dot(upVector), 0, pageHeight)));
+    }
+
     /** Where a ray meets the page plane, or a plane lifted that far toward the viewer, in blocks from the page's top-left corner, or null if it points away. */
     double[] hit(Vec3 origin, Vec3 direction, double lift) {
         double facingDot = direction.dot(normal);
@@ -265,18 +272,19 @@ final class ScreenView implements ScreenBrowser.View {
 
     /**
      * Lays out the bar in bezel pixels, left to right: back, forward, reload, the address taking what's left, then
-     * power. The gaps narrow on small screens so the address keeps some room.
+     * sound and power. The gaps narrow on small screens so the address keeps some room.
      */
     private void layout() {
         int keyPixels = chinPixels - 2;
         double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * keyPixels), gap = 0.5;
         for (double each : new double[] {1, 0.75})
-            if (avail - 4 * keyPixels - 4 * each >= addressMin) { gap = each; break; }
-        double x = 1, address = avail - 4 * keyPixels - 4 * gap;
+            if (avail - 5 * keyPixels - 5 * each >= addressMin) { gap = each; break; }
+        double x = 1, address = avail - 5 * keyPixels - 5 * gap;
         x = place(Part.BACK, x, keyPixels) + gap;
         x = place(Part.FORWARD, x, keyPixels) + gap;
         x = place(Part.RELOAD, x, keyPixels) + gap;
         x = place(Part.ADDRESS, x, address) + gap;
+        x = place(Part.SOUND, x, keyPixels) + gap;
         place(Part.POWER, x, keyPixels);
     }
 

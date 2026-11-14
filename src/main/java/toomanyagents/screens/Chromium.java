@@ -66,7 +66,8 @@ final class Chromium {
     private static final java.util.Set<ScreenBrowser> closing = ConcurrentHashMap.newKeySet();
     private static final AtomicLong deniedNavigations = new AtomicLong(), deniedRequests = new AtomicLong();
 
-    // Reports focused fields and trees, so clicking one routes keyboard input to the page.
+    // Reports focused fields and trees, so clicking one routes keyboard input to the page. Every page emulates
+    // focus (ScreenBrowser.freeze), so clicking a field that already has focus moves none; each click reports as well.
     // Focus inside an iframe never reaches the top document. New windows open in the same screen:
     // jcef cancels popups from windowless browsers before we could redirect them.
     private static final String PAGE_SCRIPT = """
@@ -90,13 +91,15 @@ final class Chromium {
           };
           document.addEventListener('focusin', report, true);
           document.addEventListener('focusout', () => setTimeout(report, 0), true);
+          document.addEventListener('pointerdown', () => setTimeout(report, 0), true);
         })();
         """;
 
-    private static final String CAPTURE_SCRIPT = captureScript();
+    private static final String CAPTURE_SCRIPT = script("capture.js");
 
-    private static String captureScript() {
-        try (var stream = Chromium.class.getResourceAsStream("/assets/too_many_agents/browser/capture.js")) {
+    /** A script this mod runs in pages. */
+    static String script(String name) {
+        try (var stream = Chromium.class.getResourceAsStream("/assets/too_many_agents/browser/" + name)) {
             return new String(java.util.Objects.requireNonNull(stream).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (java.io.IOException error) {
             throw new java.io.UncheckedIOException(error);
@@ -150,7 +153,6 @@ final class Chromium {
                 case EXTRACTING, INSTALL -> "Installing browser";
                 default -> "Starting browser";
             });
-            builder.addJcefArgs("--mute-audio");
             // M152 soft-navigation metrics CHECK on stale NSApp timestamps from synthetic macOS input.
             // Disable only those metrics; retain native OSR input routing, including select popups.
             if (System.getProperty("os.name", "").startsWith("Mac"))
@@ -250,7 +252,7 @@ final class Chromium {
     private static void handle(CefClient client) {
         client.addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
             @Override public void onAfterCreated(CefBrowser browser) {
-                ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT).exceptionally(error -> {
+                ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT + ScreenAudio.SCRIPT).exceptionally(error -> {
                     LOG.error("Could not initialize screen input", error);
                     var view = views.get(browser);
                     if (view != null) view.crashed((ScreenBrowser) browser);
@@ -266,6 +268,9 @@ final class Chromium {
             }
             @Override public void onLoadStart(CefBrowser browser, CefFrame frame, CefRequest.TransitionType transition) {
                 if (!((ScreenBrowser) browser).pageStarted(frame)) return;
+                // A frame in another process doesn't get the script installed for new documents, and its sound must be
+                // routed before it plays. This reaches it a few milliseconds after its first script starts.
+                if (!frame.isMain()) frame.executeJavaScript(ScreenAudio.SCRIPT, "", 0);
                 var view = views.get(browser);
                 if (view != null && frame.isMain()) view.loadStarted((ScreenBrowser) browser, frame.getURL());
             }
@@ -418,6 +423,10 @@ final class Chromium {
                     callback.success("");
                     return true;
                 }
+                if (request.startsWith("screen-audio:")) {
+                    ScreenAudio.listen((ScreenBrowser) browser, id, request.substring("screen-audio:".length()), callback);
+                    return true;
+                }
                 if (!request.startsWith("screen-editing:")) return false;
                 var view = views.get(browser);
                 if (view != null) view.editing((ScreenBrowser) browser, request.endsWith("1"));
@@ -425,6 +434,7 @@ final class Chromium {
                 return true;
             }
             @Override public void onQueryCanceled(CefBrowser browser, CefFrame frame, long id) {
+                ScreenAudio.cancelled((ScreenBrowser) browser, id);
                 FileWatches.queryCancelled(browser, id);
             }
         }, true);
