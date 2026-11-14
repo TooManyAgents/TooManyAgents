@@ -28,6 +28,8 @@ final class Builtin {
     /** Only our own bundled code runs, and the page can't be framed or send its contents anywhere else. */
     private static final String POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; "
         + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    /** The hearing page only plays the sound it makes into media of its own. */
+    private static final String HEARING_POLICY = "default-src 'none'; script-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
     private Builtin() {}
 
@@ -52,6 +54,13 @@ final class Builtin {
                     return new Data(view, access, main, request.getURL());
                 return new Response(request.getURL());
             }
+        };
+    }
+
+    /** A hearing page's requests, which Chromium has already limited to bundled files (ScreenHearing). */
+    static CefResourceRequestHandler hearing() {
+        return new CefResourceRequestHandlerAdapter() {
+            @Override public CefResourceHandler getResourceHandler(CefBrowser browser, CefFrame frame, CefRequest request) { return new Response(request.getURL()); }
         };
     }
 
@@ -166,7 +175,7 @@ final class Builtin {
         @Override public void getResponseHeaders(CefResponse response, IntRef length, StringRef redirect) {
             response.setStatus(status);
             response.setMimeType(type.get());
-            response.setHeaderByName("Content-Security-Policy", POLICY, true);
+            response.setHeaderByName("Content-Security-Policy", url.equals(ScreenHearing.PAGE) ? HEARING_POLICY : POLICY, true);
             response.setHeaderByName("X-Content-Type-Options", "nosniff", true);
             response.setHeaderByName("Referrer-Policy", "no-referrer", true);
             response.setHeaderByName("Cache-Control", "no-store", true);

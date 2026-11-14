@@ -1,17 +1,20 @@
 // A screen is a place in the world, so its sound is too. Everything this frame plays goes through one gain and one
 // pan, which the game sets from where the player stands. Media that Web Audio can't take is turned down by its
-// volume alone, so it fades with distance but stays centered.
+// volume alone, so it fades with distance but stays centered. While other players listen to a shared screen, what
+// goes through each gain is recorded for them as it is before it, so this player's own gain doesn't reach them.
 (() => {
   if (window.__screenAudio) return;
   window.__screenAudio = true;
   const SMOOTH = 0.03;
   let gain = 0, pan = 0, reported = false;
+  // The recording the game asked for, a new number each time it starts again; 0 for none.
+  let recording = 0;
   // The first gain arrives a moment after this frame reports; speech waits for it.
   let told = false;
   const untold = [];
 
-  // Tells the game this frame makes sound, and what gain and pan it has. The game answers once they differ, where
-  // only this script hears it: a page can't set its own. Each answer is asked for again.
+  // Tells the game this frame makes sound, and what gain and pan it has, and what to record. The game answers once
+  // they differ, where only this script hears it: a page can't set its own. Each answer is asked for again.
   const query = window.cefQuery;
   let heardLast = '';
   const listen = () => query({request: 'screen-audio:' + heardLast, onSuccess: heard});
@@ -21,20 +24,58 @@
     listen();
   };
 
-  // Web Audio: whatever the page connects to a context's destination goes to that context's gain and pan instead.
+  // Web Audio: whatever the page connects to a context's destination goes to that context's mix, then its gain and
+  // pan, instead.
   const connect = AudioNode.prototype.connect, disconnect = AudioNode.prototype.disconnect;
   const outputs = new Map();
+  let contexts = 0;
   const output = context => {
     let out = outputs.get(context);
     if (!out) {
-      out = {gain: new GainNode(context, {gain}), pan: new StereoPannerNode(context, {pan})};
+      out = {id: ++contexts, mix: new GainNode(context), gain: new GainNode(context, {gain}), pan: new StereoPannerNode(context, {pan})};
+      connect.call(out.mix, out.gain);
       connect.call(out.gain, out.pan);
       connect.call(out.pan, context.destination);
       outputs.set(context, out);
-      context.addEventListener('statechange', () => { if (context.state === 'closed') outputs.delete(context); });
+      context.addEventListener('statechange', () => {
+        if (context.state === 'closed') outputs.delete(context);
+        record(context, out);
+      });
+      record(context, out);
       report();
     }
-    return out.gain;
+    return out.mix;
+  };
+
+  // A context's mix is recorded while it runs, in chunks the game sends on as they come. A context that stops and
+  // starts again begins a new recording, as each new one does: a listener can only join one where it starts.
+  const Recorder = window.MediaRecorder, toBase64 = Uint8Array.prototype.toBase64;
+  const record = (context, out) => {
+    if (out.recorder && out.recorder.state !== 'inactive') out.recorder.stop();
+    out.recorder = null;
+    if (!recording || context.state !== 'running' || !Recorder) return;
+    if (!out.tap) {
+      out.tap = new MediaStreamAudioDestinationNode(context);
+      connect.call(out.mix, out.tap);
+      // Silence is recorded too, or the recording would skip the time nothing played.
+      const silence = new ConstantSourceNode(context, {offset: 0});
+      connect.call(silence, out.tap);
+      silence.start();
+    }
+    const recorder = out.recorder = new Recorder(out.tap.stream, {mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 64000});
+    const prefix = `screen-sound:${recording},${out.id},`;
+    let sending = Promise.resolve(), start = 1;
+    recorder.addEventListener('dataavailable', event => {
+      if (out.recorder !== recorder || !event.data.size) return;
+      const first = start;
+      start = 0;
+      // In order, though each chunk's bytes come a moment later.
+      sending = sending.then(() => event.data.arrayBuffer()).then(bytes => {
+        if (out.recorder === recorder) query({request: prefix + first + ',' + toBase64.call(new Uint8Array(bytes))});
+      });
+    });
+    // Chromium makes a chunk every 60 ms at most; the sooner each goes, the sooner listeners hear it.
+    recorder.start(40);
   };
   // An offline context renders to a buffer, not to the speakers.
   const speakers = node => node instanceof AudioDestinationNode && node.context instanceof AudioContext;
@@ -202,8 +243,13 @@
   function heard(message) {
     heardLast = message;
     listen();
-    [gain, pan] = message.split(',').map(Number);
+    const values = message.split(',').map(Number);
+    [gain, pan] = values;
     told = true;
+    if ((values[2] || 0) !== recording) {
+      recording = values[2] || 0;
+      for (const [context, out] of outputs) record(context, out);
+    }
     for (const say of untold.splice(0)) say();
     for (const [context, out] of outputs) {
       out.gain.gain.setTargetAtTime(gain, context.currentTime, SMOOTH);

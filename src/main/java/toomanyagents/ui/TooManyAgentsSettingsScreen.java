@@ -31,7 +31,7 @@ import toomanyagents.stations.Stations;
 
 /** The mod's BB connection and links, installation-wide preferences, its keys and this world's agent rules. Each change saves at once. */
 public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
-    private static final String OVERVIEW = "Too Many Agents", CHAT = "Chat", DISPLAY = "Display", CONTROLS = "Controls", NEW_AGENTS = "New agents",
+    private static final String OVERVIEW = "Too Many Agents", CHAT = "Chat", DISPLAY = "Display", SCREENS = "Screens", CONTROLS = "Controls", NEW_AGENTS = "New agents",
         MOBS = "Mobs and names", WORLD = "This world";
     // The tab last looked at, for the next time these open.
     private static String lastTab = OVERVIEW;
@@ -82,6 +82,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
         tab(DISPLAY, new ItemStack(Items.PAINTING));
         settings(all, ModSettings.Section.DISPLAY);
+
+        tab(SCREENS, new ItemStack(toomanyagents.screens.Screens.ITEM.get()));
+        settings(all, ModSettings.Section.SCREENS);
 
         tab(CONTROLS, new ItemStack(Items.COMPARATOR));
         keyBinds();

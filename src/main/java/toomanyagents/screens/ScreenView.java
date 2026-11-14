@@ -36,7 +36,7 @@ final class ScreenView implements ScreenBrowser.View {
     /** The entity this view draws; replaced when the same screen is tracked again. */
     ScreenEntity screen;
     ScreenIndex.Entry entry;
-    /** This client's player placed the screen. Anyone else's is drawn blank and takes no input. */
+    /** This client's player placed the screen. Anyone else's is drawn blank and takes no input, unless they share it. */
     boolean owned;
     final Direction facing, right, up;
     final int blocksWide, blocksHigh;
@@ -55,9 +55,18 @@ final class ScreenView implements ScreenBrowser.View {
     private final Texture page = new Texture("page"), popup = new Texture("popup");
     /** The bezel's focus vein masks for this screen's layout, made on first focus. */
     ScreenBezel.Veins veins;
+    /** This player's share of their screen, while it is shared; or what they see of another's, while they watch it. */
+    ScreenShare.State share;
+    ScreenPicture.State picture;
+    /** What this player hears of another's shared screen, while they listen to it. */
+    ScreenHearing.State hearing;
+    /** The address this player shares their screen by, as the host was last told; "" for none. */
+    String sharedLink = "";
+    /** Another player's screen shared as a link, while this player is near it. Its page runs here, in a browser of this view's. */
+    ScreenLink.State link;
 
     /** The screen's controls: its name label, then the bar's, left to right. */
-    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, SOUND, POWER }
+    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, SHARE, SOUND, POWER }
     /** Each bar control's left and right edge across the bar, in blocks. */
     private final double[] partStart = new double[Part.values().length], partEnd = new double[Part.values().length];
     /** A nametag's font pixel, in blocks, so screen names match the names over stations. */
@@ -272,18 +281,19 @@ final class ScreenView implements ScreenBrowser.View {
 
     /**
      * Lays out the bar in bezel pixels, left to right: back, forward, reload, the address taking what's left, then
-     * sound and power. The gaps narrow on small screens so the address keeps some room.
+     * share, sound and power. The gaps narrow on small screens so the address keeps some room.
      */
     private void layout() {
         int keyPixels = chinPixels - 2;
         double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * keyPixels), gap = 0.5;
         for (double each : new double[] {1, 0.75})
-            if (avail - 5 * keyPixels - 5 * each >= addressMin) { gap = each; break; }
-        double x = 1, address = avail - 5 * keyPixels - 5 * gap;
+            if (avail - 6 * keyPixels - 6 * each >= addressMin) { gap = each; break; }
+        double x = 1, address = avail - 6 * keyPixels - 6 * gap;
         x = place(Part.BACK, x, keyPixels) + gap;
         x = place(Part.FORWARD, x, keyPixels) + gap;
         x = place(Part.RELOAD, x, keyPixels) + gap;
         x = place(Part.ADDRESS, x, address) + gap;
+        x = place(Part.SHARE, x, keyPixels) + gap;
         x = place(Part.SOUND, x, keyPixels) + gap;
         place(Part.POWER, x, keyPixels);
     }
@@ -784,6 +794,7 @@ final class ScreenView implements ScreenBrowser.View {
      * grant on the same terms as a restore, keeping its owner; a pinned grant is kept as it is.
      */
     void reload() {
+        if (!owned) { ScreenLink.reload(this); return; }
         crashed = false;
         if (picker != null) { picker.reload(); return; }
         if ((browser != null || FilePages.picker(url)) && (FilePages.location(url) || HtmlPages.location(url)) && (fileGrant == null || !fileGrant.files())) {
@@ -817,6 +828,14 @@ final class ScreenView implements ScreenBrowser.View {
     void powerOff() {
         shutDown();
         ScreenViews.edit(this, urlEdit(), record -> new Screen(record.id(), record.name(), "", ""));
+    }
+
+    /** Shows another player's shared address in a browser of this view's own, whose own navigation stays here. */
+    void showLink(String target) {
+        url = target;
+        crashed = false;
+        if (browser == null) start(target);
+        else browser.loadURL(target);
     }
 
     /** powerOff without the record change, for callers that make it themselves. */
@@ -903,8 +922,18 @@ final class ScreenView implements ScreenBrowser.View {
         return result;
     }
 
-    /** The page's last painted frame, exactly as painted. Owned by the caller. */
-    NativeImage frame() { requirePage(); return picker != null ? picker.read() : page.read(); }
+    /** The page as painted, at its layout's size whatever the detail, so it matches agents' coordinates. Owned by the caller. */
+    NativeImage frame() {
+        requirePage();
+        if (picker != null) return picker.read();
+        var painted = page.read();
+        if (painted.getWidth() == pixelWidth && painted.getHeight() == pixelHeight) return painted;
+        try (painted) {
+            var image = new NativeImage(pixelWidth, pixelHeight, false);
+            painted.resizeSubRectTo(0, 0, painted.getWidth(), painted.getHeight(), image);
+            return image;
+        }
+    }
 
     CompletableFuture<Void> readyPage() {
         requirePage();
@@ -954,14 +983,26 @@ final class ScreenView implements ScreenBrowser.View {
 
     boolean live() { return live; }
     boolean painted() { return picker != null ? picker.painted() : page.width > 0; }
+    /** The size of what the page shows now, in texels: its layout's pixels times the detail it is painted at. */
+    int frameWidth() { return picker == null && page.width > 0 ? page.width : pixelWidth; }
+    int frameHeight() { return picker == null && page.height > 0 ? page.height : pixelHeight; }
     boolean popupVisible() { return popupShown && popupBounds != null && popup.width > 0; }
     ResourceLocation pageTexture() { return page.location; }
     ResourceLocation popupTexture() { return popup.location; }
 
     void close() {
-        ScreenInput.closing(this);
+        ScreenShare.closed(this);
+        ScreenPicture.closed(this);
+        ScreenHearing.closed(this);
+        link = null;
         if (veins != null) veins.release();
         veins = null;
+        closePage();
+    }
+
+    /** Closes the page, its browser or picker, grants and history, keeping what this view shares, watches or hears. */
+    void closePage() {
+        ScreenInput.closing(this);
         cancelGrant();
         var current = browser;
         var old = departing;
@@ -1000,7 +1041,7 @@ final class ScreenView implements ScreenBrowser.View {
         if (!live) return;
         var target = isPopup ? popup : page;
         if (RenderSystem.isOnRenderThread()) {
-            if (source == browser) { target.upload(dirty, frame, width, height); if (!isPopup) paintedFrame(); }
+            if (source == browser) { target.upload(dirty, frame, width, height); if (!isPopup) painted(source, dirty, frame, width, height); }
             return;
         }
         // The frame is only valid during this call, so copy it before handing it over. Only what changed is uploaded.
@@ -1010,11 +1051,23 @@ final class ScreenView implements ScreenBrowser.View {
         Minecraft.getInstance().execute(() -> {
             if (source == browser) {
                 target.upload(changed, copy, width, height);
-                if (!isPopup) paintedFrame();
+                if (!isPopup) painted(source, changed, copy, width, height);
             }
             MemoryUtil.memFree(copy);
         });
     }
+
+    private void painted(ScreenBrowser source, Rectangle[] dirty, ByteBuffer frame, int width, int height) {
+        ScreenShare.paint(this, source, dirty, frame, width, height);
+        paintedFrame();
+    }
+
+    /** Shows tiles of another player's shared page, in RGBA, on this page's texture. Render thread. */
+    void showPicture(int width, int height, java.util.List<ScreenPicture.Tile> tiles) {
+        for (var tile : tiles) page.tile(width, height, tile.x(), tile.y(), tile.width(), tile.height(), tile.rgba());
+    }
+
+    void dropPicture() { page.release(); }
 
     @Override public void popup(ScreenBrowser source, boolean shown, Rectangle bounds) {
         onRender(() -> {
@@ -1183,6 +1236,26 @@ final class ScreenView implements ScreenBrowser.View {
             GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            mipmapsStale = true;
+        }
+
+        /** A tile of a page this size, in RGBA. */
+        void tile(int frameWidth, int frameHeight, int x, int y, int tileWidth, int tileHeight, ByteBuffer rgba) {
+            if (!registered) {
+                Minecraft.getInstance().getTextureManager().register(location, this);
+                registered = true;
+            }
+            GlStateManager._bindTexture(getId());
+            if (frameWidth != width || frameHeight != height) {
+                GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, frameWidth, frameHeight, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (IntBuffer) null);
+                setFilter(true, true);
+                width = frameWidth;
+                height = frameHeight;
+            }
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GlStateManager._texSubImage2D(GL11.GL_TEXTURE_2D, 0, x, y, tileWidth, tileHeight, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, MemoryUtil.memAddress(rgba));
             mipmapsStale = true;
         }
 

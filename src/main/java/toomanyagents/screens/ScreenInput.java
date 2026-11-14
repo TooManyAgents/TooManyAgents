@@ -206,8 +206,9 @@ public final class ScreenInput {
         Aim best = null;
         double bestDistance = REACH;
         for (var view : ScreenViews.views()) {
-            // Another player's screen is inert here; it can still be mined, which goes through the game's own aim.
-            if (!view.owned || view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
+            // Another player's screen is inert here unless they share it as a link; it can still be mined, which goes
+            // through the game's own aim.
+            if (!view.owned && !ScreenLink.linked(view) || view.screen == null || view.screen.isRemoved() || view.screen.level() != Minecraft.getInstance().level) continue;
             double[] at = view.hit(eye, look, 0);
             if (at != null && !view.onPage(at[0], at[1])) {
                 // The bar's controls sit on the bezel's front, a pixel nearer than the recessed page; the name sits on the wall.
@@ -305,10 +306,10 @@ public final class ScreenInput {
                 keyPart = part;
                 keyUntil = System.nanoTime() + KEY_NANOS;
             }
-            if (view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.FILES) view.files();
-            else if (view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.TERMINAL) view.terminal();
+            if (view.owned && view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.FILES) view.files();
+            else if (view.owned && view.blankAction(aim.x, aim.y) == ScreenView.BlankAction.TERMINAL) view.terminal();
             else if (part != null) press(view, part);
-            else if (view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
+            else if (view.owned && view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
             else if (view.crashed) view.reload();
             return;
         }
@@ -582,13 +583,15 @@ public final class ScreenInput {
         return true;
     }
 
-    /** A bar control pressed, on the screen or in its GUI. */
+    /** A bar control pressed, on the screen or in its GUI. Another player's page shared as a link takes only reload and sound. */
     static void press(ScreenView view, ScreenView.Part part) {
+        if (!view.owned && part != ScreenView.Part.RELOAD && part != ScreenView.Part.SOUND) return;
         switch (part) {
             case NAME -> startField(view, part, view.screen.record().name());
             case BACK -> view.back();
             case FORWARD -> view.forward();
             case RELOAD -> view.reload();
+            case SHARE -> ScreenShare.cycle(view);
             case SOUND -> ScreenAudio.toggle(view);
             case POWER -> view.powerOff();
             case ADDRESS -> startField(view, part, view.url);
@@ -700,9 +703,15 @@ public final class ScreenInput {
 
     private static void hint(GuiGraphics graphics) {
         if (Minecraft.getInstance().screen != null) return;
-        if (typing == null && (aim == null || !aim.view.awake() || !aim.view.onPage(aim.x, aim.y))) return;
+        String text = "Typing - Esc to stop";
+        if (typing == null) {
+            if (aim == null) return;
+            var part = aim.view.part(aim.x, aim.y);
+            text = part != null ? ScreenBezel.hint(aim.view, part)
+                : aim.view.awake() && aim.view.onPage(aim.x, aim.y) ? "Sneak + right-click to open" : null;
+            if (text == null) return;
+        }
         var font = Minecraft.getInstance().font;
-        String text = typing != null ? "Typing - Esc to stop" : "Sneak + right-click to open";
         int width = font.width(text);
         var pose = graphics.pose();
         pose.pushPose();

@@ -50,6 +50,12 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
     public static final String BUILTIN_START = "tma://files/_app/start.html";
     private final CompletableFuture<Void> started = new CompletableFuture<>();
     private Rectangle rect;
+    /**
+     * The pixels painted for each of the page's own, fixed for the browser's life: its layout stays rect's size
+     * whatever this is. Chromium stops painting a windowless page whose scale changes alone (CEF 152), and jcef has no
+     * NotifyScreenInfoChanged, so a new scale needs a new browser.
+     */
+    private final double scale;
     private Rectangle popupBounds = new Rectangle();
     /** Re-entry is local to the thread making the native focus call. */
     private final ThreadLocal<Boolean> focusing = new ThreadLocal<>();
@@ -88,12 +94,13 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
      * A null context means the shared web profile. The browser starts on a blank page of its own kind, which the
      * real page replaces once page compatibility is installed.
      */
-    public ScreenBrowser(CefClient client, CefRequestContext context, boolean builtin, String url, int width, int height, int fps, View view) {
+    public ScreenBrowser(CefClient client, CefRequestContext context, boolean builtin, String url, int width, int height, double scale, int fps, View view) {
         super(client, builtin ? BUILTIN_START : "about:blank", context, null, null, settings(fps));
         this.builtin = builtin;
         this.initialUrl = url;
         this.view = view;
         this.rect = new Rectangle(0, 0, width, height);
+        this.scale = scale;
     }
 
     private static CefBrowserSettings settings(int fps) {
@@ -272,6 +279,8 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
         wasResized(width, height);
     }
 
+    public double scale() { return scale; }
+
     /** Repaints the whole view, e.g. after frames were ignored while the screen was frozen. */
     public void repaint() { invalidate(); }
 
@@ -308,7 +317,7 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
 
     @Override public Rectangle getViewRect(CefBrowser browser) { return rect; }
     @Override public boolean getScreenInfo(CefBrowser browser, CefScreenInfo info) {
-        info.Set(1, 32, 8, false, rect, rect);
+        info.Set(scale, 32, 8, false, rect, rect);
         return true;
     }
     @Override public Point getScreenPoint(CefBrowser browser, Point view) { return new Point(view); }

@@ -5,10 +5,10 @@ import java.util.Arrays;
 import java.util.stream.IntStream;
 
 /**
- * Baseline JPEG for camera images: the standard tables, chroma at half resolution, and a restart marker after each row
+ * Baseline JPEG for camera images and shared screens' pictures: the standard tables, chroma at half resolution, and a restart marker after each row
  * of 16-pixel blocks, so the rows are encoded in parallel and joined.
  */
-final class Jpeg {
+public final class Jpeg {
     private Jpeg() {}
 
     private static final int[] ZIGZAG = {
@@ -62,7 +62,7 @@ final class Jpeg {
     private static final Table CHROMA_DC = Table.of(CHROMA_DC_BITS, DC_VALUES), CHROMA_AC = Table.of(CHROMA_AC_BITS, CHROMA_AC_VALUES);
 
     /** Encodes RGB pixels, row by row, at a quality from 1 to 100 scaled as libjpeg scales it. */
-    static byte[] encode(int[] rgb, int width, int height, int quality) {
+    public static byte[] encode(int[] rgb, int width, int height, int quality) {
         int[] luma = scaled(LUMA_QUANT, quality), chroma = scaled(CHROMA_QUANT, quality);
         float[] lumaDivisors = divisors(luma), chromaDivisors = divisors(chroma);
         int across = (width + 15) / 16, down = (height + 15) / 16;

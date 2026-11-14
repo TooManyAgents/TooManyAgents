@@ -25,7 +25,7 @@ import toomanyagents.ui.Players;
  */
 public final class ModSettings {
     /** The settings screen's tabs these settings appear on. */
-    public enum Section { CHAT, DISPLAY, NEW_AGENTS, MOBS, WORLD }
+    public enum Section { CHAT, DISPLAY, SCREENS, NEW_AGENTS, MOBS, WORLD }
 
     /** A choice's value; one that can't be chosen gives its reason. */
     public record Option(String id, String label, boolean enabled, String reason) {
@@ -67,6 +67,7 @@ public final class ModSettings {
         var all = new ArrayList<Setting>();
         chat(all);
         display(all);
+        screens(all);
         newAgents(all);
         mobsAndNames(all, providers);
         world(all, access);
@@ -110,12 +111,40 @@ public final class ModSettings {
             TooManyAgentsClientSettings::speechBubbles, TooManyAgentsClientSettings::setSpeechBubbles));
         all.add(toggle("listenerGlow", Section.DISPLAY, "Highlight who hears you", "Outline the agent your player is talking to by voice.",
             TooManyAgentsClientSettings::listenerGlow, TooManyAgentsClientSettings::setListenerGlow));
-        all.add(toggle("screenNames", Section.DISPLAY, "Always show screen nametags", "Otherwise a screen's name shows only while your player looks at it.",
-            TooManyAgentsClientSettings::screenNames, TooManyAgentsClientSettings::setScreenNames));
         all.add(toggle("stationNames", Section.DISPLAY, "Always show station nametags", "Otherwise a station's name shows only while your player looks at it.",
             TooManyAgentsClientSettings::stationNames, TooManyAgentsClientSettings::setStationNames));
         all.add(toggle("projectNames", Section.DISPLAY, "Always show project nametags", "Otherwise a project block's name shows only while your player looks at it.",
             TooManyAgentsClientSettings::projectNames, TooManyAgentsClientSettings::setProjectNames));
+    }
+
+    /** Only the player decides what of their screens leaves their machine, how much, and what others' load on it. */
+    private static void screens(List<Setting> all) {
+        all.add(toggle("screenNames", Section.SCREENS, "Always show screen nametags", "Otherwise a screen's name shows only while your player looks at it.",
+            TooManyAgentsClientSettings::screenNames, TooManyAgentsClientSettings::setScreenNames));
+        all.add(number("screenVolume", Section.SCREENS, "Screen volume",
+            "Your screens' sound and the sound of screens shared with you. Minecraft's Master Volume applies too.",
+            new Range(0, 100, 5, percent -> percent + "%"), TooManyAgentsClientSettings::screenVolume, TooManyAgentsClientSettings::setScreenVolume));
+        all.add(choice("screenDetail", Section.SCREENS, "Screen detail",
+            "How sharply screens paint their pages; they lay out the same at every detail. An open page changes when its screen next opens it. High costs more than twice Medium on large screens.",
+            List.of(new Option("low", "Low"), new Option("medium", "Medium"), new Option("high", "High")), false,
+            TooManyAgentsClientSettings::screenDetail, TooManyAgentsClientSettings::setScreenDetail));
+        boolean sharing = TooManyAgentsClientSettings.get().shareScreens();
+        all.add(setting("shareScreens", Section.SCREENS, "Screen sharing (experimental)",
+            "A share key on your screens shares a link to their page, or streams the page and its sound live, with players nearby; you see the screens others stream. Only in a world others can join.",
+            new Toggle(), true, s -> new JsonPrimitive(s.shareScreens()), (s, v) -> s.setShareScreens(v.getAsBoolean())));
+        all.add(needsSharing(sharing, setting("loadSharedPages", Section.SCREENS, "Load pages others share",
+            "A screen another player shares as a link loads its page here, in a browser apart from your own logins. The site sees your IP address. Off: the screen shows only the address.",
+            new Toggle(), true, s -> new JsonPrimitive(s.loadSharedPages()), (s, v) -> s.setLoadSharedPages(v.getAsBoolean()))));
+        all.add(needsSharing(sharing, setting("shareQuality", Section.SCREENS, "Sharing quality",
+            "How much each of your live screens sends: sharper, smoother pictures for players whose connection keeps up. The host may allow less. Hosting, it is the most any player's live screen sends through your world.",
+            new Choice(List.of(new Option("low", "Low"), new Option("normal", "Normal"), new Option("high", "High"))), true,
+            s -> new JsonPrimitive(s.shareQuality()), (s, v) -> s.setShareQuality(v.getAsString()))));
+    }
+
+    /** A sharing setting, locked while Screen sharing is off. */
+    private static Setting needsSharing(boolean sharing, Setting s) {
+        return sharing ? s : new Setting(s.key(), s.section(), s.label(), s.description(), s.kind(), s.value(), s.defaultValue(),
+            "Turn on Screen sharing to use this.", s.playerOnly(), s.applies(), s.set());
     }
 
     private static void newAgents(List<Setting> all) {

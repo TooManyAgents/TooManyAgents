@@ -44,17 +44,30 @@ final class ScreenBezel {
         BACK_ICON = new Icon("...#...", "..#....", ".#.....", "#######", ".#.....", "..#....", "...#..."),
         FORWARD_ICON = new Icon("...#...", "....#..", ".....#.", "#######", ".....#.", "....#..", "...#..."),
         RELOAD_ICON = new Icon("..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."),
+        LIVE_ICON = new Icon(".......", "..###..", ".#...#.", "#..#..#", ".#...#.", "..###..", "......."),
+        LINK_ICON = new Icon(".......", "###.###", "#.#.#.#", "#.###.#", "#.#.#.#", "###.###", "......."),
+        PRIVATE_ICON = new Icon(".......", ".......", "#.....#", ".#####.", "#.#.#.#", ".......", "......."),
         SOUND_ICON = new Icon("..#....", ".##..#.", "###...#", "###.#.#", "###...#", ".##..#.", "..#...."),
         MUTED_ICON = new Icon("..#....", ".##....", "###.#.#", "###..#.", "###.#.#", ".##....", "..#...."),
         POWER_ICON = new Icon("...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###..");
-    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.SOUND, ScreenView.Part.POWER};
+    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.SHARE, ScreenView.Part.SOUND, ScreenView.Part.POWER};
 
-    /** A key's icon. The sound key's shows whether the screen is muted. */
+    /**
+     * A key's icon. The share key's shows how the screen is shared: private, as a link, or live; to its owner by their
+     * choice and to others by what they get of it. The sound key's shows whether it is muted, which for a screen shared
+     * live is its owner's choice.
+     */
     static Icon icon(ScreenView view, ScreenView.Part part) {
         return switch (part) {
             case BACK -> BACK_ICON;
             case FORWARD -> FORWARD_ICON;
             case RELOAD -> RELOAD_ICON;
+            case SHARE -> switch (view.owned ? ScreenShare.mode(view)
+                : ScreenPicture.shown(view) ? ScreenShare.Mode.LIVE : ScreenLink.linked(view) ? ScreenShare.Mode.LINK : ScreenShare.Mode.PRIVATE) {
+                case PRIVATE -> PRIVATE_ICON;
+                case LINK -> LINK_ICON;
+                case LIVE -> LIVE_ICON;
+            };
             case SOUND -> ScreenAudio.muted(view) ? MUTED_ICON : SOUND_ICON;
             default -> POWER_ICON;
         };
@@ -97,13 +110,30 @@ final class ScreenBezel {
         }
     }
 
+    /** What a control says while pointed at, in the world and in the screen's GUI. Nothing for the fields, or a key that does nothing. */
+    static String hint(ScreenView view, ScreenView.Part part) {
+        if (part == ScreenView.Part.NAME || part == ScreenView.Part.ADDRESS || !enabled(view, part)) return null;
+        return switch (part) {
+            case BACK -> "Back";
+            case FORWARD -> "Forward";
+            case RELOAD -> view.owned ? "Reload" : "Click to return to their page";
+            case SHARE -> ScreenShare.hint(view);
+            // A screen shared live sounds for its viewers as it does for its owner.
+            case SOUND -> "Click to " + (ScreenAudio.muted(view) ? "unmute" : "mute")
+                + (view.owned && ScreenShare.mode(view) == ScreenShare.Mode.LIVE ? " for everyone" : "");
+            default -> "Turn off";
+        };
+    }
+
+    /** Whether a key works. On another player's page shared as a link, only reload, back to their page, and sound do. */
     static boolean enabled(ScreenView view, ScreenView.Part part) {
         return switch (part) {
-            case BACK -> view.canGoBack;
-            case FORWARD -> view.canGoForward;
+            case BACK -> view.owned && view.canGoBack;
+            case FORWARD -> view.owned && view.canGoForward;
             case RELOAD -> view.awake();
-            case SOUND -> view.owned;
-            default -> !view.url.isBlank() || view.picker != null;
+            case SHARE -> view.owned && ScreenShare.available();
+            case SOUND -> view.owned || ScreenLink.linked(view);
+            default -> view.owned && (!view.url.isBlank() || view.picker != null);
         };
     }
 

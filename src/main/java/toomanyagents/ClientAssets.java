@@ -24,6 +24,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.slf4j.Logger;
+import toomanyagents.screens.ScreenStream;
 
 /**
  * Minecraft's own textures and models for the camera on a dedicated server, which ships without them. As BlueMap does,
@@ -36,6 +37,7 @@ final class ClientAssets {
     static final String OFF = "The camera is off on this server. Its operator can turn it on in config/" + FILE + ": " + SETTING + ".";
     private static final String MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest.json";
     private static final ModConfigSpec.BooleanValue DOWNLOAD;
+    private static final ModConfigSpec.EnumValue<ScreenStream.Level> RELAY;
     private static final ModConfigSpec SPEC;
     static {
         var builder = new ModConfigSpec.Builder();
@@ -45,6 +47,12 @@ final class ClientAssets {
                 "own a Minecraft licence, and agree that Too Many Agents downloads the Minecraft client file for this game",
                 "version from Mojang's servers into too-many-agents/ in the server's folder. That file must not be redistributed.")
             .define(SETTING, false);
+        // The server's settings file holds this one too, though it isn't about the camera.
+        RELAY = builder.comment(
+                "The most a player's screen shared live, its page's picture and sound streamed to the players near it, may send",
+                "through this server: OFF, or LOW, NORMAL or HIGH, about 80, 160 or 480 KB a second for each shared screen and",
+                "each player watching it. Screens shared as a link don't pass through: each player's own game loads the page.")
+            .defineEnum("relayLiveScreens", ScreenStream.Level.OFF);
         SPEC = builder.build();
     }
     private static FileSystem jar;
@@ -56,6 +64,8 @@ final class ClientAssets {
     private static Path file() {
         return FMLPaths.GAMEDIR.get().resolve("too-many-agents/minecraft-client-" + SharedConstants.getCurrentVersion().getId() + ".jar");
     }
+
+    static ScreenStream.Level relayLiveScreens() { return RELAY.get(); }
 
     /** Whether the camera is off: on a dedicated server, until its operator turns the setting on. */
     static boolean off() { return FMLEnvironment.dist.isDedicatedServer() && !DOWNLOAD.get(); }

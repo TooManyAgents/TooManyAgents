@@ -44,7 +44,7 @@ public final class ScreenEntity extends HangingEntity {
     private static final EntityDataAccessor<Direction> UP = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.DIRECTION);
     private static final EntityDataAccessor<String> ID = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> NAME = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
-    /** Who placed it (Stations.owner), blank for no one. Its page is theirs alone, so no page reaches other players. */
+    /** Who placed it (Stations.owner), blank for no one. Its page is theirs alone; others see it only while they share it, as pictures or as its address. */
     private static final EntityDataAccessor<String> OWNER = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Integer> WIDTH = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> HEIGHT = SynchedEntityData.defineId(ScreenEntity.class, EntityDataSerializers.INT);

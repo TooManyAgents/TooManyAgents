@@ -35,7 +35,8 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     private long cursor;
 
     ScreenGui(ScreenView view) {
-        super(Component.literal(view.screen == null ? "Screen" : view.screen.record().name()));
+        super(Component.literal(view.screen == null ? "Screen" : view.owned ? view.screen.record().name()
+            : toomanyagents.stations.Stations.atStart(ScreenViews.ownerName(view.screen.owner())) + "'s screen"));
         this.view = view;
     }
 
@@ -43,13 +44,13 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         var window = Minecraft.getInstance().getWindow();
         double gui = window.getGuiScale();
         int frameWidth = 2 * PAD + 2, frameHeight = TITLE + 2 + GAP + BAR + PAD;
-        // A whole number of window pixels per page pixel keeps the page sharp, when it fits.
-        double fit = Math.min((window.getWidth() * 0.9 - frameWidth * gui) / view.pixelWidth,
-            (window.getHeight() * 0.9 - frameHeight * gui) / view.pixelHeight);
+        // A whole number of window pixels per painted pixel keeps the page sharp, when it fits.
+        int texelsWide = view.frameWidth(), texelsHigh = view.frameHeight();
+        double fit = Math.min((window.getWidth() * 0.9 - frameWidth * gui) / texelsWide, (window.getHeight() * 0.9 - frameHeight * gui) / texelsHigh);
         double perPixel = fit >= 1 ? Math.floor(fit) : Math.max(fit, 0.1);
-        scale = perPixel * view.pixelWidth / gui / view.pageWidth;
+        scale = perPixel * texelsWide / gui / view.pageWidth;
         int innerWidth = (int) Math.ceil(view.pageWidth * scale), innerHeight = (int) Math.ceil(view.pageHeight * scale);
-        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + 2 * KEY + 2);
+        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + 3 * KEY + 4);
         left = (width - panelWidth) / 2;
         right = left + panelWidth;
         top = (height - innerHeight - frameHeight) / 2;
@@ -90,6 +91,8 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
             icon(graphics, ScreenBezel.icon(view, part).rows(), x + 7, y + 6, enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
         }
         address(graphics);
+        String tip = hovered == null ? null : ScreenBezel.hint(view, hovered);
+        if (tip != null) graphics.renderTooltip(font, Component.literal(tip), mouseX, mouseY);
 
         var window = Minecraft.getInstance().getWindow();
         var mouse = Minecraft.getInstance().mouseHandler;
@@ -148,11 +151,12 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         return switch (part) {
             case POWER -> right - PAD - KEY;
             case SOUND -> right - PAD - 2 * KEY - 2;
+            case SHARE -> right - PAD - 3 * KEY - 4;
             default -> left + PAD + (part.ordinal() - 1) * (KEY + 2);
         };
     }
     private int addressLeft() { return keyLeft(ScreenView.Part.RELOAD) + KEY + 3; }
-    private int addressRight() { return keyLeft(ScreenView.Part.SOUND) - 3; }
+    private int addressRight() { return keyLeft(ScreenView.Part.SHARE) - 3; }
 
     /** The bar control at a GUI position, or null. */
     private ScreenView.Part part(double x, double y) {

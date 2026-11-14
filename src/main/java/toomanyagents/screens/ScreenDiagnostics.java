@@ -21,6 +21,9 @@ public final class ScreenDiagnostics {
         result.addProperty("chromium", Chromium.phase().name());
         result.addProperty("progress", Chromium.progress());
         result.addProperty("browsers", Chromium.browsers());
+        result.addProperty("scale", Chromium.scale());
+        result.addProperty("volume", toomanyagents.TooManyAgentsClientSettings.get().screenVolume());
+        result.addProperty("shareLevel", ScreenShare.level().name().toLowerCase(java.util.Locale.ROOT));
         result.addProperty("input", ScreenInput.state());
         result.addProperty("pid", ProcessHandle.current().pid());
         var helpers = new JsonArray();
@@ -65,6 +68,8 @@ public final class ScreenDiagnostics {
             screen.addProperty("browser", view != null && view.browser != null);
             if (view != null) {
                 screen.addProperty("pixels", view.pixelWidth + "x" + view.pixelHeight);
+                screen.addProperty("frame", view.frameWidth() + "x" + view.frameHeight());
+                screen.addProperty("scale", view.browser == null ? 0 : view.browser.scale());
                 screen.addProperty("pageWidth", view.pageWidth);
                 screen.addProperty("pageHeight", view.pageHeight);
                 screen.addProperty("chinPixels", view.chinPixels);
@@ -89,8 +94,11 @@ public final class ScreenDiagnostics {
                     audio.addProperty("pan", sound.pan);
                     screen.add("audio", audio);
                 }
+                screen.add("stream", view.owned ? ScreenShare.json(view) : ScreenPicture.json(view));
+                screen.add("sound", view.owned ? ScreenShare.soundJson(view) : ScreenHearing.json(view));
+                if (!view.owned) screen.add("link", ScreenLink.json(view));
                 screen.addProperty("label", view.labelText == null ? "" : view.labelText);
-                // Each bar control's local span and world-space centre, for aiming real clicks at it.
+                // Each bar control's local span, world-space centre for aiming real clicks at it, and what it says while pointed at.
                 var controls = new JsonObject();
                 for (var part : ScreenView.Part.values()) {
                     var center = view.partCenter(part);
@@ -100,6 +108,8 @@ public final class ScreenDiagnostics {
                     control.addProperty("x", center.x);
                     control.addProperty("y", center.y);
                     control.addProperty("z", center.z);
+                    String hint = ScreenBezel.hint(view, part);
+                    if (hint != null) control.addProperty("hint", hint);
                     controls.add(part.name().toLowerCase(), control);
                 }
                 for (var action : ScreenView.BlankAction.values()) {

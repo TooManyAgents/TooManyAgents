@@ -64,6 +64,10 @@ final class Chromium {
     private static volatile CefClient client;
     private static final Map<CefBrowser, ScreenView> views = new ConcurrentHashMap<>();
     private static final java.util.Set<ScreenBrowser> closing = ConcurrentHashMap.newKeySet();
+    /** Hidden pages playing other players' shared screens' sound (ScreenHearing). They load bundled files and nothing else. */
+    private static final java.util.Set<ScreenBrowser> hearing = ConcurrentHashMap.newKeySet();
+    /** Browsers showing pages other players share as links (ScreenLink). They never reach this machine's network. */
+    private static final java.util.Set<CefBrowser> shared = ConcurrentHashMap.newKeySet();
     private static final AtomicLong deniedNavigations = new AtomicLong(), deniedRequests = new AtomicLong();
 
     // Reports focused fields and trees, so clicking one routes keyboard input to the page. Every page emulates
@@ -114,7 +118,9 @@ final class Chromium {
         phase = to;
         return true;
     }
-    static int browsers() { return views.size(); }
+    /** The player's own pages, and the copies of pages others share as links, which don't take the room of their own. */
+    static int browsers() { return views.size() - shared.size(); }
+    static int sharedBrowsers() { return shared.size(); }
     static String progress() { return progress; }
     static long deniedNavigations() { return deniedNavigations.get(); }
     static long deniedRequests() { return deniedRequests.get(); }
@@ -314,6 +320,10 @@ final class Chromium {
                 }
             }
             @Override public boolean onBeforeBrowse(CefBrowser browser, CefFrame frame, CefRequest request, boolean userGesture, boolean redirect) {
+                if (frame.isMain() && shared.contains(browser) && !ScreenLink.mayBrowse(request.getURL())) {
+                    deniedNavigations.incrementAndGet();
+                    return true;
+                }
                 var view = views.get(browser);
                 var screen = (ScreenBrowser) browser;
                 var place = pdfViewer(request.getURL(), frame) ? Place.WEB : place(request.getURL());
@@ -359,6 +369,10 @@ final class Chromium {
                 String url = request.getURL();
                 var place = pdfViewer(url, frame) ? Place.WEB : place(url);
                 if (place == Place.NOWHERE) return DENY;
+                if (shared.contains(browser) && ScreenLink.local(url)) return DENY;
+                // A hidden page has its bundled files and the sound it plays, held in blobs of its own, and nothing else.
+                if (hearing.contains(browser))
+                    return url.startsWith(ScreenHearing.FILES) ? Builtin.hearing() : url.startsWith("blob:") ? null : DENY;
                 if (place != Place.BUILTIN) return null;
                 var view = views.get(browser);
                 var access = view == null ? null : view.access;
@@ -427,6 +441,17 @@ final class Chromium {
                     ScreenAudio.listen((ScreenBrowser) browser, id, request.substring("screen-audio:".length()), callback);
                     return true;
                 }
+                if (request.startsWith("screen-sound:")) {
+                    var view = views.get(browser);
+                    if (view != null && frame != null) ScreenShare.sound(view, (ScreenBrowser) browser, frame.getIdentifier(), request.substring("screen-sound:".length()));
+                    callback.success("");
+                    return true;
+                }
+                if (request.startsWith("screen-hear:")) {
+                    if (persistent || frame == null || !frame.isMain() || !hearing.contains(browser)) callback.failure(1, "Only a hearing page can ask for sound.");
+                    else ScreenHearing.pull((ScreenBrowser) browser, request.substring("screen-hear:".length()), callback);
+                    return true;
+                }
                 if (!request.startsWith("screen-editing:")) return false;
                 var view = views.get(browser);
                 if (view != null) view.editing((ScreenBrowser) browser, request.endsWith("1"));
@@ -448,25 +473,58 @@ final class Chromium {
         }
     };
 
-    /** A browser for the page at url: built-in for tma: pages, web for everything else. The caller creates it. */
+    /**
+     * A browser for the page at url: built-in for tma: pages, web for everything else. Another player's shared page
+     * runs apart from the player's own logins and cookies. The caller creates it.
+     */
     static ScreenBrowser open(ScreenView view, String url, int width, int height) {
-        boolean builtin = builtin(url);
-        // CefBrowser_N.onBeforeClose disposes the request context passed to its constructor.
-        // Each built-in browser therefore owns a fresh in-memory context, separate from the web profile.
-        var context = builtin ? java.util.Objects.requireNonNull(
-            CefRequestContext.createContext(new CefRequestContextHandlerAdapter() {}), "Could not create the built-in browser context") : null;
-        var browser = new ScreenBrowser(client, context, builtin, url, width, height, FPS, view);
+        boolean builtin = builtin(url), others = !view.owned;
+        // CefBrowser_N.onBeforeClose disposes the request context passed to its constructor. Each built-in browser,
+        // and each showing another player's page, therefore owns a fresh in-memory context, separate from the web profile.
+        var context = builtin || others ? java.util.Objects.requireNonNull(
+            CefRequestContext.createContext(new CefRequestContextHandlerAdapter() {}), "Could not create a separate browser context") : null;
+        var browser = new ScreenBrowser(client, context, builtin, url, width, height, scale(), FPS, view);
+        if (others) shared.add(browser);
         views.put(browser, view);
         browser.setCloseAllowed();
         return browser;
     }
+
+    /** The highest Screen detail's scale. */
+    static final double HIGH_SCALE = 1.5;
+
+    /** The pixels a page paints for each of its layout's, by the player's Screen detail, as its browser opens. */
+    static double scale() {
+        return switch (toomanyagents.TooManyAgentsClientSettings.get().screenDetail()) {
+            case "low" -> 0.5;
+            case "high" -> HIGH_SCALE;
+            default -> 1;
+        };
+    }
+
+    /** A hidden page that plays a shared screen's sound: the smallest, at the slowest rate, drawn nowhere. The caller creates it. */
+    static ScreenBrowser hear() {
+        var context = java.util.Objects.requireNonNull(
+            CefRequestContext.createContext(new CefRequestContextHandlerAdapter() {}), "Could not create the hearing page's context");
+        var browser = new ScreenBrowser(client, context, true, ScreenHearing.PAGE, 1, 1, 1, 1, UNSEEN);
+        hearing.add(browser);
+        browser.setCloseAllowed();
+        return browser;
+    }
+
+    private static final ScreenBrowser.View UNSEEN = new ScreenBrowser.View() {
+        @Override public void paint(ScreenBrowser source, boolean popup, java.awt.Rectangle[] dirty, java.nio.ByteBuffer frame, int width, int height) {}
+        @Override public void popup(ScreenBrowser source, boolean shown, java.awt.Rectangle bounds) {}
+        @Override public void cursor(ScreenBrowser source, int type) {}
+    };
 
     /**
      * Detaches the browser now, so its callbacks find no view, and closes it natively on a later task. Closing it
      * from inside one of its own callbacks, such as a DevTools answer, aborts the whole game.
      */
     static void close(ScreenBrowser browser) {
-        if (views.remove(browser) == null) return;
+        shared.remove(browser);
+        if (views.remove(browser) == null && !hearing.remove(browser)) return;
         closing.add(browser);
         Minecraft.getInstance().tell(() -> { if (closing.remove(browser)) browser.close(true); });
     }
@@ -482,6 +540,9 @@ final class Chromium {
         if (app == null || CefApp.getState() == CefApp.CefAppState.INITIALIZATION_FAILED) return;
         views.keySet().forEach(browser -> browser.close(true));
         views.clear();
+        hearing.forEach(browser -> browser.close(true));
+        hearing.clear();
+        shared.clear();
         closing.forEach(browser -> browser.close(true));
         closing.clear();
         client.dispose();

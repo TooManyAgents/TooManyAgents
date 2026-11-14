@@ -16,11 +16,13 @@ import net.minecraft.world.phys.Vec3;
 import org.cef.browser.ScreenBrowser;
 import org.cef.callback.CefQueryCallback;
 import toomanyagents.LocalState;
+import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * A screen's sound, heard from where the player is. Chromium plays each page itself; audio.js puts everything a frame
  * plays through one gain and one pan, and this sets them: quieter with distance, to the side the screen is on, at the
- * volume of Minecraft's Jukebox/Note Blocks slider. A screen is muted until its player turns its sound on. Client
+ * player's Screen volume under Minecraft's master volume. A screen is muted until its player turns its sound on. Another
+ * player's shared screen sounds the same way, from a hidden page that plays what they send (ScreenHearing). Client
  * thread only, except where noted.
  */
 final class ScreenAudio {
@@ -36,10 +38,14 @@ final class ScreenAudio {
     /** The most queries one browser's frames can have waiting. A page has a few frames; a page can also ask. */
     private static final int MAX_WAITING = 64;
 
-    /** A browser's sound: the gain and pan its frames were last sent, and the queries of the frames that have them. */
+    /**
+     * A browser's sound: the gain and pan its frames were last sent, the recording they were told to make for
+     * listeners, and the queries of the frames that have them.
+     */
     static final class Sound {
         final Map<Long, CefQueryCallback> frames = new HashMap<>();
         double gain, pan;
+        int recording;
         private String sent;
     }
     private static final Map<ScreenBrowser, Sound> sounds = new WeakHashMap<>();
@@ -89,7 +95,13 @@ final class ScreenAudio {
         return unmuted;
     }
 
-    static boolean muted(ScreenView view) { return !unmuted().contains(view.entry.screen().id()); }
+    /**
+     * Whether the screen is silent: the player's choice for their own and for a page shared with them as a link, which
+     * plays here; its owner's for one shared live.
+     */
+    static boolean muted(ScreenView view) {
+        return view.owned || ScreenLink.linked(view) ? !unmuted().contains(view.entry.screen().id()) : !ScreenHearing.heard(view);
+    }
 
     static void toggle(ScreenView view) {
         String id = view.entry.screen().id();
@@ -102,9 +114,16 @@ final class ScreenAudio {
         LocalState.writeLater(file, data);
     }
 
-    /** Answers the view's waiting frames with their gain and pan when either has changed. */
+    /**
+     * Answers the view's waiting frames with their gain and pan, and what to record, when any has changed. A muted
+     * screen records nothing, so it is silent for those it is shared with too.
+     */
     static void tick(ScreenView view) {
-        var browser = view.browser;
+        tick(view, view.browser, view.share == null || muted(view) ? 0 : view.share.recording);
+    }
+
+    /** The same for a browser playing the view's sound. Recording is ScreenShare's number, 0 for none. */
+    static void tick(ScreenView view, ScreenBrowser browser, int recording) {
         var sound = sound(browser);
         if (sound == null) return;
         var mc = Minecraft.getInstance();
@@ -114,15 +133,16 @@ final class ScreenAudio {
         // A screen an agent holds awake can be in another dimension, and needn't have been drawn yet.
         boolean here = view.entry.dimension().equals(mc.level.dimension().location().toString());
         double gain = !here || muted(view) ? 0 : Math.min(1, NEAR / distance) * Math.max(0, 1 - Math.pow(distance / ScreenViews.LIVE_DISTANCE, 2))
-            * mc.options.getSoundSourceVolume(SoundSource.MASTER) * mc.options.getSoundSourceVolume(SoundSource.RECORDS);
+            * mc.options.getSoundSourceVolume(SoundSource.MASTER) * TooManyAgentsClientSettings.get().screenVolume() / 100.0;
         double pan = distance < 1e-6 ? 0 : -toPage.dot(new Vec3(camera.getLeftVector())) / distance * WIDTH * Math.min(1, distance / AROUND);
         // Rounded to steps too small to hear, so a player standing still sends nothing, nor does a silent screen.
         gain = Math.round(gain * 10000) / 10000.0;
         pan = gain == 0 ? 0 : Math.round(pan * 100) / 100.0;
-        if (sound.sent != null && gain == sound.gain && pan == sound.pan) return;
+        if (sound.sent != null && gain == sound.gain && pan == sound.pan && recording == sound.recording) return;
         sound.gain = gain;
         sound.pan = pan;
-        sound.sent = String.format(Locale.ROOT, "%.4f,%.2f", gain, pan);
+        sound.recording = recording;
+        sound.sent = String.format(Locale.ROOT, "%.4f,%.2f,%d", gain, pan, recording);
         for (var frame : sound.frames.values()) frame.success(sound.sent);
         sound.frames.clear();
     }

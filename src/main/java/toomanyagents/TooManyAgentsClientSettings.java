@@ -33,6 +33,17 @@ public final class TooManyAgentsClientSettings {
     private boolean collapseNewChildThreads = true;
     // Which kinds of block and screen always show their names; the rest show them only while you look at them.
     private boolean stationNames, projectNames, screenNames;
+    // Experimental: sharing your screens' pages and sound with nearby players, and seeing theirs. A hosting client's
+    // server reads it, so it is volatile.
+    private volatile boolean shareScreens;
+    // Whether another player's screen shared as a link loads its page here.
+    private boolean loadSharedPages = true;
+    // How much a live screen of yours sends: "low", "normal" or "high". A hosting client's server reads it too.
+    private volatile String shareQuality = "normal";
+    // Screens' own volume in percent, under Minecraft's master volume.
+    private int screenVolume = 100;
+    // How finely pages are painted: "low", "medium" or "high".
+    private String screenDetail = "medium";
     // Whether the agent hearing your voice glows.
     private boolean listenerGlow = true;
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
@@ -87,6 +98,11 @@ public final class TooManyAgentsClientSettings {
             if (json.has("stationNames")) stationNames = json.get("stationNames").getAsBoolean();
             if (json.has("projectNames")) projectNames = json.get("projectNames").getAsBoolean();
             if (json.has("screenNames")) screenNames = json.get("screenNames").getAsBoolean();
+            if (json.has("shareScreens")) shareScreens = json.get("shareScreens").getAsBoolean();
+            if (json.has("loadSharedPages")) loadSharedPages = json.get("loadSharedPages").getAsBoolean();
+            if (json.has("shareQuality")) shareQuality = json.get("shareQuality").getAsString();
+            if (json.has("screenVolume")) screenVolume = Math.clamp(json.get("screenVolume").getAsInt(), 0, 100);
+            if (json.has("screenDetail")) screenDetail = json.get("screenDetail").getAsString();
             if (json.has("listenerGlow")) listenerGlow = json.get("listenerGlow").getAsBoolean();
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
@@ -140,6 +156,16 @@ public final class TooManyAgentsClientSettings {
     public void setProjectNames(boolean always) { projectNames = always; save(); }
     public boolean screenNames() { return screenNames; }
     public void setScreenNames(boolean always) { screenNames = always; save(); }
+    public boolean shareScreens() { return shareScreens; }
+    public void setShareScreens(boolean share) { shareScreens = share; save(); }
+    public boolean loadSharedPages() { return loadSharedPages; }
+    public void setLoadSharedPages(boolean load) { loadSharedPages = load; save(); }
+    public String shareQuality() { return shareQuality; }
+    public void setShareQuality(String quality) { shareQuality = quality; save(); }
+    public int screenVolume() { return screenVolume; }
+    public void setScreenVolume(int percent) { screenVolume = Math.clamp(percent, 0, 100); save(); }
+    public String screenDetail() { return screenDetail; }
+    public void setScreenDetail(String detail) { screenDetail = detail; save(); }
     public boolean listenerGlow() { return listenerGlow; }
     public void setListenerGlow(boolean glow) { listenerGlow = glow; save(); }
     public boolean speechBubbles() { return speechBubbles; }
@@ -233,6 +259,11 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("stationNames", stationNames);
         result.addProperty("projectNames", projectNames);
         result.addProperty("screenNames", screenNames);
+        result.addProperty("shareScreens", shareScreens);
+        result.addProperty("loadSharedPages", loadSharedPages);
+        result.addProperty("shareQuality", shareQuality);
+        result.addProperty("screenVolume", screenVolume);
+        result.addProperty("screenDetail", screenDetail);
         result.addProperty("listenerGlow", listenerGlow);
         result.addProperty("speechBubbles", speechBubbles);
         result.addProperty("repliesInChat", repliesInChat);
@@ -289,6 +320,11 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("stationNames", stationNames);
             json.addProperty("projectNames", projectNames);
             json.addProperty("screenNames", screenNames);
+            json.addProperty("shareScreens", shareScreens);
+            json.addProperty("loadSharedPages", loadSharedPages);
+            json.addProperty("shareQuality", shareQuality);
+            json.addProperty("screenVolume", screenVolume);
+            json.addProperty("screenDetail", screenDetail);
             json.addProperty("listenerGlow", listenerGlow);
             json.addProperty("speechBubbles", speechBubbles);
             json.addProperty("repliesInChat", repliesInChat);

@@ -71,6 +71,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
 
         if (view.picker != null && view.picker.painted()) texture(buffers, matrix, view.picker.texture(), 0, 0, w, h, 0, true);
         else if (view.picker == null && view.painted() && view.browser != null && !view.crashed) texture(buffers, matrix, view.pageTexture(), 0, 0, w, h, 0, false);
+        // Another player's page, as they share it.
+        else if (!view.owned && view.painted()) texture(buffers, matrix, view.pageTexture(), 0, 0, w, h, 0, false);
         else if (view.url.isBlank()) offGlow(buffers, matrix, view);
         else rect(buffers, matrix, 0, 0, w, h, 0, SURFACE);
         if (view.popupVisible()) {
@@ -93,7 +95,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             }
             text(pose, buffers, status, w / 2, y, size, STATUS, true, -0.002);
         }
-        // Another player's screen is only a switched-off panel here.
+        // Another player's screen is only a switched-off panel here, unless they share it.
         if (view.url.isBlank() && view.owned) blankButtons(pose, buffers, view);
     }
 
@@ -135,6 +137,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         if (view.picker != null) return null;
         if (!view.fileError.isEmpty()) return view.fileError;
         if (view.url.isBlank()) return null;
+        // Another player's link shows only its address while it doesn't load here.
+        if (!view.owned && (ScreenLink.status(view) != null || view.browser == null)) return ScreenLink.status(view);
         if (view.crashed) return "Page crashed, click to reload";
         if (Chromium.phase() == Chromium.Phase.FAILED) return "The browser failed to start";
         if (Chromium.phase() != Chromium.Phase.READY) return Chromium.progress();
@@ -212,7 +216,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         var font = Minecraft.getInstance().font;
         double pixel = view.fontPixel() * ScreenEntity.PX;
         int room = (int) ((view.end(ScreenView.Part.ADDRESS) - view.start(ScreenView.Part.ADDRESS)) / pixel - 3);
-        String address = !view.owned ? "" : view.url.isBlank() ? ScreenView.fit("Enter an address", text -> font.width(text) <= room)
+        String address = view.url.isBlank() ? (view.owned ? ScreenView.fit("Enter an address", text -> font.width(text) <= room) : "")
             : font.width(view.url) <= room ? view.url : font.plainSubstrByWidth(view.url, room - font.width("…")) + "…";
         field(pose, buffers, view, ScreenView.Part.ADDRESS, address, view.url.isBlank() ? DIM : TEXT);
     }

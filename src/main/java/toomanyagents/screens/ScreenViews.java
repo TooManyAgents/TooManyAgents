@@ -15,7 +15,10 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
-/** This client's views of the screens around its player. A screen's page shows only on its owner's client. Client only. */
+/**
+ * This client's views of the screens around its player. A screen's page runs on its owner's client, and on another
+ * player's only while its owner shares it as a link. Client only.
+ */
 public final class ScreenViews {
     /** Screens farther than this keep their last frame. */
     static final double LIVE_DISTANCE = 32;
@@ -25,7 +28,7 @@ public final class ScreenViews {
     private static final Map<UUID, ScreenView> views = new HashMap<>();
     /** The world the views are of: the integrated server when hosting, else the joined world's id. */
     private static Object viewsWorld;
-    private static final int MAX_BROWSERS = 8;
+    static final int MAX_BROWSERS = 8;
     private static long lastPagePoll;
 
     private ScreenViews() {}
@@ -38,9 +41,23 @@ public final class ScreenViews {
         // After ScreenInput's own frame step, so pickers draw with this frame's pointer.
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) -> views.values().forEach(ScreenView::renderPicker));
         ScreenPlacement.register();
+        ScreenStream.toClient = message -> {
+            switch (message.op()) {
+                case WANT, IDLE, RECORD -> ScreenShare.receive(message);
+                case SOUND -> ScreenHearing.receive(message);
+                case LINK -> ScreenLink.receive(message);
+                case RELAY -> ScreenShare.relay(message);
+                default -> ScreenPicture.receive(message);
+            }
+        };
+        // Hosting, the player relays live screens at their own Sharing quality, while they have Screen sharing on.
+        ScreenStream.relays = () -> {
+            var settings = toomanyagents.TooManyAgentsClientSettings.get();
+            return settings.shareScreens() ? ScreenStream.Level.of(settings.shareQuality()) : ScreenStream.Level.OFF;
+        };
     }
 
-    /** The view drawn for a screen, created the first time it is seen. Another player's screen shows no page here. */
+    /** The view drawn for a screen, created the first time it is seen. Another player's screen shows a page only while they share it. */
     static ScreenView view(ScreenEntity screen) {
         checkWorld();
         var view = views.get(screen.getUUID());
@@ -270,7 +287,17 @@ public final class ScreenViews {
             view.owned = owned(record.owner());
             // Pages change from elsewhere too, such as agents' calls; follow them even while the screen isn't drawn.
             view.sync(record.screen());
-            view.setLive(tracked && distance <= LIVE_DISTANCE && now - view.lastSeen < 500_000_000L);
+            boolean drawn = tracked && now - view.lastSeen < 500_000_000L;
+            // A shared page keeps drawing while someone else watches it, wherever its owner is.
+            view.setLive(drawn && distance <= LIVE_DISTANCE || ScreenShare.watched(view));
+            if (view.owned) ScreenShare.tick(view);
+            else {
+                // With sharing off, or no one to share with, nothing is watched or heard.
+                boolean shares = tracked && ScreenShare.available();
+                ScreenPicture.tick(view, shares, distance, drawn);
+                ScreenLink.tick(view, shares, distance, drawn);
+                ScreenHearing.tick(view, shares, distance);
+            }
             ScreenAudio.tick(view);
             // A paused game's pages stand still with it: scripts, drawing, media and sound. Only a singleplayer game
             // pauses. A browser still being created takes no DevTools calls yet, so it follows once its page has begun.

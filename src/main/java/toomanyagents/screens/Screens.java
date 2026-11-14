@@ -19,7 +19,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
  * Screen entities and items. A screen's page shows only on its owner's client (ScreenViews); everyone else sees a blank,
- * inert panel with its name.
+ * inert panel with its name, or while its owner shares it, a picture of the page or a copy of their own (ScreenStream).
  */
 public final class Screens {
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("too_many_agents");

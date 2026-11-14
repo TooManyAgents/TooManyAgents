@@ -86,7 +86,11 @@ public final class TooManyAgents {
         toomanyagents.stations.Stations.register(modBus);
         toomanyagents.wards.Wards.register(modBus);
         Link.register(modBus, container.getModInfo().getVersion().toString());
-        if (FMLEnvironment.dist.isDedicatedServer()) ClientAssets.register(container);
+        toomanyagents.screens.ScreenStream.register(modBus, container.getModInfo().getVersion().toString());
+        if (FMLEnvironment.dist.isDedicatedServer()) {
+            ClientAssets.register(container);
+            toomanyagents.screens.ScreenStream.relays = ClientAssets::relayLiveScreens;
+        }
         NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
         RemoteChunks.register();
         // Once a server has stopped, nothing of it is kept; and a server that crashed never said it was stopping.
