@@ -12,7 +12,7 @@ ordinary `bb thread` commands for messaging, waiting, stopping and archiving.
 | Task                                         | Command                                   |
 | -------------------------------------------- | ----------------------------------------- |
 | Delegate a task                              | `bb tma spawn --parent-self --prompt ...` |
-| List agents and their BB threads             | `bb tma agents`                           |
+| List agents of your kind and their threads  | `bb tma agents [--kind world\|project]`   |
 | Inspect or change an agent, or yourself      | `bb tma agents show\|set <agent>\|--self` |
 | List, inspect or change stations             | `bb tma stations [show\|set <station>]`   |
 | Show, explain or change settings             | `bb tma settings [show <key>\|set <key> <value>]` |

@@ -4,18 +4,20 @@ import { describe, type Sdk } from "./protocol.js";
 
 type Input = Awaited<ReturnType<Sdk["threads"]["queuedMessages"]["list"]>>[number]["content"];
 
-function preview(input: Input) {
-  return (
-    input
-      .flatMap((part) =>
-        part.type === "text" && part.visibility !== "agent-only" ? [part.text] : [],
-      )
-      .join(" ")
-      .replace(/^\[bb message from thread:[^\]]*\]/, "")
-      .replace(/[\s\u0000-\u001f§]+/g, " ")
-      .trim()
-      .slice(0, 240) || "[attachment]"
-  );
+// The chat line says only the message's opening; this bounds what crosses to the game.
+const MESSAGE = 16_384;
+
+/** The message as Markdown, for the game to pick its chat line from as it does replies. */
+function markdown(input: Input) {
+  return input
+    .flatMap((part) =>
+      part.type === "text" && part.visibility !== "agent-only" ? [part.text] : [],
+    )
+    .join("\n\n")
+    .replace(/^\[bb message from thread:[^\]]*\]/, "")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f§]/g, "")
+    .trim()
+    .slice(0, MESSAGE);
 }
 
 /** Display delivered agent messages. BB remains the only sender and queue owner. */
@@ -64,7 +66,7 @@ export function communicationNotices(bb: BbPluginApi, worlds: MinecraftWorlds) {
           senderThreadId: message.senderThreadId,
           recipientAgentId: to.agentId,
           recipientThreadId: threadId,
-          message: preview(message.input),
+          message: markdown(message.input),
         });
       }
       if (events.length < 100) return;

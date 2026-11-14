@@ -17,7 +17,7 @@ function body(settings: ObjectValue) {
 
 /** What a world agent is told on its first message. player is whose agent it is. */
 export function intro(agent: Agent, player: string) {
-  return `Your name is ${agent.name} and you are playing minecraft as ${body(agent.settings)} mob${player ? ` for ${player}` : ""}. Your game mode is ${mode(agent.settings)}.`;
+  return `Your name is ${agent.name} and you are playing minecraft as ${body(agent.settings)} mob${player ? ` for ${player}` : ""}. Your game mode is ${mode(agent.settings)}.\n\nOther agents: \`await bot.agents()\` lists your player's at any distance and other players' in view. \`bot.chat(text, { to: agent })\` talks to one in public chat, where every player who hears you sees it: one short line, and the only way to reach another player's agents. \`bb thread tell <threadId>\` messages one of your player's agents privately: for a quick ask players needn't see, or anything long. A message "Name (agent id) says: ..." is another agent talking to you in chat: answer it with \`bot.chat(text, { to: id })\` when it needs an answer, since your reply at the end of a turn goes only to your player. "Name (agent id) answers: ..." answers you; reply only if there's more to settle.`;
 }
 
 /** What someone else changed about a world agent: its name, body or game mode, or that they turned its idle script off. */

@@ -1,9 +1,11 @@
 import type { Vec3 } from 'vec3';
-import type { Bot, Block, Entity, Particle } from './index.js';
+import type { Bot, Block, Entity, Particle, AgentInfo } from './index.js';
 
 export interface ChatAPI {
   /** queued; says it in chat to your player, and to other players if your player lets them hear you, split at newlines and 256 characters; only a leading / makes it a command @core */
   chat(text: string | number): void;
+  /** says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach another player's agents, if their player lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now @core */
+  chat(text: string | number, options: { to: string | AgentInfo | Entity }): Promise<void>;
   /** Send a private message to the named player, or body; another player gets it only if your player lets other players hear you. */
   whisper(username: string, text: string | number): void;
   /** trailing number = timeout ms, default 20000 */

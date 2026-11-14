@@ -119,7 +119,7 @@ public final class TooManyAgentsClient {
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags); },
-            (agentId, from, name, text) -> { if (agents != null) agents.told(agentId, from, name, text); });
+            (agentId, from, text) -> { if (agents != null) agents.told(agentId, from, text); });
         controls = new ClientControls(modBus, () -> agents);
         modBus.addListener(this::setup);
         NeoForge.EVENT_BUS.addListener(this::serverSnapshot);

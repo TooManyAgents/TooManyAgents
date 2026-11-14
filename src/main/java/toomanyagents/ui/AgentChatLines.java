@@ -70,10 +70,18 @@ public final class AgentChatLines {
         waiting.add(entry);
     }
 
-    /** One of your agents messaged another. Any thread. */
-    public static void messaged(Who from, Who to, String summary) {
-        Minecraft.getInstance().execute(() -> add(from.color(), from(from).append(Component.literal(" to ").withStyle(ChatFormatting.GRAY))
-            .append(name(to)).append(" " + summary)));
+    /**
+     * One of your agents messaged another: "<Hazel> @Ivy message", overheard rather than said to you, so whispered. Its
+     * opening is picked as a reply's is; [more] opens the recipient's chat, where the message is. Any thread.
+     */
+    public static void messaged(Who from, Who to, String markdown) {
+        var said = toomanyagents.Speech.said("message", markdown);
+        Minecraft.getInstance().execute(() -> {
+            var line = from(from).append(" ").append(ProjectColor.tint("@" + to.name(), to.color()).withStyle(style -> opens(style, to)));
+            if (!said.text().isEmpty()) line.append(Component.literal(" " + said.text()).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+            if (said.more() || said.text().isEmpty()) line.append(" ").append(more(to));
+            add(from.color(), line);
+        });
     }
 
     /** An agent stopped with an error. Client thread. */

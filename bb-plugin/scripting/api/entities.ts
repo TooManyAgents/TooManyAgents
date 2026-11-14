@@ -4,6 +4,8 @@ import type { Block, Item, ChatMessage } from './index.js';
 export interface EntitiesAPI {
   /** among bot.entities @core */
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
+  /** the agents you can reach: your player's at any distance, other players' in view (no threadId: reach those with bot.chat(text, { to })) @core */
+  agents(): Promise<AgentInfo[]>;
   /** queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses @core */
   attack(entity: Entity, swing?: boolean): void;
   /** go at one creature until it's over: draws your best sword or axe, chases it and swings as fast as the weapon allows. Resolves 'killed', 'gone' (out of view), 'unreachable', 'unharmed' (your swings do nothing to it), or 'hurt' once your health is at or below untilHealth (default 0: to the death) @core */
@@ -28,6 +30,29 @@ export interface EntitiesAPI {
   activateEntityAt(entity: Entity, position: Vec3): Promise<void>;
   /** Swing the specified arm. */
   swingArm(arm?: 'left' | 'right', showHand?: boolean): void;
+}
+
+export interface AgentInfo {
+  /** as entity.agent.id @core */
+  id: string;
+  /** @core */
+  name: string;
+  /** its player's username @core */
+  owner: string;
+  /** your player's agents only: its BB thread, for bb thread tell @core */
+  threadId?: string;
+  /** waiting: for its player @core */
+  status: 'working' | 'waiting' | 'idle';
+  /** your player's agents only: its conversation's title @core */
+  task?: string;
+  /** your player's agents only: id of the agent that spawned it @core */
+  parent?: string;
+  /** @core */
+  dimension: string;
+  /** where its body is, when loaded @core */
+  position?: Vec3;
+  /** its body, when it's in bot.entities @core */
+  entity?: Entity;
 }
 
 export interface Entity {
@@ -70,8 +95,8 @@ export interface Entity {
   equipment: (Item | null)[];
   /** Active status effects indexed by effect ID. */
   effects: Record<number, { id: number; amplifier: number; duration: number }>;
-  /** a too-many-agents agent's body; owner is its player's username, when known */
-  agent?: { id: string; owner?: string };
+  /** a too-many-agents agent's body; owner is its player's username, when known. bot.agents() says more @core */
+  agent?: { id: string; name?: string; owner?: string };
   /** Read the custom name component, or null. */
   getCustomName(): ChatMessage | null;
   /** for dropped item entities */

@@ -45,7 +45,6 @@ interface Entity {
   maxAirSupply?: number;   // Maximum air supply in ticks.
   equipment: (Item | null)[];   // [mainHand, offHand, feet, legs, chest, head]
   effects: Record<number, { id: number; amplifier: number; duration: number }>;   // Active status effects indexed by effect ID.
-  agent?: { id: string; owner?: string };   // a too-many-agents agent's body; owner is its player's username, when known
   getCustomName(): ChatMessage | null;   // Read the custom name component, or null.
   getDroppedItem(): Item | null;   // for dropped item entities
   velocity: Vec3;   // Velocity in blocks per tick.

@@ -888,17 +888,34 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     CompletableFuture<Void> sendMention(String id,String message) {
         return checkBody(id).exceptionally(failure -> null).thenCompose(done -> send(id,object("text",message,"delivery","steer-if-active")));
     }
+    // "mine>theirs" agent ids to when this player's agent last messaged another, which may answer it. Guarded by this.
+    private final Map<String,Long> asked=new HashMap<>();
+    private static final long ANSWER_MS=30*60_000;
     /**
-     * Another player's message to one of these agents, from the world. It reaches the agent only when this player lets
-     * other players message it; the world can't decide that for them. It waits its turn: only the owner steers a working agent.
+     * Another player's message to one of these agents, or any agent's, from the world. Another player's, or their agent's,
+     * reaches the agent only when this player lets other players message it; the world can't decide that for them. It
+     * waits its turn: only the owner steers a working agent. An agent's carries its id, so it can be answered; its turn's
+     * reply is for this player, as ever, so it isn't said in chat.
      */
-    void told(String id,UUID from,String name,String text) {
-        if(!"direct".equals(otherPlayers())) return;
+    void told(String id,GameAccess.Speaker from,String text) {
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
-        String speaker=name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
-        synchronized(this) { var agent=agents.get(id); if(agent==null || agent.deleted()) return; }
-        send(id,object("text",speaker+" says: "+text,"delivery","queue"))
-            .thenRun(() -> AgentReplies.mentioned(id))
+        boolean agent=from.agent().matches("[0-9a-f-]{36}");
+        boolean own, answers;
+        synchronized(this) {
+            var target=agents.get(id); if(target==null || target.deleted()) return;
+            // What this player's own records say, not what the world claims: whose agent spoke, and whether it answers one of these.
+            own=agent && agents.get(from.agent()) instanceof Agent speaker && !speaker.deleted();
+            asked.values().removeIf(at -> System.currentTimeMillis()-at>ANSWER_MS);
+            answers=agent && from.reply() && asked.remove(id+">"+from.agent())!=null;
+        }
+        // An answer is chat this player's agents hear anyway; anything else from other players needs their messages taken.
+        String others=otherPlayers();
+        if(!own && !(answers ? others!=null && !"none".equals(others) : "direct".equals(others))) return;
+        String name=from.name().strip();
+        String speaker=agent ? (name.matches("[\\p{L}\\p{N} _'-]{1,32}") ? name : "An agent")+" (agent "+from.agent()+")"
+            : name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
+        send(id,object("text",speaker+(answers || own && from.reply() ? " answers: " : " says: ")+text,"delivery","queue"))
+            .thenRun(() -> { if(!agent) AgentReplies.mentioned(id); })
             .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; });
     }
     /** Your agent's reply to a mention askedAgo milliseconds ago, said in chat by its body, in one line. */
@@ -1240,6 +1257,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             boolean idle=scriptOperation.equals("begin") && obj(request,"arguments").has("idle") && obj(request,"arguments").get("idle").getAsBoolean();
             if(scriptOperation.equals("end")) { idleScripts.remove(actor,script); runScripts.remove(actor,script); }
             if(scriptOperation.equals("begin")) { if(idle) idleScripts.put(actor,script); else { idleScripts.remove(actor); runScripts.put(actor,script); } }
+            // This agent messaging another: it may answer, whatever the world says.
+            var action=scriptOperation.equals("action") ? obj(obj(request,"arguments"),"action") : new JsonObject();
+            if(text(action,"type").equals("chat") && !text(action,"to").isBlank()) asked.put(actor+">"+text(action,"to"),System.currentTimeMillis());
             CompletableFuture<JsonObject> work=switch(op) {
                 case "tool" -> game.get().callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),text(request,"tool")),obj(request,"arguments"),expiresAt)
                     .thenApply(AgentService::toolResult);

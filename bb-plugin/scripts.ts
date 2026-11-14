@@ -239,6 +239,35 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   // Each thread's sent reports, by what it attempted and what happened, so repeats aren't sent twice.
   const bugReports = new Map<string, Map<string, string>>();
 
+  /**
+   * bot.agents(): the agents the world says this body can reach. This player's world agents get their BB threads; a
+   * project agent's body isn't a teammate in the world. Other players' are on their own BB, so the world's view is all.
+   */
+  async function teammates(live: Session, bodies: ObjectValue) {
+    const all = await worlds.agents(live);
+    const byThread = new Map(all.map(agent => [agent.threadId, agent.agentId]));
+    const rows = await Promise.all((bodies.agents as ObjectValue[]).map(async body => {
+      const seen = { dimension: body.dimension, ...(body.position ? { position: body.position } : {}) };
+      if (!body.mine) return [{ id: body.id, name: body.name, owner: body.owner, status: body.status, ...seen }];
+      const agent = all.find(row => row.agentId === body.id);
+      if (!agent?.minecraftAccess || !agent.threadId || agent.conversation === 'archived') return [];
+      const thread = await bb.sdk.threads.get({ threadId: agent.threadId }).catch(() => undefined);
+      if (!thread || thread.archivedAt != null) return [];
+      const working = ['active', 'pending', 'starting', 'stopping'].includes(thread.status);
+      const asking = !working && (await bb.sdk.threads.interactions.list({ threadId: agent.threadId }).catch(() => []))
+        .some(interaction => interaction.status === 'pending');
+      const parent = thread.parentThreadId ? byThread.get(thread.parentThreadId) : undefined;
+      return [{
+        id: agent.agentId, name: agent.name, owner: body.owner, threadId: agent.threadId,
+        status: working ? 'working' : asking ? 'waiting' : 'idle',
+        task: thread.title ?? thread.titleFallback ?? '',
+        ...(parent ? { parent } : {}),
+        ...seen,
+      }];
+    }));
+    return rows.flat();
+  }
+
   async function reportBug(value: ObjectValue, threadId: string, live: Session, agentId: string) {
     const report = bugReport(value);
     const sent = bugReports.get(threadId) ?? new Map<string, string>();
@@ -572,6 +601,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         if (terminalReadRejection) return waitForStreamAbort(requestSignal);
         const request = object(value);
         if (operation === 'reportBug') return reportBug(request, threadId, live, agentId);
+        if (operation === 'agents') return teammates(live, await call('agents', {}, requestSignal));
         if (operation === 'setBehavior') {
           await setBehavior(request, live, agentId);
           // Choosing a behavior gives the body back to it until the script's next action.

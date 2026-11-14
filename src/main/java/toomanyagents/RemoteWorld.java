@@ -198,7 +198,8 @@ final class RemoteWorld implements World {
             case "told" -> {
                 UUID from;
                 try { from = UUID.fromString(JsonState.text(data, "from")); } catch (IllegalArgumentException invalid) { return; }
-                told.accept(JsonState.text(data, "agentId"), from, JsonState.text(data, "name"), JsonState.text(data, "text"));
+                told.accept(JsonState.text(data, "agentId"), new GameAccess.Speaker(from, JsonState.text(data, "name"),
+                    JsonState.text(data, "agent"), JsonState.flag(data, "reply")), JsonState.text(data, "text"));
             }
             case "screens" -> GuestScreens.pushed(data);
             case "stream" -> {

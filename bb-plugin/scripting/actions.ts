@@ -449,7 +449,19 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     for (const line of message.split('\n')) for (let i = 0; i < line.length; i += limit)
       control({ type: 'chat', message: line.slice(i, i + limit), ...(target === undefined ? {} : { target }) });
   }
-  const chat: Bot['chat'] = message => { sendChat(message); };
+  // To an agent: one line, said and given to it as a mention, awaited since it can be refused.
+  async function chatTo(message: string | number, to: unknown) {
+    const id = typeof to === 'string' ? to : (to as { agent?: { id?: unknown } })?.agent?.id ?? (to as { id?: unknown })?.id;
+    need(typeof id === 'string' && id.length > 0, 'InvalidChatTarget', 'to is an agent: its id, a bot.agents() entry or an entity with .agent');
+    const text = String(message).replace(/\s+/g, ' ').trim();
+    need(text.length > 0, 'InvalidChat', 'Chat message is empty');
+    need(text.length <= 256, 'ChatTooLong', `A message to an agent is one chat line of up to 256 characters; this is ${text.length}`);
+    await perform({ type: 'chat', message: text, to: id });
+  }
+  const chat = ((message: string | number, options?: { to: unknown }) => {
+    if (options === undefined) { sendChat(message); return; }
+    return chatTo(message, options.to);
+  }) as Bot['chat'];
   const whisper: Bot['whisper'] = (target, message) => {
     need(typeof target === 'string' && target.length > 0, 'InvalidChatTarget', 'Whisper target must be a name');
     sendChat(message, target);

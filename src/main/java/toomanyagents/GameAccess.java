@@ -90,7 +90,12 @@ final class GameAccess {
     private volatile JsonObject worldInfo = new JsonObject();
     private static final String OWNER = "too_many_agents_owner";
     /** Gives one of an owner's agents what another player said to it: by agent id, from whom, their name, and what they said. */
-    interface Told { void accept(String agentId, UUID from, String name, String text); }
+    /**
+     * Who addressed one of an owner's agents: a player, or one of a player's agents (agent is its id, blank for the
+     * player). reply: that agent answering the addressed agent's own mention of it.
+     */
+    record Speaker(UUID player, String name, String agent, boolean reply) {}
+    interface Told { void accept(String agentId, Speaker from, String text); }
     /** A player's agent service, as the world reaches it: their records and agent states, and where to report their bodies. */
     static final class Owner {
         final Supplier<BodyRecords> records;
@@ -1681,7 +1686,7 @@ final class GameAccess {
             var mob = body(current, ref);
             var level = (ServerLevel) mob.level();
             var action = operation == Operation.SCRIPT && "action".equals(JsonState.text(args,"operation")) ? args.getAsJsonObject("action") : null;
-            if (action != null && "chat".equals(JsonState.text(action,"type")) && !action.has("target")
+            if (action != null && "chat".equals(JsonState.text(action,"type")) && !action.has("target") && !action.has("to")
                 && JsonState.text(action,"message").startsWith("/"))
                 return prepareCommand(current, mob, JsonState.text(action,"message"), valid);
             if (action != null && action.has("position") && !"look".equals(JsonState.text(action, "type"))) {
@@ -1858,6 +1863,7 @@ final class GameAccess {
                 yield JsonState.object("block",block,"revision",controller.nextSnapshotRevision());
             }
             case "findPath" -> controller.findPath(args);
+            case "agents" -> agents(current, mob);
             case "pack" -> holdingClock(() -> Packs.run(current, agentState(mob).mode(), mob.getPersistentData().getString("too_many_agents_agent"), args,
                 () -> controller.holdsScript(id)));
             // After a pack change: the reload dropped the old registries, so these are the new recipes.
@@ -1878,6 +1884,47 @@ final class GameAccess {
             case "stopMovement" -> controller.stopScriptMovement(args.has("id") ? string(args, "id", 80) : null);
             default -> throw error("unknown_script_operation");
         };
+    }
+
+    /**
+     * Server thread: the other agents this body can reach. Its player's at any distance, where each is when loaded,
+     * else only the dimension it was last in; other players' only within the working distance, as players can't see
+     * each other across the map, with what they're doing.
+     */
+    private JsonObject agents(MinecraftServer current, Mob self) {
+        var me = ownerId(self);
+        var rows = new JsonArray();
+        if (me == null) return JsonState.object("agents", rows);
+        double range = workingRadius(current);
+        for (var entry : AgentLocations.get(current).entries.entrySet()) {
+            var location = entry.getValue();
+            if (entry.getKey().equals(self.getUUID())) continue;
+            boolean mine = location.ownedBy(me);
+            net.minecraft.world.entity.Entity body = null;
+            for (var level : current.getAllLevels()) {
+                var found = level.getEntity(entry.getKey());
+                if (found != null && found.isAlive()) body = found;
+            }
+            if (!mine && (body == null || body.level() != self.level() || body.distanceToSqr(self) > range * range)) continue;
+            var row = JsonState.object("id", location.agent(), "mine", mine,
+                "dimension", body == null ? location.dimension() : body.level().dimension().location().toString());
+            if (location.owner() != null) row.addProperty("owner", toomanyagents.stations.Stations.ownerName(current, location.owner()));
+            if (body != null) {
+                row.addProperty("name", body.getName().getString());
+                var position = new JsonArray();
+                position.add(body.getX());
+                position.add(body.getY());
+                position.add(body.getZ());
+                row.add("position", position);
+            }
+            if (!mine) {
+                var state = owner(location.owner()) instanceof Owner known ? known.states.get().get(location.agent()) : null;
+                if (state == null) continue;
+                row.addProperty("status", switch (state.activity()) { case "working" -> "working"; case "wants_you" -> "waiting"; default -> "idle"; });
+            }
+            rows.add(row);
+        }
+        return JsonState.object("agents", rows);
     }
 
     /** The server's registries as a script's begin gives them. Every begin shares them, so they are read-only. */
@@ -2980,7 +3027,7 @@ final class GameAccess {
             if (actor.equals(ownerId)) throw error("own_agent");
             // The speaker's client explains a refusal.
             if (listens(ownerId, actor) != Listen.DIRECT) return false;
-            owner.told.accept(agentId, actor, speaker.getGameProfile().getName(), text);
+            owner.told.accept(agentId, new Speaker(actor, speaker.getGameProfile().getName(), "", false), text);
             return true;
         });
     }
@@ -3028,7 +3075,8 @@ final class GameAccess {
         if (text.isBlank() || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
         var current = mob.getServer();
         if ((args.has("target") || !text.startsWith("/")) && text.length() > 256) throw error("chat_message_too_long");
-        if (args.has("target")) {
+        if (args.has("to")) mention(mob, string(args, "to", 80), text);
+        else if (args.has("target")) {
             String target = string(args, "target", 256);
             var recipient = current.getPlayerList().getPlayerByName(target);
             var speaker = ownerId(mob);
@@ -3056,6 +3104,56 @@ final class GameAccess {
             return result;
         } else chat(mob, text);
         return JsonState.object("status", "sent");
+    }
+
+    // Messages between two agents, either way: a burst, then one every PACE_MS, so two agents can't keep each other working.
+    private static final int MESSAGE_BURST = 6;
+    private static final long PACE_MS = 60_000;
+    // The pair's agent ids, in order, to when its next message is due. Server thread.
+    private final Map<String, Long> paced = new HashMap<>();
+    // "asker>asked" agent ids to when a mention was made that the asked agent hasn't answered yet. Server thread.
+    private final Map<String, Long> owed = new HashMap<>();
+    private static final long ANSWER_MS = 30 * 60_000;
+
+    /**
+     * Server thread: the speaker's message to another agent, by its id, said in chat as "@Name text" and given to that
+     * agent as a mention, under the rules a player's mention keeps. Its first message to an agent that mentioned it
+     * answers that: an answer needs only to be heard by the asker's player, who lets their agents hear it in chat anyway.
+     */
+    private void mention(Mob speaker, String toAgent, String text) {
+        var current = speaker.getServer();
+        Mob target = null;
+        for (var entry : AgentLocations.get(current).entries.entrySet()) {
+            if (!entry.getValue().agent().equals(toAgent)) continue;
+            for (var level : current.getAllLevels())
+                if (level.getEntity(entry.getKey()) instanceof Mob found && AgentRules.isAgent(found) && found.isAlive()) target = found;
+        }
+        if (target == null) throw error("That agent's body isn't loaded in this world.");
+        if (target == speaker) throw error("That agent is you.");
+        String name = target.getName().getString();
+        var from = ownerId(speaker);
+        var to = ownerId(target);
+        var owner = owner(to);
+        if (owner == null || !owner.states.get().containsKey(toAgent)) throw error(name + "'s player isn't here.");
+        String fromAgent = speaker.getPersistentData().getString("too_many_agents_agent");
+        long now = System.currentTimeMillis();
+        owed.values().removeIf(at -> now - at > ANSWER_MS);
+        boolean answers = owed.containsKey(toAgent + ">" + fromAgent);
+        if (!Objects.equals(from, to)) {
+            if (!hears(from, to)) throw error("Your player doesn't let other players in this world hear you, so " + name + " can't get your message.");
+            if (answers ? !hears(to, from) : listens(to, from) != Listen.DIRECT)
+                throw error(name + "'s player doesn't let other players message their agents.");
+        }
+        String pair = fromAgent.compareTo(toAgent) < 0 ? fromAgent + "|" + toAgent : toAgent + "|" + fromAgent;
+        long due = Math.max(paced.getOrDefault(pair, now), now);
+        long wait = due - now - (MESSAGE_BURST - 1) * PACE_MS;
+        if (wait > 0) throw error("You and " + name + " have messaged each other a lot just now; wait " + (wait + 999) / 1000 + " s before the next message.");
+        paced.values().removeIf(next -> next < now);
+        paced.put(pair, due + PACE_MS);
+        chat(speaker, "@" + name + " " + text);
+        if (answers) owed.remove(toAgent + ">" + fromAgent);
+        else owed.put(fromAgent + ">" + toAgent, now);
+        owner.told.accept(toAgent, new Speaker(from, speaker.getName().getString(), fromAgent, answers), text);
     }
 
     /** An agent's line in chat. Like its speech above its name, it reaches its owner and the players its owner lets hear it. */

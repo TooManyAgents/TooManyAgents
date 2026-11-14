@@ -130,6 +130,7 @@ interface Bot {
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities
+  agents(): Promise<AgentInfo[]>;   // the agents you can reach: your player's at any distance, other players' in view (no threadId: reach those with bot.chat(text, { to }))
   attack(entity: Entity, swing?: boolean): void;   // queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses
   fight(entity: Entity, options?: { untilHealth?: number }): Promise<'killed' | 'gone' | 'unreachable' | 'unharmed' | 'hurt'>;   // go at one creature until it's over: draws your best sword or axe, chases it and swings as fast as the weapon allows. Resolves 'killed', 'gone' (out of view), 'unreachable', 'unharmed' (your swings do nothing to it), or 'hurt' once your health is at or below untilHealth (default 0: to the death)
   activateEntity(entity: Entity): Promise<void>;   // use it like a right-click
@@ -137,6 +138,7 @@ interface Bot {
 
   // Chat and events
   chat(text: string | number): void;   // queued; says it in chat to your player, and to other players if your player lets them hear you, split at newlines and 256 characters; only a leading / makes it a command
+  chat(text: string | number, options: { to: string | AgentInfo | Entity }): Promise<void>;   // says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach another player's agents, if their player lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now
 }
 
 interface Game {
@@ -175,6 +177,19 @@ type EquipDestination = 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet'
 
 type ItemMatch = string | number | (string | number)[] | ((item: Item) => boolean);   // names or ids, a list of either, or a predicate
 
+interface AgentInfo {
+  id: string;   // as entity.agent.id
+  name: string;
+  owner: string;   // its player's username
+  threadId?: string;   // your player's agents only: its BB thread, for bb thread tell
+  status: 'working' | 'waiting' | 'idle';   // waiting: for its player
+  task?: string;   // your player's agents only: its conversation's title
+  parent?: string;   // your player's agents only: id of the agent that spawned it
+  dimension: string;
+  position?: Vec3;   // where its body is, when loaded
+  entity?: Entity;   // its body, when it's in bot.entities
+}
+
 interface Entity {
   id: number;
   name: string;   // registry name, e.g. 'cow'
@@ -183,6 +198,7 @@ interface Entity {
   position: Vec3;
   health?: number;
   isValid: boolean;   // still observed
+  agent?: { id: string; name?: string; owner?: string };   // a too-many-agents agent's body; owner is its player's username, when known. bot.agents() says more
 }
 
 interface Files {

@@ -1,4 +1,4 @@
-import type { Bot, Entity as ObservedEntity, Window, ScriptGlobals, Item as ObservedItem, Block as ObservedBlock, Game, Experience } from './api/index.js';
+import type { Bot, Entity as ObservedEntity, Window, ScriptGlobals, Item as ObservedItem, Block as ObservedBlock, Game, Experience, AgentInfo } from './api/index.js';
 import type { Frame, FrameChanges, InitialFrame, EntityObservation, Point, MetadataFrame, StackObservation } from './frame.js';
 import { withOwnBlocks } from './own-registry.mjs';
 import { emitWindow, createWindowFactory } from './windows.js';
@@ -236,6 +236,16 @@ export function createBot(initial: InitialFrame) {
     // The plugin checks the report; scripts can reach the bridge directly.
     reportBug: report => request<{ id: string }>('reportBug', report),
 
+    // The world says where the bodies are; the plugin adds their BB threads.
+    async agents(): Promise<AgentInfo[]> {
+      const rows = await request<(Omit<AgentInfo, 'position' | 'entity'> & { position?: [number, number, number] })[]>('agents', {});
+      const bodies: ObservedEntity[] = Object.values(bot.entities as Record<number, ObservedEntity>);
+      return rows.map(({ position, ...row }) => {
+        const entity = bodies.find(body => body.agent?.id === row.id);
+        return { ...row, ...(position ? { position: new Vec3(...position) } : {}), ...(entity ? { entity } : {}) };
+      });
+    },
+
     // Finished before the script ends even when it isn't awaited, as the queued calls are.
     setBehavior(behavior) {
       if (!['stand', 'wander', 'follow'].includes(behavior)) throw new TypeError("The behavior is 'stand', 'wander' or 'follow'");
@@ -256,7 +266,7 @@ export function createBot(initial: InitialFrame) {
       const { camera } = reply;
       return { file: reply.file, camera: { ...camera, position: vec(camera.position), direction: vec(camera.direction), up: vec(camera.up) } };
     },
-  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'setBehavior' | 'camera'>;
+  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'agents' | 'setBehavior' | 'camera'>;
   Object.assign(bot, stationMethods);
 
   async function action(args: object) {

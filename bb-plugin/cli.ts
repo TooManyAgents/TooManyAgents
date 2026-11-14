@@ -128,7 +128,10 @@ export function registerTmaCli(
   async function targetAgent(ctx: PluginCliContext, ref: string | undefined, self: boolean) {
     if (!ref === !self) throw new PluginCliError("Name an agent or pass --self, not both.", { code: "invalid_value" });
     const { live, self: caller } = await world(ctx, self);
-    return { live, agent: self ? caller! : findAgent(await worlds.agents(live), ref!) };
+    if (self) return { live, agent: caller! };
+    // A project agent never reaches a world agent; anyone else finds either kind by name.
+    const all = await worlds.agents(live);
+    return { live, agent: findAgent(caller && !caller.minecraftAccess ? all.filter((agent) => !agent.minecraftAccess) : all, ref!) };
   }
   function findStation(stations: ObjectValue[], ref: string) {
     const named = (row: ObjectValue) => String(row.name).toLowerCase() === ref.trim().toLowerCase();
@@ -138,6 +141,15 @@ export function registerTmaCli(
   }
 
   const kind = (agent: Agent) => (agent.minecraftAccess ? "world" : "project");
+  /**
+   * The agents a caller sees. A project agent never sees world agents; a world agent sees world agents unless it asks
+   * for project agents, as when helping set up their workspaces; the user sees both.
+   */
+  async function visibleAgents(live: Session, self?: Agent, only?: string) {
+    const all = await worlds.agents(live);
+    const shown = self && !self.minecraftAccess ? "project" : only ?? (self ? "world" : undefined);
+    return shown ? all.filter((agent) => kind(agent) === shown) : all;
+  }
   const state = (agent: Agent) => agent.conversation === "archived" ? `${agent.bodyState}, archived` : agent.bodyState;
   const behaviorText = (behaviors: unknown) => ["working", "wants_you", "idle"]
     .map((status) => `${status} ${String(object(object(behaviors ?? {})[status] ?? {}).type ?? "stand")}`).join(", ");
@@ -237,7 +249,7 @@ export function registerTmaCli(
           }
           return attempt(async () => {
             const { live, self: you } = found;
-            const [every, { name, stations }] = await Promise.all([worlds.agents(live), metadata(live)]);
+            const [every, { name, stations }] = await Promise.all([visibleAgents(live, you), metadata(live)]);
             const all = every.filter((agent) => agent.conversation !== "archived");
             const station = you && stations.find((row) => row.id === you.stationId);
             return output(o.json, {
@@ -506,11 +518,15 @@ export function registerTmaCli(
           aliases: ["agents"],
           unexpectedPositionalHint: names.rewrite("For one agent, use `bb tma agents show <agent>`."),
           description: shape("[{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}]"),
-          options: { archived: { type: "boolean", description: "Show only archived agents." }, json: json() },
+          options: {
+            archived: { type: "boolean", description: "Show only archived agents." },
+            kind: { type: "enum", values: ["world", "project"], description: "Which kind to list. A world agent sees world agents unless it asks for project agents; a project agent sees only project agents." },
+            json: json(),
+          },
           async run({ options: o }, ctx) {
             return attempt(async () => {
-              const { live } = await world(ctx);
-              const all = (await worlds.agents(live)).filter((agent) => (agent.conversation === "archived") === o.archived);
+              const { live, self } = await world(ctx);
+              const all = (await visibleAgents(live, self, o.kind)).filter((agent) => (agent.conversation === "archived") === o.archived);
               return output(o.json, all.map(publicAgent), async () => {
                 if (!all.length) return o.archived ? "No archived agents." : "No agents yet.";
                 const [project, { stations }] = await Promise.all([projectNames(), metadata(live)]);
