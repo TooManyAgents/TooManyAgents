@@ -12,8 +12,8 @@ export async function saveScreenSnapshot(
 ): Promise<PluginAgentToolResult> {
   if (typeof result === "string" || result.isError) return result;
   const { path, metadata } = await saveSnapshot(bb, ctx, result, "screen");
-  const { url, title } = metadata;
-  return { content: [{ type: "text", text: JSON.stringify({ path, url, title, message: `Screenshot saved. ${OPEN_IMAGE}` }) }] };
+  const { url, title, drawing } = metadata;
+  return { content: [{ type: "text", text: JSON.stringify({ path, url, title, drawing, message: `Screenshot saved. ${OPEN_IMAGE}` }) }] };
 }
 
 /** Saves a result's one PNG to the thread's Attachments folder. The first text part is JSON metadata with `capturedAtMs`. */

@@ -77,7 +77,7 @@
   },
   {
     "name": "screen_list",
-    "description": "List the screens you can use, `limit` at a time (`truncated` counts the rest; raise `limit` if you don't find what you need). You use only screens your user placed; other players' screens aren't listed. Your station's screens come first, marked `yours`. Screens linked to any other station, occupied or free, aren't listed and can't be used; a free station's screens wait for an agent spawned there. Shared screens follow, nearest first. `distance` helps tell screens apart, e.g. when the user says 'this one over here'. `openedByYou` marks pages you opened, including in earlier turns. Each row has a stable UUID `id` and a unique readable `name`. Names can change; keep the UUID for future calls. Pickup ends that identity. A `lease` identifies the thread currently controlling the screen. Listing does not wake screens; `awake` reports whether a browser is running.",
+    "description": "List the screens you can use, `limit` at a time (`truncated` counts the rest; raise `limit` if you don't find what you need). You use only screens your user placed; other players' screens aren't listed. Your station's screens come first, marked `yours`. Screens linked to any other station, occupied or free, aren't listed and can't be used; a free station's screens wait for an agent spawned there. Shared screens follow, nearest first. `distance` helps tell screens apart, e.g. when the user says 'this one over here'. `openedByYou` marks pages you opened, including in earlier turns. Each row has a stable UUID `id` and a unique readable `name`. Names can change; keep the UUID for future calls. Pickup ends that identity. A `lease` identifies the thread currently controlling the screen. Listing does not wake screens; `awake` reports whether a browser is running. `drawing` on a row means the user has drawn on that page, usually to point something out to whoever works on it; `secondsAgo` says how recently. Look at it with `screen_screenshot`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -95,7 +95,7 @@
   },
   {
     "name": "screen_open",
-    "description": "Show a URL, file/folder, HTML page, Git changes, or an existing BB terminal on a screen. Terminal sessions must belong to your own environment; agents cannot type into them. File and changes views are read-only. File, page and changes views are confined to your environment folder, on whichever machine you run; paths and symlinks outside it are refused. Built-in views can be listed, captured and closed, but not driven through CDP. Waits for the page to load (up to about 15s), then returns `{ screen, url, title }`. Rename a screen when its name no longer describes its use; otherwise leave it alone.",
+    "description": "Show a URL, file/folder, HTML page, Git changes, or an existing BB terminal on a screen. Terminal sessions must belong to your own environment; agents cannot type into them. File and changes views are read-only. File, page and changes views are confined to your environment folder, on whichever machine you run; paths and symlinks outside it are refused. Built-in views can be listed, captured and closed, but not driven through CDP. Waits for the page to load (up to about 15s), then returns `{ screen, url, title }`. Opening replaces the page, and a drawing the user made on it goes with it: if `screen_list` shows a `drawing` you haven't looked at, take a screenshot first. Rename a screen when its name no longer describes its use; otherwise leave it alone.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -138,7 +138,7 @@
   },
   {
     "name": "screen_cdp",
-    "description": "Page-level Chrome DevTools Protocol for ordinary web screens. Built-in file and changes views return `view_only`; cross-browser and local filesystem capabilities are refused. To run JS: `Runtime.evaluate { expression, awaitPromise: true, returnByValue: true }`. Returns the method's result plus `{ url, title }`. One call, one result; events aren't streamed. Results are capped at about 64 KB (use `screen_screenshot` for images). Times out after about 30s. Wakes a sleeping screen at its saved URL; a screen with no URL is unavailable.",
+    "description": "Page-level Chrome DevTools Protocol for ordinary web screens. Built-in file and changes views return `view_only`; cross-browser and local filesystem capabilities are refused. To run JS: `Runtime.evaluate { expression, awaitPromise: true, returnByValue: true }`. Returns the method's result plus `{ url, title }`, and `drawing` while the user has drawn on the page (see `screen_screenshot`). One call, one result; events aren't streamed. Results are capped at about 64 KB (use `screen_screenshot` for images). Times out after about 30s. Wakes a sleeping screen at its saved URL; a screen with no URL is unavailable.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -163,7 +163,7 @@
   },
   {
     "name": "screen_screenshot",
-    "description": "Wake a screen if needed and capture a fresh frame at its viewport size. Saves the PNG and returns `{ path, url, title }`; open the path with your image tool. Doesn't need the lease. Wakes a sleeping screen at its saved URL; a screen with no URL is unavailable.",
+    "description": "Wake a screen if needed and capture a fresh frame at its viewport size. Saves the PNG and returns `{ path, url, title }`; open the path with your image tool. The user can draw on a page to point something out. The drawing is part of the page, so it is in the picture, and results then carry `drawing: { secondsAgo, rect: [x, y, width, height], inView }`: `rect` is where it is in the viewport now, in page pixels, and `inView: false` means some of it is scrolled out of the picture. Doesn't need the lease. Wakes a sleeping screen at its saved URL; a screen with no URL is unavailable.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -176,6 +176,22 @@
       "additionalProperties": false
     },
     "operation": "SCREEN_SCREENSHOT"
+  },
+  {
+    "name": "screen_erase",
+    "description": "Erase the user's drawing from a screen's page, all of it. Do this once you have dealt with what the user marked for you; leave a drawing you weren't asked about. Returns `{ screen, erased }`, the number of strokes removed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "screen": {
+          "type": "string",
+          "description": "Screen UUID or unique name (case-insensitive). Prefer the UUID for lasting references; it survives renaming, but not pickup and replacement. Omit to use your station's only screen. A screen linked to any other station, occupied or free, fails with `no_access`."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "operation": "SCREEN_ERASE"
   },
   {
     "name": "screen_close",

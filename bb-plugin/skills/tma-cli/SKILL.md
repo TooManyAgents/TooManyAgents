@@ -80,6 +80,10 @@ on a page together.
   environment; only the user can type into it.
 - `screen_cdp` drives web pages, usually with `Runtime.evaluate`;
   `screen_screenshot` shows you the page. `screen_close` turns a screen off.
+- The user can draw on a page to point something out. `drawing` in
+  `screen_list`, `screen_screenshot` and `screen_cdp` results says a page has
+  one; a screenshot shows it. Opening or reloading the page wipes it, so look
+  first. `screen_erase` clears it once you have dealt with it.
 - A screen sleeps when idle and wakes at its saved URL; in-memory page state
   does not survive. `resource_limit` means close a screen or wait.
 - A `leased` screen is briefly in use by another thread: wait, or use another.

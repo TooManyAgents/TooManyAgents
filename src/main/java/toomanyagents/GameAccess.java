@@ -65,7 +65,7 @@ final class GameAccess {
     /** How long a screen call waits for a paused game. Its own limit of 40 seconds counts the wait, so this leaves it some to run in. */
     private static final long SCREEN_PAUSE_SECONDS = 25;
     enum Operation { SCRIPT,
-        SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE }
+        SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_ERASE, SCREEN_CLOSE }
     // What an agent's body perceives by default.
     private static final double LOOK_DISTANCE = 16;
     private static final int ENTITY_LIMIT = 128;
@@ -1843,7 +1843,7 @@ final class GameAccess {
             // A pack's reload runs other queued server work while it blocks, which must not count as this agent's edits.
             case SCRIPT -> "pack".equals(JsonState.text(arguments, "operation")) ? script(current, body, mob, controller, arguments)
                 : AgentEdits.as(controller.hands, agentState(mob).active(), () -> script(current, body, mob, controller, arguments));
-            case SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_CLOSE -> throw error("screen_tools_use_their_own_callback");
+            case SCREEN_LIST, SCREEN_OPEN, SCREEN_CDP, SCREEN_SCREENSHOT, SCREEN_ERASE, SCREEN_CLOSE -> throw error("screen_tools_use_their_own_callback");
         };
     }
 

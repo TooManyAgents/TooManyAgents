@@ -44,6 +44,8 @@ public final class TooManyAgentsClientSettings {
     private int screenVolume = 100;
     // How finely pages are painted: "low", "medium" or "high".
     private String screenDetail = "medium";
+    // The pen's color for drawing on screens, as #rrggbb; one no longer offered means the first.
+    private String penColor = "";
     // Whether the agent hearing your voice glows.
     private boolean listenerGlow = true;
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
@@ -103,6 +105,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("shareQuality")) shareQuality = json.get("shareQuality").getAsString();
             if (json.has("screenVolume")) screenVolume = Math.clamp(json.get("screenVolume").getAsInt(), 0, 100);
             if (json.has("screenDetail")) screenDetail = json.get("screenDetail").getAsString();
+            if (json.has("penColor")) penColor = json.get("penColor").getAsString();
             if (json.has("listenerGlow")) listenerGlow = json.get("listenerGlow").getAsBoolean();
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
@@ -166,6 +169,8 @@ public final class TooManyAgentsClientSettings {
     public void setScreenVolume(int percent) { screenVolume = Math.clamp(percent, 0, 100); save(); }
     public String screenDetail() { return screenDetail; }
     public void setScreenDetail(String detail) { screenDetail = detail; save(); }
+    public String penColor() { return penColor; }
+    public void setPenColor(String color) { penColor = color; save(); }
     public boolean listenerGlow() { return listenerGlow; }
     public void setListenerGlow(boolean glow) { listenerGlow = glow; save(); }
     public boolean speechBubbles() { return speechBubbles; }
@@ -264,6 +269,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("shareQuality", shareQuality);
         result.addProperty("screenVolume", screenVolume);
         result.addProperty("screenDetail", screenDetail);
+        result.addProperty("penColor", penColor);
         result.addProperty("listenerGlow", listenerGlow);
         result.addProperty("speechBubbles", speechBubbles);
         result.addProperty("repliesInChat", repliesInChat);
@@ -325,6 +331,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("shareQuality", shareQuality);
             json.addProperty("screenVolume", screenVolume);
             json.addProperty("screenDetail", screenDetail);
+            json.addProperty("penColor", penColor);
             json.addProperty("listenerGlow", listenerGlow);
             json.addProperty("speechBubbles", speechBubbles);
             json.addProperty("repliesInChat", repliesInChat);

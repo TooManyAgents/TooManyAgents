@@ -50,7 +50,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         double perPixel = fit >= 1 ? Math.floor(fit) : Math.max(fit, 0.1);
         scale = perPixel * texelsWide / gui / view.pageWidth;
         int innerWidth = (int) Math.ceil(view.pageWidth * scale), innerHeight = (int) Math.ceil(view.pageHeight * scale);
-        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + 3 * KEY + 4);
+        int panelWidth = Math.max(innerWidth + frameWidth, 2 * PAD + 3 * (KEY + 2) + 80 + 6 * KEY + 10);
         left = (width - panelWidth) / 2;
         right = left + panelWidth;
         top = (height - innerHeight - frameHeight) / 2;
@@ -86,18 +86,60 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         var hovered = ScreenInput.pointerLocked() ? null : part(mouseX, mouseY);
         for (var part : ScreenBezel.KEYS) {
             int x = keyLeft(part), y = barTop();
-            boolean enabled = ScreenBezel.enabled(view, part);
+            boolean enabled = ScreenBezel.enabled(view, part), lit = part == ScreenView.Part.DRAW && ScreenDrawing.on(view);
             graphics.blitSprite(!enabled ? BUTTON_DISABLED : hovered == part ? BUTTON_HOVERED : BUTTON, x, y, KEY, KEY);
-            icon(graphics, ScreenBezel.icon(view, part).rows(), x + 7, y + 6, enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
+            // Drawing lights the Draw key pale, its icon dark.
+            if (lit) graphics.fill(x + 2, y + 2, x + KEY - 2, y + KEY - 2, 0xFFEDEBE3);
+            icon(graphics, ScreenBezel.icon(view, part).rows(), x + 7, y + 6, lit ? 0xFF101114 : enabled ? 0xFFFFFFFF : 0xFFA0A0A0);
+            if (part == ScreenView.Part.COLOR && enabled) graphics.fill(x + 8, y + 7, x + 13, y + 12, 0xFF000000 | ScreenDrawing.pen());
         }
         address(graphics);
+        swatches(graphics);
         String tip = hovered == null ? null : ScreenBezel.hint(view, hovered);
         if (tip != null) graphics.renderTooltip(font, Component.literal(tip), mouseX, mouseY);
 
         var window = Minecraft.getInstance().getWindow();
         var mouse = Minecraft.getInstance().mouseHandler;
-        double[] at = page(mouse.xpos() * width / window.getScreenWidth(), mouse.ypos() * height / window.getScreenHeight());
-        setCursor(view.onPage(at[0], at[1]) ? ScreenInput.cursorShape(view) : Cursor.DEFAULT_CURSOR);
+        double guiX = mouse.xpos() * width / window.getScreenWidth(), guiY = mouse.ypos() * height / window.getScreenHeight();
+        double[] at = page(guiX, guiY);
+        int shape = swatch(guiX, guiY) >= 0 ? Cursor.HAND_CURSOR : view.onPage(at[0], at[1]) ? ScreenInput.cursorShape(view) : Cursor.DEFAULT_CURSOR;
+        setCursor(shape);
+        if (shape == CursorArt.PEN) {
+            pose.pushPose();
+            pose.translate(0, 0, 500);
+            CursorArt.pen(graphics, mouseX, mouseY);
+            pose.popPose();
+        }
+    }
+
+    /** While chosen, the pen's colors rise from the Color key over the page, the picked one outlined. */
+    private void swatches(GuiGraphics graphics) {
+        if (!ScreenDrawing.choosing(view)) return;
+        int pen = ScreenDrawing.pen(), size = swatchSize(), x = keyLeft(ScreenView.Part.COLOR) + (KEY - size) / 2;
+        var pose = graphics.pose();
+        pose.pushPose();
+        pose.translate(0, 0, 50);
+        for (int i = 0; i < ScreenDrawing.COLORS.size(); i++) {
+            int y = swatchTop(i), color = ScreenDrawing.COLORS.get(i);
+            boolean picked = color == pen;
+            if (picked) graphics.fill(x - 2, y - 2, x + size + 2, y + size + 2, 0xFF101114);
+            graphics.fill(x - 1, y - 1, x + size + 1, y + size + 1, picked ? 0xFFFFFFFF : ScreenRenderer.DIM);
+            graphics.fill(x, y, x + size, y + size, 0xFF000000 | color);
+        }
+        pose.popPose();
+    }
+
+    /** Swatches are as tall as six fit over the page, up to most of a key. */
+    private int swatchSize() { return Math.clamp((wellBottom - wellTop - 6) / ScreenDrawing.COLORS.size() - 3, 4, KEY - 6); }
+    private int swatchTop(int index) { return wellBottom - 4 - (index + 1) * (swatchSize() + 3); }
+
+    /** The swatch at a GUI position while the colors show, or -1. */
+    int swatch(double x, double y) {
+        if (!ScreenDrawing.choosing(view)) return -1;
+        int size = swatchSize(), left = keyLeft(ScreenView.Part.COLOR) + (KEY - size) / 2;
+        for (int i = 0; i < ScreenDrawing.COLORS.size(); i++)
+            if (x >= left - 1 && x < left + size + 1 && y >= swatchTop(i) - 1 && y < swatchTop(i) + size + 1) return i;
+        return -1;
     }
 
     /** The game's own panel, with the page in an inventory slot's well. */
@@ -149,14 +191,13 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     private int barTop() { return wellBottom + GAP; }
     private int keyLeft(ScreenView.Part part) {
         return switch (part) {
-            case POWER -> right - PAD - KEY;
-            case SOUND -> right - PAD - 2 * KEY - 2;
-            case SHARE -> right - PAD - 3 * KEY - 4;
-            default -> left + PAD + (part.ordinal() - 1) * (KEY + 2);
+            case BACK, FORWARD, RELOAD -> left + PAD + (part.ordinal() - 1) * (KEY + 2);
+            // The keys after the address, from the right.
+            default -> right - PAD - KEY - (ScreenView.Part.POWER.ordinal() - part.ordinal()) * (KEY + 2);
         };
     }
     private int addressLeft() { return keyLeft(ScreenView.Part.RELOAD) + KEY + 3; }
-    private int addressRight() { return keyLeft(ScreenView.Part.SHARE) - 3; }
+    private int addressRight() { return keyLeft(ScreenView.Part.DRAW) - 3; }
 
     /** The bar control at a GUI position, or null. */
     private ScreenView.Part part(double x, double y) {
@@ -167,6 +208,11 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
+        int swatch = swatch(x, y);
+        if (swatch >= 0 && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            ScreenDrawing.pick(view, swatch);
+            return true;
+        }
         var part = ScreenInput.pointerLocked() ? null : part(x, y);
         if (part == null || button != GLFW.GLFW_MOUSE_BUTTON_LEFT || part != ScreenView.Part.ADDRESS && !ScreenBezel.enabled(view, part)) return false;
         if (part != ScreenView.Part.ADDRESS)
@@ -187,7 +233,15 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         ScreenInput.closed(view);
     }
 
-    /** The page's cursor as the system's own. */
+    /** A cursor that shows nothing, while the GUI draws the pen in its place. */
+    private static long hidden() {
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var image = org.lwjgl.glfw.GLFWImage.malloc(stack).set(1, 1, stack.calloc(4));
+            return GLFW.glfwCreateCursor(image, 0, 0);
+        }
+    }
+
+    /** The page's cursor as the system's own; the pen is drawn by the GUI. */
     private void setCursor(int awt) {
         if (awt == shape) return;
         shape = awt;
@@ -201,7 +255,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
             case Cursor.N_RESIZE_CURSOR, Cursor.S_RESIZE_CURSOR -> GLFW.GLFW_RESIZE_NS_CURSOR;
             default -> 0;
         };
-        cursor = standard == 0 ? 0 : GLFW.glfwCreateStandardCursor(standard);
+        cursor = awt == CursorArt.PEN ? hidden() : standard == 0 ? 0 : GLFW.glfwCreateStandardCursor(standard);
         GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().getWindow(), cursor);
     }
 }

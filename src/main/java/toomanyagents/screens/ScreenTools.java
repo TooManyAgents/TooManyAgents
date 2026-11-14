@@ -88,7 +88,7 @@ public final class ScreenTools {
         String id = entry.screen().id();
         switch (tool) {
             case "screen_open" -> { if (args.has("name")) index.requireName(name(args), id); }
-            case "screen_cdp", "screen_close", "screen_screenshot" -> {}
+            case "screen_cdp", "screen_close", "screen_erase", "screen_screenshot" -> {}
             default -> throw invalid("Unknown screen tool " + tool + ".");
         }
         if (tool.equals("screen_screenshot")) {

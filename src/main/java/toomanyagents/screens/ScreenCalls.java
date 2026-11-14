@@ -146,6 +146,13 @@ public final class ScreenCalls {
                 return view.urlEdit();
             // Idle in the screen's record too, and free for anyone, before the call reports success.
             }).thenCompose(editor -> records.close(id, editor)).thenApply(closed -> result(object("screen", id)));
+            // Only a page that is showing can have a drawing, so this wakes nothing.
+            case "screen_erase" -> () -> onClient(live, () -> {
+                var view = ScreenViews.existing(entry.entity());
+                var erased = object("screen", id);
+                erased.addProperty("erased", view == null ? 0 : ScreenDrawing.erase(view));
+                return result(erased);
+            });
             case "screen_screenshot" -> () -> onPage(entry, live, waiters, view -> {
                 return wait(waiters, view.nextFrame(), 5, "The screen did not paint a fresh frame.")
                     .thenCompose(ignored -> onClient(live, () -> screenshot(entry, view))).thenCompose(shot -> shot);
@@ -277,6 +284,7 @@ public final class ScreenCalls {
                 var view = ScreenViews.existing(row.entity());
                 json.addProperty("title", view != null && !view.url.isBlank() ? view.title : "");
                 json.addProperty("awake", view != null && view.awake());
+                drawn(json, view);
                 screens.add(json);
             }
             var result = new JsonObject();
@@ -559,7 +567,14 @@ public final class ScreenCalls {
     /** The page a call acted on, unless another page has replaced it since. */
     private static JsonObject page(ScreenView view, long generation, String id) {
         if (view.generation != generation) throw new ScreenError("unavailable", "Screen " + id + "'s page changed before the call finished.");
-        return object("screen", id, "url", view.url, "title", view.title);
+        return drawn(object("screen", id, "url", view.url, "title", view.title), view);
+    }
+
+    /** Adds the player's drawing on the view's page, when it has one, so an agent using the screen learns of it. */
+    private static JsonObject drawn(JsonObject json, ScreenView view) {
+        var drawing = view == null ? null : ScreenDrawing.json(view);
+        if (drawing != null) json.add("drawing", drawing);
+        return json;
     }
 
     /**

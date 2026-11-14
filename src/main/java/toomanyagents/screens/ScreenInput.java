@@ -31,7 +31,8 @@ import org.lwjgl.glfw.GLFW;
  * page. Clicking into a text field starts typing mode, where keys go to the page until Esc or a click elsewhere.
  * Sneaking handles the screen itself: sneak-use opens it flat in a GUI of its own until Esc, where the mouse is the
  * pointer and keys go to the page, and sneak-attack mines it.
- * The bar's own fields, the screen's name and address, are edited the same way. Render thread only.
+ * The bar's own fields, the screen's name and address, are edited the same way. While a screen is drawn on
+ * (ScreenDrawing), presses on its page draw and erase instead of reaching it. Render thread only.
  */
 public final class ScreenInput {
     static final double REACH = 8;
@@ -42,8 +43,8 @@ public final class ScreenInput {
     /** What the crosshair is on, usable or not; its name shows either way. */
     private static Aim looked;
     private static ScreenView hovered, pressed;
-    /** The held press went to a file picker rather than a browser. */
-    private static boolean pressedPicker;
+    /** The held press went to a file picker rather than a browser, or draws or erases on the page. */
+    private static boolean pressedPicker, pressedPen;
     private static final Set<Integer> pressedButtons = new HashSet<>(), consumedButtons = new HashSet<>();
     private static int lastX = -1, lastY = -1, clicks;
     private static long lastClickAt;
@@ -123,7 +124,7 @@ public final class ScreenInput {
         if (keyView == view) keyView = null;
         if (typing == view) typing = null;
         if (hovered == view) hovered = null;
-        if (pressed == view) { pressed = null; pressedPicker = false; pressedButtons.clear(); }
+        if (pressed == view) { pressed = null; pressedPicker = pressedPen = false; pressedButtons.clear(); }
         if (clicked == view) clicked = null;
         if (aim != null && aim.view == view) aim = null;
         if (looked != null && looked.view == view) looked = null;
@@ -164,6 +165,7 @@ public final class ScreenInput {
 
     private static void frame(float partialTick) {
         var mc = Minecraft.getInstance();
+        ScreenDrawing.frame(opened != null ? opened : pressed != null ? pressed : aim != null ? aim.view : null);
         if (opened != null) {
             if (mc.screen instanceof ScreenGui gui && gui.view == opened) openFrame(mc, gui);
             return;
@@ -235,6 +237,10 @@ public final class ScreenInput {
     }
 
     private static void move(ScreenView view, double x, double y) {
+        if (pressedPen) {
+            if (view == pressed) ScreenDrawing.drag(view, x, y);
+            return;
+        }
         if (pressedPicker) {
             if (view == pressed && view.picker != null) view.picker.drag(x, y);
             return;
@@ -253,10 +259,11 @@ public final class ScreenInput {
         if (event.getAction() == GLFW.GLFW_RELEASE) {
             if (pressedButtons.remove(button)) {
                 event.setCanceled(true);
-                if (pressedPicker) { if (pressed != null && pressed.picker != null) pressed.picker.release(); }
+                if (pressedPen) { if (pressed != null) ScreenDrawing.release(pressed); }
+                else if (pressedPicker) { if (pressed != null && pressed.picker != null) pressed.picker.release(); }
                 else if (pressed != null && pressed.browser != null)
                     pressed.browser.mouse(MouseEvent.MOUSE_RELEASED, lastX, lastY, awtButton(button), modifiers() | buttonMask(), clicks);
-                if (pressedButtons.isEmpty()) { pressed = null; pressedPicker = false; }
+                if (pressedButtons.isEmpty()) { pressed = null; pressedPicker = pressedPen = false; }
             } else if (consumedButtons.remove(button)) event.setCanceled(true);
             return;
         }
@@ -283,6 +290,24 @@ public final class ScreenInput {
         event.setCanceled(true);
         var view = aim.view;
         var part = view.part(aim.x, aim.y);
+        // The pen's colors over the glass; the GUI has its own.
+        int swatch = part != null || opened == view ? -1 : ScreenDrawing.swatch(view, aim.x, aim.y);
+        if (swatch >= 0) {
+            consumedButtons.add(button);
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) ScreenDrawing.pick(view, swatch);
+            return;
+        }
+        // Drawing: the left button draws and the right erases, one press at a time.
+        if (part == null && ScreenDrawing.on(view)) {
+            boolean pen = button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+            if (!pen || !pressedButtons.isEmpty()) { consumedButtons.add(button); return; }
+            if (typing != null && typing != view) stopTyping(false);
+            pressed = view;
+            pressedPen = true;
+            pressedButtons.add(button);
+            ScreenDrawing.press(view, button == GLFW.GLFW_MOUSE_BUTTON_RIGHT, aim.x, aim.y);
+            return;
+        }
         if (part == null && view.picker != null) {
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !pressedButtons.isEmpty()) { consumedButtons.add(button); return; }
             if (typing != null && typing != view) stopTyping(false);
@@ -376,14 +401,16 @@ public final class ScreenInput {
         captureScript(view, "window.__screenCapture?.enable(false)");
         unlockCursor();
         if (pressed == view) {
-            for (int button : pressedButtons) {
+            if (pressedPen && !pressedButtons.isEmpty()) ScreenDrawing.release(view);
+            else for (int button : pressedButtons) {
                 if (pressedPicker) { if (view.picker != null) view.picker.release(); }
                 else if (view.browser != null) view.browser.mouse(MouseEvent.MOUSE_RELEASED, lastX, lastY, awtButton(button), 0, clicks);
             }
             pressedButtons.clear();
             pressed = null;
-            pressedPicker = false;
+            pressedPicker = pressedPen = false;
         }
+        ScreenDrawing.off(view);
         // The game reads held keys afresh as it takes the mouse back, so it must see their releases too.
         releaseOpenKeys(false);
         consumedKeys.clear();
@@ -420,8 +447,9 @@ public final class ScreenInput {
             return;
         }
         var window = mc.getWindow();
-        double[] at = gui.page(rawX * window.getGuiScaledWidth() / window.getScreenWidth(), rawY * window.getGuiScaledHeight() / window.getScreenHeight());
-        aim = opened.onPage(at[0], at[1]) ? new Aim(opened, at[0], at[1]) : null;
+        double guiX = rawX * window.getGuiScaledWidth() / window.getScreenWidth(), guiY = rawY * window.getGuiScaledHeight() / window.getScreenHeight();
+        double[] at = gui.page(guiX, guiY);
+        aim = opened.onPage(at[0], at[1]) && gui.swatch(guiX, guiY) < 0 ? new Aim(opened, at[0], at[1]) : null;
         // A held button keeps dragging on its page, even past the edge.
         if (pressed != null) move(pressed, at[0], at[1]);
         else hover();
@@ -591,6 +619,9 @@ public final class ScreenInput {
             case BACK -> view.back();
             case FORWARD -> view.forward();
             case RELOAD -> view.reload();
+            case DRAW -> ScreenDrawing.toggle(view);
+            case COLOR -> ScreenDrawing.toggleColors(view);
+            case CLEAR -> ScreenDrawing.erase(view);
             case SHARE -> ScreenShare.cycle(view);
             case SOUND -> ScreenAudio.toggle(view);
             case POWER -> view.powerOff();
@@ -691,8 +722,11 @@ public final class ScreenInput {
     }
 
     static int cursorShape(ScreenView view) {
+        if (pressedPen && pressed == view) return CursorArt.PEN;
         if (aim == null || aim.view != view || pressed != null) return view.cursor;
         var part = view.part(aim.x, aim.y);
+        if (part == null && opened != view && ScreenDrawing.swatch(view, aim.x, aim.y) >= 0) return Cursor.HAND_CURSOR;
+        if (part == null && ScreenDrawing.on(view)) return CursorArt.PEN;
         if (view.blankAction(aim.x, aim.y) != null) return Cursor.HAND_CURSOR;
         if (part == null && view.picker != null && view.onPage(aim.x, aim.y))
             return view.picker.hovered() == FilePicker.Control.PATH ? Cursor.TEXT_CURSOR : view.picker.overAction() ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;
@@ -708,6 +742,7 @@ public final class ScreenInput {
             if (aim == null) return;
             var part = aim.view.part(aim.x, aim.y);
             text = part != null ? ScreenBezel.hint(aim.view, part)
+                : ScreenDrawing.on(aim.view) ? "Drawing - right-click to erase"
                 : aim.view.awake() && aim.view.onPage(aim.x, aim.y) ? "Sneak + right-click to open" : null;
             if (text == null) return;
         }

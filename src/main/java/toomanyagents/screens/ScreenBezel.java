@@ -49,8 +49,12 @@ final class ScreenBezel {
         PRIVATE_ICON = new Icon(".......", ".......", "#.....#", ".#####.", "#.#.#.#", ".......", "......."),
         SOUND_ICON = new Icon("..#....", ".##..#.", "###...#", "###.#.#", "###...#", ".##..#.", "..#...."),
         MUTED_ICON = new Icon("..#....", ".##....", "###.#.#", "###..#.", "###.#.#", ".##....", "..#...."),
-        POWER_ICON = new Icon("...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###..");
-    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.SHARE, ScreenView.Part.SOUND, ScreenView.Part.POWER};
+        POWER_ICON = new Icon("...#...", ".#.#.#.", "#..#..#", "#..#..#", "#.....#", ".#...#.", "..###.."),
+        DRAW_ICON = new Icon(".....##", "....###", "...###.", "..###..", ".###...", ".##....", "#......"),
+        COLOR_ICON = new Icon("#######", "#.....#", "#.....#", "#.....#", "#.....#", "#.....#", "#######"),
+        CLEAR_ICON = new Icon("..###..", "#######", ".#.#.#.", ".#.#.#.", ".#.#.#.", ".#.#.#.", ".#####.");
+    static final ScreenView.Part[] KEYS = {ScreenView.Part.BACK, ScreenView.Part.FORWARD, ScreenView.Part.RELOAD, ScreenView.Part.DRAW,
+        ScreenView.Part.COLOR, ScreenView.Part.CLEAR, ScreenView.Part.SHARE, ScreenView.Part.SOUND, ScreenView.Part.POWER};
 
     /**
      * A key's icon. The share key's shows how the screen is shared: private, as a link, or live; to its owner by their
@@ -62,6 +66,9 @@ final class ScreenBezel {
             case BACK -> BACK_ICON;
             case FORWARD -> FORWARD_ICON;
             case RELOAD -> RELOAD_ICON;
+            case DRAW -> DRAW_ICON;
+            case COLOR -> COLOR_ICON;
+            case CLEAR -> CLEAR_ICON;
             case SHARE -> switch (view.owned ? ScreenShare.mode(view)
                 : ScreenPicture.shown(view) ? ScreenShare.Mode.LIVE : ScreenLink.linked(view) ? ScreenShare.Mode.LINK : ScreenShare.Mode.PRIVATE) {
                 case PRIVATE -> PRIVATE_ICON;
@@ -78,7 +85,7 @@ final class ScreenBezel {
         var p = pose.last();
         var stone = buffers.getBuffer(RenderType.text(STONE));
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
-        double bandTop = ledge + 1, bandBottom = h - 1;
+        double bandTop = ledge + 1, bandBottom = h - 1, pageRight = column(view.pageWidth);
         var regions = front(view);
         for (var r : regions) face(stone, p, r[0], r[1], r[2], r[3], FRONT, gray(r[4] * FACING), light);
         // The outer sides and back.
@@ -88,11 +95,18 @@ final class ScreenBezel {
         wall(stone, p, w, 0, w, h, FRONT, BACK, gray(SIDE), light);
         face(stone, p, w, 0, 0, h, BACK, gray(DOWN), light);
         // The page's recess, then the address's, whose walls light while it's typed in.
-        recess(stone, p, 1, 1, w - 1, ledge, GLASS, 1, light);
+        recess(stone, p, 1, 1, pageRight, ledge, GLASS, 1, light);
         var address = ScreenView.Part.ADDRESS;
         recess(stone, p, column(view.start(address)), bandTop, column(view.end(address)), bandBottom, FRONT + view.relief,
             ScreenInput.fieldText(view, address) != null ? 1.6F : 1, light);
-        for (var part : KEYS) key(stone, p, view, part, icon(view, part).strokes, bandTop, bandBottom, light);
+        for (var part : KEYS) key(stone, p, view, part, icon(view, part).strokes, light);
+        // The Color key's frame holds the pen's color.
+        var color = ScreenView.Part.COLOR;
+        if (enabled(view, color)) {
+            double inset = (view.end(color) - view.start(color)) * 2 / 9;
+            ScreenRenderer.rect(buffers, p.pose(), view.start(color) + inset, view.top(color) + inset, view.end(color) - inset,
+                view.bottom(color) - inset, keyZ(view, color) - 0.001, 0xFF000000 | ScreenDrawing.pen());
+        }
 
         // The veins glow while the screen takes your input: a little while pointed at, further while typed into.
         boolean typing = ScreenInput.typing(view);
@@ -102,7 +116,7 @@ final class ScreenBezel {
             var crack = buffers.getBuffer(RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage)));
             // The glass cracks too: the bezel alone is too thin to show it.
             for (var r : regions) face(crack, p, r[0], r[1], r[2], r[3], FRONT, -1, light);
-            face(crack, p, 1, 1, w - 1, ledge, GLASS, -1, light);
+            face(crack, p, 1, 1, pageRight, ledge, GLASS, -1, light);
             wall(crack, p, 0, 0, w, 0, FRONT, BACK, -1, light);
             wall(crack, p, 0, h, w, h, FRONT, BACK, -1, light);
             wall(crack, p, 0, 0, 0, h, FRONT, BACK, -1, light);
@@ -117,6 +131,9 @@ final class ScreenBezel {
             case BACK -> "Back";
             case FORWARD -> "Forward";
             case RELOAD -> view.owned ? "Reload" : "Click to return to their page";
+            case DRAW -> ScreenDrawing.on(view) ? "Stop drawing" : "Draw on the page";
+            case COLOR -> ScreenDrawing.choosing(view) ? "Close colors" : "Choose a pen color";
+            case CLEAR -> "Clear drawing";
             case SHARE -> ScreenShare.hint(view);
             // A screen shared live sounds for its viewers as it does for its owner.
             case SOUND -> "Click to " + (ScreenAudio.muted(view) ? "unmute" : "mute")
@@ -125,12 +142,18 @@ final class ScreenBezel {
         };
     }
 
-    /** Whether a key works. On another player's page shared as a link, only reload, back to their page, and sound do. */
+    /**
+     * Whether a key works. On another player's page shared as a link, only reload, back to their page, and sound do.
+     * Clear works only while the page has a drawing.
+     */
     static boolean enabled(ScreenView view, ScreenView.Part part) {
         return switch (part) {
             case BACK -> view.owned && view.canGoBack;
             case FORWARD -> view.owned && view.canGoForward;
             case RELOAD -> view.awake();
+            case DRAW -> ScreenDrawing.available(view);
+            case COLOR -> view.owned;
+            case CLEAR -> view.owned && ScreenDrawing.strokes(view) > 0;
             case SHARE -> view.owned && ScreenShare.available();
             case SOUND -> view.owned || ScreenLink.linked(view);
             default -> view.owned && (!view.url.isBlank() || view.picker != null);
@@ -142,16 +165,18 @@ final class ScreenBezel {
 
     /**
      * The front's stone, as {left, top, right, bottom, shade}: lit top and left edges, shaded right and bottom, the
-     * chin a little darker around its address, and a lit ledge under the glass.
+     * chin a little darker around its address and up any rail, and a lit ledge under the glass.
      */
     private static List<double[]> front(ScreenView view) {
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
+        double pageRight = column(view.pageWidth);
         var out = new ArrayList<double[]>();
         out.add(new double[] {1, 0, w - 1, 1, 1.12});
         out.add(new double[] {0, 0, 1, h - 1, 1.06});
         out.add(new double[] {w - 1, 0, w, h - 1, 0.86});
         out.add(new double[] {0, h - 1, w, h, 0.78});
-        out.add(new double[] {1, ledge, w - 1, ledge + 1, 1.10});
+        out.add(new double[] {1, ledge, pageRight, ledge + 1, 1.10});
+        if (view.rail) out.add(new double[] {pageRight, 1, w - 1, ledge + 1, CHIN});
         double[] edges = {1, column(view.start(ScreenView.Part.ADDRESS)), column(view.end(ScreenView.Part.ADDRESS)), w - 1};
         for (int i = 0; i < edges.length; i += 2)
             if (edges[i + 1] > edges[i]) out.add(new double[] {edges[i], ledge + 1, edges[i + 1], h - 1, CHIN});
@@ -168,16 +193,18 @@ final class ScreenBezel {
 
     /**
      * A key stands proud of the chin, cut from its stone but lighter, with its icon carved on a 9x9 grid across the
-     * face. Pressed, it sinks flush for a moment. Disabled, its carving fades.
+     * face. Pressed, it sinks flush for a moment. Disabled, its carving fades. While the screen is drawn on, the Draw
+     * key is lit: full-bright, pale, its carving dark.
      */
-    private static void key(VertexConsumer out, PoseStack.Pose p, ScreenView view, ScreenView.Part part, Stroke[] icon, double top, double bottom, int light) {
-        double left = column(view.start(part)), right = column(view.end(part));
+    private static void key(VertexConsumer out, PoseStack.Pose p, ScreenView view, ScreenView.Part part, Stroke[] icon, int light) {
+        double left = column(view.start(part)), right = column(view.end(part)), top = column(view.top(part)), bottom = column(view.bottom(part));
         boolean pressed = ScreenInput.keyDown(view, part);
         boolean hovered = !pressed && ScreenInput.hoveredPart(view) == part;
-        boolean enabled = enabled(view, part);
-        double proud = FRONT - view.relief, z = pressed ? FRONT - 0.0005 : proud;
+        boolean enabled = enabled(view, part), lit = part == ScreenView.Part.DRAW && ScreenDrawing.on(view);
+        double proud = FRONT - view.relief, z = keyZ(view, part);
+        if (lit) light = LIGHT;
         // A hovered key lightens as a whole, sides and all.
-        float lift = hovered ? 1.12F : 1, base = CHIN * KEY_FACE * FACING * lift * (pressed ? 0.92F : 1);
+        float lift = lit ? 1.7F : hovered ? 1.12F : 1, base = CHIN * KEY_FACE * FACING * lift * (pressed ? 0.92F : 1);
         if (!pressed) {
             wall(out, p, left, top, right, top, proud, FRONT, gray(UP * lift), light);
             wall(out, p, left, bottom, right, bottom, proud, FRONT, gray(DOWN * lift), light);
@@ -187,11 +214,16 @@ final class ScreenBezel {
         face(out, p, left, top, right, bottom, z, gray(base), light);
         // Carving: an enabled glyph is cut nearly black, a disabled one only a little darker than the key. The cell
         // below a glyph catches light.
-        int cut = gray(base * (enabled ? 0.12F : 0.78F)), lip = gray(base * (enabled ? 1.15F : 1.05F));
+        int cut = gray(base * (enabled ? lit ? 0.06F : 0.12F : 0.78F)), lip = gray(base * (enabled ? 1.15F : 1.05F));
         double cw = (right - left) / 9, ch = (bottom - top) / 9;
         for (var stroke : icon)
             face(out, p, left + stroke.left * cw, top + stroke.row * ch, left + stroke.right * cw,
                 top + (stroke.row + 1) * ch, z - 0.0005, stroke.cut ? cut : lip, light);
+    }
+
+    /** A key's face: proud of the chin, or flush while pressed. */
+    private static double keyZ(ScreenView view, ScreenView.Part part) {
+        return ScreenInput.keyDown(view, part) ? FRONT - 0.0005 : FRONT - view.relief;
     }
 
     /** Adjacent pixels of the same shade share a textured face. */
@@ -239,8 +271,8 @@ final class ScreenBezel {
     /** Light from inside the stone glows through its cracks at the corners, reaching further when locked. Full-bright. */
     private static void veins(MultiBufferSource buffers, PoseStack.Pose p, ScreenView view, boolean locked, int tint) {
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
-        double addressLeft = column(view.start(ScreenView.Part.ADDRESS)), addressRight = column(view.end(ScreenView.Part.ADDRESS));
-        String layout = w + "x" + h + ":" + view.chinPixels + ":" + addressLeft + "-" + addressRight;
+        double addressLeft = column(view.start(ScreenView.Part.ADDRESS)), addressRight = column(view.end(ScreenView.Part.ADDRESS)), pageRight = column(view.pageWidth);
+        String layout = w + "x" + h + ":" + view.chinPixels + ":" + addressLeft + "-" + addressRight + ":" + pageRight;
         if (view.veins == null || !view.veins.layout.equals(layout)) {
             if (view.veins != null) view.veins.release();
             view.veins = new Veins(layout);
@@ -250,7 +282,7 @@ final class ScreenBezel {
             boolean[] glass = new boolean[w * h];
             for (int r = 0; r < h; r++)
                 for (int c = 0; c < w; c++) {
-                    boolean page = r >= 1 && r < ledge && c >= 1 && c < w - 1;
+                    boolean page = r >= 1 && r < ledge && c >= 1 && c < pageRight;
                     boolean band = r >= ledge + 1 && r < h - 1;
                     boolean field = band && c + 1 > addressLeft && c < addressRight;
                     glass[r * w + c] = page || field;
@@ -285,11 +317,11 @@ final class ScreenBezel {
         }
         // The page recess's lip takes the glow of the bezel texel beside it.
         int lip = 0xE6000000 | fade;
-        double topV = 0.5 / h, ledgeV = (ledge + 0.5) / h, leftU = 0.5 / w, rightU = (w - 0.5) / w;
-        quad(out, p, new double[][] {{1, 1 + e, FRONT, 1.0 / w, topV}, {w - 1, 1 + e, FRONT, (w - 1.0) / w, topV}, {w - 1, 1 + e, GLASS, (w - 1.0) / w, topV}, {1, 1 + e, GLASS, 1.0 / w, topV}}, lip, LIGHT, true);
-        quad(out, p, new double[][] {{1, ledge - e, FRONT, 1.0 / w, ledgeV}, {w - 1, ledge - e, FRONT, (w - 1.0) / w, ledgeV}, {w - 1, ledge - e, GLASS, (w - 1.0) / w, ledgeV}, {1, ledge - e, GLASS, 1.0 / w, ledgeV}}, lip, LIGHT, true);
+        double topV = 0.5 / h, ledgeV = (ledge + 0.5) / h, leftU = 0.5 / w, rightU = (pageRight + 0.5) / w, x = pageRight, u = pageRight / w;
+        quad(out, p, new double[][] {{1, 1 + e, FRONT, 1.0 / w, topV}, {x, 1 + e, FRONT, u, topV}, {x, 1 + e, GLASS, u, topV}, {1, 1 + e, GLASS, 1.0 / w, topV}}, lip, LIGHT, true);
+        quad(out, p, new double[][] {{1, ledge - e, FRONT, 1.0 / w, ledgeV}, {x, ledge - e, FRONT, u, ledgeV}, {x, ledge - e, GLASS, u, ledgeV}, {1, ledge - e, GLASS, 1.0 / w, ledgeV}}, lip, LIGHT, true);
         quad(out, p, new double[][] {{1 + e, 1, FRONT, leftU, 1.0 / h}, {1 + e, ledge, FRONT, leftU, (double) ledge / h}, {1 + e, ledge, GLASS, leftU, (double) ledge / h}, {1 + e, 1, GLASS, leftU, 1.0 / h}}, lip, LIGHT, true);
-        quad(out, p, new double[][] {{w - 1 - e, 1, FRONT, rightU, 1.0 / h}, {w - 1 - e, ledge, FRONT, rightU, (double) ledge / h}, {w - 1 - e, ledge, GLASS, rightU, (double) ledge / h}, {w - 1 - e, 1, GLASS, rightU, 1.0 / h}}, lip, LIGHT, true);
+        quad(out, p, new double[][] {{x - e, 1, FRONT, rightU, 1.0 / h}, {x - e, ledge, FRONT, rightU, (double) ledge / h}, {x - e, ledge, GLASS, rightU, (double) ledge / h}, {x - e, 1, GLASS, rightU, 1.0 / h}}, lip, LIGHT, true);
     }
 
     /**

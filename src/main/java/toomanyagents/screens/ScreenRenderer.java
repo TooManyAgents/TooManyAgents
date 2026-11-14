@@ -59,6 +59,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             0, 0, 0, 1));
         ScreenBezel.draw(pose, buffers, view, light, ProjectColor.worldRgb(screen.color()));
         page(pose, buffers, view);
+        swatches(buffers, pose.last().pose(), view);
         address(pose, buffers, view);
         label(pose, buffers, view);
         pose.popPose();
@@ -106,7 +107,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
      * toward the rim, round at the corners. The falloff is a fixed width, so a big screen stays flat across its middle.
      */
     private static void offGlow(MultiBufferSource buffers, Matrix4f m, ScreenView view) {
-        int w = view.blocksWide * 16 - 2, h = view.blocksHigh * 16 - 1 - view.chinPixels;
+        int w = (int) Math.round(view.pageWidth / ScreenEntity.PX), h = view.blocksHigh * 16 - 1 - view.chinPixels;
         var id = OFF_GLOWS.computeIfAbsent(w + "x" + h, key -> {
             var image = new NativeImage(w, h, false);
             // Texels from the rim to full light, a step each.
@@ -186,6 +187,21 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
             case TERMINAL -> "Open a terminal";
             case ADDRESS -> "Open a URL or search the web";
         };
+    }
+
+    /** The pen's colors, while chosen, on the glass beside the Color key, rimmed gray to show on any page, the picked one ringed. */
+    private static void swatches(MultiBufferSource buffers, Matrix4f m, ScreenView view) {
+        if (!ScreenDrawing.choosing(view)) return;
+        int pen = ScreenDrawing.pen();
+        double ring = view.band / 10;
+        for (int i = 0; i < ScreenDrawing.COLORS.size(); i++) {
+            var b = view.swatch(i);
+            int color = ScreenDrawing.COLORS.get(i);
+            boolean picked = color == pen;
+            if (picked) rect(buffers, m, b.x() - 2 * ring, b.y() - 2 * ring, b.x() + b.width() + 2 * ring, b.y() + b.height() + 2 * ring, -0.003, SURFACE);
+            rect(buffers, m, b.x() - ring, b.y() - ring, b.x() + b.width() + ring, b.y() + b.height() + ring, -0.004, picked ? TEXT : DIM);
+            rect(buffers, m, b.x(), b.y(), b.x() + b.width(), b.y() + b.height(), -0.005, 0xFF000000 | color);
+        }
     }
 
     /**
@@ -269,7 +285,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         out.addVertex(m, (float) x1, (float) y0, (float) z).setColor(-1).setUv(1, top).setLight(LIGHT);
     }
 
-    private static void rect(MultiBufferSource buffers, Matrix4f m, double x0, double y0, double x1, double y1, double z, int color) {
+    static void rect(MultiBufferSource buffers, Matrix4f m, double x0, double y0, double x1, double y1, double z, int color) {
         var out = buffers.getBuffer(RenderType.textBackground());
         out.addVertex(m, (float) x0, (float) y0, (float) z).setColor(color).setLight(LIGHT);
         out.addVertex(m, (float) x0, (float) y1, (float) z).setColor(color).setLight(LIGHT);

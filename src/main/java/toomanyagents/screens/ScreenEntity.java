@@ -156,9 +156,23 @@ public final class ScreenEntity extends HangingEntity {
 
     static double pageHeight(int blocksHigh, int chinPixels) { return blocksHigh - (1 + chinPixels) * PX; }
 
+    /**
+     * Whether some keys stand in a rail up the page's right side, because one bar of nine keys, a pixel apart, would
+     * leave the address narrower than five keys. That is every screen a block wide, and two wide and two or more high.
+     */
+    static boolean rail(int blocksWide, int blocksHigh) {
+        int key = chinPixels(blocksWide, blocksHigh) - 2;
+        return blocksWide * 16 - 2 - 9 * (key + 1) < 5 * key;
+    }
+
+    /** The page's width in blocks: a pixel of bezel each side, and a rail's key and pixel more. */
+    static double pageWidth(int blocksWide, int blocksHigh) {
+        return blocksWide - (2 + (rail(blocksWide, blocksHigh) ? chinPixels(blocksWide, blocksHigh) - 1 : 0)) * PX;
+    }
+
     /** The page's size in pixels for a screen this many blocks across and high. */
     static int[] viewport(int blocksWide, int blocksHigh) {
-        double width = blocksWide - 2 * PX, height = pageHeight(blocksHigh, chinPixels(blocksWide, blocksHigh));
+        double width = pageWidth(blocksWide, blocksHigh), height = pageHeight(blocksHigh, chinPixels(blocksWide, blocksHigh));
         double scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height * PIXELS_PER_BLOCK * PIXELS_PER_BLOCK)));
         return new int[] {(int) Math.round(width * PIXELS_PER_BLOCK * scale), (int) Math.round(height * PIXELS_PER_BLOCK * scale)};
     }

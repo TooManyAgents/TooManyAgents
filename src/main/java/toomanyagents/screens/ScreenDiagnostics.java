@@ -73,6 +73,11 @@ public final class ScreenDiagnostics {
                 screen.addProperty("pageWidth", view.pageWidth);
                 screen.addProperty("pageHeight", view.pageHeight);
                 screen.addProperty("chinPixels", view.chinPixels);
+                screen.addProperty("rail", view.rail);
+                screen.addProperty("drawingOn", ScreenDrawing.on(view));
+                screen.addProperty("colorsOpen", ScreenDrawing.choosing(view));
+                screen.addProperty("drawingStrokes", ScreenDrawing.strokes(view));
+                screen.add("drawing", ScreenDrawing.json(view));
                 screen.addProperty("viewUrl", view.url);
                 screen.addProperty("browserUrl", view.browser == null ? "" : view.browser.getURL());
                 screen.addProperty("painted", view.painted());
@@ -105,12 +110,20 @@ public final class ScreenDiagnostics {
                     var control = new JsonObject();
                     control.addProperty("start", view.start(part));
                     control.addProperty("end", view.end(part));
+                    control.addProperty("top", view.top(part));
+                    control.addProperty("bottom", view.bottom(part));
                     control.addProperty("x", center.x);
                     control.addProperty("y", center.y);
                     control.addProperty("z", center.z);
                     String hint = ScreenBezel.hint(view, part);
                     if (hint != null) control.addProperty("hint", hint);
                     controls.add(part.name().toLowerCase(), control);
+                }
+                for (int i = 0; i < ScreenDrawing.COLORS.size(); i++) {
+                    var b = view.swatch(i);
+                    var swatch = area(view, new double[] {b.x(), b.y(), b.width(), b.height()});
+                    swatch.addProperty("visible", ScreenDrawing.choosing(view));
+                    controls.add("swatch_" + i, swatch);
                 }
                 for (var action : ScreenView.BlankAction.values()) {
                     var bounds = view.blankBounds(action);

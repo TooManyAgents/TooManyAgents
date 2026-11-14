@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -64,11 +65,17 @@ final class ScreenView implements ScreenBrowser.View {
     String sharedLink = "";
     /** Another player's screen shared as a link, while this player is near it. Its page runs here, in a browser of this view's. */
     ScreenLink.State link;
+    /** The player's drawing on the page, as the page last reported it; null for none. */
+    ScreenDrawing.Drawn drawn;
 
-    /** The screen's controls: its name label, then the bar's, left to right. */
-    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, SHARE, SOUND, POWER }
-    /** Each bar control's left and right edge across the bar, in blocks. */
-    private final double[] partStart = new double[Part.values().length], partEnd = new double[Part.values().length];
+    /** The screen's controls: its name label, then the bar's in one bar's order, left to right. */
+    enum Part { NAME, BACK, FORWARD, RELOAD, ADDRESS, DRAW, COLOR, CLEAR, SHARE, SOUND, POWER }
+    /** Each control's left, top, right and bottom edge, in blocks from the page's top-left corner. */
+    private final double[][] parts = new double[Part.values().length][4];
+    /** Some keys stand in a rail up the page's right side (ScreenEntity.rail). */
+    final boolean rail;
+    /** The gap between keys, in bezel pixels. */
+    private double keyGap;
     /** A nametag's font pixel, in blocks, so screen names match the names over stations. */
     static final double LABEL_PIXEL = 0.025;
     /**
@@ -164,7 +171,8 @@ final class ScreenView implements ScreenBrowser.View {
         chin = chinPixels * PX;
         band = (chinPixels - 2) * PX;
         relief = (chinPixels == 3 ? 0.5 : 1) * PX;
-        pageWidth = blocksWide - 2 * PX;
+        rail = ScreenEntity.rail(blocksWide, blocksHigh);
+        pageWidth = ScreenEntity.pageWidth(blocksWide, blocksHigh);
         pageHeight = pageHeight(blocksHigh, chinPixels);
         var pixels = viewport(blocksWide, blocksHigh);
         pixelWidth = pixels[0];
@@ -204,24 +212,25 @@ final class ScreenView implements ScreenBrowser.View {
         return new double[] {offset.dot(rightVector), -offset.dot(upVector), distance};
     }
 
-    /** Places a control at x, in bezel pixels from the screen's left edge, and returns its right edge. */
-    private double place(Part part, double x, double width) {
-        partStart[part.ordinal()] = (x - 1) * PX;
-        partEnd[part.ordinal()] = (x + width - 1) * PX;
+    /** Places a control at x and y, in bezel pixels from the screen's top-left corner, and returns its right edge. */
+    private double place(Part part, double x, double y, double width, double height) {
+        parts[part.ordinal()] = new double[] {(x - 1) * PX, (y - 1) * PX, (x + width - 1) * PX, (y + height - 1) * PX};
         return x + width;
     }
 
-    double start(Part part) { return partStart[part.ordinal()]; }
-    double end(Part part) { return partEnd[part.ordinal()]; }
+    double start(Part part) { return parts[part.ordinal()][0]; }
+    double top(Part part) { return parts[part.ordinal()][1]; }
+    double end(Part part) { return parts[part.ordinal()][2]; }
+    double bottom(Part part) { return parts[part.ordinal()][3]; }
 
     /** The top of the band of controls, below the ledge. */
     double bandTop() { return pageHeight + PX; }
 
-    /** The control under a point: the name label, or one of the bar's, or null. */
+    /** The control under a point: the name label, or one of the keys or the address, or null. */
     Part part(double x, double y) {
         if (onLabel(x, y)) return Part.NAME;
-        if (y < bandTop() || y >= bandTop() + band) return null;
-        for (var part : Part.values()) if (part != Part.NAME && x >= start(part) && x < end(part)) return part;
+        for (var part : Part.values())
+            if (part != Part.NAME && x >= start(part) && x < end(part) && y >= top(part) && y < bottom(part)) return part;
         return null;
     }
 
@@ -229,7 +238,7 @@ final class ScreenView implements ScreenBrowser.View {
     Vec3 partCenter(Part part) {
         if (part == Part.NAME) return topLeft.add(rightVector.scale((labelLeft + labelRight) / 2))
             .add(upVector.scale(-(labelTop + labelBottom) / 2)).add(normal.scale(-LABEL_Z));
-        return topLeft.add(rightVector.scale((start(part) + end(part)) / 2)).add(upVector.scale(-(bandTop() + band / 2))).add(normal.scale(PX));
+        return topLeft.add(rightVector.scale((start(part) + end(part)) / 2)).add(upVector.scale(-(top(part) + bottom(part)) / 2)).add(normal.scale(PX));
     }
 
     /** The label's text: the screen's name, which follows its holder's while an agent holds the screen's lease. */
@@ -280,22 +289,33 @@ final class ScreenView implements ScreenBrowser.View {
     }
 
     /**
-     * Lays out the bar in bezel pixels, left to right: back, forward, reload, the address taking what's left, then
-     * share, sound and power. The gaps narrow on small screens so the address keeps some room.
+     * Lays out the controls in bezel pixels. The bar runs back, forward, reload, the address taking what's left, then
+     * draw, color, clear, share, sound and power. On a rail, power ends the bar and the rest turn the corner in the
+     * same order: sound, share, clear, color and draw rise above it beside the page. The gaps narrow on small screens
+     * so the address keeps some room.
      */
     private void layout() {
-        int keyPixels = chinPixels - 2;
-        double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * keyPixels), gap = 0.5;
+        int key = chinPixels - 2, row = blocksHigh * 16 - chinPixels + 1, column = blocksWide * 16 - 1 - key;
+        var bar = rail ? List.of(Part.POWER) : List.of(Part.DRAW, Part.COLOR, Part.CLEAR, Part.SHARE, Part.SOUND, Part.POWER);
+        int keys = 3 + bar.size();
+        double avail = blocksWide * 16 - 2, addressMin = Math.max(3.5, 2.5 * key);
+        keyGap = 0.5;
         for (double each : new double[] {1, 0.75})
-            if (avail - 6 * keyPixels - 6 * each >= addressMin) { gap = each; break; }
-        double x = 1, address = avail - 6 * keyPixels - 6 * gap;
-        x = place(Part.BACK, x, keyPixels) + gap;
-        x = place(Part.FORWARD, x, keyPixels) + gap;
-        x = place(Part.RELOAD, x, keyPixels) + gap;
-        x = place(Part.ADDRESS, x, address) + gap;
-        x = place(Part.SHARE, x, keyPixels) + gap;
-        x = place(Part.SOUND, x, keyPixels) + gap;
-        place(Part.POWER, x, keyPixels);
+            if (avail - keys * (key + each) >= addressMin) { keyGap = each; break; }
+        double x = 1;
+        for (var part : List.of(Part.BACK, Part.FORWARD, Part.RELOAD)) x = place(part, x, row, key, key) + keyGap;
+        x = place(Part.ADDRESS, x, row, avail - keys * (key + keyGap), key) + keyGap;
+        for (var part : bar) x = place(part, x, row, key, key) + keyGap;
+        var rising = rail ? List.of(Part.SOUND, Part.SHARE, Part.CLEAR, Part.COLOR, Part.DRAW) : List.<Part>of();
+        for (int i = 0; i < rising.size(); i++) place(rising.get(i), column, row - (i + 1) * (key + keyGap), key, key);
+    }
+
+    /** A pen color's swatch while the colors show, a key's size, on the glass: up from the Color key, or left from it on a rail. */
+    Bounds swatch(int index) {
+        // The keys' spacing, closer where the glass is too small for it.
+        double step = Math.min(band + keyGap * PX, (rail ? pageWidth : pageHeight) / (ScreenDrawing.COLORS.size() + 0.5));
+        return rail ? new Bounds(pageWidth - (index + 1) * step, top(Part.COLOR), band, band)
+            : new Bounds(start(Part.COLOR), pageHeight - (index + 1) * step, band, band);
     }
 
     /** The longest of text's cuts that passes. */
@@ -1128,6 +1148,8 @@ final class ScreenView implements ScreenBrowser.View {
         onRender(() -> {
             if (source != browser) return;
             ScreenInput.closing(this);
+            // A new document starts without the old one's drawing.
+            drawn = null;
             if (opening == null || opening.isDone()) return;
             String loaded = trimSlash(address);
             if (loaded.equals(trimSlash(url)) || !loaded.equals(trimSlash(superseded))) {

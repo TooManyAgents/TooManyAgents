@@ -258,7 +258,7 @@ final class Chromium {
     private static void handle(CefClient client) {
         client.addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
             @Override public void onAfterCreated(CefBrowser browser) {
-                ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT + ScreenAudio.SCRIPT).exceptionally(error -> {
+                ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT + ScreenAudio.SCRIPT + ScreenDrawing.SCRIPT).exceptionally(error -> {
                     LOG.error("Could not initialize screen input", error);
                     var view = views.get(browser);
                     if (view != null) view.crashed((ScreenBrowser) browser);
@@ -444,6 +444,12 @@ final class Chromium {
                 if (request.startsWith("screen-sound:")) {
                     var view = views.get(browser);
                     if (view != null && frame != null) ScreenShare.sound(view, (ScreenBrowser) browser, frame.getIdentifier(), request.substring("screen-sound:".length()));
+                    callback.success("");
+                    return true;
+                }
+                if (request.startsWith("screen-draw:")) {
+                    var view = views.get(browser);
+                    if (view != null && frame != null && frame.isMain()) ScreenDrawing.report(view, (ScreenBrowser) browser, request.substring("screen-draw:".length()));
                     callback.success("");
                     return true;
                 }
