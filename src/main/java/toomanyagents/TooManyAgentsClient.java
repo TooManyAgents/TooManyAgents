@@ -113,6 +113,20 @@ public final class TooManyAgentsClient {
             event.register((stack, tint) -> tint == 0 ? 0x3C3F45 : 0xFFFFFF, toomanyagents.stations.Stations.PROJECT_ITEM.get());
             event.register(toomanyagents.stations.SummoningRod::tint, toomanyagents.stations.Stations.SUMMONING_ROD.get());
         });
+        // Break a project block like a whole block: vanilla spawns at least eight particles per box of its carved shape.
+        modBus.addListener((net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent event) ->
+            event.registerBlock(new net.neoforged.neoforge.client.extensions.common.IClientBlockExtensions() {
+                @Override public boolean addDestroyEffects(net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level level,
+                        net.minecraft.core.BlockPos pos, net.minecraft.client.particle.ParticleEngine particles) {
+                    if (!(level instanceof net.minecraft.client.multiplayer.ClientLevel client)) return false;
+                    for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) for (int z = 0; z < 4; z++) {
+                        double dx = (x + 0.5) / 4, dy = (y + 0.5) / 4, dz = (z + 0.5) / 4;
+                        particles.add(new net.minecraft.client.particle.TerrainParticle(client, pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz,
+                            dx - 0.5, dy - 0.5, dz - 0.5, state, pos).updateSprite(state, pos));
+                    }
+                    return true;
+                }
+            }, toomanyagents.stations.Stations.PROJECT.get()));
         toomanyagents.mobs.MobRenderers.register(modBus);
         toomanyagents.screens.ScreenViews.register(modBus);
         GuestLink.register();
