@@ -1,0 +1,82 @@
+package toomanyagents;
+
+import com.google.gson.JsonParser;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.contents.PlainTextContents;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * Each body's 8x8 face, as a texture for the strip and as a glyph in the faces font for chat. The font is the list of
+ * faces, read once from the mod's own assets so the server knows it too.
+ */
+public final class MobFaces {
+    private static final ResourceLocation FONT = ResourceLocation.fromNamespaceAndPath("too_many_agents", "faces");
+    private static final String PREFIX = "too_many_agents:gui/mob_face/", PAD = "";
+    private static final Map<String, String> GLYPHS = load();
+
+    private MobFaces() {}
+
+    /** The face's texture, or null for a body without one. */
+    public static ResourceLocation texture(String body) {
+        String name = name(body);
+        return GLYPHS.containsKey(name) ? ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/mob_face/" + name + ".png") : null;
+    }
+
+    /** The face as a glyph, to go before a speaker's name in chat; empty for a body without one. */
+    public static MutableComponent glyph(String body) {
+        String glyph = GLYPHS.get(name(body));
+        if (glyph == null) return Component.empty();
+        // White and upright, whatever the name around it is.
+        return Component.literal(glyph).withStyle(style -> style.withFont(FONT).withColor(0xFFFFFF).withItalic(false));
+    }
+
+    /** The line with any faces taken out, for a player who doesn't want them. */
+    public static Component withoutFaces(Component line) {
+        var contents = line.getContents();
+        if (contents instanceof TranslatableContents translatable)
+            contents = new TranslatableContents(translatable.getKey(), translatable.getFallback(),
+                Arrays.stream(translatable.getArgs()).map(arg -> arg instanceof Component part ? withoutFaces(part) : arg).toArray());
+        else if (FONT.equals(line.getStyle().getFont())) contents = PlainTextContents.EMPTY;
+        var copy = MutableComponent.create(contents).setStyle(line.getStyle());
+        for (var sibling : line.getSiblings()) copy.append(withoutFaces(sibling));
+        return copy;
+    }
+
+    private static String name(String body) {
+        var id = ResourceLocation.tryParse(body);
+        return id == null ? "" : id.getPath();
+    }
+
+    private static Map<String, String> load() {
+        var glyphs = new HashMap<String, String>();
+        try (var stream = MobFaces.class.getResourceAsStream("/assets/too_many_agents/font/faces.json")) {
+            for (var provider : JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("providers")) {
+                var face = provider.getAsJsonObject();
+                if (!face.get("type").getAsString().equals("bitmap")) continue;
+                String file = face.get("file").getAsString(), name = file.substring(PREFIX.length(), file.length() - 4);
+                // The font trims a face's clear columns on the right; a pixel of space each gives them back, so names line up.
+                glyphs.put(name, face.getAsJsonArray("chars").get(0).getAsString() + PAD.repeat(8 - width(name)));
+            }
+        } catch (Exception failure) {
+            com.mojang.logging.LogUtils.getLogger().warn("Could not read the faces font", failure);
+        }
+        return Map.copyOf(glyphs);
+    }
+
+    /** Columns up to the face's rightmost visible pixel, as the font measures it. */
+    private static int width(String name) throws java.io.IOException {
+        try (var stream = MobFaces.class.getResourceAsStream("/assets/too_many_agents/textures/gui/mob_face/" + name + ".png")) {
+            var image = javax.imageio.ImageIO.read(stream);
+            for (int x = image.getWidth() - 1; x >= 0; x--)
+                for (int y = 0; y < image.getHeight(); y++) if (image.getRGB(x, y) >>> 24 != 0) return x + 1;
+            return 0;
+        }
+    }
+}

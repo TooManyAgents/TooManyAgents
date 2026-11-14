@@ -91,7 +91,7 @@ final class AgentReplies {
             boolean error = JsonState.text(agent, "status").equals("error");
             if (!error) stopped.remove(id);
             else if (stopped.add(id) && inChat && wantedSince(agent) >= joined)
-                AgentChatLines.stopped(new AgentChatLines.Who(id, tag.name(), tag.projectColor()), JsonState.text(agent, "error"));
+                AgentChatLines.stopped(new AgentChatLines.Who(id, tag.name(), tag.projectColor(), JsonState.text(agent, "bodyType")), JsonState.text(agent, "error"));
         }
         AgentChatLines.tick(agents);
     }
@@ -110,7 +110,7 @@ final class AgentReplies {
         // Asked in chat, answered in chat: the world says it to everyone who hears this agent, you included.
         if (asked != null && agents != null) agents.say(body.toString(), text, System.currentTimeMillis() - asked).exceptionally(failure -> null);
         else if (settings.repliesInChat())
-            AgentChatLines.said(agents, new AgentChatLines.Who(agentId, tag.name(), tag.projectColor()), text, tag.speechMore(), tag.interaction());
+            AgentChatLines.said(agents, new AgentChatLines.Who(agentId, tag.name(), tag.projectColor(), JsonState.text(agents.snapshot(agentId), "bodyType")), text, tag.speechMore(), tag.interaction());
         boolean answer = kind.equals("reply") && spokenTo.remove(agentId);
         String mode = settings.readAloud();
         if (mode.equals("off")) return;

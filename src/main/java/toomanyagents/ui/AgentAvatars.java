@@ -6,8 +6,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -298,25 +296,13 @@ public final class AgentAvatars {
                 outline(graphics, x, y, 0xFF000000 | rgb);
             }
         });
-        var icon = faceIcon(body);
+        var icon = toomanyagents.MobFaces.texture(body);
         if (icon == null) portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
         else {
             graphics.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, 0xFF111719);
             graphics.blit(icon, x + 1, y + 1, CELL - 2, CELL - 2, 0, 0, 8, 8, 8, 8);
         }
         graphics.drawManaged(() -> vitals(graphics, vitals, x, y));
-    }
-
-    private static final Map<String, Optional<ResourceLocation>> FACE_ICONS = new HashMap<>();
-
-    /** A body's 8x8 face icon, or null for a body without one. */
-    private static ResourceLocation faceIcon(String body) {
-        return FACE_ICONS.computeIfAbsent(body, key -> {
-            var id = ResourceLocation.tryParse(key);
-            if (id == null) return Optional.empty();
-            var icon = ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/mob_face/" + id.getPath() + ".png");
-            return Minecraft.getInstance().getResourceManager().getResource(icon).map(found -> icon);
-        }).orElse(null);
     }
 
     /** A mortal body's food as the face's bottom edge, with its health just above. */

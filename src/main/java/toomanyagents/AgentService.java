@@ -537,7 +537,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** Who an agent's line in your chat is from. */
     private toomanyagents.ui.AgentChatLines.Who who(Agent agent) {
         var project = ownsConnection(agent) ? projectLabel(agent.projectId) : null;
-        return new toomanyagents.ui.AgentChatLines.Who(agent.id, agent.name, project == null ? text(agent.remote, "projectColor") : project.color());
+        return new toomanyagents.ui.AgentChatLines.Who(agent.id, agent.name, project == null ? text(agent.remote, "projectColor") : project.color(), text(agent.settings, "body"));
     }
     /** Only the fields drawn above bodies. Read once per client tick for both nametags and what agents say. */
     synchronized Map<UUID, NameTag> nameTags() {

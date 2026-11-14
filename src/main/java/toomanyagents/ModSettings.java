@@ -80,6 +80,8 @@ public final class ModSettings {
         all.add(toggle("showAgentCommunication", Section.CHAT, "Agent messages in chat",
             "A short preview in the game chat when one of your agents privately messages another. Only your player sees it.",
             TooManyAgentsClientSettings::showAgentCommunication, TooManyAgentsClientSettings::setShowAgentCommunication));
+        all.add(toggle("headsInChat", Section.CHAT, "Show agent heads in chat", "",
+            TooManyAgentsClientSettings::headsInChat, TooManyAgentsClientSettings::setHeadsInChat));
         all.add(choice("readAloud", Section.CHAT, "Read aloud",
             "In the computer's voice. When you spoke: the agents your player talked to by voice answer aloud, and those nearby read out their questions.",
             List.of(new Option("off", "Off"), new Option("spoken", "When you spoke"), new Option("nearby", "Always nearby")), false,

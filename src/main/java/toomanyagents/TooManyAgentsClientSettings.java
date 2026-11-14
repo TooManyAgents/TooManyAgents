@@ -36,7 +36,7 @@ public final class TooManyAgentsClientSettings {
     // Whether the agent hearing your voice glows.
     private boolean listenerGlow = true;
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
-    private boolean speechBubbles = true, repliesInChat = true;
+    private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
     private String readAloud = "off";
     private JsonObject behaviors = new JsonObject();
     // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
@@ -90,6 +90,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("listenerGlow")) listenerGlow = json.get("listenerGlow").getAsBoolean();
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
+            if (json.has("headsInChat")) headsInChat = json.get("headsInChat").getAsBoolean();
             if (json.has("readAloud")) readAloud = json.get("readAloud").getAsString();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
@@ -145,6 +146,8 @@ public final class TooManyAgentsClientSettings {
     public void setSpeechBubbles(boolean shown) { speechBubbles = shown; save(); }
     public boolean repliesInChat() { return repliesInChat; }
     public void setRepliesInChat(boolean shown) { repliesInChat = shown; save(); }
+    public boolean headsInChat() { return headsInChat; }
+    public void setHeadsInChat(boolean shown) { headsInChat = shown; save(); }
     public String readAloud() { return readAloud; }
     public void setReadAloud(String mode) { readAloud = mode; save(); }
     /** When you last did something in a project, or 0; projects sort by it. */
@@ -233,6 +236,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("listenerGlow", listenerGlow);
         result.addProperty("speechBubbles", speechBubbles);
         result.addProperty("repliesInChat", repliesInChat);
+        result.addProperty("headsInChat", headsInChat);
         result.addProperty("readAloud", readAloud);
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("bodiesByProvider", bodiesByProvider);
@@ -288,6 +292,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("listenerGlow", listenerGlow);
             json.addProperty("speechBubbles", speechBubbles);
             json.addProperty("repliesInChat", repliesInChat);
+            json.addProperty("headsInChat", headsInChat);
             json.addProperty("readAloud", readAloud);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);

@@ -3090,7 +3090,7 @@ final class GameAccess {
             if (recipient != null && !hears(speaker, recipient.getUUID()))
                 throw error("Your player doesn't let other players in this world hear you, so " + target + " can't get your whisper.");
             var incoming = Component.translatable("commands.message.display.incoming", agentName(mob), Component.literal(text));
-            if (recipient != null) recipient.sendSystemMessage(incoming);
+            if (recipient != null) recipient.sendSystemMessage(Component.translatable("commands.message.display.incoming", agentName(mob, true), Component.literal(text)));
             else matches.get(0).recordMessage(chatRecord((ServerLevel) mob.level(), incoming, "chat", mob.getUUID()));
             var outgoing = Component.translatable("commands.message.display.outgoing", Component.literal(target), Component.literal(text));
             var owner = java.util.Optional.ofNullable(byMob.get(mob)).orElseThrow();
@@ -3161,8 +3161,9 @@ final class GameAccess {
         var current = mob.getServer();
         var formatted = Component.translatable("chat.type.text", agentName(mob), Component.literal(text));
         var speaker = ownerId(mob);
+        var shown = Component.translatable("chat.type.text", agentName(mob, true), Component.literal(text));
         for (var player : current.getPlayerList().getPlayers())
-            if (hears(speaker, player.getUUID())) player.sendSystemMessage(formatted);
+            if (hears(speaker, player.getUUID())) player.sendSystemMessage(shown);
         current.sendSystemMessage(formatted);
         var record = chatRecord((ServerLevel) mob.level(), formatted, "chat", mob.getUUID());
         record.addProperty("verified", false); // Native body speech has no player signature.
@@ -3190,9 +3191,13 @@ final class GameAccess {
     }
 
     /** An agent's name in chat: in italics, which no player's name has, and whose agent it is on hover, so it can't pass for a player's line. */
-    private static Component agentName(Mob mob) {
+    private static Component agentName(Mob mob) { return agentName(mob, false); }
+
+    /** The name, after the body's face when players will see it; agents read lines without faces. */
+    private static Component agentName(Mob mob, boolean face) {
         var whose = Component.literal(toomanyagents.stations.Stations.atStart(toomanyagents.stations.Stations.ownerName(mob.getServer(), AgentHands.owner(mob))) + "'s agent");
-        return mob.getName().copy().withStyle(style -> style.withItalic(true)
+        var name = face ? Component.empty().append(MobFaces.glyph(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString())).append(mob.getName()) : mob.getName().copy();
+        return name.withStyle(style -> style.withItalic(true)
             .withHoverEvent(new net.minecraft.network.chat.HoverEvent(net.minecraft.network.chat.HoverEvent.Action.SHOW_TEXT, whose)));
     }
 
