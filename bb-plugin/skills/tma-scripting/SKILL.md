@@ -116,7 +116,7 @@ interface Bot {
   lookAt(point: Vec3, force?: boolean): Promise<void>;
 
   // Blocks
-  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect. Digs in to a buried block, clears leaves hiding one, and for one overhead (the top of a tall tree) pillars up on your dirt, cobble, planks or logs and comes back down
+  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach (digging down or in to a buried block), dig, collect
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face you can see; first swaps a held item that doesn't help (a sword on stone) for the best tool
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
@@ -142,7 +142,7 @@ interface Bot {
   take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk to the container and withdraw matching items, default all; returns what moved
 
   // Crafting
-  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // count is how many times the recipe runs (≤ 256), not how many items: craft('oak_planks', 2) turns 2 logs into 8 planks; throws MissingIngredients naming what's short. A recipe that needs a table walks to one within 10 blocks if it can reach it; otherwise it puts down a table of yours beside you, crafting it from 4 planks if need be, and leaves it there
+  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // count is how many times the recipe runs (≤ 256), not how many items: craft('oak_planks', 2) turns 2 logs into 8 planks; throws MissingIngredients naming what's short. A recipe that needs a table uses the nearest within 16 blocks, or the one you pass
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities

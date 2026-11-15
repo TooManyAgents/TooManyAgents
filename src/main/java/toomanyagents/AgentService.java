@@ -439,6 +439,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(threadId.isBlank()) return null;
         return agents.values().stream().filter(agent -> agent.threadId.equals(threadId)).findFirst().orElse(null);
     }
+    private static final String MEMORY="""
+        # World memory
+
+        Only lasting facts every future agent here needs, one line each: where the base, storage, farms and portals are, \
+        lasting hazards, and the player's rules and playstyle. Not gear, plans, progress, deaths, ore or API tips: those \
+        go stale and bury the rest. Delete any line that doesn't belong.
+
+        """;
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
     private JsonObject worldView() {
         var world=worldView(game.get().worldInfo(),BbSetup.get().selectedInstance());
@@ -903,6 +911,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      */
     void told(String id,GameAccess.Speaker from,String text) {
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
+        if(from==null) { notice(id,text); return; }
         boolean agent=from.agent().matches("[0-9a-f-]{36}");
         boolean own, answers;
         synchronized(this) {
@@ -1172,8 +1181,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "world.workspace": {
                     // This player's project folder for the world, hosted or joined.
                     Path path=LocalState.root().resolve("workspaces").resolve(loadedWorldId);
-                    return CompletableFuture.supplyAsync(() -> { try { return object("path",Files.createDirectories(path).toString()); }
-                        catch(Exception failure) { throw new CompletionException(failure); } },disk);
+                    return CompletableFuture.supplyAsync(() -> {
+                        try {
+                            String folder=Files.createDirectories(path).toString();
+                            // The notebook starts with what it is for, where agents see it as they write.
+                            Path memory=path.resolve("memory.md");
+                            if(Files.notExists(memory)) Files.writeString(memory,MEMORY);
+                            return object("path",folder);
+                        } catch(Exception failure) { throw new CompletionException(failure); }
+                    },disk);
                 }
                 case "world.project": {
                     synchronized(this) { if(instance.equals(connectedInstance)) worldProjectId=text(request,"projectId"); }

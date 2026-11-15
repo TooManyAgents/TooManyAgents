@@ -196,6 +196,7 @@ final class RemoteWorld implements World {
             case "rod.landed" -> RodCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
             case "tags" -> tags.accept(data);
             case "told" -> {
+                if (!data.has("from")) { told.accept(JsonState.text(data, "agentId"), null, JsonState.text(data, "text")); return; }
                 UUID from;
                 try { from = UUID.fromString(JsonState.text(data, "from")); } catch (IllegalArgumentException invalid) { return; }
                 told.accept(JsonState.text(data, "agentId"), new GameAccess.Speaker(from, JsonState.text(data, "name"),

@@ -2,7 +2,7 @@ import type { Vec3 } from 'vec3';
 import type { Block } from './index.js';
 
 export interface CraftingAPI {
-  /** count is how many times the recipe runs (≤ 256), not how many items: craft('oak_planks', 2) turns 2 logs into 8 planks; throws MissingIngredients naming what's short. A recipe that needs a table walks to one within 10 blocks if it can reach it; otherwise it puts down a table of yours beside you, crafting it from 4 planks if need be, and leaves it there @core */
+  /** count is how many times the recipe runs (≤ 256), not how many items: craft('oak_planks', 2) turns 2 logs into 8 planks; throws MissingIngredients naming what's short. A recipe that needs a table uses the nearest within 16 blocks, or the one you pass @core */
   craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;
   /** recipes your inventory can make minResultCount (default 1) of now; recipes needing a table only when craftingTable is truthy */
   recipesFor(item: number | string, metadata: number | null, minResultCount: number | null, craftingTable: Block | boolean | null): Recipe[];

@@ -98,7 +98,7 @@ export default async function tma(bb: BbPluginApi) {
       tools: tools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
       skills: ["tma-cli", ...(access ? ["tma-scripting"] : [])].map(names.skill),
       instructions: [
-        ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "")] : []),
+        ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "", worlds.rules.get(pluginMetadata.worldId))] : []),
         instructions,
         ...(worlds.sharedWorlds.has(pluginMetadata.worldId) ? [sharedWorld] : []),
       ].join("\n\n"),

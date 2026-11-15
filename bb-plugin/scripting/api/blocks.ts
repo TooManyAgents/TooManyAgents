@@ -2,7 +2,7 @@ import type { Vec3 } from 'vec3';
 import type { Gathered, ItemMatch, Entity } from './index.js';
 
 export interface BlocksAPI {
-  /** tool, approach, dig, collect. Digs in to a buried block, clears leaves hiding one, and for one overhead (the top of a tall tree) pillars up on your dirt, cobble, planks or logs and comes back down @core */
+  /** tool, approach (digging down or in to a buried block), dig, collect @core */
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };
   /** equips the fastest tool that still drops it; if none does, keeps the hand as it is, or throws NoHarvestTool with requireHarvest */
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };

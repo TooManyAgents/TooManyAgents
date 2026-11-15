@@ -81,11 +81,12 @@ final class AmbientBehavior {
         if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return stopReacting(); }
         // A waiting script is left where it is until the creature is on top of it or has hurt it.
         if (closeOnly && !reacting && threat.distanceToSqr(mob) > 6 * 6 && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return false;
-        reacting = true;
+        if (!reacting) { reacting = true; from = mob.blockPosition(); hurt = mob.getHealth(); foe = threat.getName().getString().toLowerCase(java.util.Locale.ROOT); fled = fought = armed = false; }
         // The behavior starts over once the threat is gone.
         lastTick = -2;
         boolean flees = reflex.equals("flee") || mob.getHealth() < mob.getMaxHealth() / 3;
-        if (!(flees && runFrom(threat))) fight(threat, hands);
+        if (flees && runFrom(threat)) fled = true;
+        else { if (!armed) armed = draw(hands); fought = true; fight(threat, hands); }
         GameAccess.travelFollowingBody(mob, null);
         return true;
     }
@@ -100,10 +101,83 @@ final class AmbientBehavior {
         mob.level().destroyBlock(head, true, mob);
     }
 
-    private boolean reacting;
+    private boolean reacting, fled, fought, armed;
+    private BlockPos from;
+    private float hurt;
+    private String foe;
+    /** What the reflex just did, for the body's agent to be told once: it would otherwise find itself elsewhere, or hurt, with no idea why. */
+    String report;
     private boolean stopReacting() {
-        if (reacting) { reacting = false; mob.getNavigation().stop(); GameAccess.stopFollowingMotion(mob); }
+        if (!reacting) return false;
+        reacting = false;
+        mob.getNavigation().stop();
+        GameAccess.stopFollowingMotion(mob);
+        var at = mob.blockPosition();
+        report = String.format("Your reflex acted: a %s came after you, and your character %s. It was at %d,%d,%d and is now at %d,%d,%d, health %.0f of %.0f (was %.0f).",
+            foe, fled && fought ? "ran, then fought back" : fought ? "fought it" : "ran from it",
+            from.getX(), from.getY(), from.getZ(), at.getX(), at.getY(), at.getZ(), mob.getHealth(), mob.getMaxHealth(), hurt);
         return false;
+    }
+
+    /** Takes the hardest-hitting thing it carries in hand, as digging takes the best tool. */
+    private boolean draw(AgentHands hands) {
+        int best = -1;
+        double most = damage(hands.getMainHandItem());
+        for (int slot = 0; slot < 36; slot++) {
+            double hits = damage(hands.getInventory().getItem(slot));
+            if (hits > most) { most = hits; best = slot; }
+        }
+        // Busy hands keep what they hold, and try again.
+        try { if (best >= 0) hands.equip(best, "mainhand"); return true; } catch (RuntimeException busy) { return false; }
+    }
+
+    private static double damage(net.minecraft.world.item.ItemStack stack) {
+        double[] sum = {0};
+        stack.forEachModifier(net.minecraft.world.entity.EquipmentSlot.MAINHAND, (attribute, modifier) -> {
+            if (attribute.is(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)) sum[0] += modifier.amount();
+        });
+        return sum[0];
+    }
+
+    private boolean eating;
+    private int swapped = -1;
+    /**
+     * Keeps itself fed while nothing else has its hands: too hungry to heal, or hungry and hurt, it eats the most
+     * filling plain food it carries, then takes back what it held. True while eating.
+     */
+    boolean eat(AgentHands hands) {
+        try {
+            if (eating) {
+                if (hands.consumptionStatus().equals("using")) return true;
+                stopEating(hands);
+                return false;
+            }
+            int food = hands.getFoodData().getFoodLevel();
+            if (food > 14 && !(food < 18 && mob.getHealth() < mob.getMaxHealth())) return false;
+            int best = -1, most = 0;
+            for (int slot = 0; slot < 36; slot++) {
+                var properties = hands.getInventory().getItem(slot).getFoodProperties(hands);
+                // Nothing that poisons or sickens.
+                if (properties == null || !properties.effects().isEmpty() || properties.nutrition() <= most) continue;
+                most = properties.nutrition();
+                best = slot;
+            }
+            if (best < 0) return false;
+            if (best != hands.getInventory().selected) { hands.equip(best, "mainhand"); swapped = best; }
+            hands.beginConsume();
+            return eating = true;
+        } catch (RuntimeException busy) { eating = false; return false; }
+    }
+
+    /** Hands a script the body's hands back: a meal under way is dropped, and what was held returns to hand. */
+    void stopEating(AgentHands hands) {
+        if (!eating && swapped < 0) return;
+        try {
+            if (eating && hands.consumptionStatus().equals("using")) hands.cancelUse();
+            if (swapped >= 0) hands.equip(swapped, "mainhand");
+        } catch (RuntimeException busy) { }
+        eating = false;
+        swapped = -1;
     }
 
     /** The nearest creature within 16 blocks that targets this body, or hurt it in the last five seconds. Never a player or an agent. */

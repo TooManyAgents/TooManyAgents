@@ -17,7 +17,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 /** Per-world rules for agents' survival, kept with the world's own game rules. */
 public final class AgentRules {
     public static final GameRules.Key<GameRules.BooleanValue> KEEP_INVENTORY =
-        GameRules.register("agentKeepInventory", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
+        GameRules.register("agentKeepInventory", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
     /** On: agents respawn at their bed or the world spawn, like players. Off: next to the player, ignoring beds. */
     public static final GameRules.Key<GameRules.BooleanValue> RESPAWN_LIKE_PLAYERS =
         GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));

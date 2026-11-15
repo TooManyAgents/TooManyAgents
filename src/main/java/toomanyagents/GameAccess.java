@@ -98,6 +98,7 @@ final class GameAccess {
      * player). reply: that agent answering the addressed agent's own mention of it.
      */
     record Speaker(UUID player, String name, String agent, boolean reply) {}
+    /** from is null when the world itself tells an agent what happened to its body. */
     interface Told { void accept(String agentId, Speaker from, String text); }
     /** A player's agent service, as the world reaches it: their records and agent states, and where to report their bodies. */
     static final class Owner {
@@ -2193,6 +2194,13 @@ final class GameAccess {
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
+                        if (controller.scripted()) controller.ambient.stopEating(controller.hands);
+                        if (controller.ambient.report != null) {
+                            var done = controller.ambient.report;
+                            controller.ambient.report = null;
+                            var whose = ownerId(mob) == null ? null : owner(ownerId(mob));
+                            if (whose != null) whose.told.accept(agent, null, done);
+                        }
                         AgentEdits.as(controller.hands, state.active(), () -> {
                             if (defends) { controller.ambient.unbury(); controller.interruptWhenAttacked(state.reflex()); }
                             controller.tick(state.minecraftAccess());
@@ -2203,6 +2211,10 @@ final class GameAccess {
                             try { controller.ambient.react(state.reflex(), controller.hands, true); }
                             catch (RuntimeException | LinkageError | StackOverflowError failure) { controller.ambient.failed = true; }
                         }
+                        // Left standing in deep water or lava, a walking body keeps its head up rather than sink and drown.
+                        if ((!controller.drivesBody() || controller.waits()) && mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
+                            && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava()))
+                            mob.setJumping(true);
                         cacheBody(body,mob);
                     }
                 } catch (RuntimeException | LinkageError | StackOverflowError failure) {
@@ -2290,6 +2302,7 @@ final class GameAccess {
             var station = StationIndex.get(current).occupiedBy(mob.getPersistentData().getString("too_many_agents_agent"));
             boolean worldAgent = agentState(mob).minecraftAccess();
             if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands, false)) return;
+            if (worldAgent && mortal(mob) && controller.ambient.eat(controller.hands)) return;
             if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); return; }
             JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
                 : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());

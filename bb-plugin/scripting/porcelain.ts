@@ -47,38 +47,6 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   const missedDrops = new WeakMap<object, Entity>();
   const stillMissed = (miss: object) => !missedDrops.has(miss) || isDrop(missedDrops.get(miss)!);
 
-  const fluid = (cell: Vec3) => /water|lava/.test(bot.blockAt(cell)?.name ?? '');
-  const SIDES = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]] as const;
-  const safeToDig = (block: Block | null): block is Block => !!block?.diggable && !SIDES.some(([x, y, z]) => fluid(block.position.offset(x, y, z)));
-  // How many cells tall the body is: what it needs clear to stand somewhere.
-  const tall = () => Math.max(1, Math.ceil(bot.entity.height - 0.01));
-
-  // Walk onto a drop. One lying where the body can't stand, as in the hole a mined block left, is picked up from
-  // beside it; failing that the cells over it are dug out, so the body fits.
-  async function reachDrop(spot: Vec3) {
-    try { return await bot.moveTo(spot); }
-    catch (error) {
-      if ((error as { code?: string }).code !== 'MovementFailed') throw error;
-      for (const [x, y, z] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]] as const) {
-        const beside = spot.offset(x, y, z);
-        if ((await bot.findPath(beside)).status !== 'success') continue;
-        try { await bot.moveTo(beside); return; } catch (again) { if ((again as { code?: string }).code !== 'MovementFailed') throw again; }
-      }
-      const cell = spot.floored();
-      let dug = false;
-      for (let up = 1; up <= tall(); up++) {
-        const over = bot.blockAt(cell.offset(0, up, 0));
-        if (!over || over.boundingBox !== 'block') continue;
-        if (!safeToDig(over)) throw error;
-        try { await bot.approach(over); } catch (far) { if ((far as { code?: string }).code !== 'MovementFailed') throw far; throw error; }
-        await bot.dig(bot.blockAt(over.position)!);
-        dug = true;
-      }
-      if (!dug) throw error;
-      await bot.moveTo(spot);
-    }
-  }
-
   // Walk onto each drop, nearest first; the body picks up whatever comes within about a block.
   async function collect(target: NonNullable<Parameters<Bot['collect']>[0]> = {}) {
     let drops: Entity[], matches: (item: Item) => boolean, limit = Infinity;
@@ -118,10 +86,10 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       // A drop still flying lands somewhere else: go again, to where it came to rest.
       for (let tries = 0, moved = true; moved && tries < 3 && isDrop(drop); tries++) {
         position = drop.position.clone();
-        try { await reachDrop(restingCell(position)); }
+        try { await bot.moveTo(restingCell(position)); }
         catch (error) {
           if ((error as { code?: string }).code !== 'MovementFailed') throw error;
-          reason = (error as Error).message;
+          reason = `${(error as Error).message} - if it lies in a hole your body doesn't fit, stand beside it or dig the hole wider`;
           break;
         }
         // A fresh drop can't be picked up for its first 10 ticks.
@@ -187,7 +155,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     if (target.name === item.name) return target;
     if (target.boundingBox !== 'empty') throw failure('Occupied', `${target.name} is already at ${at(cell)}; dig it first`);
     const feet = bot.entity.position.floored();
-    if (cell.x === feet.x && cell.z === feet.z && cell.y >= feet.y && cell.y < feet.y + tall())
+    if (cell.x === feet.x && cell.z === feet.z && cell.y >= feet.y && cell.y < feet.y + Math.ceil(bot.entity.height - 0.01))
       throw failure('Occupied', `you are standing in ${at(cell)}, and a block can't go where your body is: step out of that cell, pillarUp to put it under you, or dig out a cell beside you and place it there`);
     const supports = SUPPORTS.map(offset => bot.blockAt(cell.minus(offset))).filter((block): block is Block => block?.boundingBox === 'block');
     if (!supports.length) throw failure('NoSupport', `nothing solid beside or below ${at(cell)} to place against; place one there first`);
@@ -202,35 +170,6 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     }
     throw firstError;
   };
-
-  // Put a block down beside the body without choosing the cell: the nearest free cell with something to place against,
-  // or, walled in as at the bottom of a shaft, the cell a wall block is dug out of.
-  const placeNearby = async (matching: ItemMatch): Promise<Block> => {
-    const feet = bot.entity.position.floored();
-    const open = (cell: Vec3) => bot.blockAt(cell)?.boundingBox === 'empty' && !fluid(cell);
-    // Only cells the body can get at without leaving where it stands: beside it, then one further where the way is open.
-    const cells = [];
-    for (const [x, z] of [[1,0],[-1,0],[0,1],[0,-1]] as const) {
-      const beside = feet.offset(x, 0, z);
-      if (!open(beside)) continue;
-      cells.push(beside, feet.offset(2 * x, 0, 2 * z), feet.offset(x + z, 0, z + x), feet.offset(x - z, 0, z - x));
-    }
-    let firstError;
-    for (const cell of cells) {
-      if (!open(cell) || !SUPPORTS.some(offset => bot.blockAt(cell.minus(offset))?.boundingBox === 'block')) continue;
-      try { return await placeAt(cell, matching); }
-      catch (error) { if (!['MovementFailed', 'NoSupport', 'Occupied'].includes((error as { code?: string }).code ?? '')) throw error; firstError ??= error; }
-    }
-    // Walled in: ground and rock only, never something built or worth keeping.
-    for (const [x, z] of [[1,0],[-1,0],[0,1],[0,-1]] as const) {
-      const wall = bot.blockAt(feet.offset(x, 0, z));
-      if (!wall || !COMMON.test(wall.name) || !safeToDig(wall)) continue;
-      await bot.dig(wall);
-      return placeAt(wall.position, matching);
-    }
-    throw firstError ?? failure('NoRoom', 'no free cell beside you to place it in, and no plain ground or rock beside you to dig one out of');
-  };
-  const COMMON = /^(?:dirt|coarse_dirt|grass_block|podzol|sand|red_sand|gravel|stone|cobblestone|deepslate|cobbled_deepslate|tuff|granite|diorite|andesite|calcite|sandstone|red_sandstone|netherrack|dripstone_block|terracotta)$/;
 
   // Walk to a container, move matching items, and close it. Stops early if the destination fills.
   async function transfer(container: Block | Vec3, matching: ItemMatch, count: number | undefined, direction: 'store' | 'take') {
@@ -395,24 +334,18 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         + options.slice(0, 3).join('; or ') + (options.length > 3 ? '; or another variant' : ''));
     }
     recipe = ranked[0].candidate;
-    if (!recipe.requiresTable) return craft(recipe, count, null);
-    // A table the caller named is the one to use; otherwise a nearby one that can be walked to, and failing that a
-    // table of the body's own, made from planks if need be and put down beside it.
-    if (table) { await bot.approach(table); return craft(recipe, count, table); }
-    for (const position of bot.findBlocks({ matching: 'crafting_table', maxDistance: 10, count: 4 })) {
-      const near = bot.blockAt(position)!;
-      try { await bot.approach(near); return await craft(recipe, count, near); }
-      catch (error) { if ((error as { code?: string }).code !== 'MovementFailed') throw error; }
+    if (recipe.requiresTable && !table) {
+      table = bot.findBlock({ matching: 'crafting_table', maxDistance: 16 });
+      if (!table) throw failure('RequiresCraftingTable', `${name} needs a crafting table and none is within 16 blocks; place one (4 planks make one) and try again`);
     }
-    if (!bot.inventory.items().some(item => item.name === 'crafting_table')) {
-      const own = bot.recipesAll('crafting_table', null, false).find(candidate => !shortfall(candidate).length && !candidate.requiresTable);
-      if (!own || name === 'crafting_table')
-        throw failure('RequiresCraftingTable', `${name} needs a crafting table: none within 10 blocks can be reached, and you have neither one nor 4 planks to make one`);
-      await craft(own, 1, null);
+    if (recipe.requiresTable) {
+      try { await bot.approach(table!); }
+      catch (error) {
+        if ((error as { code?: string }).code !== 'MovementFailed') throw error;
+        throw failure('RequiresCraftingTable', `${name} needs a crafting table, and the nearest, at ${at(table!.position)}, can't be walked to; place one where you are, or pass the table to use`);
+      }
     }
-    table = await placeNearby('crafting_table');
-    await bot.approach(table);
-    return craft(recipe, count, table);
+    return craft(recipe, count, recipe.requiresTable ? table : null);
   };
 
   // The first solid block between the body's eyes and this one, if any.
@@ -428,59 +361,21 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     }
     return null;
   }
-  // Blocks to climb on and take back afterwards.
-  const scaffold = (item: Item) => FILLER.includes(item.name) || /_(planks|log)$/.test(item.name);
+  const fluid = (cell: Vec3) => /water|lava/.test(bot.blockAt(cell)?.name ?? '');
+  const SIDES = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]] as const;
 
-  // Get nearer a block overhead that no ground is in reach of, as the top of a tall tree: walk as near as the ground
-  // allows, then go up a block, clearing leaves overhead first. raised collects the cells put underfoot. False when
-  // there is nothing more to try.
-  async function climbToward(block: Block, raised: Vec3[]) {
-    const here = bot.entity.position;
-    if (Math.hypot(block.position.x + 0.5 - here.x, block.position.z + 0.5 - here.z) > 2.5) {
-      const path = await bot.findPath(block.position);
-      if (path.end.distanceTo(here) < 1) return false;
-      try { await bot.moveTo(path.end); return true; }
-      catch (error) { if ((error as { code?: string }).code !== 'MovementFailed') throw error; return false; }
-    }
-    if (here.y + 1 >= block.position.y) return false;
-    const feet = here.floored();
-    for (let up = tall(); up <= tall() + 1; up++) {
-      const over = bot.blockAt(feet.offset(0, up, 0));
-      if (!over || over.boundingBox !== 'block') continue;
-      if (!/leaves$/.test(over.name)) return false;
-      await bot.dig(over);
-    }
-    try { raised.push((await bot.pillarUp(1, { matching: scaffold })).floored().offset(0, -1, 0)); }
-    catch (error) {
-      if ((error as { code?: string }).code !== 'NoBlocks') throw error;
-      throw failure('NoBlocks', `${block.name} at ${block.position} is ${Math.round(block.position.y - here.y)} blocks overhead with nothing to climb, and you have no dirt, cobblestone, planks or logs to pillar up with: gather some, or take a block you can reach from the ground`);
-    }
-    return true;
-  }
-
-  // Come back down a pillar this body raised, taking its blocks along.
-  async function climbDown(raised: Vec3[]) {
-    for (const cell of raised.reverse()) {
-      const under = bot.blockAt(cell);
-      if (!under || under.boundingBox !== 'block' || !bot.entity.position.floored().offset(0, -1, 0).equals(cell)) return;
-      await bot.dig(under);
-      for (let tick = 0; tick < 20 && !bot.entity.onGround; tick++) await bot.waitForTicks(1);
-      await bot.waitForTicks(2);
-    }
-  }
-
-  // Walk into reach of a block. One buried with nowhere to stand, or hidden behind leaves, is dug toward a block at a
-  // time; one overhead is climbed to. Never opens a way to water or lava.
-  async function reachBuried(block: Block, raised: Vec3[]) {
-    for (let tries = 0; ; tries++) {
+  // Walk into reach of a block, digging toward it, a block at a time, when it is buried with nowhere to stand.
+  // Never opens a way to water or lava.
+  async function reachBuried(block: Block) {
+    for (let dug = 0; ; dug++) {
       try { return await bot.approach(block); }
       catch (error) {
-        const message = (error as Error).message;
-        if ((error as { code?: string }).code !== 'MovementFailed' || tries >= 24) throw error;
-        if (block.position.y - bot.entity.position.y >= 3 && /no walking path|in view/.test(message) && await climbToward(block, raised)) continue;
+        const above = Math.round(block.position.y - bot.entity.position.y);
+        if ((error as { code?: string }).code === 'MovementFailed' && above >= 3 && !/overhead/.test((error as Error).message))
+          (error as Error).message += ` - it is ${above} blocks overhead: pillarUp beneath it, or take one you can reach from the ground`;
+        if ((error as { code?: string }).code !== 'MovementFailed' || !/nowhere to stand/.test((error as Error).message) || dug >= 16) throw error;
         const wall = inTheWay(block);
-        const hidden = /in view/.test(message) && !!wall && /leaves$/.test(wall.name);
-        if (!(hidden || /nowhere to stand/.test(message)) || !safeToDig(wall)) throw error;
+        if (!wall?.diggable || SIDES.some(([x, y, z]) => fluid(wall.position.offset(x, y, z)))) throw error;
         await bot.approach(wall);
         await bot.dig(bot.blockAt(wall.position)!);
       }
@@ -493,7 +388,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     collect: async targets => {
       const queue = [targets].flat();
       if (!queue.length) return { collected: [], missed: [] };
-      const before = counts(), missed = [], raised: Vec3[] = [];
+      const before = counts(), missed = [];
       let failures = 0, firstError;
       while (queue.length) {
         const here = bot.entity.position;
@@ -504,7 +399,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           let block = bot.blockAt(target.position);
           if (!block || block.type !== target.type) continue;   // already gone or changed
           await bot.tool.equipForBlock(block, { requireHarvest: true });
-          await reachBuried(block, raised);
+          await reachBuried(block);
           block = bot.blockAt(target.position);
           // Only what this block drops is gathered, not whatever else lies about.
           const lying = new Set(Object.values(bot.entities).filter(isDrop));
@@ -518,7 +413,6 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           missed.push({ name: target.name, position: target.position.clone(), reason: (error as Error).message });
         }
       }
-      await climbDown(raised);
       // Nothing worked: fail like Mineflayer rather than return quietly.
       if (failures && failures === [targets].flat().length) throw firstError;
       const collected = [];

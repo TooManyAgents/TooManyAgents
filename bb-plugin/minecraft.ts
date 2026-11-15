@@ -32,6 +32,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
   // Each agent and each world's player, as last reported by their games: a world agent's instructions say who it is.
   const agentRecords = new Map<string, Agent>();
   const players = new Map<string, string>();
+  // Each world's agent gamerules, as last reported by its game: a mortal agent's instructions say what dying costs it.
+  const rules = new Map<string, Record<string, unknown>>();
 
   function session(worldId: string): Session {
     const live = sessions.get(worldId);
@@ -384,6 +386,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
     sharedWorlds.clear();
     agentRecords.clear();
     players.clear();
+    rules.clear();
   });
   return {
     session,
@@ -393,6 +396,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
     sharedWorlds,
     agentRecords,
     players,
+    rules,
     attach,
     detach,
     identify,
