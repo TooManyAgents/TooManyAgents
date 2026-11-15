@@ -570,6 +570,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   Object.assign(bot.creative, creativeMethods);
   return { methods, creativeMethods, async drainControls() {
     while (stops.size) await Promise.allSettled([...stops]);
+    // A line said to an agent is sent before the script ends even when it isn't awaited.
+    await speaking;
     ready();
   } };
 }

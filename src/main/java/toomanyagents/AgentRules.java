@@ -18,9 +18,9 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 public final class AgentRules {
     public static final GameRules.Key<GameRules.BooleanValue> KEEP_INVENTORY =
         GameRules.register("agentKeepInventory", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
-    /** Off: agents respawn next to the player, ignoring beds. On: at their bed or the world spawn, like players. */
+    /** On: agents respawn at their bed or the world spawn, like players. Off: next to the player, ignoring beds. */
     public static final GameRules.Key<GameRules.BooleanValue> RESPAWN_LIKE_PLAYERS =
-        GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
+        GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
     static final int DEFAULT_WORKING_DISTANCE = 48;

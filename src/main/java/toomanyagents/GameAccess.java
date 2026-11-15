@@ -2192,8 +2192,17 @@ final class GameAccess {
                         boolean wasBusy = controller.busy();
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
-                        AgentEdits.as(controller.hands, state.active(), () -> controller.tick(state.minecraftAccess()));
+                        boolean defends = state.minecraftAccess() && mortal(mob);
+                        AgentEdits.as(controller.hands, state.active(), () -> {
+                            if (defends) controller.interruptWhenAttacked(state.reflex());
+                            controller.tick(state.minecraftAccess());
+                        });
                         if (!wasBusy && !controller.drivesBody()) idle(current,mob,controller);
+                        // A script that only waits is defended too, from what is on top of it.
+                        else if (defends && controller.waits() && !controller.ambient.failed) {
+                            try { controller.ambient.react(state.reflex(), controller.hands, true); }
+                            catch (RuntimeException | LinkageError | StackOverflowError failure) { controller.ambient.failed = true; }
+                        }
                         cacheBody(body,mob);
                     }
                 } catch (RuntimeException | LinkageError | StackOverflowError failure) {
@@ -2280,7 +2289,7 @@ final class GameAccess {
             // A stationed agent behaves as its station says; others as their own settings say.
             var station = StationIndex.get(current).occupiedBy(mob.getPersistentData().getString("too_many_agents_agent"));
             boolean worldAgent = agentState(mob).minecraftAccess();
-            if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands)) return;
+            if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands, false)) return;
             if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); return; }
             JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
                 : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());
@@ -3130,13 +3139,17 @@ final class GameAccess {
         return JsonState.object("status", "sent");
     }
 
-    /** The one other agent of the speaker's player that a chat line names, as a whole word, or null when none or several are. */
+    /** The one other agent of the speaker's player that a chat line speaks to by name, or null when none or several are. */
     private String namedAgent(Mob speaker, String text) {
         String found = null;
         for (var other : actions.values()) {
             if (other.mob == speaker || !other.mob.isAlive() || !Objects.equals(ownerId(other.mob), ownerId(speaker))) continue;
             String name = other.mob.getName().getString(), id = other.mob.getPersistentData().getString("too_many_agents_agent");
-            if (id.isBlank() || !java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(name) + "(?![\\p{L}\\p{N}_])").matcher(text).find()) continue;
+            var named = java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(name) + "(?![\\p{L}\\p{N}_])").matcher(text);
+            if (id.isBlank() || !named.find()) continue;
+            // Spoken to, not about: the name opens the line ("Ivy, ...", "thanks Ivy") or closes it.
+            String lead = text.substring(0, named.start()).strip();
+            if ((lead.isEmpty() ? 0 : lead.split("\\s+").length) > 2 && text.substring(named.end()).codePoints().anyMatch(Character::isLetterOrDigit)) continue;
             if (found != null) return null;
             found = id;
         }

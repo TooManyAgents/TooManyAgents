@@ -266,7 +266,10 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   // Walk up to a player and toss them the items, as a player hands things over.
   const give: Bot['give'] = async (player, matching, count) => {
     const name = typeof player === 'string' ? player : player?.username;
-    const target = (): Entity | null => (name ? bot.players[name]?.entity : typeof player === 'string' ? null : player) ?? null;
+    // A name is a player's, or an agent's in view.
+    const target = (): Entity | null => (name
+      ? bot.players[name]?.entity ?? Object.values(bot.entities).find(entity => entity.agent?.name === name || entity.agent?.id === name)
+      : typeof player === 'string' ? null : player) ?? null;
     if (!target()) throw failure('PlayerUnavailable', `${name ?? 'that player'} is not in view`);
     const matches = itemMatcher(matching);
     if (!bot.inventory.items().some(matches)) throw failure('NoItems', 'nothing matching to give');
@@ -384,15 +387,16 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       // Variants (oak or birch planks, cobblestone or blackstone) that are equally close are all named.
       const options = [...new Set(ranked.filter(r => short(r.missing) === short(ranked[0].missing))
         .map(r => r.missing.map(d => `${d.need - d.have} ${d.name} (have ${d.have} of ${d.need})`).join(', ')))];
-      throw failure('MissingIngredients', `can't craft ${name} ${count} time${count > 1 ? 's' : ''}: missing `
+      const makes = ranked[0].candidate.result.count;
+      throw failure('MissingIngredients', `can't craft ${name} ${count} time${count > 1 ? 's' : ''}${makes > 1 ? ` (count is crafts, each makes ${makes})` : ''}: missing `
         + options.slice(0, 3).join('; or ') + (options.length > 3 ? '; or another variant' : ''));
     }
     recipe = ranked[0].candidate;
     if (!recipe.requiresTable) return craft(recipe, count, null);
-    // A table the caller named is the one to use; otherwise the nearest that can be walked to, and failing that a
+    // A table the caller named is the one to use; otherwise a nearby one that can be walked to, and failing that a
     // table of the body's own, made from planks if need be and put down beside it.
     if (table) { await bot.approach(table); return craft(recipe, count, table); }
-    for (const position of bot.findBlocks({ matching: 'crafting_table', maxDistance: 32, count: 4 })) {
+    for (const position of bot.findBlocks({ matching: 'crafting_table', maxDistance: 10, count: 4 })) {
       const near = bot.blockAt(position)!;
       try { await bot.approach(near); return await craft(recipe, count, near); }
       catch (error) { if ((error as { code?: string }).code !== 'MovementFailed') throw error; }
@@ -400,7 +404,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     if (!bot.inventory.items().some(item => item.name === 'crafting_table')) {
       const own = bot.recipesAll('crafting_table', null, false).find(candidate => !shortfall(candidate).length && !candidate.requiresTable);
       if (!own || name === 'crafting_table')
-        throw failure('RequiresCraftingTable', `${name} needs a crafting table: none within 32 blocks can be reached, and you have neither one nor 4 planks to make one`);
+        throw failure('RequiresCraftingTable', `${name} needs a crafting table: none within 10 blocks can be reached, and you have neither one nor 4 planks to make one`);
       await craft(own, 1, null);
     }
     table = await placeNearby('crafting_table');

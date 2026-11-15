@@ -71,20 +71,29 @@ final class AmbientBehavior {
     }
 
     /**
-     * A mortal body no script is driving looks after itself: it runs from a creature that is after it, or fights it.
+     * A mortal body no script is driving, or whose script only waits (closeOnly), looks after itself: it runs from a creature that is after it, or fights it.
      * A body that flees but has nowhere to run fights back, and one that fights runs once under a third of its health.
      * True while the reflex has the body.
      */
-    boolean react(String reflex, AgentHands hands) {
+    boolean react(String reflex, AgentHands hands, boolean closeOnly) {
         if (reflex.equals("none") || mob.isPassenger() || mob.isSleeping()) return false;
         if (--looked <= 0) { looked = 5; threat = threat(); }
-        if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return false; }
+        if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return stopReacting(); }
+        // A waiting script is left where it is until the creature is on top of it or has hurt it.
+        if (closeOnly && !reacting && threat.distanceToSqr(mob) > 6 * 6 && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return false;
+        reacting = true;
         // The behavior starts over once the threat is gone.
         lastTick = -2;
         boolean flees = reflex.equals("flee") || mob.getHealth() < mob.getMaxHealth() / 3;
         if (!(flees && runFrom(threat))) fight(threat, hands);
         GameAccess.travelFollowingBody(mob, null);
         return true;
+    }
+
+    private boolean reacting;
+    private boolean stopReacting() {
+        if (reacting) { reacting = false; mob.getNavigation().stop(); GameAccess.stopFollowingMotion(mob); }
+        return false;
     }
 
     /** The nearest creature within 16 blocks that targets this body, or hurt it in the last five seconds. Never a player or an agent. */

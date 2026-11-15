@@ -149,6 +149,33 @@ final class AgentActions {
     /** Whether that script still has its lease, now. */
     boolean holdsScript(String id) { expireScript(); return controlsScript(id); }
     /** Whether the script has the body. A turn's script always does; an idle script that only waits leaves it to the agent's behavior until it acts. */
+    // In mob ticks: when a script last had an action running, last attacked something itself, and was last stopped for an attack.
+    private int actedAt = -1000, foughtAt = -1000, interruptedAt = -1000;
+    private boolean fightsItself() { return mob.tickCount - foughtAt < 100; }
+
+    /**
+     * A script that is only waiting, as for a furnace, leaves the body to its reflex. One that fights for itself, steers
+     * the body or has just acted keeps it.
+     */
+    boolean waits() {
+        if (busy()) actedAt = mob.tickCount;
+        return scripted() && mob.tickCount - actedAt >= 5 && !fightsItself() && heldControls.isEmpty() && !creativeFlying && mountedControls == null && !ownsElytraFlight;
+    }
+
+    /**
+     * A creature hurting the body stops what its script is doing, as a player stops mining when hit: the action fails
+     * saying so, and the script or its agent deals with it. Not while the script fights for itself, nor again for ten
+     * seconds, so whatever it does about the attack is left alone.
+     */
+    void interruptWhenAttacked(String reflex) {
+        if (!busy() || reflex.equals("none") || "attack".equals(kind) || fightsItself() || mob.tickCount - interruptedAt < 200) return;
+        if (!(mob.getLastHurtByMob() instanceof Mob attacker) || !attacker.isAlive() || mob.tickCount - mob.getLastHurtByMobTimestamp() > 20
+            || attacker.getPersistentData().contains("too_many_agents_agent")) return;
+        interruptedAt = mob.tickCount;
+        finish("failed", String.format("attacked: %s is attacking you (health %.0f of %.0f), so this stopped. Fight it with bot.fight, get away, or wall yourself in, then carry on; while a script only waits, your reflex (%s) defends you",
+            attacker.getName().getString().toLowerCase(java.util.Locale.ROOT), mob.getHealth(), mob.getMaxHealth(), reflex), null);
+    }
+
     boolean drivesBody() {
         return scripted() && (!idleScript || pinned || busy() || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight);
     }
@@ -673,6 +700,7 @@ final class AgentActions {
                     integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), text(args, "wire")));
                 case "attack" -> {
                     // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach, denied), so recent actions show it.
+                    foughtAt = mob.tickCount;
                     var result = hands.attackTarget(entity(), !args.has("swing") || args.get("swing").getAsBoolean());
                     finish("completed", text(result, "status"), result);
                 }

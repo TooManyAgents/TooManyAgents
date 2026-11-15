@@ -137,13 +137,13 @@ interface Bot {
   currentWindow: Window | null;   // open menu, or null
   equip(item: Item | number | string, destination?: EquipDestination): Promise<void>;   // destination defaults to the hand
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;   // count default 1
-  give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk up to the player and toss matching items, default all; count is the total across every match
+  give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk up to a player, or an agent in view (its name or id), and toss matching items, default all; count is the total across every match
   openContainer(target: Block | Entity, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;   // doesn't walk; approach first
   store(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk to the container and deposit matching items, default all; returns what moved
   take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk to the container and withdraw matching items, default all; returns what moved
 
   // Crafting
-  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // runs the recipe count times (≤ 256); throws MissingIngredients naming what's short. A recipe that needs a table walks to the nearest one it can reach; with none, it puts down a table of yours beside you, crafting it from 4 planks if need be
+  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // count is how many times the recipe runs (≤ 256), not how many items: craft('oak_planks', 2) turns 2 logs into 8 planks; throws MissingIngredients naming what's short. A recipe that needs a table walks to one within 10 blocks if it can reach it; otherwise it puts down a table of yours beside you, crafting it from 4 planks if need be, and leaves it there
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities
