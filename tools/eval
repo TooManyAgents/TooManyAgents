@@ -12,7 +12,7 @@ the agent's report.
   tools/eval refresh run/eval/<a>           recompute measures from saved transcripts
   tools/eval judge run/eval/<a> <thread> 4 'note'   record a judgement by eye, 1 to 5, for tasks without a score
 
-Runs spawn a too_many_agents:clawd body, so eval clients allow every body: {"onlySelectedBodies": false} in their
+Runs spawn a too_many_agents:clawd, so eval clients allow every mob: {"onlySelectedMobs": false} in their
 config/too-many-agents-client.json, read when the client starts.
 """
 import argparse
@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / 'tools/eval-tasks'
 RESULTS = ROOT / 'run/eval'
 WORLD = 'too-many-agents-eval'
-BODY = 'too_many_agents:clawd'
+MOB = 'too_many_agents:clawd'
 # Fixed world conditions; tasks add their own.
 RULES = ['gamerule doDaylightCycle false', 'gamerule doWeatherCycle false', 'gamerule doMobSpawning false',
          'gamerule doInsomnia false', 'gamerule doPatrolSpawning false', 'gamerule doTraderSpawning false',
@@ -460,10 +460,10 @@ def run_once(game, task, args, out, lanes):
     # A dead body comes back at the player's spot, not beside the camera, nor at the start, where a task's mobs gather.
     rx, ry, rz = (int(v // 1) for v in task.player[:3])
     for line in ['gamerule agentRespawnLikePlayers true', 'gamerule spawnRadius 0', f'setworldspawn {rx} {ry} {rz}']: game.command(line)
-    # The body is fixed too: species navigate differently.
+    # The mob is fixed too: species navigate differently.
     spawn = ['spawn', '--provider', args.provider, '--model', args.model, '--effort', args.effort,
              '--permission-mode', 'full', '--mode', task.mode, '--behavior', 'stand', '--name', 'Eval',
-             '--body', args.body, '--json', json.dumps({'spawnAt': {'x': x, 'y': y, 'z': z}})]
+             '--mob', args.mob, '--json', json.dumps({'spawnAt': {'x': x, 'y': y, 'z': z}})]
     # BB connects to a newly opened world shortly after it loads; until then a spawn is rejected unattempted.
     for _ in range(60):
         try:
@@ -514,7 +514,7 @@ def run_once(game, task, args, out, lanes):
     events = thread_events(thread)
     row = {'task': task.name, 'label': args.label, 'model': args.model, 'effort': args.effort, 'commit': commit(),
            'lanes': lanes, 'tick_rate': args.tick_rate, 'thread': thread, 'finished': finished, 'done': None if score is None else score == 1, 'score': None if score is None else round(score, 2),
-           'game_ticks': game.command('time query gametime')['result'] - ticks_before, 'questions': director.questions, 'body': args.body, 'trial': trial, **metrics(events)}
+           'game_ticks': game.command('time query gametime')['result'] - ticks_before, 'questions': director.questions, 'mob': args.mob, 'trial': trial, **metrics(events)}
     game.call('archive', agent_id)
     (out / f'{thread}.json').write_text(json.dumps(events))
     with writing:
@@ -603,7 +603,7 @@ def main():
     run.add_argument('--provider', default='claude-code')
     run.add_argument('--model', default='claude-sonnet-5-5')
     run.add_argument('--effort', default='medium')
-    run.add_argument('--body', default=BODY, help='the body to spawn; measured runs keep the default')
+    run.add_argument('--mob', default=MOB, help='the mob to spawn; measured runs keep the default')
     again = commands.add_parser('refresh', help="recompute a result folder's measures from its saved transcripts")
     again.add_argument('path')
     mark = commands.add_parser('judge', help='record a judgement by eye for one run')

@@ -4,14 +4,14 @@
 
 - `placeBlock(reference, face)` places the held block against `reference`'s face, a unit vector such as `new Vec3(0, 1, 0)` for the top. `approach(reference, face)` first brings that face into reach.
 - `_placeBlockWithOptions(reference, face, options)` takes `PlaceOptions` and resolves once the target cell changed; `_placeEntityWithOptions` does the same for entities, and `_genericPlace` uses the held item without checking the result. In survival, `half` is how to place top slabs and upside-down stairs by hand.
-- A boat from `placeEntity` goes where the body's look meets the face, on water's surface too, and needs room clear of every body, yours included.
+- A boat from `placeEntity` goes where your look meets the face, on water's surface too, and needs room clear of every mob and player, you included.
 
 <!-- api -->
 ```ts
 interface Bot {
   // Blocks
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };   // equips the fastest tool that still drops it; if none does, keeps the hand as it is, or throws NoHarvestTool with requireHarvest
-  canDigBlock(block: Block): boolean;   // diggable and within reach from where the body stands now; doesn't check tools
+  canDigBlock(block: Block): boolean;   // diggable and within reach from where you stand now; doesn't check tools
   placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;   // places the held boat, raft, minecart (against a rail), item frame, painting, spawn egg, armor stand or end crystal
   updateSign(block: Block, text: string, back?: boolean): void;   // queued; needs the sign editor, which placing the sign or activating it opens for 60 s and one update; ≤4 lines of 45 chars
   digTime(block: Block): number;   // ms estimate, Infinity if unbreakable; native mining decides
@@ -40,7 +40,7 @@ interface Block {
 
 interface PlaceOptions {
   offhand?: boolean;
-  forceLook?: boolean | 'ignore';   // 'ignore' keeps the current look; otherwise the body turns to the target
+  forceLook?: boolean | 'ignore';   // 'ignore' keeps the current look; otherwise you turn to the target
   half?: 'top' | 'bottom';   // aim at a side face's upper or lower half: 'top' makes a top slab or upside-down stairs
   delta?: Vec3;   // block-local hit point, each axis 0..1; overrides half
   swingArm?: 'left' | 'right';
@@ -82,7 +82,7 @@ type BuildResult = {
   stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';   // done; time (it ran out of action time: build again to carry on); or what is waiting on you
   placed: number; remaining: number;   // cells set this run, cleared ones included, and cells left
   waiting: Record<string, number>;   // cells left, by why they wait: materials, blocked (another block there), protected (a ward), unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change)
-  examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;   // a few cells per reason; why: what stopped the body reaching an unreachable cell; by: who is in an occupied cell
+  examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;   // a few cells per reason; why: what stopped you reaching an unreachable cell; by: who is in an occupied cell
   need?: Record<string, { need: number; have: number }>;   // items to fetch for the cells waiting on materials
 };
 ```

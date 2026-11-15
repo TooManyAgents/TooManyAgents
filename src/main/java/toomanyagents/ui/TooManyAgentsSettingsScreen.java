@@ -46,7 +46,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private KeyMapping listening;
     // The default names' editor while it is open.
     private MultiLineEditBox names;
-    // BB's providers and the world's bodies, once asked for.
+    // BB's providers and the world's mobs, once asked for.
     private JsonObject catalog;
 
     public TooManyAgentsSettingsScreen(AgentUiAccess access, Runnable back) {
@@ -139,7 +139,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             case ModSettings.Range r when (r.max() - r.min()) / r.step() <= 32 ->
                 slider(s.value().getAsInt(), r.min(), r.max(), r.step(), r.shown(), v -> set.accept(new JsonPrimitive(v)), enabled);
             case ModSettings.Range r -> stepper(s.value().getAsInt(), r.min(), r.max(), r.step(), v -> change(s, current, new JsonPrimitive(v), false), enabled);
-            case ModSettings.Mobs m -> bodiesDropdown(strings(s.value()), bodies(), chosen -> change(s, current, array(chosen), false), enabled);
+            case ModSettings.Mobs m -> mobsDropdown(strings(s.value()), mobs(), chosen -> change(s, current, array(chosen), false), enabled);
             case ModSettings.Names n -> button(names != null ? "Close" : "Edit " + s.value().getAsJsonArray().size() + " names…",
                 () -> { names = names != null ? null : namesEditor(s, current); rebuildForm(); }, enabled);
         };
@@ -168,18 +168,18 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             case ModSettings.Range r -> r.shown().apply(value.getAsInt());
             case ModSettings.Mobs m -> {
                 var mobs = strings(value);
-                yield mobs.size() > 4 ? mobs.size() + " mobs" : String.join(", ", mobs.stream().map(Composer::bodyLabel).toList());
+                yield mobs.size() > 4 ? mobs.size() + " mobs" : String.join(", ", mobs.stream().map(Composer::mobLabel).toList());
             }
             case ModSettings.Names n -> "the built-in names";
         };
     }
 
-    /** Without a world there's no body list, so the bodies already in use are offered. */
-    private List<String> bodies() {
-        var bodies = new java.util.TreeSet<String>();
-        if (catalog != null) for (var body : AgentModels.array(catalog, "allBodies")) bodies.add(body.getAsString());
-        if (bodies.isEmpty()) bodies.addAll(StarterAgents.BODIES);
-        return List.copyOf(bodies);
+    /** Without a world there's no mob list, so the starter mobs are offered. */
+    private List<String> mobs() {
+        var mobs = new java.util.TreeSet<String>();
+        if (catalog != null) for (var mob : AgentModels.array(catalog, "allMobs")) mobs.add(mob.getAsString());
+        if (mobs.isEmpty()) mobs.addAll(StarterAgents.MOBS);
+        return List.copyOf(mobs);
     }
 
     /** Made each time the names open, and kept while they are, so a rebuild leaves what is being typed as it is. */

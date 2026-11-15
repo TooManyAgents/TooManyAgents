@@ -1,11 +1,11 @@
 ---
 name: tma-scripting
-description: "Write minecraft_run scripts that drive your Minecraft NPC body: find blocks and entities, move with native navigation, mine, place, build, craft, use containers and workstations, fight, chat, and check the results. Use it whenever you act in or inspect the Minecraft world through code, including quick checks, and whenever you're tempted to use Mineflayer APIs such as pathfinder."
+description: "Write minecraft_run scripts that drive your Minecraft character: find blocks and entities, move with native navigation, mine, place, build, craft, use containers and workstations, fight, chat, and check the results. Use it whenever you act in or inspect the Minecraft world through code, including quick checks, and whenever you're tempted to use Mineflayer APIs such as pathfinder."
 ---
 
 `minecraft_run` runs the body of an async function, given as `code` or as a `.js` `file` in your working folder, with optional `args`. Keep large data (blueprints, scans, reusable scripts) in files with `fs` and return only what the next step needs.
 
-The API is Mineflayer trimmed to what a mob body can do, plus everyday calls that walk into reach for you. **There is no pathfinder**: move with `bot.moveTo(position)`, `bot.approach(block or entity)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; no other plugins are. A member outside the subset throws with a hint. Trust the types below over your memory of Mineflayer.
+The API is Mineflayer trimmed to what a mob can do, plus everyday calls that walk into reach for you. **There is no pathfinder**: move with `bot.moveTo(position)`, `bot.approach(block or entity)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; no other plugins are. A member outside the subset throws with a hint. Trust the types below over your memory of Mineflayer.
 
 Work in short scripts: observe, act, return what you need for the next step. Nothing is retried, and a failure leaves completed work in place. Objects update during awaits, so `clone()` a before-state. Names work wherever ids do.
 
@@ -17,19 +17,19 @@ await bot.store(chest, 'cobblestone');                               // also bot
 await bot.give('Steve', 'oak_log', 16);
 await bot.craft('stick', 2);                                         // runs the recipe twice; walks to a nearby table if needed
 await bot.pillarUp(4);                                               // climb as a player does; moveTo never digs or builds
-return bot.slice('x');                                               // text cross-section through your body
+return bot.slice('x');                                               // text cross-section through where you stand
 ```
 
 ## Rules the types can't express
 
-- **Movement** uses your body's own navigation, so the body decides where it can go: a flyer plans through the air, a large body needs more room, and it moves at its animal's pace, never faster than a sprinting player. It reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. `findPath` plans without moving. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`. Stopping a move rejects it with `MovementStopped`: catch that on the move's promise before calling `stopMoving()`.
-- **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk: `approach` first. Without a direction they use a face the body can see.
+- **Movement** uses your mob's own navigation, so your mob decides where you can go: a flyer plans through the air, a large mob needs more room, and you move at its animal's pace, never faster than a sprinting player. It reaches targets within 64 blocks in at most 60 s, arriving when you stand in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. `findPath` plans without moving. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`. Stopping a move rejects it with `MovementStopped`: catch that on the move's promise before calling `stopMoving()`.
+- **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk: `approach` first. Without a direction they use a face you can see.
 - **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once: `await bot.waitForTicks(1)` before checking their effect. If the game refused one, your next `bot` call throws.
 - **Waiting** for the world takes a bound: `for (let t = 0; t < 100 && !bot.entity.onGround; t += 5) await bot.waitForTicks(5)`.
 - **Blocks** are known within your render distance; `blockAt` returning `null` means unknown, not air.
 - **Building from a plan**: past a few blocks, `build` a plan rather than placing or commanding blocks one by one; your own `[x, y, z, 'block']` list is a plan. `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` reads its progress from the world, so call it again after `time`, and after fixing what `stopped` names: fetch `need`, dig `blocked` cells, add support for `unsupported`, and for `unreachable` bring spare blocks (dirt) to tower up with, or pillar. `unanchored` cells touch nothing solid even through the rest of the plan: they wait on another agent's build, or the plan needs a support. Before splitting a design between agents, `diff` each part for `unanchored`. Air in a plan clears the cell unless you pass `ignoreAir`. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` writes any plan as `.nbt`.
 - **Designing**: before building, look at your plan with `camera({ plan })` from a few sides, and with `cut` for floor plans. Judge it as a player would a finished build: gaps, parts facing the wrong way, odd proportions. Revise and look again. Stairs face their tall back, so roof stairs face up the slope toward the ridge; a roof that shows as stripes has them backwards. Repeaters, comparators and observers face their input.
-- **Fighting**: `await bot.fight(entity)` goes at one creature until it's over and says how it ended; `bot.attack` is a single swing. Your body stands still while you think, and a zombie kills it in about eight seconds, so finish a fight inside one script, not across scripts.
+- **Fighting**: `await bot.fight(entity)` goes at one creature until it's over and says how it ended; `bot.attack` is a single swing. Your character stands still while you think, and a zombie kills it in about eight seconds, so finish a fight inside one script, not across scripts.
 - **Listeners** last as long as the script that added them: await something that ends the work, as in [events.md](references/events.md).
 - **Permissions** are the game's, by your game mode; only Gamemaster changes the game itself, with packs ([packs.md](references/packs.md)). A denial ends the script. **Wards** that players put around builds stop every player's agents: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Any player can turn a ward off: ask one, or work elsewhere.
 - **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full), and get away from danger. Death drops what you carried unless the world keeps agent inventories, and you respawn at once.
@@ -37,16 +37,16 @@ return bot.slice('x');                                               // text cro
 
 ## Between turns
 
-When you aren't in a turn, two things can move your body: your behavior and your idle script. Your first script in a turn stops the idle script and takes the body from your behavior, holding it where it leaves it until the turn ends.
+When you aren't in a turn, two things can move your character: your behavior and your idle script. Your first script in a turn stops the idle script and takes over from your behavior, holding you where it leaves you until the turn ends.
 
-- **Behavior**: `await bot.setBehavior('follow')` (or `'wander'`, `'stand'`) is kept until you or the player who spawned you change it, so "follow me" is that one call. Setting it gives the body back to it at once. Turn following off before you work somewhere, or you'll walk away when your turn ends.
+- **Behavior**: `await bot.setBehavior('follow')` (or `'wander'`, `'stand'`) is kept until you or the player who spawned you change it, so "follow me" is that one call. Setting it hands your character back to it at once. Turn following off before you work somewhere, or you'll walk away when your turn ends.
 - **Idle script**: anything that must go on or be watched after you reply - tending a farm, guarding, waiting for something - goes in one script set with the `minecraft_idle` tool. It runs without a model, so it costs no tokens. Try the code as an ordinary run first. Code you pass is kept in your own thread storage; a script others could reuse goes in scripts/, passed as `file`.
   - It starts from the top when a turn ends, after you die and when the world reloads, so it looks before it acts and keeps what it must remember in files. It has no deadline and no `args`.
-  - Waiting (`waitForTicks`, a listener, a Promise) costs almost nothing: wait a second or more between checks, not a tick. While waiting it hears at once what happens to your body and what its listeners are for; anything else, like a creature arriving, it sees when its wait ends or within five seconds.
+  - Waiting (`waitForTicks`, a listener, a Promise) costs almost nothing: wait a second or more between checks, not a tick. While waiting it hears at once what happens to you and what its listeners are for; anything else, like a creature arriving, it sees when its wait ends or within five seconds.
   - Return or throw to wake yourself with the value or error and its last logs: on low health, a full chest, ten minutes passing. Whatever made it return will make it return again after the restart unless it remembers, in a file.
-  - Until its first action your behavior still moves the body, so a script that only watches runs while you follow; from its first action the body stays where the script leaves it.
+  - Until its first action your behavior still moves you, so a script that only watches runs while you follow; from its first action you stay where the script leaves you.
   - To check on it, pass `look` to `minecraft_run`: it reads beside the idle script without stopping it. Any other script stops it mid-task, and it restarts from the top when your turn ends.
-  - Nothing else watches your body between turns: a script that should survive trouble checks for it itself. The player who spawned you can turn it off, and you're told. `bb tma agents show --self` shows whether it's running and its latest logs. Example in [events.md](references/events.md).
+  - Nothing else watches over your character between turns: a script that should survive trouble checks for it itself. The player who spawned you can turn it off, and you're told. `bb tma agents show --self` shows whether it's running and its latest logs. Example in [events.md](references/events.md).
 
 ## Core API
 
@@ -57,8 +57,8 @@ declare const fs: Files;   // relative paths start in your working folder; nothi
 declare const args: Record<string, unknown>;   // minecraft_run's args; empty in an idle script
 
 interface Bot {
-  // Body and world
-  entity: Entity;   // your NPC body
+  // Character and world
+  entity: Entity;   // your character
   owner: string;   // username of the player who spawned you: the one you work for, not others in players
   entities: Record<number, Entity>;   // entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id
   health: number;   // falls only in Adventure and Survival
@@ -73,9 +73,9 @@ interface Bot {
     point?: Vec3;                    // default: your position
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
-  setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your body moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you
+  setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
-  camera(options?: {   // render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), your own body is the box labeled '<name> (you)'
+  camera(options?: {   // render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), you are the box labeled '<name> (you)'
     from?: Vec3;          // camera position, default your eyes
     at?: Vec3;            // point it looks at, default where you look; looking straight down puts north at the top
     ortho?: number;       // orthographic, this many blocks across; default perspective
@@ -97,8 +97,8 @@ interface Bot {
 
   // Movement
   moveTo(position: Vec3): Promise<void>;   // rejects with MovementFailed, MovementStopped or MovementAlreadyRunning
-  findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;   // plan with your body's own pathfinder without moving; end is where the path stops, distance how far that is from goal
-  approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;   // go until the block (that face, kept clear of the body) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there
+  findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;   // plan with your mob's own pathfinder without moving; end is where the path stops, distance how far that is from goal
+  approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;   // go until the block (that face, kept clear of you) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;   // jump and place underfoot; resolves with the new position
   collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;   // walk onto dropped items, nearest first, until count match
   stopMoving(): Promise<void>;   // stops script movement and controls; keeps creative flight
@@ -106,7 +106,7 @@ interface Bot {
 
   // Blocks
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach (digging down or in to a buried block), dig, collect
-  dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face the body can see; first swaps a held item that doesn't help (a sword on stone) for the best tool
+  dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face you can see; first swaps a held item that doesn't help (a sword on stone) for the best tool
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
@@ -191,8 +191,8 @@ interface AgentInfo {
   task?: string;   // only for agents spawned by the same player as you: its conversation's title
   parent?: string;   // only for agents spawned by the same player as you: id of the agent that spawned it
   dimension: string;
-  position?: Vec3;   // where its body is, when loaded
-  entity?: Entity;   // its body, when it's in bot.entities
+  position?: Vec3;   // where it is, when loaded
+  entity?: Entity;   // its entity, when it's in bot.entities
 }
 
 interface Entity {
@@ -203,7 +203,7 @@ interface Entity {
   position: Vec3;
   health?: number;
   isValid: boolean;   // still observed
-  agent?: { id: string; name?: string; owner?: string };   // a too-many-agents agent's body; owner is the username of the player who spawned it, when known. bot.agents() says more
+  agent?: { id: string; name?: string; owner?: string };   // a too-many-agents agent's character; owner is the username of the player who spawned it, when known. bot.agents() says more
 }
 
 interface Files {

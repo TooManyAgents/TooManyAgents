@@ -75,12 +75,12 @@ public abstract class SettingsFormScreen extends Screen {
     private boolean track, draggingScroll;
     /** Where on the scroller the drag holds it. */
     private double grip;
-    // The open dropdown or body picker, drawn over everything.
+    // The open dropdown or mob picker, drawn over everything.
     private final List<Button> popupButtons = new ArrayList<>();
     private List<Choice> choices = List.of();
     private Consumer<String> choose;
     private Button anchor;
-    private BodyPicker bodyPicker;
+    private MobPicker mobPicker;
     private int popupX, popupY, popupWidth, popupRows, choiceOffset, choiceIndex;
 
     /** Back is where Done and Escape go: the screen this opened from, or a block reopening its own container. */
@@ -135,7 +135,7 @@ public abstract class SettingsFormScreen extends Screen {
     // Layout
 
     @Override protected void init() {
-        closeDropdown(); bodyPicker = null; sections.clear(); placed.clear(); widgets.clear();
+        closeDropdown(); mobPicker = null; sections.clear(); placed.clear(); widgets.clear();
         build();
         if (sections.isEmpty()) tab(heading(), ItemStack.EMPTY);
         for (int i = 0; openTab != null && i < sections.size(); i++) if (sections.get(i).tab().title().equals(openTab)) tab = i;
@@ -393,22 +393,22 @@ public abstract class SettingsFormScreen extends Screen {
         };
     }
 
-    /** A body dropdown: portraits and typed search. A blank selection is the fallback, labeled as given. */
-    protected Controls bodyDropdown(String selected, String fallback, List<String> bodies, Consumer<String> change, boolean enabled) {
+    /** A mob dropdown: portraits and typed search. A blank selection is the fallback, labeled as given. */
+    protected Controls mobDropdown(String selected, String fallback, List<String> mobs, Consumer<String> change, boolean enabled) {
         return (x, width, y) -> {
-            var all = new ArrayList<BodyPicker.Body>();
-            all.add(new BodyPicker.Body("", fallback));
-            for (String body : bodies) all.add(new BodyPicker.Body(body, Composer.bodyLabel(body)));
-            if (!selected.isBlank() && !bodies.contains(selected)) all.add(new BodyPicker.Body(selected, Composer.bodyLabel(selected)));
-            String label = selected.isBlank() ? fallback : Composer.bodyLabel(selected);
+            var all = new ArrayList<MobPicker.Choice>();
+            all.add(new MobPicker.Choice("", fallback));
+            for (String mob : mobs) all.add(new MobPicker.Choice(mob, Composer.mobLabel(mob)));
+            if (!selected.isBlank() && !mobs.contains(selected)) all.add(new MobPicker.Choice(selected, Composer.mobLabel(selected)));
+            String label = selected.isBlank() ? fallback : Composer.mobLabel(selected);
             var button = new Button(x, 0, width, 20, Component.literal(label), b -> {
                 closeDropdown();
-                bodyPicker = new BodyPicker(all, selected, v -> { bodyPicker = null; change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
+                mobPicker = new MobPicker(all, selected, v -> { mobPicker = null; change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
             }, n -> n.get()) {
                 @Override public void renderString(GuiGraphics g, net.minecraft.client.gui.Font font, int color) {
                     String text = font.plainSubstrByWidth(label, getWidth() - 40) + " ▾";
                     int at = getX() + (getWidth() - 14 - 4 - font.width(text)) / 2;
-                    BodyPicker.icon(g, selected, at, getY() + (getHeight() - 14) / 2, 14);
+                    MobPicker.icon(g, selected, at, getY() + (getHeight() - 14) / 2, 14);
                     g.drawString(font, text, at + 18, getY() + (getHeight() - 8) / 2, color);
                 }
             };
@@ -417,25 +417,25 @@ public abstract class SettingsFormScreen extends Screen {
         };
     }
 
-    /** A dropdown for choosing several bodies, which saves each change as it happens. None chosen reads as Random. */
-    protected Controls bodiesDropdown(List<String> selected, List<String> bodies, Consumer<List<String>> change, boolean enabled) {
+    /** A dropdown for choosing several mobs, which saves each change as it happens. None chosen reads as Random. */
+    protected Controls mobsDropdown(List<String> selected, List<String> mobs, Consumer<List<String>> change, boolean enabled) {
         return (x, width, y) -> {
-            var all = new ArrayList<BodyPicker.Body>();
-            for (String body : bodies) all.add(new BodyPicker.Body(body, Composer.bodyLabel(body)));
-            for (String body : selected) if (!bodies.contains(body)) all.add(new BodyPicker.Body(body, Composer.bodyLabel(body)));
+            var all = new ArrayList<MobPicker.Choice>();
+            for (String mob : mobs) all.add(new MobPicker.Choice(mob, Composer.mobLabel(mob)));
+            for (String mob : selected) if (!mobs.contains(mob)) all.add(new MobPicker.Choice(mob, Composer.mobLabel(mob)));
             // The button follows the open list without rebuilding the form.
             var current = new ArrayList<>(selected);
             var button = new Button(x, 0, width, 20, Component.empty(), b -> {
                 closeDropdown();
-                bodyPicker = new BodyPicker(all, current, v -> { current.clear(); current.addAll(v); change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
+                mobPicker = new MobPicker(all, current, v -> { current.clear(); current.addAll(v); change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
             }, n -> n.get()) {
                 @Override public void renderString(GuiGraphics g, net.minecraft.client.gui.Font font, int color) {
                     // Up to three portraits, overlapping, then the names when they fit or else a count.
                     int icons = Math.min(3, current.size()), iconsWidth = icons == 0 ? 0 : 14 + (icons - 1) * 8 + 4;
-                    String names = current.isEmpty() ? "Random" : String.join(", ", current.stream().map(Composer::bodyLabel).toList());
+                    String names = current.isEmpty() ? "Random" : String.join(", ", current.stream().map(Composer::mobLabel).toList());
                     String text = (font.width(names) <= getWidth() - 24 - iconsWidth ? names : current.size() + " mobs") + " ▾";
                     int at = getX() + (getWidth() - iconsWidth - font.width(text)) / 2;
-                    for (int i = icons - 1; i >= 0; i--) BodyPicker.icon(g, current.get(i), at + i * 8, getY() + (getHeight() - 14) / 2, 14);
+                    for (int i = icons - 1; i >= 0; i--) MobPicker.icon(g, current.get(i), at + i * 8, getY() + (getHeight() - 14) / 2, 14);
                     g.drawString(font, text, at + iconsWidth, getY() + (getHeight() - 8) / 2, color);
                 }
             };
@@ -519,7 +519,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         layout();
         super.render(g, mouseX, mouseY, delta);
-        boolean popup = anchor != null || bodyPicker != null;
+        boolean popup = anchor != null || mobPicker != null;
         int x0 = listX0 + 1, y0 = listY0 + 1, x1 = listX1 - 1, y1 = listY1 - 1;
         Placed hovered = null;
         g.enableScissor(x0, y0, x1, y1);
@@ -564,7 +564,7 @@ public abstract class SettingsFormScreen extends Screen {
             if (over >= 0) setTooltipForNextRenderPass(Component.literal(sections.get(over).tab().title()));
         }
         if (anchor != null) renderDropdown(g, mouseX, mouseY, delta);
-        if (bodyPicker != null) bodyPicker.render(g, mouseX, mouseY);
+        if (mobPicker != null) mobPicker.render(g, mouseX, mouseY);
     }
 
     /** A row's tooltip: its label when cut short, what it does, and why it can't be changed here. */
@@ -645,7 +645,7 @@ public abstract class SettingsFormScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
-        if (bodyPicker != null) { if (!bodyPicker.mouseClicked(x, y)) bodyPicker = null; return true; }
+        if (mobPicker != null) { if (!mobPicker.mouseClicked(x, y)) mobPicker = null; return true; }
         if (anchor != null) {
             for (var item : List.copyOf(popupButtons)) if (item.mouseClicked(x, y, button)) return true;
             closeDropdown(); return true;
@@ -662,7 +662,7 @@ public abstract class SettingsFormScreen extends Screen {
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (draggingScroll) { dragScroll(y); return true; }
-        return anchor != null || bodyPicker != null || super.mouseDragged(x, y, button, dx, dy);
+        return anchor != null || mobPicker != null || super.mouseDragged(x, y, button, dx, dy);
     }
 
     @Override public boolean mouseReleased(double x, double y, int button) {
@@ -671,14 +671,14 @@ public abstract class SettingsFormScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (bodyPicker != null) { bodyPicker.scrolled(vertical); return true; }
+        if (mobPicker != null) { mobPicker.scrolled(vertical); return true; }
         if (anchor != null) { choiceOffset = Math.clamp(choiceOffset - (int) Math.signum(vertical), 0, choices.size() - popupRows); popupWidgets(); return true; }
         if (x >= listX0 && x < listX1 + (track ? 17 : 0) && y >= listY0 && y < listY1) { scroll -= (int) (vertical * ROW); layout(); return true; }
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (bodyPicker != null) { if (!bodyPicker.keyPressed(key)) bodyPicker = null; return true; }
+        if (mobPicker != null) { if (!mobPicker.keyPressed(key)) mobPicker = null; return true; }
         if (anchor != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) { closeDropdown(); return true; }
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) { selectChoice(choiceIndex); return true; }
@@ -698,7 +698,7 @@ public abstract class SettingsFormScreen extends Screen {
     }
 
     @Override public boolean charTyped(char character, int modifiers) {
-        if (bodyPicker != null) { bodyPicker.charTyped(character); return true; }
+        if (mobPicker != null) { mobPicker.charTyped(character); return true; }
         if (anchor != null) return true;
         // Typing with nothing focused searches, as in the creative inventory.
         if (search != null && getFocused() == null && !Character.isWhitespace(character)) { setFocused(search); return search.charTyped(character, modifiers); }

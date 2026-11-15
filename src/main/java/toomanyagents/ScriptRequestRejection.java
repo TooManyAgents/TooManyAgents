@@ -19,14 +19,14 @@ final class ScriptRequestRejection extends IllegalStateException {
     }
 
     static ScriptRequestRejection bodyUnavailable() {
-        return new ScriptRequestRejection("body_missing_or_unloaded", "body_missing_or_unloaded");
+        return new ScriptRequestRejection("character_missing_or_unloaded", "character_missing_or_unloaded");
     }
 
     static ScriptRequestRejection bodyDead() {
-        return new ScriptRequestRejection("body_dead", "body_dead: your body died. You'll be told where, and where it respawned.");
+        return new ScriptRequestRejection("character_dead", "character_dead: your character died. You'll be told where, and where you respawned.");
     }
 
     static ScriptRequestRejection leaseUnavailable() {
-        return new ScriptRequestRejection("script_no_longer_controls_body", "script_no_longer_controls_body");
+        return new ScriptRequestRejection("script_no_longer_controls_character", "script_no_longer_controls_character");
     }
 }

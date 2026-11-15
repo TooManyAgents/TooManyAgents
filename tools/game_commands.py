@@ -39,7 +39,7 @@ def main():
     spawn.add_argument('--name', default='', help='Omit for a random starter name')
     spawn.add_argument('--project-id', help='Native BB project ID; omitted uses this world')
     spawn.add_argument('--environment', help='Native BB environment JSON; omitted uses the project default')
-    spawn.add_argument('--body', default='', help='Omit for a random starter body')
+    spawn.add_argument('--mob', default='', help='Omit for a random starter mob')
     spawn.add_argument('--model')
     spawn.add_argument('--reasoning-level', '--effort', dest='reasoning_level', help='Native BB reasoning level')
     spawn.add_argument('--json', default='{}', help='Additional native BB spawn fields as a JSON object')
@@ -125,7 +125,7 @@ def main():
                 data['action'] = args.operation.replace('-', '_')
         elif args.action == 'spawn':
             path += '/spawn'
-            data = {key: getattr(args, key) for key in ('name', 'body', 'mode')}
+            data = {key: getattr(args, key) for key in ('name', 'mob', 'mode')}
             if args.behavior: data['behavior'] = args.behavior
             if args.model: data['model'] = args.model
             if args.reasoning_level: data['reasoningLevel'] = args.reasoning_level

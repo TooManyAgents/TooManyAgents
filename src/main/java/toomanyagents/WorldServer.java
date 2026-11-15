@@ -529,7 +529,7 @@ final class WorldServer {
                 result.add("cached", game.cached(updated));
                 return result;
             });
-            case "bodies" -> world.bodies().thenApply(result -> result);
+            case "mobs" -> world.mobs().thenApply(result -> result);
             case "spawn" -> spawned(remember -> world.spawn(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "agentId"),
                 Link.blockPos(a.get("target")), session, expiresAt, remember));
             case "spawnNear" -> spawned(remember -> world.spawnNear(JsonState.string(a, "name"), JsonState.string(a, "entityType"), JsonState.string(a, "agentId"),

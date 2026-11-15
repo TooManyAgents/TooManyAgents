@@ -68,11 +68,7 @@ final class AgentModels {
         for (String key : new String[]{"model", "reasoningLevel", "serviceTier", "permissionMode"})
             if (execution.has(key)) result.add(key, execution.get(key).deepCopy());
         if (snapshot.has("providerId")) result.add("providerId", snapshot.get("providerId").deepCopy());
-        if (!result.has("body")) {
-            String body = text(snapshot, "bodyType");
-            if (body.isBlank() && snapshot.has("body") && snapshot.get("body").isJsonObject()) body = text(snapshot.getAsJsonObject("body"), "type");
-            result.addProperty("body", body);
-        }
+        if (!result.has("mob")) result.addProperty("mob", text(snapshot, "mob"));
         return result;
     }
 

@@ -351,7 +351,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private void spawn() {
         var row = stationRow();
         var settings = new JsonObject(); settings.addProperty("stationId", block.stationId()); settings.addProperty("projectId", projectId);
-        for (String key : new String[]{"machine", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "body"})
+        for (String key : new String[]{"machine", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "mob"})
             if (!AgentModels.text(row, key).isBlank()) settings.addProperty(key, AgentModels.text(row, key));
         settings.addProperty("worktree", worktree());
         settings.add("behaviors", AgentModels.object(row, "behaviors").deepCopy());

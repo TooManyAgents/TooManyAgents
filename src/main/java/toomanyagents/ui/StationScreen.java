@@ -29,7 +29,7 @@ public final class StationScreen extends SettingsFormScreen {
     // Kept across rebuilds, so what is being typed stays.
     private MultiLineEditBox instructions;
     private static final String[][] STATES = {{"working", "When working", "working"}, {"wants_you", "When wanting you", "wanting you"}, {"idle", "When idle", "idle"}};
-    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "body"};
+    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "mob"};
 
     /** Back reopens the station's own container. */
     public StationScreen(AgentUiAccess access, JsonObject station, Runnable back) {
@@ -71,10 +71,10 @@ public final class StationScreen extends SettingsFormScreen {
 
         if (!occupant().isBlank()) note("These are for the next agent here. The one here now keeps its own.");
         executionRows(choices);
-        var bodies = new ArrayList<String>();
-        for (var body : AgentModels.array(catalog, "bodies")) bodies.add(body.getAsString());
+        var mobs = new ArrayList<String>();
+        for (var mob : AgentModels.array(catalog, "mobs")) mobs.add(mob.getAsString());
         row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
-            bodyDropdown(text("body"), "Mod default", bodies, value -> { change("body", value); rebuildForm(); }, choices), null);
+            mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices), null);
         row("Instructions", "Added before its first task.", null);
         if (instructions == null) {
             instructions = new MultiLineEditBox(font, 0, 0, 100, 64, Component.literal(""), Component.literal("Instructions"));

@@ -54,7 +54,7 @@ interface World {
     CompletableFuture<Void> openInventory(Body ref, String expectedSession, String agentId, String name);
     CompletableFuture<JsonObject> inventory(Body ref, String expectedSession);
     CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings);
-    CompletableFuture<JsonArray> bodies();
+    CompletableFuture<JsonArray> mobs();
     CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                   BiConsumer<Body, SpawnPoint> remember);
     CompletableFuture<Body> spawnNear(String name, String entityType, String agentId, Body parent, BlockPos target,

@@ -56,7 +56,7 @@ export type BuildResult = {
   placed: number; remaining: number;
   /** cells left, by why they wait: materials, blocked (another block there), protected (a ward), unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
   waiting: Record<string, number>;
-  /** a few cells per reason; why: what stopped the body reaching an unreachable cell; by: who is in an occupied cell */
+  /** a few cells per reason; why: what stopped you reaching an unreachable cell; by: who is in an occupied cell */
   examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;
   /** items to fetch for the cells waiting on materials */
   need?: Record<string, { need: number; have: number }>;

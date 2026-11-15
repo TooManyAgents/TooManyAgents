@@ -15,7 +15,7 @@ import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { createMetadataDecoder, createItemDecoder, createItemEncoder, encodeItemTransport, decodeItemTransport } from './scripting/item-wire.mjs';
 
 // The game ends a script whose runner it stops hearing from; say what that means to the agent reading the result.
-const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and ended it, freeing your body. The game or its connection to BB was overloaded, '
+const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and ended it, freeing your character. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
 
 // Here the plugin gave up waiting on Minecraft rather than the game ending the script.
@@ -215,9 +215,9 @@ const handover = (message: string) => Object.assign(new Error(message), { handov
 // The game's codes for a body that died, unloaded or left with its world, and those of them where the world itself went.
 // A script that ends for one of these didn't fail. They are read from the game's replies, never from what a script threw.
 const WORLD_GONE = new Set(['world_disconnected', 'world_session_changed', 'local_player_unavailable']);
-const BODY_GONE = new Set(['body_dead', 'body_unloaded', 'body_missing_or_unloaded', 'script_no_longer_controls_body', ...WORLD_GONE]);
+const CHARACTER_GONE = new Set(['character_dead', 'character_unloaded', 'character_missing_or_unloaded', 'script_no_longer_controls_character', ...WORLD_GONE]);
 const goneCode = (error: unknown) => error instanceof ApiError
-  ? [error.nativeCode, error.code].find(code => code !== undefined && BODY_GONE.has(code)) : undefined;
+  ? [error.nativeCode, error.code].find(code => code !== undefined && CHARACTER_GONE.has(code)) : undefined;
 
 // How long a call waits on its script: under BB's 5 minutes for any one tool call, which also stops the script.
 const WAIT_MS = 4 * 60_000;
@@ -306,7 +306,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     ]);
     const full = {
       ...report, version: MOD_VERSION, provider: thread.providerId, model: execution?.model ?? null,
-      mode: agent?.settings.mode ?? null, body: agent?.settings.body ?? null,
+      mode: agent?.settings.mode ?? null, mob: agent?.settings.mob ?? null,
     };
     const id = development ? await save(development.bugReports, full) : await send(full);
     sent.set(key, id);
@@ -367,7 +367,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
       if (!record) return;
-      if (typeof state.detail === 'string' && BODY_GONE.has(state.detail)) gone ??= state.detail;
+      if (typeof state.detail === 'string' && CHARACTER_GONE.has(state.detail)) gone ??= state.detail;
       // An action reply can arrive before an older queued stream frame.
       if (state.status === 'running' && record.lastObserved !== 'running') return;
       record.lastObserved = state.status;
@@ -384,7 +384,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     let terminalReadRejection = false;
     const deferToStream = (error: unknown) => {
       if (!streaming || !(error instanceof ApiError) || error.code !== 'minecraft_action_failed'
-          || !['body_dead', 'body_missing_or_unloaded', 'script_no_longer_controls_body'].includes(error.nativeCode ?? '')) return false;
+          || !['character_dead', 'character_missing_or_unloaded', 'script_no_longer_controls_character'].includes(error.nativeCode ?? '')) return false;
       terminalReadRejection = true;
       return true;
     };
@@ -770,7 +770,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       if (signal.aborted) runner.close(signal.reason);
     } catch (error) {
       controller.abort(error);
-      throw Object.assign(error as Error, { bodyRelease: await released });
+      throw Object.assign(error as Error, { controlRelease: await released });
     }
     return {
       scriptId, state, actions, signal, released, runner, idle,
@@ -899,7 +899,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     if (state.context) return { status: `running for ${duration(Date.now() - state.started)}`, logs };
     if (state.off) return { status: `off: it ${state.stopped}; set it again to start it`, logs };
     if (state.stopped) return { status: `${state.stopped}; starts again when the agent's turn ends`, logs };
-    return { status: 'not running; starts when the agent\'s turn is over and its body is free', logs };
+    return { status: 'not running; starts when the agent\'s turn is over and its character is free', logs };
   }
 
   // minecraft_idle sets the agent's idle script, from a file or from code it saves as one, or stops it.
@@ -1121,10 +1121,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       if (idleScript?.context) {
         const logs = idleScript.context.runner.logs.slice(-10);
         idle = {
-          idle: `${idleScript.file} ran ${duration(Date.now() - idleScript.started)} until this script took your body. It starts again from the top once your turn has ended and no script is running`,
+          idle: `${idleScript.file} ran ${duration(Date.now() - idleScript.started)} until this script took over your character. It starts again from the top once your turn has ended and no script is running`,
           ...(logs.length ? { idleLogs: logs } : {}),
         };
-        idleScript.context.close(handover('A script took the body'));
+        idleScript.context.close(handover('A script took over your character'));
         await idleScript.context.released;
       }
       context = await open(key, live, run.agent.agentId, threadId, deadlineMs, run.stop.signal);
@@ -1154,7 +1154,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       if (context) {
         context.close(error instanceof Error ? error : new Error(String(error)));
         release = await context.released;
-      } else release = (error as { bodyRelease?: string }).bodyRelease;
+      } else release = (error as { controlRelease?: string }).controlRelease;
     }
     const outcome = result && (({ pending: _, ...rest }) => rest)(result);
     const elapsedMs = Math.round(performance.now() - started);
@@ -1172,7 +1172,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       } : {}),
       elapsedMs,
       bridgeOperations: context?.state.bridgeOperations ?? 0,
-      ...(release ? { bodyRelease: release } : {}),
+      ...(release ? { controlRelease: release } : {}),
       recentActions: context?.actions ?? [],
       ...idle,
       ...(failure ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),

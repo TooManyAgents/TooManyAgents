@@ -1,6 +1,6 @@
 # Workstations and recipes
 
-These don't walk: `bot.approach(block)` first. They open with whichever face the body can see; `block_face_obstructed` names what is in the way.
+These don't walk: `bot.approach(block)` first. They open with whichever face you can see; `block_face_obstructed` names what is in the way.
 
 ```js
 const furnace = await bot.openFurnace(bot.findBlock({ matching: 'furnace' }));

@@ -69,6 +69,7 @@ final class GameAccess {
     // What an agent's body perceives by default.
     private static final double LOOK_DISTANCE = 16;
     private static final int ENTITY_LIMIT = 128;
+    // An agent plays a character: its body is this entity, of the type its "mob" setting names.
     record Body(String entityUuid, String world, String dimension) {}
     /** Where a body first stood, kept as its respawn point. */
     record SpawnPoint(String dimension, double x, double y, double z, float yaw) {
@@ -885,7 +886,7 @@ final class GameAccess {
             actions.clear(); byMob.clear(); bodySnapshots.clear(); bodyPositions = Map.of(); behaviorHolds.clear(); actionSession = worldSession.get();
         }
         var existing = actions.get(ref);
-        if (existing != null && existing.mob != mob) { existing.close("body_reloaded"); drop(ref); }
+        if (existing != null && existing.mob != mob) { existing.close("character_reloaded"); drop(ref); }
         return actions.computeIfAbsent(ref, ignored -> {
             var controller = new AgentActions(mob, actionSession, behaviorHolds,
                 () -> mob.getServer().getPlayerList().getPlayer(ownerId(mob)), () -> agentState(mob).mode(),
@@ -911,21 +912,21 @@ final class GameAccess {
             if (values.has("mode")) BodySettings.mode(values.get("mode").getAsString());
             String name = values.has("name") ? bodyName(string(values,"name",80)) : mob.getName().getString();
             AgentActions controller = actions(ref,mob);
-            boolean physicalChange = List.of("name", "body", "mode").stream()
+            boolean physicalChange = List.of("name", "mob", "mode").stream()
                 .anyMatch(key -> values.has(key) && !Objects.equals(values.get(key), settings(initialRef).get(key)));
             if (controller.busy() && physicalChange) throw error("interrupt_action_before_changing_settings");
-            String typeName = values.has("body") ? string(values,"body",200) : BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+            String typeName = values.has("mob") ? string(values,"mob",200) : BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
             if (!typeName.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString())) {
                 var typeId = ResourceLocation.tryParse(typeName);
                 if (typeId == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(typeId)) throw error("unknown_entity_type");
                 var type = BuiltInRegistries.ENTITY_TYPE.get(typeId);
-                if (!bodyType(type, mob.level().enabledFeatures()) || !(type.create(mob.level()) instanceof Mob replacement)) throw error("invalid_body_type");
+                if (!bodyType(type, mob.level().enabledFeatures()) || !(type.create(mob.level()) instanceof Mob replacement)) throw error("invalid_mob");
                 replacement.moveTo(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
                 if (!mob.level().noCollision(replacement, replacement.getBoundingBox().deflate(0.01))) {
                     // Existing body overlaps the same location; block collision is the relevant check.
-                    if (mob.level().getBlockCollisions(replacement,replacement.getBoundingBox()).iterator().hasNext()) throw error("new_body_does_not_fit");
+                    if (mob.level().getBlockCollisions(replacement,replacement.getBoundingBox()).iterator().hasNext()) throw error("new_mob_does_not_fit");
                 }
-                controller.close("body_changed");
+                controller.close("mob_changed");
                 replacement.getPersistentData().merge(mob.getPersistentData().copy());
                 // A new body is the same agent: it keeps its effects, then its wounds and absorption, which effects would refill.
                 for (var effect : mob.getActiveEffects()) replacement.addEffect(new net.minecraft.world.effect.MobEffectInstance(effect));
@@ -950,7 +951,7 @@ final class GameAccess {
         var state = agentState(mob);
         var result = new JsonObject();
         result.addProperty("name",mob.getName().getString());
-        result.addProperty("body",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
+        result.addProperty("mob",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
         result.addProperty("mode",state.mode().id);
         // Shared, not copied: no one changes an agent state's behaviors, and cached() copies the whole on the way out.
         result.add("behaviors",state.behaviors());
@@ -1042,7 +1043,7 @@ final class GameAccess {
             public CompletableFuture<Void> openInventory(Body ref, String session, String agentId, String name) { return game.openInventory(player, ref, session, agentId, name); }
             public CompletableFuture<JsonObject> inventory(Body ref, String session) { return game.inventory(ref, session); }
             public CompletableFuture<Body> updateSettings(Body ref, String session, JsonObject settings) { return game.updateSettings(ref, session, settings); }
-            public CompletableFuture<JsonArray> bodies() { return game.bodies(player); }
+            public CompletableFuture<JsonArray> mobs() { return game.mobs(player); }
             public CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String session, long expiresAt,
                                                  BiConsumer<Body, SpawnPoint> remember) {
                 return game.spawn(player, name, entityType, agentId, target, session, expiresAt, remember);
@@ -1238,8 +1239,8 @@ final class GameAccess {
     }
 
     // Every summonable mob type, found once per world: it builds one of each.
-    private record BodyTypes(String session, JsonArray types) {}
-    private volatile BodyTypes bodyTypes;
+    private record MobTypes(String session, JsonArray types) {}
+    private volatile MobTypes mobTypes;
 
     // Mobs that can't be sent anywhere, pass through walls, can't move, or tear up the world.
     private static final Set<EntityType<?>> NEVER_BODIES = Set.of(EntityType.GHAST, EntityType.PHANTOM, EntityType.BAT, EntityType.SLIME,
@@ -1250,9 +1251,9 @@ final class GameAccess {
         return type.canSummon() && type.canSerialize() && type.isEnabled(features) && !NEVER_BODIES.contains(type);
     }
 
-    CompletableFuture<JsonArray> bodies(UUID actor) {
+    CompletableFuture<JsonArray> mobs(UUID actor) {
         var current = server.get();
-        var known = bodyTypes;
+        var known = mobTypes;
         String session = worldSession.get();
         if (known != null && known.session().equals(session)) return CompletableFuture.completedFuture(known.types().deepCopy());
         return schedule(session, Long.MAX_VALUE, true, ignored -> {
@@ -1274,7 +1275,7 @@ final class GameAccess {
                         LOG.warn("Cannot inspect NPC body type {}", BuiltInRegistries.ENTITY_TYPE.getKey(type), exception);
                     }
                 });
-            bodyTypes = new BodyTypes(session, result);
+            mobTypes = new MobTypes(session, result);
             return result.deepCopy();
         });
     }
@@ -1305,7 +1306,7 @@ final class GameAccess {
     private void requireRoom(MinecraftServer current, UUID player) {
         int most = AgentRules.limit(current, AgentRules.BODIES);
         if (AgentLocations.get(current).bodies(player, world(current)) >= most)
-            throw error(toomanyagents.stations.Stations.limitReached(most, most == 1 ? "agent body" : "agent bodies", "agentBodiesPerPlayer"));
+            throw error(toomanyagents.stations.Stations.limitReached(most, most == 1 ? "agent" : "agents", "agentBodiesPerPlayer"));
     }
 
     /** Server thread: adds a body this world made, recorded first, so it counts as an agent's from the moment it joins. */
@@ -1390,7 +1391,7 @@ final class GameAccess {
             var entry = index.claim(current, stationId, actor, agentId, projectId);
             try {
                 var level = StationIndex.level(current, entry);
-                String type = !entityType.isBlank() ? entityType : !entry.station().body().isBlank() ? entry.station().body() : fallbackType;
+                String type = !entityType.isBlank() ? entityType : !entry.station().mob().isBlank() ? entry.station().mob() : fallbackType;
                 // Search outward from standing on the station block, inside its area.
                 return spawned(createBody(level, null, entry.pos().above(), name, type, agentId, actor), remember);
             } catch (RuntimeException failure) {
@@ -1596,7 +1597,7 @@ final class GameAccess {
     /** Server thread only. Revoke old-reference work without running completion callbacks under queueLock. */
     void forgetDimension(Body previous) {
         var controller = drop(previous);
-        if (controller != null) controller.close("body_dimension_changed");
+        if (controller != null) controller.close("character_dimension_changed");
         bodySnapshots.remove(previous);
         actionStops.removeIf(stop -> stop.body.equals(previous));
         var rejected = new ArrayList<PendingCall>();
@@ -1608,22 +1609,22 @@ final class GameAccess {
                 return true;
             });
         }
-        for (var call : rejected) call.result.completeExceptionally(error("body_dimension_changed"));
+        for (var call : rejected) call.result.completeExceptionally(error("character_dimension_changed"));
     }
 
     /** The body the agent has now: the lost one made again, or another when this world no longer records it (freshBody). */
     CompletableFuture<Respawn> recoverBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
         var saved = settings.deepCopy();
         return schedule(expectedSession, current -> {
-            if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
+            if (!Objects.equals(ref.world(), world(current))) throw error("character_world_mismatch");
             if (!reusable(current, actor, UUID.fromString(ref.entityUuid()), agentId))
-                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "body", 200), "lost");
+                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "mob", 200), "lost");
             // Reusing the UUID also makes recovery safe if its last save was interrupted.
             for (var level : current.getAllLevels()) {
                 var existing = level.getEntity(UUID.fromString(ref.entityUuid()));
                 if (existing != null) {
                     if (!(existing instanceof Mob mob) || !mob.isAlive() || !agentId.equals(mob.getPersistentData().getString("too_many_agents_agent")))
-                        throw error("body_recovery_conflict");
+                        throw error("character_recovery_conflict");
                     cacheBody(ref, mob);
                     return new Respawn(ref, "");
                 }
@@ -1632,12 +1633,12 @@ final class GameAccess {
             var player = player(current, actor);
             if (!player.level().dimension().location().toString().equals(ref.dimension()))
                 throw error("Return to the agent's original dimension to restore it.");
-            var mob = createBody(player.serverLevel(), player, null, string(saved,"name",80), string(saved,"body",200), agentId, actor);
+            var mob = createBody(player.serverLevel(), player, null, string(saved,"name",80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
             // A body that died and couldn't respawn keeps what its death left it.
             var death = deaths.get(mob.getUUID());
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            if (!addNewBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
+            if (!addNewBody(player.serverLevel(), mob)) throw error("character_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
             return new Respawn(ref, "");
@@ -1656,10 +1657,10 @@ final class GameAccess {
         requireRoom(current, actor);
         var player = player(current, actor);
         var mob = createBody(player.serverLevel(), player, null, name, type, agentId, actor);
-        if (!addNewBody(player.serverLevel(), mob)) throw error("body_recovery_spawn_rejected");
+        if (!addNewBody(player.serverLevel(), mob)) throw error("character_recovery_spawn_rejected");
         var ref = ref(mob);
         cacheBody(ref, mob);
-        return new Respawn(ref, "This world no longer kept your " + kind + " body, so you have a new one beside your player. Your ender chest, experience and health start over.");
+        return new Respawn(ref, "This world no longer kept your " + kind + " character, so you're back as a new one beside your player. Your ender chest, experience and health start over.");
     }
 
     CompletableFuture<JsonObject> call(Body body, String expectedSession, Operation operation, JsonObject args) {
@@ -1684,7 +1685,7 @@ final class GameAccess {
         var death = deaths.get(id);
         if (location != null && location.agent().equals(agentId) && location.ownedBy(actor)) return true;
         if (death != null && death.agent().equals(agentId) && Objects.equals(death.owner(), actor)) return true;
-        if (location != null || death != null) throw error("That body was never this agent's.");
+        if (location != null || death != null) throw error("That character was never this agent's.");
         return false;
     }
 
@@ -1746,9 +1747,9 @@ final class GameAccess {
     }
 
     private CompletableFuture<Void> prepareBody(MinecraftServer current, Body ref, int radius, BooleanSupplier valid) {
-        if (ref == null || !worldMatches(ref.world(), world(current))) throw error("body_world_mismatch");
+        if (ref == null || !worldMatches(ref.world(), world(current))) throw error("character_world_mismatch");
         var level = current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(ref.dimension())));
-        if (level == null) throw error("body_dimension_unavailable");
+        if (level == null) throw error("character_dimension_unavailable");
         var id = UUID.fromString(ref.entityUuid());
         var entity = level.getEntity(id);
         var locations = AgentLocations.get(current);
@@ -2223,7 +2224,7 @@ final class GameAccess {
                 && (level.getEntity(mob.getUUID()) == mob || mob.getRemovalReason() == Entity.RemovalReason.KILLED
                     && level.getEntity(mob.getUUID()) == null))
                 controller.closeAfterDeath(worldSession.get());
-            else controller.close("body_unloaded");
+            else controller.close("character_unloaded");
             bodySnapshots.remove(ref);
         }
         drainTools(current);
@@ -2492,8 +2493,8 @@ final class GameAccess {
             var level = savedBodyLevel(current, ref);
             var locations = AgentLocations.get(current);
             var location = locations.entries.get(id);
-            if (location != null && (!location.agent().equals(agentId) || !location.ownedBy(actor))) throw error("That body was never this agent's.");
-            if (location != null && !location.dimension().equals(ref.dimension())) throw error("body_exists_elsewhere");
+            if (location != null && (!location.agent().equals(agentId) || !location.ownedBy(actor))) throw error("That character was never this agent's.");
+            if (location != null && !location.dimension().equals(ref.dimension())) throw error("character_exists_elsewhere");
             // One still in the world, as after an archive whose save was cut short, stays as it is.
             if (level.getEntity(id) instanceof Mob mob) {
                 requireBody(mob, actor);
@@ -2502,17 +2503,17 @@ final class GameAccess {
                 cacheBody(ref, mob);
                 return new Respawn(ref, "");
             }
-            for (var other : current.getAllLevels()) if (other.getEntity(id) != null) throw error("body_exists_elsewhere");
+            for (var other : current.getAllLevels()) if (other.getEntity(id) != null) throw error("character_exists_elsewhere");
             var tag = locations.archived.get(id);
             // Archived by an older version, which kept it on its owner's computer: it comes back while this world still records it.
             if (tag == null && location != null && !saved.isBlank()) {
                 try { tag = net.minecraft.nbt.TagParser.parseTag(saved); }
-                catch (CommandSyntaxException failure) { throw error("invalid_saved_body"); }
+                catch (CommandSyntaxException failure) { throw error("invalid_saved_character"); }
             }
             if (tag == null) {
                 // The old record goes only once the fresh body is made: a refusal changes nothing.
                 locations.remove(id);
-                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "body", 200), "archived"); }
+                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "mob", 200), "archived"); }
                 catch (RuntimeException refused) {
                     if (location != null) locations.keep(id, location);
                     throw refused;
@@ -2520,11 +2521,11 @@ final class GameAccess {
             }
             requireRoom(current, actor);
             var entity = net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, Function.identity());
-            if (!(entity instanceof Mob mob) || !mob.getUUID().equals(id)) throw error("invalid_saved_body");
+            if (!(entity instanceof Mob mob) || !mob.getUUID().equals(id)) throw error("invalid_saved_character");
             mob.getPersistentData().remove("too_many_agents_removing");
             mob.getPersistentData().putString("too_many_agents_world", world(current));
             tag(mob, actor);
-            if (!addBody(level, mob)) throw error("body_restore_rejected");
+            if (!addBody(level, mob)) throw error("character_restore_rejected");
             locations.unarchive(id);
             restoreBody(mob); cacheBody(ref, mob);
             return new Respawn(ref, "");
@@ -2540,13 +2541,13 @@ final class GameAccess {
 
     /** The entity must be an agent body of the acting player's. */
     private void requireBody(Entity entity, UUID actor) {
-        if (!(entity instanceof Mob body) || !AgentRules.isAgent(body) || !Objects.equals(actor, ownerId(entity)) || actor == null) throw error("entity_is_not_your_agent_body");
+        if (!(entity instanceof Mob body) || !AgentRules.isAgent(body) || !Objects.equals(actor, ownerId(entity)) || actor == null) throw error("entity_is_not_your_agent");
     }
 
     private ServerLevel savedBodyLevel(MinecraftServer current, Body ref) {
-        if (!worldMatches(ref.world(),world(current))) throw error("body_world_mismatch");
+        if (!worldMatches(ref.world(),world(current))) throw error("character_world_mismatch");
         var level = current.getLevel(ResourceKey.create(Registries.DIMENSION,ResourceLocation.parse(ref.dimension())));
-        if (level == null) throw error("body_dimension_unavailable");
+        if (level == null) throw error("character_dimension_unavailable");
         return level;
     }
 
@@ -2555,7 +2556,7 @@ final class GameAccess {
         AgentEdits.forget(agentId);
         var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0);
         return ready.thenCompose(ignored -> schedule(expectedSession, current -> {
-            if (ref == null || !worldMatches(ref.world(), world(current))) throw error("body_world_mismatch");
+            if (ref == null || !worldMatches(ref.world(), world(current))) throw error("character_world_mismatch");
             var bodies = new ArrayList<Mob>();
             for (var level : current.getAllLevels()) for (var mob : tagged(level)) {
                 if (!mob.isRemoved() && AgentRules.isAgent(mob)
@@ -2564,7 +2565,7 @@ final class GameAccess {
                     && (mob.getPersistentData().getString("too_many_agents_world").isBlank()
                         || worldMatches(mob.getPersistentData().getString("too_many_agents_world"),world(current)))) bodies.add(mob);
             }
-            if (bodies.isEmpty() && !knownRemoved) throw error("body_missing_or_unloaded");
+            if (bodies.isEmpty() && !knownRemoved) throw error("character_missing_or_unloaded");
             for (var mob : bodies) removeBody(mob, current);
             // A body already gone, or kept on its owner's computer, is forgotten with its agent.
             AgentLocations.get(current).forget(agentId, actor);
@@ -2588,7 +2589,7 @@ final class GameAccess {
         // Its station is free again, even when its owner never learned of the body.
         release(current, ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"), false);
         mob.discard();
-        if (!mob.isRemoved()) throw error("body_removal_not_confirmed");
+        if (!mob.isRemoved()) throw error("character_removal_not_confirmed");
     }
 
     /**
@@ -2605,7 +2606,7 @@ final class GameAccess {
         mob.stopRiding();
         mob.ejectPassengers();
         var saved = new CompoundTag();
-        if (!mob.save(saved)) throw error("body_save_failed");
+        if (!mob.save(saved)) throw error("character_save_failed");
         var locations = AgentLocations.get(current);
         locations.observe(mob);
         if (archived) locations.archive(mob.getUUID(), saved);
@@ -2714,18 +2715,18 @@ final class GameAccess {
     private Mob body(MinecraftServer server, Body body) { return body(server, body, false); }
 
     private Mob body(MinecraftServer server, Body body, boolean allowRemoving) {
-        if (body == null || !Objects.equals(body.world(), world(server))) throw error("body_world_mismatch");
+        if (body == null || !Objects.equals(body.world(), world(server))) throw error("character_world_mismatch");
         var id = ResourceLocation.tryParse(body.dimension());
-        if (id == null) throw error("invalid_body_dimension");
+        if (id == null) throw error("invalid_character_dimension");
         var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
-        if (level == null) throw error("body_dimension_unavailable");
+        if (level == null) throw error("character_dimension_unavailable");
         var entity = level.getEntity(UUID.fromString(body.entityUuid()));
         // A body that died is told apart from one that is only out of reach.
         if (entity instanceof Mob dying && dying.isDeadOrDying() || deaths.containsKey(UUID.fromString(body.entityUuid())))
             throw ScriptRequestRejection.bodyDead();
         if (!(entity instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()) throw ScriptRequestRejection.bodyUnavailable();
-        if (!AgentRules.isAgent(mob)) throw error("entity_is_not_an_agent_body");
-        if (!allowRemoving && mob.getPersistentData().getBoolean("too_many_agents_removing")) throw error("agent_body_removal_pending");
+        if (!AgentRules.isAgent(mob)) throw error("entity_is_not_an_agent");
+        if (!allowRemoving && mob.getPersistentData().getBoolean("too_many_agents_removing")) throw error("agent_removal_pending");
         return mob;
     }
 
@@ -2961,18 +2962,18 @@ final class GameAccess {
             return RemoteChunks.get(current).prepare(level, BlockPos.containing(death.respawn()), 16, ownerKey(actor),
                 () -> live(current, expectedSession, Long.MAX_VALUE, null));
         })).thenCompose(Function.identity()).thenCompose(Function.identity()).thenCompose(ready -> schedule(expectedSession, current -> {
-            if (!Objects.equals(ref.world(), world(current))) throw error("body_world_mismatch");
-            if (!reusable(current, actor, uuid, agentId)) throw error("That body was never this agent's.");
+            if (!Objects.equals(ref.world(), world(current))) throw error("character_world_mismatch");
+            if (!reusable(current, actor, uuid, agentId)) throw error("That character was never this agent's.");
             requireRoom(current, actor);
             var death = deaths.get(uuid);
             var at = death == null || death.dimension() == null ? null : current.getLevel(death.dimension());
             var player = player(current, actor);
             var level = at == null ? player.serverLevel() : at;
             var mob = createBody(level, at == null ? player : null, at == null ? null : BlockPos.containing(death.respawn()),
-                string(saved, "name", 80), string(saved, "body", 200), agentId, actor);
+                string(saved, "name", 80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(uuid);
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            if (!addNewBody(level, mob)) throw error("body_respawn_rejected");
+            if (!addNewBody(level, mob)) throw error("character_respawn_rejected");
             deaths.remove(uuid);
             var body = new Body(ref.entityUuid(), ref.world(), level.dimension().location().toString());
             cacheBody(body, mob);
@@ -3142,7 +3143,7 @@ final class GameAccess {
             for (var level : current.getAllLevels())
                 if (level.getEntity(entry.getKey()) instanceof Mob found && AgentRules.isAgent(found) && found.isAlive()) target = found;
         }
-        if (target == null) throw error("That agent's body isn't loaded in this world.");
+        if (target == null) throw error("That agent isn't loaded in this world.");
         if (target == speaker) throw error("That agent is you.");
         String name = target.getName().getString();
         var from = ownerId(speaker);

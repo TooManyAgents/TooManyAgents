@@ -34,7 +34,7 @@ public final class AgentChatScreen extends Screen {
     private Consumer<String> created;
     // How a draft creates its agent, which a placed ghost's composer does through the ghost.
     private Function<JsonObject, CompletableFuture<String>> spawn;
-    private final List<String> bodies = new ArrayList<>();
+    private final List<String> mobs = new ArrayList<>();
     private int catalogVersion;
     private String permissionOverride;
     private boolean executionEdited;
@@ -57,8 +57,8 @@ public final class AgentChatScreen extends Screen {
     private long nextModelRequest;
     // The provider whose models are loaded.
     private String catalogProvider = "";
-    // The provider a draft's body was drawn for, until the player picks one themselves.
-    private String autoBodyProvider;
+    // The provider a draft's mob was drawn for, until the player picks one themselves.
+    private String autoMobProvider;
     /** BB's own choice for Enter while a turn runs: steer it, or queue after it. */
     private boolean steerOnEnter;
     private int left, contentWidth, transcriptTop, transcriptBottom, scroll, maxScroll;
@@ -484,9 +484,9 @@ public final class AgentChatScreen extends Screen {
             for (var agent : access.worldAgents()) taken.add(AgentModels.text(agent.getAsJsonObject(), "name"));
             this.creationSettings.addProperty("name", toomanyagents.TooManyAgentsClientSettings.get().newName(taken));
         }
-        if (AgentModels.text(this.creationSettings, "body").isBlank()) {
-            autoBodyProvider = AgentModels.text(this.creationSettings, "providerId");
-            this.creationSettings.addProperty("body", toomanyagents.TooManyAgentsClientSettings.get().fallbackBody(autoBodyProvider));
+        if (AgentModels.text(this.creationSettings, "mob").isBlank()) {
+            autoMobProvider = AgentModels.text(this.creationSettings, "providerId");
+            this.creationSettings.addProperty("mob", toomanyagents.TooManyAgentsClientSettings.get().fallbackMob(autoMobProvider));
         }
         if (AgentModels.text(this.creationSettings, "projectId").isBlank()) this.creationSettings.addProperty("projectId", "");
         if (!this.creationSettings.has("worktree")) this.creationSettings.addProperty("worktree", false);
@@ -964,9 +964,9 @@ public final class AgentChatScreen extends Screen {
                 effort -> { executionEdited = true; models.effort = effort; });
         var fast = new Composer.Control("Fast").label(() -> "Fast").shown(models::hasSpeedChoices).locked(() -> !editable())
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
-        var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Mob").locked(() -> !identityEditable() || bodies.isEmpty())
-            .mark(Composer.Mark.BODY, this::body).label(() -> Composer.bodyLabel(body()))
-            .options(() -> bodies.stream().map(id -> new Composer.Option(id, Composer.bodyLabel(id), 0, false, id.equals(body()))).toList(), this::setBody);
+        var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Mob").locked(() -> !identityEditable() || mobs.isEmpty())
+            .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
+            .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob);
         var result = new Composer(composer, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.focus(this::composerFocused);
@@ -1041,7 +1041,7 @@ public final class AgentChatScreen extends Screen {
     /** Settings take effect from the next message, so they can change whenever this agent can receive one. */
     private boolean editable() { return availableHere() && backendAvailable() && !sending; }
 
-    /** Name, body and behaviors save to the body right away. */
+    /** Name, mob and behaviors save to the body right away. */
     private boolean identityEditable() { return draft() ? !sending : activeAgent() && backendAvailable() && !sending; }
 
     private String idleScript() { return AgentModels.text(AgentModels.settings(state), "idleScript"); }
@@ -1051,7 +1051,7 @@ public final class AgentChatScreen extends Screen {
 
     private String agentName() { return AgentModels.text(draft() ? creationSettings : state, "name"); }
 
-    private String body() { return AgentModels.text(draft() ? creationSettings : AgentModels.settings(state), "body"); }
+    private String mob() { return AgentModels.text(draft() ? creationSettings : AgentModels.settings(state), "mob"); }
 
     private Composer.Behaviors behaviors() {
         if (behaviors == null) {
@@ -1078,10 +1078,10 @@ public final class AgentChatScreen extends Screen {
         saveIdentity(changes);
     }
 
-    private void setBody(String body) {
-        if (draft()) { creationSettings.addProperty("body", body); autoBodyProvider = null; return; }
+    private void setMob(String mob) {
+        if (draft()) { creationSettings.addProperty("mob", mob); autoMobProvider = null; return; }
         var changes = BodySettings.copy(AgentModels.settings(state));
-        changes.addProperty("body", body);
+        changes.addProperty("mob", mob);
         saveIdentity(changes);
     }
 
@@ -1239,20 +1239,20 @@ public final class AgentChatScreen extends Screen {
                     }
                 }
                 models.load(result);
-                bodies.clear();
-                for (var item : AgentModels.array(result, "bodies")) bodies.add(item.getAsString());
-                bodies.sort(String::compareTo);
+                mobs.clear();
+                for (var item : AgentModels.array(result, "mobs")) mobs.add(item.getAsString());
+                mobs.sort(String::compareTo);
                 if (draft()) {
                     for (var item : AgentModels.array(result, "providers")) {
                         var info = item.getAsJsonObject();
                         if (AgentModels.text(info, "id").equals(provider)) creationSettings.add("provider", info.deepCopy());
                     }
-                    if (autoBodyProvider != null && !autoBodyProvider.equals(provider)) {
-                        autoBodyProvider = provider;
-                        creationSettings.addProperty("body", toomanyagents.TooManyAgentsClientSettings.get().fallbackBody(provider));
+                    if (autoMobProvider != null && !autoMobProvider.equals(provider)) {
+                        autoMobProvider = provider;
+                        creationSettings.addProperty("mob", toomanyagents.TooManyAgentsClientSettings.get().fallbackMob(provider));
                     }
-                    String body = AgentModels.text(creationSettings, "body");
-                    if (!bodies.contains(body)) creationSettings.addProperty("body", bodies.isEmpty() ? "" : bodies.getFirst());
+                    String mob = AgentModels.text(creationSettings, "mob");
+                    if (!mobs.contains(mob)) creationSettings.addProperty("mob", mobs.isEmpty() ? "" : mobs.getFirst());
                 }
                 modelsError = models.available() ? "" : "No models available";
                 if (draft() && models.available() && !stationPinsChecked && !AgentModels.text(creationSettings, "stationId").isBlank()) {
@@ -1374,7 +1374,7 @@ public final class AgentChatScreen extends Screen {
 
     private boolean canSend() {
         boolean ready = availableHere() && backendAvailable() && !sending && !stopping && !importingImages && hasDraft() && (side != null || !models.model.isBlank());
-        if (draft()) ready &= !loadingModels && models.available() && !agentName().isBlank() && !body().isBlank()
+        if (draft()) ready &= !loadingModels && models.available() && !agentName().isBlank() && !mob().isBlank()
             && !AgentModels.text(creationSettings, "projectId").isBlank();
         return ready;
     }

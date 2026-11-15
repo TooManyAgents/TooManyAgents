@@ -2,7 +2,7 @@
   {
     "name": "minecraft_run",
     "minecraft": true,
-    "description": "Do all world work here: inspect and act with your body - blocks, entities, inventory, movement, mining, building, crafting, chat, commands - as one JavaScript procedure using its bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. Waits for the script and returns its result and logs. A wait ends early, with the script still running, after 4 minutes, when a message reaches you or when its actions keep failing; call with no code to wait again. With `background`, it returns at once: end your turn, and you're woken with the result. `replace` or `cancel` stops a running script; `look` runs a short read-only snippet beside it. For work that goes on between turns, use minecraft_idle.",
+    "description": "Do all world work here: inspect and act as your character - blocks, entities, inventory, movement, mining, building, crafting, chat, commands - as one JavaScript procedure using its bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. Waits for the script and returns its result and logs. A wait ends early, with the script still running, after 4 minutes, when a message reaches you or when its actions keep failing; call with no code to wait again. With `background`, it returns at once: end your turn, and you're woken with the result. `replace` or `cancel` stops a running script; `look` runs a short read-only snippet beside it. For work that goes on between turns, use minecraft_idle.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -52,7 +52,7 @@
   {
     "name": "minecraft_idle",
     "minecraft": true,
-    "description": "Set the script your body runs, with no model, whenever you aren't in a turn: tending, guarding, watching, waiting. Same code or file and bot API as minecraft_run, without args; it replaces any idle script you had. It starts once your turn has ended and no minecraft_run script is running, has no deadline, restarts from the top each time, and wakes you with its result when it returns or throws. How to write one: the tma-scripting skill, Between turns. Call with neither code nor file to stop it.",
+    "description": "Set the script your character runs, with no model, whenever you aren't in a turn: tending, guarding, watching, waiting. Same code or file and bot API as minecraft_run, without args; it replaces any idle script you had. It starts once your turn has ended and no minecraft_run script is running, has no deadline, restarts from the top each time, and wakes you with its result when it returns or throws. How to write one: the tma-scripting skill, Between turns. Call with neither code nor file to stop it.",
     "inputSchema": {
       "type": "object",
       "properties": {

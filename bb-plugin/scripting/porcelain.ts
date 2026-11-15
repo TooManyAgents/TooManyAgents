@@ -262,7 +262,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   const slice: Bot['slice'] = (plane, { radius = 8, around = bot.entity.position } = {}) => {
     const centre = new Vec3(around.x, around.y, around.z).floored();
     const axis = typeof plane === 'string' ? plane : (['x', 'y', 'z'] as const).find(name => !!plane && name in plane && Number.isFinite((plane as Partial<Record<'x' | 'y' | 'z', number>>)[name]));
-    if (!axis || !['x', 'y', 'z'].includes(axis)) throw failure('InvalidPlane', "slice takes 'x', 'y' or 'z' through the body, or { x }, { y } or { z } for a plane elsewhere");
+    if (!axis || !['x', 'y', 'z'].includes(axis)) throw failure('InvalidPlane', "slice takes 'x', 'y' or 'z' through where you stand, or { x }, { y } or { z } for a plane elsewhere");
     if (!(Number.isInteger(radius) && radius >= 1 && radius <= 32)) throw failure('InvalidRadius', 'radius must be a whole number from 1 to 32');
     if (typeof plane === 'object') centre[axis] = Math.floor((plane as Record<string, number>)[axis]);
     // Side views put height on the rows; the top view puts north at the top.

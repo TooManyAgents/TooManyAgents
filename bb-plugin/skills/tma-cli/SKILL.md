@@ -30,11 +30,11 @@ ordinary `bb thread` commands for messaging, waiting, stopping and archiving.
 ## Delegating
 
 Use `bb tma spawn`, not `bb thread spawn`/`fork` or provider-native subagents:
-only it gives the new thread a body here. `--parent-self`
+only it gives the new thread a character here. `--parent-self`
 creates a child; omit it for an independent thread. `--project <id>` starts it
 in another BB project (`bb project list`). For multiline tasks use
 `--prompt-file task.md`, relative to your working directory on your host.
-Omitted execution choices come from the station, then BB. The body appears in
+Omitted execution choices come from the station, then BB. The new character appears in
 front of you, or near `--at x,y,z` within 64 blocks of you.
 
 BB may hold a new agent's first turn, usually at a concurrency limit

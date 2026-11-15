@@ -176,7 +176,7 @@ final class CameraCapture {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Camera images are copied on the server thread");
         if (ClientAssets.off()) return CompletableFuture.failedFuture(new IllegalStateException(ClientAssets.OFF));
         var entity = level.getEntity(body);
-        if (entity == null || entity.isRemoved() || !entity.isAlive()) return CompletableFuture.failedFuture(new IllegalStateException("The NPC body is not loaded."));
+        if (entity == null || entity.isRemoved() || !entity.isAlive()) return CompletableFuture.failedFuture(new IllegalStateException("Your character is not loaded."));
         String owner = String.valueOf(AgentHands.owner(entity));
         if (!waiting(owner, 1)) return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
@@ -241,7 +241,7 @@ final class CameraCapture {
             // Around what it looks at, out to the view distance.
             var center = BlockPos.containing(view.at() != null ? view.at() : eye);
             int radius = level.getServer().getPlayerList().getViewDistance(), cx = center.getX() >> 4, cz = center.getZ() >> 4;
-            if (level.getChunkSource().getChunkNow(cx, cz) == null) throw new IllegalStateException("view_unloaded: the world isn't loaded where the camera looks - look nearer your body");
+            if (level.getChunkSource().getChunkNow(cx, cz) == null) throw new IllegalStateException("view_unloaded: the world isn't loaded where the camera looks - look nearer to where you are");
             var range = new AABB((cx - radius) * 16, level.getMinBuildHeight(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));

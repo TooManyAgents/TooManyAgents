@@ -185,18 +185,18 @@ public final class ModSettings {
     }
 
     private static void mobsAndNames(List<Setting> all, Map<String, String> providers) {
-        all.add(toggle("onlySelectedBodies", Section.MOBS, "Choose only from selections",
+        all.add(toggle("onlySelectedMobs", Section.MOBS, "Choose only from selections",
             "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
-            TooManyAgentsClientSettings::onlySelectedBodies, TooManyAgentsClientSettings::setOnlySelectedBodies));
-        all.add(toggle("bodiesByProvider", Section.MOBS, "Choose mobs by provider",
+            TooManyAgentsClientSettings::onlySelectedMobs, TooManyAgentsClientSettings::setOnlySelectedMobs));
+        all.add(toggle("mobsByProvider", Section.MOBS, "Choose mobs by provider",
             "Draw new agents' mobs from a list per provider instead of one list.",
-            TooManyAgentsClientSettings::bodiesByProvider, TooManyAgentsClientSettings::setBodiesByProvider));
-        boolean byProvider = TooManyAgentsClientSettings.get().bodiesByProvider();
-        all.add(mobs("defaultBodies", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
-            !byProvider, TooManyAgentsClientSettings::defaultBodies, TooManyAgentsClientSettings::setDefaultBodies));
-        providers.forEach((id, name) -> all.add(mobs("providerBodies." + id, "Mobs for " + (name.isBlank() ? id : name),
+            TooManyAgentsClientSettings::mobsByProvider, TooManyAgentsClientSettings::setMobsByProvider));
+        boolean byProvider = TooManyAgentsClientSettings.get().mobsByProvider();
+        all.add(mobs("defaultMobs", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
+            !byProvider, TooManyAgentsClientSettings::defaultMobs, TooManyAgentsClientSettings::setDefaultMobs));
+        providers.forEach((id, name) -> all.add(mobs("providerMobs." + id, "Mobs for " + (name.isBlank() ? id : name),
             "New agents on this provider get one of these at random, when mobs are chosen by provider, unless you, their station or their parent choose a mob.",
-            byProvider, s -> s.providerBodies(id), (s, chosen) -> s.setProviderBodies(id, chosen))));
+            byProvider, s -> s.providerMobs(id), (s, chosen) -> s.setProviderMobs(id, chosen))));
         all.add(setting("defaultNames", Section.MOBS, "Default names", "New agents get one of these at random unless they are given a name.",
             new Names(), false, s -> strings(s.defaultNames()), (s, v) -> s.setDefaultNames(strings(v))));
     }
@@ -227,11 +227,11 @@ public final class ModSettings {
             "Where an agent comes back after it dies, as players do. Off: next to its player.", server, rules, locked));
         all.add(rule(AgentRules.HOSTILES_HUNT, "Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", server, rules, locked));
         var most = new Range(1, 1024, 1, Integer::toString);
-        all.add(rule(AgentRules.BODIES, "Agent bodies per player", "Bodies in this world at once. Archived agents' don't count.", most, server, rules, locked));
+        all.add(rule(AgentRules.BODIES, "Agents per player", "Agents in this world at once. Archived agents don't count.", most, server, rules, locked));
         all.add(rule(AgentRules.STATIONS, "Stations per player", "Stations each player may place in this world.", most, server, rules, locked));
         all.add(rule(AgentRules.SCREENS, "Screens per player", "Screens each player may place in this world.", most, server, rules, locked));
-        all.add(rule(AgentRules.ARCHIVED_BODIES, "Archived bodies per player",
-            "Kept to bring back as they were. Past this, the oldest agent gets a fresh body.", most, server, rules, locked));
+        all.add(rule(AgentRules.ARCHIVED_BODIES, "Archived agents per player",
+            "Kept to bring back as they were. Past this, the oldest is forgotten and comes back as a new character.", most, server, rules, locked));
     }
 
     /** Why a guest can't change the host's settings. */
@@ -256,16 +256,16 @@ public final class ModSettings {
     }
 
     /**
-     * Changes one setting for an agent and returns its new row. Mob lists take only the types in bodies, GameAccess.bodies
+     * Changes one setting for an agent and returns its new row. Mob lists take only the types in known, GameAccess.mobs
      * rows; other settings ignore them.
      */
-    static CompletableFuture<JsonObject> set(AgentUiAccess access, Map<String, String> providers, JsonArray bodies, String key, String value) {
+    static CompletableFuture<JsonObject> set(AgentUiAccess access, Map<String, String> providers, JsonArray known, String key, String value) {
         var setting = list(access, providers).stream().filter(s -> s.key().equals(key)).findFirst()
             .orElseThrow(() -> new IllegalArgumentException("Unknown setting: " + key + ". Run bb tma settings for the list."));
         if (!setting.locked().isBlank()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. " + setting.locked());
         if (setting.playerOnly()) throw new IllegalArgumentException(setting.label() + " is read-only for agents. Ask your player to change it in Mod settings.");
         var mobs = new java.util.HashSet<String>();
-        bodies.forEach(body -> mobs.add(body.getAsJsonObject().get("id").getAsString()));
+        known.forEach(row -> mobs.add(row.getAsJsonObject().get("id").getAsString()));
         return setting.change(parse(setting, value.strip(), mobs)).thenApplyAsync(unused -> row(list(access, providers).stream()
             .filter(s -> s.key().equals(key)).findFirst().orElseThrow()), Minecraft.getInstance());
     }
@@ -314,10 +314,10 @@ public final class ModSettings {
             case Mobs m -> {
                 var chosen = list(label, value);
                 if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
-                for (var body : chosen) {
-                    var type = ResourceLocation.tryParse(body);
+                for (var mob : chosen) {
+                    var type = ResourceLocation.tryParse(mob);
                     if (type == null || !mobs.contains(type.toString()))
-                        throw new IllegalArgumentException("Unknown mob type: " + body + ". Use one such as minecraft:fox.");
+                        throw new IllegalArgumentException("Unknown mob type: " + mob + ". Use one such as minecraft:fox.");
                 }
                 yield strings(chosen);
             }

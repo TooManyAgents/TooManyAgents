@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const api = new URL('./api/', import.meta.url);
 const skill = new URL('../skills/tma-scripting/', import.meta.url);
 const areas = [
-  ['body.ts', 'Body and world', 'references/world.md'],
+  ['body.ts', 'Character and world', 'references/world.md'],
   ['movement.ts', 'Movement', 'references/movement.md'],
   ['blocks.ts', 'Blocks', 'references/building.md'],
   ['building.ts', 'Building from plans', 'references/building.md'],

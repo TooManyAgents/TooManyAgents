@@ -2,7 +2,7 @@
 
 `moveTo`, `approach` and `pillarUp` cover ordinary travel; creative flight is in [creative.md](creative.md).
 
-- Controls have no local physics: hold one with `setControlState`, then `await bot.waitForTicks(n)` while the body acts on it. `stopMoving()` or `clearControlStates()` releases them. While any control is held, `moveTo`, `approach`, `build`, `pillarUp` and `creative.flyTo` reject, so release first.
+- Controls have no local physics: hold one with `setControlState`, then `await bot.waitForTicks(n)` while you act on it. `stopMoving()` or `clearControlStates()` releases them. While any control is held, `moveTo`, `approach`, `build`, `pillarUp` and `creative.flyTo` reject, so release first.
 - `moveVehicle` steers a boat, a saddled mount you control, or a minecart.
 - `fireworkRocketDuration` is the boost left from a rocket used while gliding.
 
@@ -17,7 +17,7 @@ interface Bot {
   getControlState(control: Control): boolean;
   clearControlStates(): void;
   moveVehicle(left: number, forward: number): void;   // queued; each -1 to 1, held until changed; (0, 0) stops
-  elytraFly(): Promise<void>;   // needs a working elytra worn and the body airborne (not riding or in water); some mob bodies can't glide
+  elytraFly(): Promise<void>;   // needs a working elytra worn and you airborne (not riding or in water); some mobs can't glide
 }
 
 type Control = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'sneak';

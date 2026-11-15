@@ -52,10 +52,10 @@ public final class TooManyAgentsClientSettings {
     private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
     private String readAloud = "off";
     private JsonObject behaviors = new JsonObject();
-    // Bodies a new agent's body is drawn from when nothing else chooses one. A missing list keeps its starting choice.
-    private boolean bodiesByProvider;
-    // Whether spawns may choose only from those bodies.
-    private boolean onlySelectedBodies = true;
+    // Mobs a new agent is given one of when nothing else chooses one. A missing list keeps its starting choice.
+    private boolean mobsByProvider;
+    // Whether spawns may choose only from those mobs.
+    private boolean onlySelectedMobs = true;
     // Whether world agents may send scripting API bug reports to the developers.
     private boolean sendBugReports = true;
     // The working distance and undo, as they were kept here for every world before each world had them as gamerules.
@@ -64,9 +64,9 @@ public final class TooManyAgentsClientSettings {
     private Boolean oldUndo;
     // The ids of the worlds that took them.
     private JsonArray worldsGivenOldRules = new JsonArray();
-    private JsonArray defaultBodies;
+    private JsonArray defaultMobs;
     private JsonArray defaultNames;
-    private JsonObject providerBodies = new JsonObject();
+    private JsonObject providerMobs = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
     private String worldBehavior = "stand", worldMode = "world";
@@ -85,6 +85,9 @@ public final class TooManyAgentsClientSettings {
         if (path == null || !Files.exists(path)) return;
         try (var reader = Files.newBufferedReader(path)) {
             var json = JsonParser.parseReader(reader).getAsJsonObject();
+            // Older settings called mobs "bodies".
+            for (var name : new String[][]{{"bodiesByProvider", "mobsByProvider"}, {"onlySelectedBodies", "onlySelectedMobs"}, {"defaultBodies", "defaultMobs"}, {"providerBodies", "providerMobs"}})
+                if (json.has(name[0]) && !json.has(name[1])) json.add(name[1], json.remove(name[0]));
             if (json.has("showAgentCommunication")) showAgentCommunication = json.get("showAgentCommunication").getAsBoolean();
             if (json.has("sidebarCollapsed")) sidebarCollapsed = json.get("sidebarCollapsed").getAsBoolean();
             if (json.has("detailsCollapsed")) detailsCollapsed = json.get("detailsCollapsed").getAsBoolean();
@@ -113,12 +116,12 @@ public final class TooManyAgentsClientSettings {
             if (json.has("readAloud")) readAloud = json.get("readAloud").getAsString();
             if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
-            if (json.has("bodiesByProvider")) bodiesByProvider = json.get("bodiesByProvider").getAsBoolean();
-            if (json.has("onlySelectedBodies")) onlySelectedBodies = json.get("onlySelectedBodies").getAsBoolean();
+            if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
+            if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
-            if (json.get("defaultBodies") instanceof JsonArray saved) defaultBodies = saved;
+            if (json.get("defaultMobs") instanceof JsonArray saved) defaultMobs = saved;
             if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
-            if (json.get("providerBodies") instanceof JsonObject saved) providerBodies = saved;
+            if (json.get("providerMobs") instanceof JsonObject saved) providerMobs = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
             if (json.has("agentWorkingDistance")) oldWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
@@ -193,14 +196,14 @@ public final class TooManyAgentsClientSettings {
     /** What new agents do in each state, per state; a missing state means standing still. */
     public JsonObject behaviors() { return behaviors.deepCopy(); }
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
-    public boolean bodiesByProvider() { return bodiesByProvider; }
-    public void setBodiesByProvider(boolean byProvider) { bodiesByProvider = byProvider; save(); }
-    public boolean onlySelectedBodies() { return onlySelectedBodies; }
-    public void setOnlySelectedBodies(boolean only) { onlySelectedBodies = only; save(); }
+    public boolean mobsByProvider() { return mobsByProvider; }
+    public void setMobsByProvider(boolean byProvider) { mobsByProvider = byProvider; save(); }
+    public boolean onlySelectedMobs() { return onlySelectedMobs; }
+    public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
     public boolean sendBugReports() { return sendBugReports; }
     public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
-    public synchronized List<String> defaultBodies() { return defaultBodies == null ? StarterAgents.BODIES : strings(defaultBodies); }
-    public synchronized void setDefaultBodies(List<String> bodies) { defaultBodies = array(bodies); save(); }
+    public synchronized List<String> defaultMobs() { return defaultMobs == null ? StarterAgents.MOBS : strings(defaultMobs); }
+    public synchronized void setDefaultMobs(List<String> mobs) { defaultMobs = array(mobs); save(); }
     public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
     /** Blank and overlong names are dropped; none left means the built-in names. */
     public synchronized void setDefaultNames(List<String> names) {
@@ -210,19 +213,19 @@ public final class TooManyAgentsClientSettings {
     }
     /** A name for a new agent that nothing else named. */
     public String newName(java.util.Set<String> taken) { return StarterAgents.name(defaultNames(), taken); }
-    public synchronized List<String> providerBodies(String providerId) {
-        return providerBodies.get(providerId) instanceof JsonArray saved ? strings(saved) : StarterAgents.bodies(providerId);
+    public synchronized List<String> providerMobs(String providerId) {
+        return providerMobs.get(providerId) instanceof JsonArray saved ? strings(saved) : StarterAgents.mobs(providerId);
     }
-    public synchronized void setProviderBodies(String providerId, List<String> bodies) { providerBodies.add(providerId, array(bodies)); save(); }
-    /** A body for a new agent that nothing else chose one for. */
-    public String fallbackBody(String providerId) {
-        return StarterAgents.body(bodiesByProvider && !providerId.isBlank() ? providerBodies(providerId) : defaultBodies());
+    public synchronized void setProviderMobs(String providerId, List<String> mobs) { providerMobs.add(providerId, array(mobs)); save(); }
+    /** A mob for a new agent that nothing else chose one for. */
+    public String fallbackMob(String providerId) {
+        return StarterAgents.mob(mobsByProvider && !providerId.isBlank() ? providerMobs(providerId) : defaultMobs());
     }
-    /** Every body the default lists hold; by provider, the union of these providers' lists. */
-    public synchronized java.util.Set<String> selectedBodies(java.util.Collection<String> providerIds) {
-        if (!bodiesByProvider) return new java.util.HashSet<>(defaultBodies());
+    /** Every mob the default lists hold; by provider, the union of these providers' lists. */
+    public synchronized java.util.Set<String> selectedMobs(java.util.Collection<String> providerIds) {
+        if (!mobsByProvider) return new java.util.HashSet<>(defaultMobs());
         var result = new java.util.HashSet<String>();
-        for (var id : providerIds) result.addAll(providerBodies(id));
+        for (var id : providerIds) result.addAll(providerMobs(id));
         return result;
     }
     private static List<String> strings(JsonArray values) { var result = new ArrayList<String>(); values.forEach(v -> result.add(v.getAsString())); return result; }
@@ -276,12 +279,12 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("headsInChat", headsInChat);
         result.addProperty("readAloud", readAloud);
         result.add("behaviors", behaviors.deepCopy());
-        result.addProperty("bodiesByProvider", bodiesByProvider);
-        result.addProperty("onlySelectedBodies", onlySelectedBodies);
+        result.addProperty("mobsByProvider", mobsByProvider);
+        result.addProperty("onlySelectedMobs", onlySelectedMobs);
         result.addProperty("sendBugReports", sendBugReports);
-        if (defaultBodies != null) result.add("defaultBodies", defaultBodies.deepCopy());
+        if (defaultMobs != null) result.add("defaultMobs", defaultMobs.deepCopy());
         if (defaultNames != null) result.add("defaultNames", defaultNames.deepCopy());
-        result.add("providerBodies", providerBodies.deepCopy());
+        result.add("providerMobs", providerMobs.deepCopy());
         result.addProperty("worldBehavior", worldBehavior);
         result.addProperty("worldMode", worldMode);
         result.addProperty("error", error);
@@ -339,12 +342,12 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("readAloud", readAloud);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
-            json.addProperty("bodiesByProvider", bodiesByProvider);
-            json.addProperty("onlySelectedBodies", onlySelectedBodies);
+            json.addProperty("mobsByProvider", mobsByProvider);
+            json.addProperty("onlySelectedMobs", onlySelectedMobs);
             json.addProperty("sendBugReports", sendBugReports);
-            if (defaultBodies != null) json.add("defaultBodies", defaultBodies);
+            if (defaultMobs != null) json.add("defaultMobs", defaultMobs);
             if (defaultNames != null) json.add("defaultNames", defaultNames);
-            json.add("providerBodies", providerBodies);
+            json.add("providerMobs", providerMobs);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
             if (oldWorkingDistance != null) json.addProperty("agentWorkingDistance", oldWorkingDistance);

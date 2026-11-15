@@ -4,9 +4,9 @@ import type { Block, ItemMatch, Entity } from './index.js';
 export interface MovementAPI {
   /** rejects with MovementFailed, MovementStopped or MovementAlreadyRunning @core */
   moveTo(position: Vec3): Promise<void>;
-  /** plan with your body's own pathfinder without moving; end is where the path stops, distance how far that is from goal @core */
+  /** plan with your mob's own pathfinder without moving; end is where the path stops, distance how far that is from goal @core */
   findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;
-  /** go until the block (that face, kept clear of the body) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there @core */
+  /** go until the block (that face, kept clear of you) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there @core */
   approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;
   /** jump and place underfoot; resolves with the new position @core */
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;
@@ -28,7 +28,7 @@ export interface MovementAPI {
   clearControlStates(): void;
   /** queued; each -1 to 1, held until changed; (0, 0) stops */
   moveVehicle(left: number, forward: number): void;
-  /** needs a working elytra worn and the body airborne (not riding or in water); some mob bodies can't glide */
+  /** needs a working elytra worn and you airborne (not riding or in water); some mobs can't glide */
   elytraFly(): Promise<void>;
 }
 

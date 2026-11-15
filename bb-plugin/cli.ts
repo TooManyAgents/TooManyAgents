@@ -164,7 +164,7 @@ export function registerTmaCli(
       `  Kind: ${kind(agent)} agent`,
       `  Thread: ${agent.threadId || "none yet"}`,
       `  Project: ${project(agent.projectId)}`,
-      `  Body: ${String(settings.body ?? "")} (${state(agent)})`,
+      `  Mob: ${String(settings.mob ?? "")} (${state(agent)})`,
       ...(station ? [`  Station: ${String(station.name)} (${String(station.id)})`] : []),
       ...(agent.minecraftAccess
         ? [`  Behavior: ${String(settings.behavior ?? "stand")}`,
@@ -200,7 +200,7 @@ export function registerTmaCli(
       `  Reasoning level: ${pinned(station.reasoningLevel)}`,
       `  Service tier: ${pinned(station.serviceTier)}`,
       `  Permission mode: ${pinned(station.permissionMode)}`,
-      `  Body: ${station.body ? String(station.body) : "default"}`,
+      `  Mob: ${station.mob ? String(station.mob) : "default"}`,
       `  Behaviors: ${behaviorText(station.behaviors)}`,
       `  Area: radius ${String(station.radius)}, up ${String(station.up)}, down ${String(station.down)}`,
       `  Screens: ${screens.length ? screens.join(", ") : "none"}`,
@@ -215,8 +215,8 @@ export function registerTmaCli(
     ].join("\n");
   }
   const settingValue = (value: unknown) => (Array.isArray(value) ? value.join(",") : String(value));
-  // Body lists can be long, so the table counts them.
-  const settingSummary = (value: unknown) => (Array.isArray(value) ? `${value.length} ${value.length === 1 ? "body" : "bodies"}` : String(value));
+  // Mob lists can be long, so the table counts them.
+  const settingSummary = (value: unknown) => (Array.isArray(value) ? `${value.length} ${value.length === 1 ? "mob" : "mobs"}` : String(value));
   const behaviorsOption = (value: string) => {
     try {
       return object(JSON.parse(value));
@@ -267,7 +267,7 @@ export function registerTmaCli(
       }),
       commands: {
         spawn: cliCommand({
-          summary: "Create a BB thread with a Too Many Agents body in your current world.",
+          summary: "Create a BB thread with a Too Many Agents character in your current world.",
           description:
             names.rewrite("Omit --parent-self/--parent-thread for an independent thread. Never repeat a spawn after an unknown outcome; check bb tma agents first. Other thread operations use bb thread."),
           options: {
@@ -319,16 +319,16 @@ export function registerTmaCli(
             },
             "environment-provider": text("BB environment provider ID."),
             "environment-inputs": text("JSON inputs for the environment provider."),
-            name: text("Body display name; generated when omitted."),
+            name: text("Display name; generated when omitted."),
             mode: { type: "enum", values: ["adventure", "survival", "survival_invulnerable", "creative", "creative_commands", "gamemaster"], description: "Game mode for a world agent; it cannot exceed your own, nor that of the player who spawned you unless they're an operator. gamemaster also changes the game with packs, and only the player hosting the world can give it, with cheats on." },
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "Ambient behavior for a world agent." },
             behaviors: text(names.rewrite("JSON behaviors per status for a project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see bb tma agents set --help.")),
-            body: text("Minecraft entity type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),
+            mob: text("Mob type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),
             station: text(names.rewrite("Free station ID or name from bb tma stations; the agent joins its project.")),
             at: text("x,y,z to spawn near, in your dimension within 64 blocks of you; defaults to in front of you."),
             json: {
               type: "boolean",
-              description: "Return the body association and BB thread as JSON.",
+              description: "Return the agent and its BB thread as JSON.",
             },
           },
           constraints: [
@@ -461,7 +461,7 @@ export function registerTmaCli(
                 ...(o.behavior ? { behavior: o.behavior } : {}),
                 ...(o.behaviors ? { behaviors: object(JSON.parse(o.behaviors)) } : {}),
                 name: o.name,
-                ...(o.body ? { body: o.body } : {}),
+                ...(o.mob ? { mob: o.mob } : {}),
                 stationId: o.station,
                 ...(at ? { spawnAt: { x: at[0], y: at[1], z: at[2] } } : {}),
               } as unknown as ObjectValue,
@@ -471,7 +471,7 @@ export function registerTmaCli(
               exitCode: 0,
               stdout: o.json
                 ? JSON.stringify(result)
-                : `Created ${result.name}: @thread:${result.threadId}\nBody: ${result.agentId}`
+                : `Created ${result.name}: @thread:${result.threadId}\nAgent: ${result.agentId}`
                   + (result.heldBy ? `\nNot started: BB is holding its first turn (${result.heldBy}). It starts on its own when that clears.` : ""),
             };
           },
@@ -539,7 +539,7 @@ export function registerTmaCli(
           },
         }),
         "agents show": cliCommand({
-          summary: "Show one agent's body and settings.",
+          summary: "Show one agent and its settings.",
           description: shape("{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}"),
           positionals: [{ name: "agent", description: "Agent ID, BB thread ID or name." }],
           options: { self: self(), json: json() },
@@ -551,19 +551,19 @@ export function registerTmaCli(
           },
         }),
         "agents set": cliCommand({
-          summary: "Change an agent's name, body or behavior.",
+          summary: "Change an agent's name, mob or behavior.",
           description: "Game mode is chosen at spawn and can't change. World agents take --behavior; project agents take --behaviors, unless they follow a station's.\n\n"
             + shape("{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}"),
           positionals: [{ name: "agent", description: "Agent ID, BB thread ID or name." }],
           options: {
             self: self(),
             name: text("Display name."),
-            body: text("Mob type, e.g. minecraft:fox."),
+            mob: text("Mob type, e.g. minecraft:fox."),
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "A world agent's behavior between tasks." },
             behaviors: text("A project agent's behavior per status, as JSON: working, wants_you and idle, each {\"type\": stand|wander|follow|jump|spin|look}."),
             json: json(),
           },
-          constraints: [{ kind: "at-least-one", options: ["name", "body", "behavior", "behaviors"] }],
+          constraints: [{ kind: "at-least-one", options: ["name", "mob", "behavior", "behaviors"] }],
           async run({ positionals, options: o }, ctx) {
             return attempt(async () => {
               const { live, agent } = await targetAgent(ctx, positionals.agent, o.self);
@@ -573,10 +573,10 @@ export function registerTmaCli(
                 throw new PluginCliError(`${agent.name} is a world agent; use --behavior.`, { code: "invalid_value" });
               if (o.behaviors && agent.stationId)
                 throw new PluginCliError(`${agent.name} follows its station's behaviors.`, { code: "invalid_value", hint: "Change them with `bb tma stations set <station> --behaviors`." });
-              const name = filled(o.name, "--name"), body = filled(o.body, "--body"), behaviors = filled(o.behaviors, "--behaviors");
+              const name = filled(o.name, "--name"), mob = filled(o.mob, "--mob"), behaviors = filled(o.behaviors, "--behaviors");
               await agents.settings(live, agent, {
                 ...(name ? { name } : {}),
-                ...(body ? { body } : {}),
+                ...(mob ? { mob } : {}),
                 ...(o.behavior ? { behavior: o.behavior } : {}),
                 ...(behaviors ? { behaviors: behaviorsOption(behaviors) } : {}),
               }, agent.threadId !== "" && agent.threadId === ctx.threadId);
@@ -589,7 +589,7 @@ export function registerTmaCli(
           summary: "List stations: places with their own project, execution defaults and screens.",
           aliases: ["stations"],
           unexpectedPositionalHint: names.rewrite("For one station, use `bb tma stations show <station>`."),
-          description: shape("[{id, name, yours, ownerName?, projectId, agentId, providerId, model, instructions, behaviors, radius, up, down, body, ...}]"),
+          description: shape("[{id, name, yours, ownerName?, projectId, agentId, providerId, model, instructions, behaviors, radius, up, down, mob, ...}]"),
           options: { json: json() },
           async run({ options: o }, ctx) {
             return attempt(async () => {
@@ -609,7 +609,7 @@ export function registerTmaCli(
         }),
         "stations show": cliCommand({
           summary: "Show one station's settings.",
-          description: shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, up, down, body, ...}"),
+          description: shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, up, down, mob, ...}"),
           positionals: [{ name: "station", description: "Station ID or name.", required: true }],
           options: { json: json() },
           async run({ positionals, options: o }, ctx) {
@@ -623,8 +623,8 @@ export function registerTmaCli(
         }),
         "stations set": cliCommand({
           summary: "Change a station's settings.",
-          description: "Pass '' to clear an execution choice so it follows BB's project defaults. Execution choices, body and instructions apply to future spawns; area and behaviors apply at once. An occupied station's project can't change.\n\n"
-            + shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, up, down, body, ...}"),
+          description: "Pass '' to clear an execution choice so it follows BB's project defaults. Execution choices, mob and instructions apply to future spawns; area and behaviors apply at once. An occupied station's project can't change.\n\n"
+            + shape("{id, name, projectId, agentId, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions, behaviors, radius, up, down, mob, ...}"),
           positionals: [{ name: "station", description: "Station ID or name.", required: true }],
           options: {
             name: text("Unique station name."),
@@ -642,13 +642,13 @@ export function registerTmaCli(
             radius: { type: "integer", min: 0, max: 49, description: "How far the occupant may wander, in blocks." },
             up: { type: "integer", min: 0, max: 99, description: "How far the area reaches above the station's layer, in blocks." },
             down: { type: "integer", min: 0, max: 99, description: "How far the area reaches below the station's layer, in blocks." },
-            body: text("Mob type for new agents, e.g. minecraft:fox; '' for the default bodies."),
+            mob: text("Mob type for new agents, e.g. minecraft:fox; '' for the default mobs."),
             json: json(),
           },
           constraints: [
             { kind: "at-most-one", options: ["instructions", "instructions-file"] },
             { kind: "at-least-one", options: ["name", "project", "machine", "worktree", "provider", "model", "reasoning-level", "service-tier",
-              "permission-mode", "instructions", "instructions-file", "behaviors", "radius", "up", "down", "body"] },
+              "permission-mode", "instructions", "instructions-file", "behaviors", "radius", "up", "down", "mob"] },
           ],
           async run({ positionals, options: o }, ctx) {
             return attempt(async () => {
@@ -670,7 +670,7 @@ export function registerTmaCli(
               set("radius", o.radius);
               set("up", o.up);
               set("down", o.down);
-              set("body", o.body);
+              set("mob", o.mob);
               const station = findStation((await metadata(live)).stations, positionals.station);
               const updated = object(await worlds.callback(live, "station.configure", { station: String(station.id), settings: fields }));
               return output(o.json, updated, async () => stationText(live, updated, (await metadata(live)).screenLinks));

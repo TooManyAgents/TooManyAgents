@@ -189,13 +189,13 @@ export function minecraftWorlds(bb: BbPluginApi) {
       const owner = await ownerOf(threadId);
       throw new ApiError("access_denied", owner && owner !== bb.pluginId
         ? `This conversation moved to Too Many Agents plugin ${owner}. Its tools load when the thread next starts; run bb thread stop ${threadId} if it still offers these old tools.`
-        : "This thread has no Minecraft body.");
+        : "This thread has no Minecraft character.");
     }
     const live = session(identity.worldId);
     const all = await (listed && live === early ? listed : agents(live));
     const agent = all.find((row) => row.agentId === identity.agentId && row.threadId === threadId);
     if (!agent || (agent.bodyState === "removed" && !allowRemoved) || agent.conversation === "archived")
-      throw new ApiError("access_denied", "This thread is not the body's conversation.");
+      throw new ApiError("access_denied", "This thread is not that character's conversation.");
     return { live, agent };
   }
 

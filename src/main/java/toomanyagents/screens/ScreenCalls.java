@@ -262,7 +262,7 @@ public final class ScreenCalls {
                 new ScreenError("unavailable", "Minecraft isn't running this world right now.", details);
             case "conversation_unavailable", "thread_not_active", "thread_archived", "agent_archived", "agent_restored", "agent_removed", "interrupted" ->
                 new ScreenError("unavailable", "This thread is no longer an active agent conversation.", details);
-            case "tool_cancelled", "turn_closed", "body_lost", "body_removed", "body_changed", "body_dimension_changed", "body_reloaded", "body_unloaded" ->
+            case "tool_cancelled", "turn_closed", "character_lost", "character_removed", "mob_changed", "character_dimension_changed", "character_reloaded", "character_unloaded" ->
                 new ScreenError("unavailable", "The call was cancelled. Part of it may have run; check the screen before acting again.", details);
             default -> null;
         };

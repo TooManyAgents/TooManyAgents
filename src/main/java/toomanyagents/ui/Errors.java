@@ -13,7 +13,7 @@ public final class Errors {
         Map.entry("world_session_changed", "The world changed while that was on its way. Try again."),
         Map.entry("local_player_unavailable", "You aren't in the world right now. Try again in a moment."),
         Map.entry("expired_before_execution", "The world was too busy to get to it in time. Try again."),
-        Map.entry("script_no_longer_controls_body", "The agent's script no longer moves its body, so this stopped."),
+        Map.entry("script_no_longer_controls_character", "The agent's script no longer moves it, so this stopped."),
         Map.entry("outcome_unknown_do_not_retry", "The world didn't answer in time, so this may or may not have happened. Check before trying again."),
         Map.entry("callback_outcome_unknown_do_not_retry", "The world didn't answer in time, so this may or may not have happened. Check before trying again."),
         Map.entry("own_agent", "That's your own agent."),
@@ -22,14 +22,14 @@ public final class Errors {
         Map.entry("world_closed", "The world closed, so this stopped."),
         Map.entry("world_tool_queue_full", "The world has too much agent work queued. Try again in a moment."),
         Map.entry("conversation_unavailable", "That agent's conversation isn't available right now."),
-        Map.entry("agent_body_removal_pending", "That agent's body is being removed."),
-        Map.entry("body_world_mismatch", "That agent's body is in another world."),
-        Map.entry("spawn_rejected", "The world didn't let the body appear there. Try another spot."),
-        Map.entry("body_exists_elsewhere", "That agent's body is still somewhere in the world."),
-        Map.entry("no_clear_spawn_space_near_player", "There's no clear space for a body near you."),
-        Map.entry("no_clear_spawn_space_near_target", "There's no clear space for a body there."),
-        Map.entry("no_clear_spawn_space_near_agent", "There's no clear space for a body near that agent."),
-        Map.entry("no_clear_spawn_space_in_station_area", "There's no clear space for a body in the station's area."));
+        Map.entry("agent_removal_pending", "That agent is being removed."),
+        Map.entry("character_world_mismatch", "That agent is in another world."),
+        Map.entry("spawn_rejected", "The world didn't let the agent appear there. Try another spot."),
+        Map.entry("character_exists_elsewhere", "That agent is still somewhere in the world."),
+        Map.entry("no_clear_spawn_space_near_player", "There's no clear space for an agent near you."),
+        Map.entry("no_clear_spawn_space_near_target", "There's no clear space for an agent there."),
+        Map.entry("no_clear_spawn_space_near_agent", "There's no clear space near that agent."),
+        Map.entry("no_clear_spawn_space_in_station_area", "There's no clear space for an agent in the station's area."));
     private static final Pattern CODE = Pattern.compile("([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::\\s*(.*))?", Pattern.DOTALL);
 
     /** A failure as a player reads it, by its innermost cause. */

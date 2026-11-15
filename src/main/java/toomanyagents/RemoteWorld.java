@@ -472,7 +472,7 @@ final class RemoteWorld implements World {
         });
     }
 
-    public CompletableFuture<JsonArray> bodies() { return request("bodies", new JsonObject(), REQUEST_MILLIS, JsonElement::getAsJsonArray); }
+    public CompletableFuture<JsonArray> mobs() { return request("mobs", new JsonObject(), REQUEST_MILLIS, JsonElement::getAsJsonArray); }
 
     public CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                          BiConsumer<Body, SpawnPoint> remember) {

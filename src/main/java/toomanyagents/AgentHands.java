@@ -291,8 +291,8 @@ public final class AgentHands extends FakePlayer {
 
     void syncBody() {
         requireThread();
-        if (closed || body.isRemoved() || !body.isAlive()) throw error("body_missing_or_unloaded");
-        if (body.level() != level()) throw error("body_dimension_changed");
+        if (closed || body.isRemoved() || !body.isAlive()) throw error("character_missing_or_unloaded");
+        if (body.level() != level()) throw error("character_dimension_changed");
         reconcileNativeUse();
         // Vanilla reach/mining/projectiles use player eyes. Match the actual NPC viewpoint.
         setPos(body.getX(), body.getEyeY() - getEyeHeight(), body.getZ());
@@ -603,8 +603,8 @@ public final class AgentHands extends FakePlayer {
             || body.hasEffect(net.minecraft.world.effect.MobEffects.LEVITATION)) throw error("cannot_start_elytra_flight");
         try {
             if (body.getClass().getMethod("travel", Vec3.class).getDeclaringClass() != LivingEntity.class)
-                throw error("elytra_body_physics_not_supported");
-        } catch (NoSuchMethodException unavailable) { throw error("elytra_body_physics_not_supported"); }
+                throw error("elytra_not_supported_by_mob");
+        } catch (NoSuchMethodException unavailable) { throw error("elytra_not_supported_by_mob"); }
         if (!body.getItemBySlot(EquipmentSlot.CHEST).canElytraFly(body)) throw error("usable_elytra_required");
         body.setSharedFlag(7, true);
         return status("elytra_started");
@@ -715,7 +715,7 @@ public final class AgentHands extends FakePlayer {
     private void requireSleepBounds(Vec3 position) {
         if (!serverLevel().hasChunkAt(BlockPos.containing(position))
             || !serverLevel().getWorldBorder().isWithinBounds(BlockPos.containing(position)))
-            throw error("sleep_position_outside_body_boundary");
+            throw error("sleep_position_outside_world");
     }
 
     JsonObject wakeBody() {
@@ -913,15 +913,15 @@ public final class AgentHands extends FakePlayer {
         var eye = getEyePosition();
         var hit = level().clip(new ClipContext(eye, eye.add(getViewVector(1).scale(blockInteractionRange())),
             ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, body));
-        if (hit.getType() != HitResult.Type.BLOCK) return missed(expected, "boat_target_out_of_reach: the body's look meets no block or water within reach; come closer");
+        if (hit.getType() != HitResult.Type.BLOCK) return missed(expected, "boat_target_out_of_reach: your look meets no block or water within reach; come closer");
         checkBlockAccess(hit.getBlockPos());
-        if (expected != null && !expected.equals(hit.getBlockPos())) throw error("placement_target_changed: the body's look meets "
+        if (expected != null && !expected.equals(hit.getBlockPos())) throw error("placement_target_changed: your look meets "
             + BuiltInRegistries.BLOCK.getKey(level().getBlockState(hit.getBlockPos()).getBlock()).getPath() + " at " + at(hit.getBlockPos()) + " first");
         // BoatItem's player ray sees our visible body at the same eye position.
         // Exclude that body, preserving all other native occlusion/collision checks.
         for (var entity : level().getEntities(body, body.getBoundingBox().expandTowards(getViewVector(1).scale(5)).inflate(1))) {
             if (!entity.isSpectator() && entity.isPickable() && entity.getBoundingBox().inflate(entity.getPickRadius()).contains(eye))
-                return missed(expected, "entity_in_the_way: " + entity.getName().getString() + " is in front of the body's eyes");
+                return missed(expected, "entity_in_the_way: " + entity.getName().getString() + " is in front of your eyes");
         }
         var boat = item.getBoat(level(), hit, stack, this);
         boat.setVariant(item.type);
@@ -1026,7 +1026,7 @@ public final class AgentHands extends FakePlayer {
 
     JsonObject dismountBody() {
         syncBody();
-        if (!body.isPassenger()) throw error("body_not_mounted");
+        if (!body.isPassenger()) throw error("not_mounted");
         body.stopRiding();
         return status("dismounted");
     }
@@ -1798,12 +1798,12 @@ public final class AgentHands extends FakePlayer {
         checkBlockAccess(pos);
         var eye = getEyePosition();
         if (!canInteractWithBlock(pos, 0)) throw error(String.format(java.util.Locale.ROOT,
-            "block_out_of_reach: %.1f blocks from the body's eyes, reach is %.1f", Math.sqrt(new AABB(pos).distanceToSqr(eye)), blockInteractionRange()));
+            "block_out_of_reach: %.1f blocks from your eyes, reach is %.1f", Math.sqrt(new AABB(pos).distanceToSqr(eye)), blockInteractionRange()));
         var sight = sight(eye, pos, face);
         if (sight.hit() != null) return sight.hit();
         var blockerPos = sight.blocker();
-        if (blockerPos == null) throw error(face == null ? "block_face_obstructed: no face is visible from the body's eyes"
-            : "block_face_obstructed: the " + face.getName() + " face is not visible from the body's eyes");
+        if (blockerPos == null) throw error(face == null ? "block_face_obstructed: no face is visible from your eyes"
+            : "block_face_obstructed: the " + face.getName() + " face is not visible from your eyes");
         throw error("block_face_obstructed: " + BuiltInRegistries.BLOCK.getKey(level().getBlockState(blockerPos).getBlock()).getPath()
             + " at " + blockerPos.getX() + "," + blockerPos.getY() + "," + blockerPos.getZ() + " is in the way");
     }
@@ -1946,7 +1946,7 @@ public final class AgentHands extends FakePlayer {
         var shape = state.getCollisionShape(level(), pos, net.minecraft.world.phys.shapes.CollisionContext.of(this));
         if (!shape.isEmpty()) for (var entity : level().getEntities((Entity) null, shape.bounds().move(pos)))
             if (!entity.isRemoved() && entity.blocksBuilding)
-                return (entity == body ? "the agent's own body" : entity.getName().getString()) + " is standing" + at;
+                return (entity == body ? "you are" : entity.getName().getString() + " is") + " standing" + at;
         return "Minecraft refused the placement" + at;
     }
 

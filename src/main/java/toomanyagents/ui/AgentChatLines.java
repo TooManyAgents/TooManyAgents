@@ -30,8 +30,8 @@ public final class AgentChatLines {
     private static final int ANSWER = 80;
     private static final Component ONLY_YOU = Component.literal("Only you see this");
 
-    /** Who a line is from: the agent's id, name, project color and body type. */
-    public record Who(String id, String name, String color, String body) {}
+    /** Who a line is from: the agent's id, name, project color and mob. */
+    public record Who(String id, String name, String color, String mob) {}
 
     /** A line that will change: a request until it's answered, a reply until it's read. */
     private static final class Waiting {
@@ -172,7 +172,7 @@ public final class AgentChatLines {
 
     /** The agent's name as the game writes a speaker's, with its face, in its project's color; a click opens its chat. */
     private static MutableComponent name(Who who) {
-        var face = toomanyagents.TooManyAgentsClientSettings.get().headsInChat() ? toomanyagents.MobFaces.glyph(who.body()) : Component.empty();
+        var face = toomanyagents.TooManyAgentsClientSettings.get().headsInChat() ? toomanyagents.MobFaces.glyph(who.mob()) : Component.empty();
         return ProjectColor.tint("<", who.color()).append(face).append(who.name() + ">")
             .withStyle(style -> opens(style, who));
     }

@@ -6,7 +6,7 @@ export interface CreativeAPI {
   creative: {
     /** queued */
     startFlying(): void;
-    /** queued; the body falls */
+    /** queued; you fall */
     stopFlying(): void;
     /** routes around obstacles for your hitbox, within 128 blocks; failing turns flight off */
     flyTo(position: Vec3): Promise<void>;

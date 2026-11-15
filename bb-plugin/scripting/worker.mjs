@@ -333,7 +333,7 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
   if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32)
     throw new Error('Invalid or excessive script request');
   if (look && !LOOK_READS.has(operation))
-    throw new Error('A look only reads. Your script has the body: to act, write a file or change a setting, replace it or wait for it');
+    throw new Error('A look only reads. Your script has control: to act, write a file or change a setting, replace it or wait for it');
   const deferred = vm.newPromise();
   const id = ++nextId;
   pending.set(id, deferred);

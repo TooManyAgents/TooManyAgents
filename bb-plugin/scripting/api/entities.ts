@@ -48,9 +48,9 @@ export interface AgentInfo {
   parent?: string;
   /** @core */
   dimension: string;
-  /** where its body is, when loaded @core */
+  /** where it is, when loaded @core */
   position?: Vec3;
-  /** its body, when it's in bot.entities @core */
+  /** its entity, when it's in bot.entities @core */
   entity?: Entity;
 }
 
@@ -87,7 +87,7 @@ export interface Entity {
   equipment: (Item | null)[];
   /** by effect id (bot.registry.effects[id].name); duration in ticks, amplifier 0 is level I */
   effects: Record<number, { id: number; amplifier: number; duration: number }>;
-  /** a too-many-agents agent's body; owner is the username of the player who spawned it, when known. bot.agents() says more @core */
+  /** a too-many-agents agent's character; owner is the username of the player who spawned it, when known. bot.agents() says more @core */
   agent?: { id: string; name?: string; owner?: string };
   getCustomName(): ChatMessage | null;
   /** for dropped item entities */

@@ -12,11 +12,11 @@ World agents like you are never stationed: your own between-turn movement is `bo
 <!-- api -->
 ```ts
 interface Bot {
-  // Body and world
+  // Character and world
   stations(): ({ id: string; agentId: string; pos: Vec3; dimension: string })[];   // loaded ones within 32 blocks
   projectBlocks(): ProjectBlock[];   // loaded ones within 32 blocks
   configureProjectBlock(pos: Vec3, settings: { projectId?: string }): Promise<ProjectBlock>;   // set a BB project on a project block of the player who spawned you within 32 blocks; resolves once the world shows it
-  username: string;   // your body's name
+  username: string;   // your character's name
   usingHeldItem: boolean;
   vehicle: Entity | null | undefined;   // null when not riding; undefined when the mount isn't in bot.entities
   experience: Experience;

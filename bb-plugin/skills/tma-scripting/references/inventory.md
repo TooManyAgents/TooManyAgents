@@ -7,7 +7,7 @@ Inventory calls run one at a time, in call order. A failed one tries to put the 
 - **Slots** in the player inventory: armor 5-8 (head to feet), main 9-35, hotbar 36-44, offhand 45. An open menu has its own layout; its `inventoryStart` and `inventoryEnd` say where your part is.
 - `clickWindow` buttons: 0 (left) or 1 (right); SWAP takes a hotbar index 0-8, or 40 for the offhand; CLONE takes 2.
 - **Variants**: pass `null` metadata. A name or type matches every component variant of an item (any enchanted sword, say); to choose one, use its exact slot.
-- With a short body, pass `openBlock` a visible face and hit point, e.g. `openBlock(block, new Vec3(-1, 0, 0), new Vec3(0, 0.5, 0.5))`.
+- As a short mob, pass `openBlock` a visible face and hit point, e.g. `openBlock(block, new Vec3(-1, 0, 0), new Vec3(0, 0.5, 0.5))`.
 - Window events: `updateSlot(slot, before, after)`, `close()` and `ready()`, once an enchanting table's offers or a villager's trades arrive.
 
 <!-- api -->

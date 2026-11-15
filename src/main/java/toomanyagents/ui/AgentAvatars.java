@@ -54,7 +54,7 @@ public final class AgentAvatars {
     // wanting and unread: the sidebar row's mark, "?" or a dot.
     // vitals: a mortal body's health and food, empty for bodies that can't be hurt.
     // index: where it is in the strip's order.
-    private record Face(int index, String id, String group, int headers, String body, String activity, int color, boolean stacked, boolean wanting, boolean unread, JsonObject vitals) {}
+    private record Face(int index, String id, String group, int headers, String mob, String activity, int color, boolean stacked, boolean wanting, boolean unread, JsonObject vitals) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -79,7 +79,7 @@ public final class AgentAvatars {
             headers++;
             for (var member : group.members()) {
                 var agent = member.agent();
-                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "bodyType"),
+                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "mob"),
                     activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
                     AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentModels.unread(agent), AgentModels.object(agent, "vitals")));
@@ -102,7 +102,7 @@ public final class AgentAvatars {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        face(graphics, portraits, AgentModels.text(agent, "bodyType"), activity(agent),
+        face(graphics, portraits, AgentModels.text(agent, "mob"), activity(agent),
             0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
         graphics.pose().popPose();
     }
@@ -156,7 +156,7 @@ public final class AgentAvatars {
             previous = face;
             if (!face.id.equals(located)) {
                 if (face.stacked) stack(graphics, face.color, EDGE, y);
-                face(graphics, portraits, face.body, face.activity, face.color, face.vitals, EDGE, y, now);
+                face(graphics, portraits, face.mob, face.activity, face.color, face.vitals, EDGE, y, now);
             }
             if (face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
@@ -275,7 +275,7 @@ public final class AgentAvatars {
     private static boolean dash(int i, long now) { return Math.floorMod(i - (int) (now / 180), 4) < 2; }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
-    static void face(GuiGraphics graphics, AgentPortraits portraits, String body, String activity, int color, JsonObject vitals, int x, int y, long now) {
+    static void face(GuiGraphics graphics, AgentPortraits portraits, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
         // The border pixel by pixel, drawn together rather than a draw each.
         graphics.drawManaged(() -> {
@@ -296,8 +296,8 @@ public final class AgentAvatars {
                 outline(graphics, x, y, 0xFF000000 | rgb);
             }
         });
-        var icon = toomanyagents.MobFaces.texture(body);
-        if (icon == null) portraits.render(graphics, body, x + 1, y + 1, CELL - 2);
+        var icon = toomanyagents.MobFaces.texture(mob);
+        if (icon == null) portraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
         else {
             graphics.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, 0xFF111719);
             graphics.blit(icon, x + 1, y + 1, CELL - 2, CELL - 2, 0, 0, 8, 8, 8, 8);

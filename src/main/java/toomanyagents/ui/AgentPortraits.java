@@ -20,30 +20,30 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** Still profile images, generated once per body type without reading any agent's world entity. */
+/** Still profile images, generated once per mob without reading any agent's world entity. */
 final class AgentPortraits implements AutoCloseable {
     private static final int SIZE = 96;
     private final Map<String, ResourceLocation> images = new HashMap<>();
 
-    void render(GuiGraphics graphics, String body, int x, int y, int size) {
-        var image = images.get(body);
+    void render(GuiGraphics graphics, String mob, int x, int y, int size) {
+        var image = images.get(mob);
         if (image == null) {
             graphics.flush();
             NativeImage pixels;
-            try { pixels = capture(body); }
+            try { pixels = capture(mob); }
             catch (RuntimeException failure) {
-                LogUtils.getLogger().warn("Could not create profile image for {}", body, failure);
+                LogUtils.getLogger().warn("Could not create profile image for {}", mob, failure);
                 pixels = placeholder();
             }
             image = Minecraft.getInstance().getTextureManager().register("agent_profile", new DynamicTexture(pixels));
-            images.put(body, image);
+            images.put(mob, image);
         }
         graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);
     }
 
-    private NativeImage capture(String body) {
+    private NativeImage capture(String mob) {
         var client = Minecraft.getInstance();
-        var id = ResourceLocation.tryParse(body);
+        var id = ResourceLocation.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
         if (client.level == null || type == null || !(type.create(client.level) instanceof LivingEntity model))
             return placeholder();

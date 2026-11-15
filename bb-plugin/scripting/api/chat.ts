@@ -6,20 +6,20 @@ export interface ChatAPI {
   chat(text: string | number): void;
   /** says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach other players' agents, if whoever spawned them lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now @core */
   chat(text: string | number, options: { to: string | AgentInfo | Entity }): Promise<void>;
-  /** queued; to a player, or a body by name. Another player gets it only if the player who spawned you lets others hear you; a body gets it only as a 'whisper' event in a script it is running, so use chat(text, { to }) to reach an agent */
+  /** queued; to a player, or an agent by name. Another player gets it only if the player who spawned you lets others hear you; an agent gets it only as a 'whisper' event in a script it is running, so use chat(text, { to }) to reach an agent */
   whisper(username: string, text: string | number): void;
   /** resolves with the first message whose plain text equals a string or matches a RegExp; a trailing number is the timeout in ms (default 20000), after which it rejects */
   awaitMessage(...patterns: (string | RegExp | number)[]): Promise<string>;
   on(event: 'message', listener: (message: ChatMessage, position: 'chat' | 'system' | 'game_info', sender: string | null, verified: boolean) => void): Bot;
   on(event: 'messagestr', listener: (message: string, position: 'chat' | 'system' | 'game_info', jsonMsg: ChatMessage, sender: string | null, verified: boolean) => void): Bot;
-  /** a player's or body's chat, or a whisper to you; your own chat included */
+  /** a player's or agent's chat, or a whisper to you; your own chat included */
   on(event: 'chat' | 'whisper', listener: (username: string, message: string, translate: string, jsonMsg: ChatMessage, matches: null) => void): Bot;
   on(event: 'playerJoined' | 'playerLeft', listener: (player: Bot['players'][string]) => void): Bot;
   off(event: string, listener: (...args: never[]) => void): Bot;
   removeAllListeners(event?: string): Bot;
   /** replaces all pages of the writable book at bot.inventory.slots[slot] */
   writeBook(slot: number, pages: string[]): Promise<void>;
-  /** makes it a written book; author is ignored, your body signs */
+  /** makes it a written book; author is ignored, you sign */
   signBook(slot: number, pages: string[], author: string, title: string): Promise<void>;
   /** only text and timeoutMs (default 5000) are used */
   tabComplete(text: string, assumeCommand?: boolean, sendBlockInSight?: boolean, timeoutMs?: number): Promise<unknown[]>;

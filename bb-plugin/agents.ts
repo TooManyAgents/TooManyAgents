@@ -16,15 +16,15 @@ import {
   type SpawnOptions,
 } from "./protocol.js";
 
-// The UI sends body choices alongside BB choices; keep that translation out of Java.
-const bodyFields = new Set(["name", "body", "mode", "behavior", "behaviors", "idleScript"]);
+// The UI sends character choices alongside BB choices; keep that translation out of Java.
+const characterFields = new Set(["name", "mob", "mode", "behavior", "behaviors", "idleScript"]);
 const executionFields = ["providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"] as const;
 function split(request: ObjectValue) {
   const settings: ObjectValue = {},
     draft: ObjectValue = {};
   for (const [key, value] of Object.entries(request)) {
     if (value == null || (value === "" && key !== "idleScript") || key === "initialTask" || key === "color") continue;
-    (bodyFields.has(key) ? settings : draft)[key] = value;
+    (characterFields.has(key) ? settings : draft)[key] = value;
   }
   return { settings, draft };
 }
@@ -132,7 +132,7 @@ export function minecraftAgents(
   }
 
   /**
-   * A stationed body takes the station's project, body, behaviors, instructions and pinned BB choices; BB's project
+   * A stationed agent takes the station's project, mob, behaviors, instructions and pinned BB choices; BB's project
    * defaults fill the rest. BB resolves other children's blank choices from their parent; independent spawns use
    * project defaults. Explicit choices win.
    */

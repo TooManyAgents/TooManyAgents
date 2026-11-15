@@ -559,7 +559,7 @@ export function createBot(initial: InitialFrame) {
     isKnownActionError: error => error instanceof NativeActionError,
     assertActive() {
       if (snapshot.session !== initial.session || snapshot.body.uuid !== initial.body.uuid || !bot.entity.isValid)
-        throw new Error('Script body or world session changed');
+        throw new Error('Your character or the world session changed');
     },
   });
   const { dispatchMessage, methods: patternMethods } = installChatPatterns(bot, emit);

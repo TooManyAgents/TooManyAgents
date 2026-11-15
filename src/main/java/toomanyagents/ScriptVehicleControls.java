@@ -38,7 +38,7 @@ public final class ScriptVehicleControls {
         this.owner = owner; this.body = owner.mob; this.hands = owner.hands;
         this.vehicle = vehicle; this.lease = lease;
         this.world = (ServerLevel) body.level();
-        if (!owner.vehicleLeaseActive(lease)) throw error("script_no_longer_controls_body");
+        if (!owner.vehicleLeaseActive(lease)) throw error("script_no_longer_controls_character");
         requireEligible(body, hands, vehicle);
         if (OWNED.containsKey(vehicle)) throw error("vehicle_already_controlled");
         if (vehicle instanceof Mob mount) {
@@ -50,12 +50,12 @@ public final class ScriptVehicleControls {
     }
 
     static void requireEligible(Mob body, AgentHands hands, Entity vehicle) {
-        if (vehicle == null) throw error("body_not_mounted");
+        if (vehicle == null) throw error("not_mounted");
         if (vehicle.isRemoved() || !vehicle.isAlive() || vehicle.level() != body.level()
             || body.getVehicle() != vehicle || vehicle.getFirstPassenger() != body || !body.canControlVehicle())
-            throw error("body_not_vehicle_controller");
+            throw error("not_vehicle_controller");
         var controller = vehicle.getControllingPassenger();
-        if (controller != null && controller != body) throw error("body_not_vehicle_controller");
+        if (controller != null && controller != body) throw error("not_vehicle_controller");
         if (vehicle instanceof Llama) throw error("vehicle_not_natively_steerable");
         if (vehicle instanceof AbstractHorse horse) {
             if (!horse.isTamed() || horse.isBaby()) throw error("vehicle_not_tamed_adult");
@@ -67,7 +67,7 @@ public final class ScriptVehicleControls {
             if (!strider.isSaddled()) throw error("vehicle_requires_saddle");
             if (!hands.isHolding(Items.WARPED_FUNGUS_ON_A_STICK)) throw error("vehicle_requires_warped_fungus_on_a_stick");
         } else if (!(vehicle instanceof AbstractMinecart cart && cart.canBeRidden())) {
-            throw error("vehicle_controls_not_implemented_for_body");
+            throw error("vehicle_controls_not_implemented_for_mob");
         }
     }
 

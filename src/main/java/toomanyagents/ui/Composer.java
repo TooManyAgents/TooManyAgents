@@ -40,7 +40,7 @@ final class Composer {
         boolean choice() { return row == Row.CHOICE; }
     }
     enum Row { CHOICE, HEADING, NOTE, DISABLED }
-    enum Mark { NONE, PROJECT, PROVIDER, BODY }
+    enum Mark { NONE, PROJECT, PROVIDER, MOB }
 
     /** One lettered setting: a list to pick from, a switch, or an action. Locked ones show without a key. */
     static final class Control {
@@ -178,7 +178,7 @@ final class Composer {
     private final Font font = Minecraft.getInstance().font;
     private final ChatInput input;
     private final List<Control> left, right;
-    final Control body, name, behavior, mode;
+    final Control mob, name, behavior, mode;
     private final Supplier<String> nameValue;
     private final Consumer<String> rename;
     private final Supplier<Behaviors> behaviors;
@@ -195,15 +195,15 @@ final class Composer {
     private boolean inline;
 
     /**
-     * left and right are the settings row; the details rows edit the body through body's list, the name through
+     * left and right are the settings row; the details rows edit the mob through mob's list, the name through
      * rename, and behaviors in place, reporting each change through behaviorsChanged.
      */
-    Composer(ChatInput input, List<Control> left, List<Control> right, Control body, Supplier<String> nameValue, Consumer<String> rename,
+    Composer(ChatInput input, List<Control> left, List<Control> right, Control mob, Supplier<String> nameValue, Consumer<String> rename,
              Supplier<Behaviors> behaviors, Runnable behaviorsChanged) {
         this.input = input;
         this.left = left;
         this.right = right;
-        this.body = body;
+        this.mob = mob;
         this.nameValue = nameValue;
         this.rename = rename;
         this.behaviors = behaviors;
@@ -274,7 +274,7 @@ final class Composer {
 
     private static final String[] UP = {"...#...", "..###..", ".#.#.#.", "...#...", "...#...", "...#...", "...#..."};
 
-    private boolean detail(Control control) { return control == body || control == name || control == behavior || control == mode; }
+    private boolean detail(Control control) { return control == mob || control == name || control == behavior || control == mode; }
 
     private BooleanSupplier focused = () -> true;
 
@@ -297,7 +297,7 @@ final class Composer {
         if (corner != null) all.add(corner);
         all.addAll(left);
         all.addAll(right);
-        all.add(body);
+        all.add(mob);
         all.add(name);
         all.add(behavior);
         all.add(mode);
@@ -667,7 +667,7 @@ final class Composer {
     String stationName() { return behaviors.get().station ? behaviors.get().stationName : ""; }
 
     /**
-     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and body, [V] behaviors, [C] game mode, then Archive and Undo.
+     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and mob, [V] behaviors, [C] game mode, then Archive and Undo.
      * Only rows wholly between clipTop and clipBottom take clicks. Returns where the rows end.
      */
     int details(GuiGraphics graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
@@ -685,10 +685,10 @@ final class Composer {
             if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
         } else graphics.drawString(font, Draw.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
         y = next;
-        // B: a text-sized face and the body's name.
-        next = detailRow(graphics, body, 10, x, y, x1, open == body, clipTop, clipBottom, mouseX, mouseY);
-        PORTRAITS.render(graphics, body.markValue.get(), at, y, 10);
-        graphics.drawString(font, Draw.ellipsis(bodyLabel(body.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
+        // B: a text-sized face and the mob's name.
+        next = detailRow(graphics, mob, 10, x, y, x1, open == mob, clipTop, clipBottom, mouseX, mouseY);
+        PORTRAITS.render(graphics, mob.markValue.get(), at, y, 10);
+        graphics.drawString(font, Draw.ellipsis(mobLabel(mob.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
         // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
         if (!behaviors.get().station) {
@@ -751,13 +751,13 @@ final class Composer {
         int key = 3;
         // B: the face.
         int w = KeyBadge.width("B") + key + 10;
-        if (usable(body)) {
-            if (open == body || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
-            hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(body), body));
+        if (usable(mob)) {
+            if (open == mob || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
+            hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(mob), mob));
         }
         int at = x;
-        if (usable(body)) at += badge(graphics, "B", at, y - 1) + key;
-        PORTRAITS.render(graphics, body.markValue.get(), at, y - 1, 10);
+        if (usable(mob)) at += badge(graphics, "B", at, y - 1) + key;
+        PORTRAITS.render(graphics, mob.markValue.get(), at, y - 1, 10);
         x += w + 8;
         // N: the name, edited in place.
         String shownName = editingName ? nameDraft : nameValue.get();
@@ -951,7 +951,7 @@ final class Composer {
             if (number < 9) KeyBadge.draw(graphics, String.valueOf(++number), at, rowY + 1);
             at += KeyBadge.width("9") + 5;
             switch (control.mark) {
-                case BODY -> { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
+                case MOB -> { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
                 case PROJECT -> { graphics.fill(at + 2, rowY + 3, at + 8, rowY + 9, option.color()); at += 13; }
                 case PROVIDER -> { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
                 default -> {}
@@ -1031,7 +1031,7 @@ final class Composer {
 
     static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     static String capitalize(String text) { return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1); }
-    static String bodyLabel(String id) { return capitalize(id.substring(id.indexOf(':') + 1).replace('_', ' ')); }
+    static String mobLabel(String id) { return capitalize(id.substring(id.indexOf(':') + 1).replace('_', ' ')); }
 
     /** What the composer shows and where, for development checks: each control's label and bounds. */
     JsonObject diagnostics() {

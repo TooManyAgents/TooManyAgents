@@ -1,6 +1,6 @@
 # Creative mode
 
-Needs the body in creative mode.
+Needs creative mode.
 
 - `creative.flyTo` flies at a player's flight speed (about 11 blocks a second across, 7.5 up or down). While flying, `findPath` plans the same route without moving, and `moveTo` rejects: use `flyTo` or `approach`. `stopMoving()` interrupts a flight and keeps hovering. Flight a script started stops when the script ends.
 - Make items for `setInventorySlot` with `new Item('stone', 64)`.
@@ -12,7 +12,7 @@ interface Bot {
   // Creative
   creative: {   // creative mode only
     startFlying(): void;   // queued
-    stopFlying(): void;   // queued; the body falls
+    stopFlying(): void;   // queued; you fall
     flyTo(position: Vec3): Promise<void>;   // routes around obstacles for your hitbox, within 128 blocks; failing turns flight off
     setInventorySlot(slot: number, item: Item | null, waitTimeout?: number): Promise<void>;   // inventory window slots 1-45 (hotbar 36-44, offhand 45); null empties it
     clearInventory(): Promise<void>;   // on failure, error.completedSlots says how many were cleared

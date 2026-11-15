@@ -77,16 +77,16 @@ public final class SpawnGhost {
         var client = Minecraft.getInstance();
         var level = client.level;
         long placement = placements;
-        // The provider BB would choose, as a draft's composer finds it, so the ghost wears the body the agent will.
+        // The provider BB would choose, as a draft's composer finds it, so the ghost is the mob the agent will be.
         String chosen = AgentModels.text(draft, "providerId");
         var provider = !chosen.isBlank() ? CompletableFuture.completedFuture(chosen)
             : access.backendConfig().thenCombine(access.projectExecutionOptions(AgentModels.text(draft, "projectId")), (config, defaults) -> {
                 String id = AgentModels.text(defaults, "providerId");
                 return id.isBlank() ? AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId") : id;
             });
-        // And the bodies it may wear, as its composer would offer them.
+        // And the mobs it may be, as its composer would offer them.
         var choice = provider.thenCompose(id -> access.catalog(id, "", AgentModels.text(draft, "machine"))
-            .thenApply(catalog -> Map.entry(id, AgentModels.array(catalog, "bodies"))));
+            .thenApply(catalog -> Map.entry(id, AgentModels.array(catalog, "mobs"))));
         choice.whenComplete((chosenBy, failure) -> client.execute(() -> {
             if (placement != placements || client.level != level) return;
             String id = chosenBy == null ? "" : chosenBy.getKey();
@@ -97,12 +97,12 @@ public final class SpawnGhost {
                 for (var agent : access.worldAgents()) taken.add(AgentModels.text(agent.getAsJsonObject(), "name"));
                 draft.addProperty("name", toomanyagents.TooManyAgentsClientSettings.get().newName(taken));
             }
-            // A station's pinned body, else the provider's; either gives way to an allowed one, as in the composer.
-            String body = AgentModels.text(draft, "body");
-            if (body.isBlank()) body = TooManyAgentsClientSettings.get().fallbackBody(id);
+            // A station's pinned mob, else the provider's; either gives way to an allowed one, as in the composer.
+            String mob = AgentModels.text(draft, "mob");
+            if (mob.isBlank()) mob = TooManyAgentsClientSettings.get().fallbackMob(id);
             var allowed = new java.util.ArrayList<String>();
             if (chosenBy != null) for (var item : chosenBy.getValue()) allowed.add(item.getAsString());
-            draft.addProperty("body", allowed.isEmpty() || allowed.contains(body) ? body : StarterAgents.body(allowed));
+            draft.addProperty("mob", allowed.isEmpty() || allowed.contains(mob) ? mob : StarterAgents.mob(allowed));
             // A station's own behaviors stand; only loose spawns take the world defaults.
             if (!draft.has("stationId")) TooManyAgentsClientSettings.get().addSpawnDefaults(draft);
             waiting = draft;
@@ -217,11 +217,11 @@ public final class SpawnGhost {
             return;
         }
         if (distance() > EARSHOT) { clear(); return; }
-        // Its composer may have changed its body.
-        String body = AgentModels.text(waiting(), "body");
-        if (standing == null || standing.level() != client.level || !BuiltInRegistries.ENTITY_TYPE.getKey(standing.getType()).toString().equals(body)) {
+        // Its composer may have changed its mob.
+        String mob = AgentModels.text(waiting(), "mob");
+        if (standing == null || standing.level() != client.level || !BuiltInRegistries.ENTITY_TYPE.getKey(standing.getType()).toString().equals(mob)) {
             remove();
-            standing = create(body);
+            standing = create(mob);
         }
         if (standing != null) face(standing);
     }
@@ -237,12 +237,12 @@ public final class SpawnGhost {
     }
 
     /** A body for this client's level alone, standing where the server would put it. */
-    private static Entity create(String body) {
+    private static Entity create(String mob) {
         var client = Minecraft.getInstance();
-        var entity = newBody(body);
+        var entity = newEntity(mob);
         if (entity == null) return null;
         var target = waitingAt();
-        var spot = entity instanceof Mob mob ? stand(waiting, mob, target) : null;
+        var spot = entity instanceof Mob body ? stand(waiting, body, target) : null;
         if (spot == null) spot = target;
         // The agent spawns where its ghost stands, however you move meanwhile.
         for (var draft : new JsonObject[]{waiting, InventoryAgents.placedDraft()}) if (draft != null) draft.add("spawnAt", spawnAt(spot));
@@ -311,7 +311,7 @@ public final class SpawnGhost {
         Entity ghost;
         float alpha = 1;
         if (shown != null && shown != InventoryAgents.placedDraft()) {
-            ghost = drawn(AgentModels.text(shown, "body"));
+            ghost = drawn(AgentModels.text(shown, "mob"));
             var spot = ghost == null ? null : spot(shown, ghost);
             if (spot == null) return;
             var at = Vec3.atBottomCenterOf(spot);
@@ -383,19 +383,19 @@ public final class SpawnGhost {
         return new JsonObject();
     }
 
-    /** One drawn model per body type, never added to the world. */
-    private static Entity drawn(String body) {
+    /** One drawn model per mob, never added to the world. */
+    private static Entity drawn(String mob) {
         var level = Minecraft.getInstance().level;
-        var cached = GHOSTS.get(body);
+        var cached = GHOSTS.get(mob);
         if (cached != null && cached.level() == level) return cached;
-        var entity = newBody(body);
-        if (entity != null) GHOSTS.put(body, entity);
+        var entity = newEntity(mob);
+        if (entity != null) GHOSTS.put(mob, entity);
         return entity;
     }
 
-    /** A new entity of this body's type in this client's level; null for an unknown type. */
-    private static Entity newBody(String body) {
-        var id = ResourceLocation.tryParse(body);
+    /** A new entity of this mob in this client's level; null for an unknown type. */
+    private static Entity newEntity(String mob) {
+        var id = ResourceLocation.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
         return type == null ? null : type.create(Minecraft.getInstance().level);
     }

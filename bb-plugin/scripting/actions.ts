@@ -489,12 +489,12 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     const target = observed(block);
     bot.clearControlStates();
     await perform({ type: 'interact', ...target });
-    need(bot.entity.isSleeping, 'SleepRejected', 'Native body did not enter sleep');
+    need(bot.entity.isSleeping, 'SleepRejected', 'You did not fall asleep');
   };
   const wake: Bot['wake'] = async () => {
     need(bot.entity.isSleeping, 'AlreadyAwake', 'already awake');
     await perform({ type: 'wake' });
-    need(!bot.entity.isSleeping, 'WakeRejected', 'Native body remained asleep');
+    need(!bot.entity.isSleeping, 'WakeRejected', 'You are still asleep');
   };
   const fish: Bot['fish'] = () => {
     const previous = activeFishing;

@@ -17,12 +17,12 @@ import net.minecraft.util.ExtraCodecs;
 
 /**
  * A station's portable settings and its resolved local projectId. Items omit id and agentId; saves omit projectId.
- * Blank execution fields and body inherit BB's and the game's defaults. The area reaches radius blocks out from the block's column, and
+ * Blank execution fields and mob inherit BB's and the game's defaults. The area reaches radius blocks out from the block's column, and
  * up and down blocks from its layer. These are always in range here; configure() rejects out-of-range requests instead of clamping them.
  */
 public record Station(String id, String name, String projectId, String projectRef, String machine, boolean worktree, String providerId, String model, String reasoningLevel,
     String serviceTier, String permissionMode, String instructions, JsonObject behaviors, int radius, int up, int down,
-    String body, String agentId) {
+    String mob, String agentId) {
     public static final int MAX_NAME = 32, MAX_RADIUS = 49, MAX_HEIGHT = 99, MAX_INSTRUCTIONS = 64_000;
     private static final int MAX_FIELD = 200;
     static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 2, 0, "", "");
@@ -69,11 +69,13 @@ public record Station(String id, String name, String projectId, String projectRe
         Codec.STRING.optionalFieldOf("instructions", "").forGetter(Station::instructions),
         BEHAVIORS.optionalFieldOf("behaviors", new JsonObject()).forGetter(Station::behaviors),
         AREA.forGetter(station -> new Area(station.radius, station.up, station.down)),
-        Codec.STRING.optionalFieldOf("body", "").forGetter(Station::body),
+        Codec.STRING.optionalFieldOf("mob", "").forGetter(Station::mob),
+        // Older stations saved their mob as "body".
+        Codec.STRING.optionalFieldOf("body").forGetter(station -> Optional.<String>empty()),
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
     ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, area, body, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
-                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, area.radius(), area.up(), area.down(), body, agentId))));
+            behaviors, area, mob, oldMob, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
+                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, area.radius(), area.up(), area.down(), mob.isEmpty() ? oldMob.orElse("") : mob, agentId))));
 
     // Project IDs are synchronized for native UI, but never saved in world or item data.
     private static final Codec<Station> NETWORK_CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -87,28 +89,28 @@ public record Station(String id, String name, String projectId, String projectRe
 
     Station withIdentity(String id, String agentId) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, up, down, body, agentId);
+            behaviors, radius, up, down, mob, agentId);
     }
 
     Station withProject(String projectId) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, up, down, body, agentId);
+            behaviors, radius, up, down, mob, agentId);
     }
 
     Station withProjectRef(String projectRef) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, up, down, body, agentId);
+            behaviors, radius, up, down, mob, agentId);
     }
 
     Station withName(String name) {
         return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, radius, up, down, body, agentId);
+            behaviors, radius, up, down, mob, agentId);
     }
 
     public boolean occupied() { return !agentId.isEmpty(); }
 
-    /** What every player sees of a station: its name, area, body and occupant. Its settings, instructions and project are its owner's. */
-    Station shown() { return new Station(id, name, "", "", "", false, "", "", "", "", "", "", new JsonObject(), radius, up, down, body, agentId); }
+    /** What every player sees of a station: its name, area, mob and occupant. Its settings, instructions and project are its owner's. */
+    Station shown() { return new Station(id, name, "", "", "", false, "", "", "", "", "", "", new JsonObject(), radius, up, down, mob, agentId); }
 
     /** Removes from a station's row what only its owner sees, as shown() does. */
     public static void hide(JsonObject row) { PRIVATE.forEach(row::remove); }
@@ -127,11 +129,11 @@ public record Station(String id, String name, String projectId, String projectRe
         if (occupied() && !this.projectId.isEmpty() && !projectId.equals(this.projectId))
             throw new IllegalArgumentException("An occupied station's project can't change.");
         var behaviors = request.has("behaviors") ? validBehaviors(request.get("behaviors")) : this.behaviors;
-        String body = text(request, "body", this.body, MAX_FIELD);
-        if (!body.isEmpty()) {
-            var type = ResourceLocation.tryParse(body);
+        String mob = text(request, "mob", this.mob, MAX_FIELD);
+        if (!mob.isEmpty()) {
+            var type = ResourceLocation.tryParse(mob);
             if (type == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type))
-                throw new IllegalArgumentException("Unknown mob type: " + body + ".");
+                throw new IllegalArgumentException("Unknown mob type: " + mob + ".");
         }
         return new Station(id, request.has("name") ? validName(text(request, "name", "", MAX_FIELD)) : name, projectId, projectRef,
             // A machine belongs to its project's setup, so a new project starts on its default.
@@ -142,11 +144,11 @@ public record Station(String id, String name, String projectId, String projectRe
             text(request, "permissionMode", permissionMode, MAX_FIELD),
             text(request, "instructions", instructions, MAX_INSTRUCTIONS), behaviors,
             number(request, "radius", radius, 0, MAX_RADIUS), number(request, "up", up, 0, MAX_HEIGHT),
-            number(request, "down", down, 0, MAX_HEIGHT), body, agentId);
+            number(request, "down", down, 0, MAX_HEIGHT), mob, agentId);
     }
 
     private static final Set<String> SETTINGS = Set.of("name", "projectId", "machine", "worktree", "providerId", "model", "reasoningLevel",
-        "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "body");
+        "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "mob");
 
     /**
      * Whether a character can't be in a name others read: control characters, the game's formatting sign, and the
@@ -266,7 +268,7 @@ public record Station(String id, String name, String projectId, String projectRe
         result.addProperty("radius", radius);
         result.addProperty("up", up);
         result.addProperty("down", down);
-        result.addProperty("body", body);
+        result.addProperty("mob", mob);
         result.addProperty("agentId", agentId);
         return result;
     }

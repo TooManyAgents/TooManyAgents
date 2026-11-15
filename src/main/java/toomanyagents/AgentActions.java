@@ -157,8 +157,8 @@ final class AgentActions {
 
     void claimScript(String id, int timeoutMs, boolean idleScript) {
         expireScript();
-        if (scripted() || busy()) throw error("body_already_busy");
-        if (idleScript && behaviorHeld()) throw error("body_held_by_turn");
+        if (scripted() || busy()) throw error("character_already_busy");
+        if (idleScript && behaviorHeld()) throw error("character_held_by_turn");
         UUID.fromString(id);
         if (timeoutMs < 1 || timeoutMs > 1_800_000) throw error("invalid_script_deadline");
         this.idleScript = idleScript;
@@ -239,7 +239,7 @@ final class AgentActions {
 
     void endScript(String id) {
         if (!Objects.equals(lastScriptId, id) || (scripted() && !controlsScript(id)))
-            throw error("script_no_longer_controls_body");
+            throw error("script_no_longer_controls_character");
         if (controlsScript(id)) releaseScript();
     }
 
@@ -539,7 +539,7 @@ final class AgentActions {
 
     void closeAfterDeath(String expectedSession) {
         boolean terminalDeath = Objects.equals(session, expectedSession) && mob.isDeadOrDying();
-        close(terminalDeath ? "body_dead" : "body_unloaded", terminalDeath);
+        close(terminalDeath ? "character_dead" : "character_unloaded", terminalDeath);
     }
 
     private void close(String reason, boolean terminalDeath) {
@@ -874,7 +874,7 @@ final class AgentActions {
             if (plan == null) return false;
             var destination = flightSearch.goal();
             flightSearch = null;
-            if (!plan.reached()) throw error(String.format("unreachable: no flight route with room for this body to %.1f,%.1f,%.1f; the closest point reached is %.1f,%.1f,%.1f, %.1f blocks away. Clear a way, or fly part of the way first",
+            if (!plan.reached()) throw error(String.format("unreachable: no flight route with room for you to %.1f,%.1f,%.1f; the closest point reached is %.1f,%.1f,%.1f, %.1f blocks away. Clear a way, or fly part of the way first",
                 destination.x, destination.y, destination.z, plan.end().x, plan.end().y, plan.end().z, plan.end().distanceTo(destination)));
             flightRoute = plan.waypoints();
         }
@@ -933,7 +933,7 @@ final class AgentActions {
 
     private void requireVehicleController() {
         if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat) {
-            if (boat.getControllingPassenger() != mob) throw error("body_not_vehicle_controller");
+            if (boat.getControllingPassenger() != mob) throw error("not_vehicle_controller");
         } else {
             hands.syncBody();
             ScriptVehicleControls.requireEligible(mob, hands, mob.getVehicle());
@@ -1303,7 +1303,7 @@ final class AgentActions {
             return result;
         }
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround() && !mob.isInLiquid())
-            throw error("body_not_on_ground");
+            throw error("not_on_ground");
         var path = mob.getNavigation().createPath(goal, 0, 64);
         var cells = new com.google.gson.JsonArray();
         if (path != null) for (int i = 0; i < path.getNodeCount(); i++) cells.add(cell(path.getNodePos(i)));
@@ -1345,7 +1345,7 @@ final class AgentActions {
         if (approachCell == null && !settled) return;
         if (approachCell == null) {
             try {
-                if (approachRejected.size() >= 4) throw error(unreachable("the body reached several spots near " + at(pos) + " but none had it in view", pos, null));
+                if (approachRejected.size() >= 4) throw error(unreachable("you reached several spots near " + at(pos) + " but none had it in view", pos, null));
                 // Against the side of a block it can walk onto, the body steps to that block's edge, as a player
                 // bridges, rather than climbing down to reach it from below.
                 if (canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; }
@@ -1436,7 +1436,7 @@ final class AgentActions {
         try {
             // Arriving without it in reach means the spot was misjudged; give the cell up.
             if (reachToBuild(buildTarget, pace, range)) {
-                buildJob.unreachable(buildTarget, buildJob.inTheWay(mob.getBoundingBox()) ? "the body couldn't step clear of the cells it fills" : "arrived without it in reach");
+                buildJob.unreachable(buildTarget, buildJob.inTheWay(mob.getBoundingBox()) ? "you couldn't step clear of the cells you fill" : "arrived without it in reach");
                 buildTarget = null;
             }
         } catch (RuntimeException unreachable) {
@@ -1533,14 +1533,14 @@ final class AgentActions {
             if (toomanyagents.wards.Wards.locked(level, cell)) { lift = -1; throw error("block_is_warded: " + at(cell) + " is inside a ward"); }
             if (block.getBlock() instanceof net.minecraft.world.level.block.GameMasterBlock && !(hands.mode().creative && operator())) {
                 lift = -1;
-                throw error("game_master_block: only a creative body whose player is an operator places it");
+                throw error("game_master_block: only a creative agent whose player is an operator places it");
             }
             mob.swing(InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);
             placed = true;
         }
         if (lift < JUMP.length) { mob.setDeltaMovement(0, JUMP[lift++] * liftScale, 0); return false; }
-        if (!placed) { lift = -1; throw error("pillar_blocked_overhead: the body couldn't rise above " + at(cell)); }
+        if (!placed) { lift = -1; throw error("pillar_blocked_overhead: you couldn't rise above " + at(cell)); }
         if (mob.onGround()) { lift = -1; return true; }
         // Settle onto the block; this lands flying and floating bodies too.
         mob.setDeltaMovement(0, -0.2, 0);
@@ -1563,7 +1563,7 @@ final class AgentActions {
             if (!level.getBlockState(cell).canBeReplaced()) cell = cell.above();
             // Room above the middle of the cell, where the lift starts.
             var room = mob.getBoundingBox().move(cell.getX() + 0.5 - mob.getX(), cell.getY() + 1 - mob.getY(), cell.getZ() + 0.5 - mob.getZ());
-            if (!level.noCollision(mob, room)) throw error("blocked_overhead: no room for the body above " + at(cell));
+            if (!level.noCollision(mob, room)) throw error("blocked_overhead: no room for you above " + at(cell));
             pillarCell = cell;
             pillarBlock = state;
         }
@@ -1645,7 +1645,7 @@ final class AgentActions {
             (face == null || !mob.getDimensions(mob.getPose()).makeBoundingBox(feet).intersects(new AABB(pos.relative(face))))
                 && hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face), pace))) return;
         if (inReach(pos, face)) finish("completed", "in_reach", null);
-        else throw error("unreachable: the body flew to a spot near " + at(pos) + " but it was not in view");
+        else throw error("unreachable: you flew to a spot near " + at(pos) + " but it was not in view");
     }
 
     // A player reaches the side of the block underfoot by stepping to its edge until the eyes are past it.
@@ -1675,7 +1675,7 @@ final class AgentActions {
         if (left.length() > 0.01) {
             var before = mob.position();
             mob.move(net.minecraft.world.entity.MoverType.SELF, left.length() > 0.1 ? left.normalize().scale(0.1) : left);
-            if (mob.position().distanceToSqr(before) < 1e-6) throw error("unreachable: something stopped the body stepping to the edge of " + at(pos));
+            if (mob.position().distanceToSqr(before) < 1e-6) throw error("unreachable: something stopped you stepping to the edge of " + at(pos));
             hands.syncBody();
             return;
         }

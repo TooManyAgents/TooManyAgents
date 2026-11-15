@@ -13,7 +13,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Each body's 8x8 face, as a texture for the strip and as a glyph in the faces font for chat. The font is the list of
+ * Each mob's 8x8 face, as a texture for the strip and as a glyph in the faces font for chat. The font is the list of
  * faces, read once from the mod's own assets so the server knows it too.
  */
 public final class MobFaces {
@@ -23,15 +23,15 @@ public final class MobFaces {
 
     private MobFaces() {}
 
-    /** The face's texture, or null for a body without one. */
-    public static ResourceLocation texture(String body) {
-        String name = name(body);
+    /** The face's texture, or null for a mob without one. */
+    public static ResourceLocation texture(String mob) {
+        String name = name(mob);
         return GLYPHS.containsKey(name) ? ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/mob_face/" + name + ".png") : null;
     }
 
-    /** The face as a glyph, to go before a speaker's name in chat; empty for a body without one. */
-    public static MutableComponent glyph(String body) {
-        String glyph = GLYPHS.get(name(body));
+    /** The face as a glyph, to go before a speaker's name in chat; empty for a mob without one. */
+    public static MutableComponent glyph(String mob) {
+        String glyph = GLYPHS.get(name(mob));
         if (glyph == null) return Component.empty();
         // White and upright, whatever the name around it is.
         return Component.literal(glyph).withStyle(style -> style.withFont(FONT).withColor(0xFFFFFF).withItalic(false));
@@ -49,8 +49,8 @@ public final class MobFaces {
         return copy;
     }
 
-    private static String name(String body) {
-        var id = ResourceLocation.tryParse(body);
+    private static String name(String mob) {
+        var id = ResourceLocation.tryParse(mob);
         return id == null ? "" : id.getPath();
     }
 

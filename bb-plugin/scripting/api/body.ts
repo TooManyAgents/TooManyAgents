@@ -8,9 +8,9 @@ export interface BodyAPI {
   projectBlocks(): ProjectBlock[];
   /** set a BB project on a project block of the player who spawned you within 32 blocks; resolves once the world shows it */
   configureProjectBlock(pos: Vec3, settings: { projectId?: string }): Promise<ProjectBlock>;
-  /** your NPC body @core */
+  /** your character @core */
   entity: Entity;
-  /** your body's name */
+  /** your character's name */
   username: string;
   /** username of the player who spawned you: the one you work for, not others in players @core */
   owner: string;
@@ -51,11 +51,11 @@ export interface BodyAPI {
   waitForChunksToLoad(): Promise<void>;
   /** @core */
   waitForTicks(ticks: number): Promise<void>;
-  /** how your body moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you @core */
+  /** how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you @core */
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;
-  /** render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), your own body is the box labeled '<name> (you)' @core */
+  /** render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), you are the box labeled '<name> (you)' @core */
   camera(options?: {
     from?: Vec3;          // camera position, default your eyes
     at?: Vec3;            // point it looks at, default where you look; looking straight down puts north at the top
