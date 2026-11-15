@@ -41,6 +41,9 @@ export default async function tma(bb: BbPluginApi) {
   // Only agents in a world other players share, or have, need to know how to live with them.
   const sharedWorld = names.rewrite(await readFile(new URL("./surface/shared-world.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
+  // How to play, stay alive and be company. Older BB cuts an agent's own instructions (its intro) at 4096 characters,
+  // so what needs no names lives with a tool, each of which has that much again.
+  const playingInstructions = names.rewrite(await readFile(new URL("./surface/playing.md", import.meta.url), "utf8"));
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
   const named = (result: PluginAgentToolResult): PluginAgentToolResult =>
     typeof result === "string" || !result.isError ? result : {
@@ -78,6 +81,7 @@ export default async function tma(bb: BbPluginApi) {
       description: names.rewrite(tool.description),
       parameters: tool.inputSchema,
       ...(tool.name === "minecraft_run" ? { instructions: scriptingInstructions } : {}),
+      ...(tool.name === "minecraft_idle" ? { instructions: playingInstructions } : {}),
       async execute(args, ctx) {
         return named(await run(args, ctx));
       },

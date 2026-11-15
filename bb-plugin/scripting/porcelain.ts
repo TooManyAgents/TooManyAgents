@@ -186,6 +186,9 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     if (!item) throw failure('NoBlocks', matching == null ? 'hold a block, or pass the block to place' : `no ${typeof matching === 'function' ? 'matching block' : [matching].flat().join(' or ')} in the inventory`);
     if (target.name === item.name) return target;
     if (target.boundingBox !== 'empty') throw failure('Occupied', `${target.name} is already at ${at(cell)}; dig it first`);
+    const feet = bot.entity.position.floored();
+    if (cell.x === feet.x && cell.z === feet.z && cell.y >= feet.y && cell.y < feet.y + tall())
+      throw failure('Occupied', `you are standing in ${at(cell)}, and a block can't go where your body is: step out of that cell, pillarUp to put it under you, or dig out a cell beside you and place it there`);
     const supports = SUPPORTS.map(offset => bot.blockAt(cell.minus(offset))).filter((block): block is Block => block?.boundingBox === 'block');
     if (!supports.length) throw failure('NoSupport', `nothing solid beside or below ${at(cell)} to place against; place one there first`);
     if (bot.heldItem?.type !== item.type) await bot.equip(item, 'hand');
@@ -200,10 +203,9 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     throw firstError;
   };
 
-  // Walk to a container, move matching items, and close it. Stops early if the destination fills.
   // Put a block down beside the body without choosing the cell: the nearest free cell with something to place against,
   // or, walled in as at the bottom of a shaft, the cell a wall block is dug out of.
-  const placeNearby: Bot['placeNearby'] = async matching => {
+  const placeNearby = async (matching: ItemMatch): Promise<Block> => {
     const feet = bot.entity.position.floored();
     const open = (cell: Vec3) => bot.blockAt(cell)?.boundingBox === 'empty' && !fluid(cell);
     // Only cells the body can get at without leaving where it stands: beside it, then one further where the way is open.
@@ -230,6 +232,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   };
   const COMMON = /^(?:dirt|coarse_dirt|grass_block|podzol|sand|red_sand|gravel|stone|cobblestone|deepslate|cobbled_deepslate|tuff|granite|diorite|andesite|calcite|sandstone|red_sandstone|netherrack|dripstone_block|terracotta)$/;
 
+  // Walk to a container, move matching items, and close it. Stops early if the destination fills.
   async function transfer(container: Block | Vec3, matching: ItemMatch, count: number | undefined, direction: 'store' | 'take') {
     if (matching == null) throw failure('InvalidMatching', `${direction} needs the items to move: a name, id, array or function of Item`);
     const matches = itemMatcher(matching), block = asBlock(container);
@@ -523,7 +526,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       return { collected, missed: missed.filter(stillMissed) };
     },
   };
-  const methods = { collect, pillarUp, placeAt, placeNearby, store, take, give, fight, slice, craft: wrappedCraft, collectBlock } satisfies Pick<Bot, 'collect' | 'pillarUp' | 'placeAt' | 'placeNearby' | 'store' | 'take' | 'give' | 'fight' | 'slice' | 'craft' | 'collectBlock'>;
+  const methods = { collect, pillarUp, placeAt, store, take, give, fight, slice, craft: wrappedCraft, collectBlock } satisfies Pick<Bot, 'collect' | 'pillarUp' | 'placeAt' | 'store' | 'take' | 'give' | 'fight' | 'slice' | 'craft' | 'collectBlock'>;
   Object.assign(bot, methods);
   return methods;
 }

@@ -23,7 +23,7 @@
     "bb-plugin"
   ],
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.94",
+    "@get-bb/plugin-sdk": "0.6.144",
     "@pierre/diffs": "1.6.4",
     "@pierre/trees": "1.0.0",
     "@resvg/resvg-wasm": "2.6.2",

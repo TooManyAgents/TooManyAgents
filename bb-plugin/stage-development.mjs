@@ -50,7 +50,7 @@ async function stage(dir, pluginId, client, bugReports) {
   const long = tools.map((tool) => names.tool(tool.name)).find((name) => name.length > 64);
   if (long) throw new Error(`pluginId is too long: providers limit tool names such as ${long} to 64 characters.`);
   // BB refuses tool instructions over 4096 UTF-16 units and truncates dynamic ones.
-  for (const files of [["surface/scripting.md"], ["surface/agent-instructions.md", "surface/shared-world.md"]]) {
+  for (const files of [["surface/scripting.md"], ["surface/playing.md"], ["surface/agent-instructions.md", "surface/shared-world.md"]]) {
     const text = (await Promise.all(files.map((file) => readFile(join(dir, file), "utf8")))).join("\n");
     if (names.rewrite(text).length > 4096)
       throw new Error(`pluginId is too long: ${files.join(" with ")} would exceed BB's 4096-character instruction limit.`);

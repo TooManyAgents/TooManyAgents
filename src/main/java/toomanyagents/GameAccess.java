@@ -2194,7 +2194,7 @@ final class GameAccess {
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
                         AgentEdits.as(controller.hands, state.active(), () -> {
-                            if (defends) controller.interruptWhenAttacked(state.reflex());
+                            if (defends) { controller.ambient.unbury(); controller.interruptWhenAttacked(state.reflex()); }
                             controller.tick(state.minecraftAccess());
                         });
                         if (!wasBusy && !controller.drivesBody()) idle(current,mob,controller);

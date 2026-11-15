@@ -119,7 +119,6 @@ interface Bot {
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect. Digs in to a buried block, clears leaves hiding one, and for one overhead (the top of a tall tree) pillars up on your dirt, cobble, planks or logs and comes back down
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face you can see; first swaps a held item that doesn't help (a sword on stone) for the best tool
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place
-  placeNearby(block: ItemMatch): Promise<Block>;   // put a block down beside you without choosing the cell: a crafting table, furnace, chest, torch. Takes the nearest free cell, or digs one out of a wall when you are boxed in, as down a shaft. Use it instead of placeAt(position.offset(1, 0, 0)), which fails whenever that cell is taken
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
 

@@ -90,6 +90,16 @@ final class AmbientBehavior {
         return true;
     }
 
+    private int buried;
+    /** Buried by falling gravel or sand, a body clears the block at its head as a player would, in the half second that takes by hand. */
+    void unbury() {
+        var head = BlockPos.containing(mob.getEyePosition());
+        if (!mob.isInWall() || !(mob.level().getBlockState(head).getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) { buried = 0; return; }
+        if (++buried < 12) return;
+        buried = 0;
+        mob.level().destroyBlock(head, true, mob);
+    }
+
     private boolean reacting;
     private boolean stopReacting() {
         if (reacting) { reacting = false; mob.getNavigation().stop(); GameAccess.stopFollowingMotion(mob); }
