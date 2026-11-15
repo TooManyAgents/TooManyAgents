@@ -2,7 +2,7 @@ import type { Vec3 } from 'vec3';
 import type { Gathered, ItemMatch, Entity } from './index.js';
 
 export interface BlocksAPI {
-  /** tool, approach (digging down or in to a buried block), dig, collect @core */
+  /** tool, approach, dig, collect. Digs in to a buried block, clears leaves hiding one, and for one overhead (the top of a tall tree) pillars up on your dirt, cobble, planks or logs and comes back down @core */
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };
   /** equips the fastest tool that still drops it; if none does, keeps the hand as it is, or throws NoHarvestTool with requireHarvest */
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };
@@ -12,6 +12,8 @@ export interface BlocksAPI {
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;
   /** fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place @core */
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;
+  /** put a block down beside you without choosing the cell: a crafting table, furnace, chest, torch. Takes the nearest free cell, or digs one out of a wall when you are boxed in, as down a shaft. Use it instead of placeAt(position.offset(1, 0, 0)), which fails whenever that cell is taken @core */
+  placeNearby(block: ItemMatch): Promise<Block>;
   /** places the held block against a face @core */
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;
   /** places the held boat, raft, minecart (against a rail), item frame, painting, spawn egg, armor stand or end crystal */

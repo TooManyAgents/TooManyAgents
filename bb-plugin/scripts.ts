@@ -22,9 +22,11 @@ const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and 
 const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat for 10 s, so the script was stopped. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
 
-const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If you are playing on your own, carry on with the next thing now, '
-  + 'and say anything worth saying with bot.chat as you go. If the player who spawned you told you to stop, you finished what they asked for, or you need their answer, '
-  + 'reply with one short line and do nothing in the world.';
+const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If there is more to do - what you were working on, what you said you would do next, '
+  + 'or the next thing worth doing when no one has given you a job - carry on with it now. An unanswered question is no reason to wait when you can decide for yourself. '
+  + 'If you were told to stop, finished a job you were given, or truly cannot go on without an answer from the player who spawned you, reply with one short line and do nothing in the world.';
+const WORLD_BACK = 'The Minecraft world is connected again. Your last script may have been cut off partway: check where you are and what you hold, '
+  + 'then carry on with what you were doing.';
 const BUG_REPORTS = 'https://reports.toomanyagents.net/bugs';
 const MAX_BUG_REPORTS = 3;
 // What an agent writes, with the endpoint's length limits. Only workaround may be null and only repro omitted.
@@ -816,25 +818,45 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     void keepPlaying(thread.id).catch(error => bb.log.warn(`Could not wake thread ${thread.id} to keep playing: ${describe(error)}`));
   });
 
-  // Agents end their turn at a natural checkpoint even while playing on their own, and then stand idle. A Survival
-  // agent whose turn ends is woken once to carry on; one that answers without running a script is left alone.
-  const acted = new Set<string>(), woken = new Set<string>();
+  // Agents end their turn at a natural checkpoint even while playing on their own, and then stand idle. An Adventure
+  // or Survival agent whose turn ends is woken to carry on, if it did something in the world that turn: one that only
+  // answered, a question or the wake itself, is left alone.
+  const acted = new Set<string>();
+
+  // An agent is marked while a script of its is running. A mark left behind means the script was cut off: the world went
+  // away, or this plugin restarted. Once the world is connected again that agent is told, so it doesn't wait for a
+  // message that never comes; cut off more than ten minutes ago, it hears with whatever next starts its turn.
+  const cutKey = (threadId: string) => `cut-off:${threadId}`;
+  const cutOff = (threadId: string) => bb.storage.kv.set(cutKey(threadId), Date.now()).catch(() => undefined);
+  const back = new Set<string>();
+  async function worldBack(live: Session, rows: Agent[]) {
+    const connection = `${live.connectionId}:${live.worldSessionId}`;
+    if (back.has(connection)) return;
+    back.add(connection);
+    for (const agent of rows) {
+      if (!agent.threadId || !agent.minecraftAccess || agent.conversation !== 'active') continue;
+      const at = await bb.storage.kv.get<number>(cutKey(agent.threadId));
+      if (at == null) continue;
+      // Forgotten before it is sent: an unknown outcome must not tell it twice.
+      await bb.storage.kv.delete(cutKey(agent.threadId));
+      await (Date.now() - at < 600_000 ? agents.notice(agent, [WORLD_BACK], 'queue-if-active') : agents.quietNotice(agent, [WORLD_BACK]))
+        .catch(error => bb.log.warn(`Could not tell agent ${agent.agentId} the world is back: ${describe(error)}`));
+    }
+  }
   async function keepPlaying(threadId: string) {
-    const ran = acted.delete(threadId), wasWoken = woken.delete(threadId);
-    if (wasWoken && !ran) return;
+    if (!acted.delete(threadId)) return;
     const identity = await worlds.identify(threadId);
     if (!identity) return;
     const live = worlds.session(identity.worldId);
     const agent = await agents.get(live, identity.agentId);
     if (!agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
-    if (!String(agent.settings.mode ?? 'survival').startsWith('survival') || agent.settings.idleScript) return;
+    if (!['adventure', 'survival', 'survival_invulnerable'].includes(String(agent.settings.mode ?? 'survival')) || agent.settings.idleScript) return;
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
     // A turn the player stopped, or one that failed, isn't woken.
     const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
     if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;
     if ((await bb.sdk.threads.interactions.list({ threadId })).some(interaction => interaction.status === 'pending')) return;
-    woken.add(threadId);
     await agents.notice(agent, [KEEP_PLAYING], 'queue-if-active');
   }
 
@@ -847,6 +869,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         for (const key of idleScripts.keys()) if (key.startsWith(`${live.worldSessionId}:`)) current.add(key);
         continue;
       }
+      await worldBack(live, rows);
       for (const agent of rows) {
         const key = `${live.worldSessionId}:${agent.agentId}`;
         const file = agent.minecraftAccess && agent.threadId && agent.conversation === 'active' ? String(agent.settings.idleScript ?? '') : '';
@@ -1050,7 +1073,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       failures: 0, shown: 0, failing: 0 };
     runs.set(key, run);
     acted.add(ctx.threadId);
+    void cutOff(ctx.threadId);
     run.done = runScript(run, key, live, ctx.threadId, source, input.args ?? {}, deadlineMs).then(report => {
+      if (!report.worldGone && !stopping.signal.aborted) void bb.storage.kv.delete(cutKey(ctx.threadId)).catch(() => undefined);
       run.report = report;
       run.context = undefined;
       // A call waiting on it reads the report before this looks again.
@@ -1216,5 +1241,5 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const gone = context?.gone ?? goneCode(failure);
     return { body, failed: failure !== undefined, said, worldGone: gone !== undefined && WORLD_GONE.has(gone) };
   }
-  return Object.assign(execute, { idle, idleStatus, stopped });
+  return Object.assign(execute, { idle, idleStatus, stopped, cutOff });
 }

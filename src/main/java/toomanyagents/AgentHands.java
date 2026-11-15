@@ -1798,7 +1798,7 @@ public final class AgentHands extends FakePlayer {
         checkBlockAccess(pos);
         var eye = getEyePosition();
         if (!canInteractWithBlock(pos, 0)) throw error(String.format(java.util.Locale.ROOT,
-            "block_out_of_reach: %.1f blocks from your eyes, reach is %.1f", Math.sqrt(new AABB(pos).distanceToSqr(eye)), blockInteractionRange()));
+            "block_out_of_reach: %.2f blocks from your eyes, reach is %.2f; approach it first", Math.sqrt(new AABB(pos).distanceToSqr(eye)), blockInteractionRange()));
         var sight = sight(eye, pos, face);
         if (sight.hit() != null) return sight.hit();
         var blockerPos = sight.blocker();

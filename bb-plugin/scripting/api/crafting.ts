@@ -2,7 +2,7 @@ import type { Vec3 } from 'vec3';
 import type { Block } from './index.js';
 
 export interface CraftingAPI {
-  /** runs the recipe count times (≤ 256); throws MissingIngredients naming what's short @core */
+  /** runs the recipe count times (≤ 256); throws MissingIngredients naming what's short. A recipe that needs a table walks to the nearest one it can reach; with none, it puts down a table of yours beside you, crafting it from 4 planks if need be @core */
   craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;
   /** recipes your inventory can make minResultCount (default 1) of now; recipes needing a table only when craftingTable is truthy */
   recipesFor(item: number | string, metadata: number | null, minResultCount: number | null, craftingTable: Block | boolean | null): Recipe[];

@@ -61,6 +61,7 @@ export default async function tma(bb: BbPluginApi) {
           arguments: args,
         })) as PluginAgentToolResult;
       } catch (error) {
+        if ((error as { code?: string }).code === "world_disconnected") void scripts.cutOff(ctx.threadId);
         return {
           content: [
             {

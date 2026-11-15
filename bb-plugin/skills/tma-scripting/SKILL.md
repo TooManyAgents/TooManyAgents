@@ -116,9 +116,10 @@ interface Bot {
   lookAt(point: Vec3, force?: boolean): Promise<void>;
 
   // Blocks
-  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach (digging down or in to a buried block), dig, collect
+  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect. Digs in to a buried block, clears leaves hiding one, and for one overhead (the top of a tall tree) pillars up on your dirt, cobble, planks or logs and comes back down
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face you can see; first swaps a held item that doesn't help (a sword on stone) for the best tool
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place
+  placeNearby(block: ItemMatch): Promise<Block>;   // put a block down beside you without choosing the cell: a crafting table, furnace, chest, torch. Takes the nearest free cell, or digs one out of a wall when you are boxed in, as down a shaft. Use it instead of placeAt(position.offset(1, 0, 0)), which fails whenever that cell is taken
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
 
@@ -142,7 +143,7 @@ interface Bot {
   take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk to the container and withdraw matching items, default all; returns what moved
 
   // Crafting
-  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // runs the recipe count times (≤ 256); throws MissingIngredients naming what's short
+  craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;   // runs the recipe count times (≤ 256); throws MissingIngredients naming what's short. A recipe that needs a table walks to the nearest one it can reach; with none, it puts down a table of yours beside you, crafting it from 4 planks if need be
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities

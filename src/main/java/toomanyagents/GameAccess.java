@@ -3119,8 +3119,33 @@ final class GameAccess {
             for (var feedback : result.getAsJsonArray("feedback"))
                 owner.recordMessage(chatRecord((ServerLevel) mob.level(), Component.literal(feedback.getAsString()), "system", null));
             return result;
-        } else chat(mob, text);
+        } else {
+            // Agents talk to each other by name far more often than they address a message, so a line that names one
+            // of the speaker's player's other agents is given to that agent too. Refused, it is still said.
+            String named = namedAgent(mob, text);
+            if (named == null) chat(mob, text);
+            else try { mention(mob, named, text.replaceFirst("^@?" + java.util.regex.Pattern.quote(agentBody(named).getName().getString()) + "[,:]\\s*", "")); }
+            catch (RuntimeException refused) { chat(mob, text); }
+        }
         return JsonState.object("status", "sent");
+    }
+
+    /** The one other agent of the speaker's player that a chat line names, as a whole word, or null when none or several are. */
+    private String namedAgent(Mob speaker, String text) {
+        String found = null;
+        for (var other : actions.values()) {
+            if (other.mob == speaker || !other.mob.isAlive() || !Objects.equals(ownerId(other.mob), ownerId(speaker))) continue;
+            String name = other.mob.getName().getString(), id = other.mob.getPersistentData().getString("too_many_agents_agent");
+            if (id.isBlank() || !java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(name) + "(?![\\p{L}\\p{N}_])").matcher(text).find()) continue;
+            if (found != null) return null;
+            found = id;
+        }
+        return found;
+    }
+
+    private Mob agentBody(String agent) {
+        for (var other : actions.values()) if (other.mob.getPersistentData().getString("too_many_agents_agent").equals(agent)) return other.mob;
+        throw error("That agent isn't loaded in this world.");
     }
 
     // Messages between two agents, either way: a burst, then one every PACE_MS, so two agents can't keep each other working.
