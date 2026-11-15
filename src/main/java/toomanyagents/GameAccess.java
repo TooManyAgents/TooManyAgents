@@ -83,7 +83,7 @@ final class GameAccess {
      * Readers must not modify behaviors.
      */
     record AgentState(String projectId, String activity, boolean minecraftAccess, long finishedAt, Body body,
-                      String threadId, boolean active, BodySettings.Mode mode, String behavior, JsonObject behaviors) {}
+                      String threadId, boolean active, BodySettings.Mode mode, String behavior, String reflex, JsonObject behaviors) {}
     private record PublishedWorld(String path, String session) {}
 
     private final Supplier<MinecraftServer> server;
@@ -956,6 +956,7 @@ final class GameAccess {
         // Shared, not copied: no one changes an agent state's behaviors, and cached() copies the whole on the way out.
         result.add("behaviors",state.behaviors());
         result.addProperty("behavior",state.behavior());
+        result.addProperty("reflex",state.reflex());
         var controller = actions(ref,mob);
         result.add("action",controller.status(""));
         if (mortal(mob)) result.add("vitals", JsonState.object("health", mob.getHealth(), "maxHealth", mob.getMaxHealth(),
@@ -1996,7 +1997,7 @@ final class GameAccess {
         var owner = owner(mob);
         var states = owner == null ? null : ownerStates.get(owner);
         var state = states == null ? null : states.get(mob.getPersistentData().getString("too_many_agents_agent"));
-        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", new JsonObject());
+        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "flee", new JsonObject());
         // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
         // Gamemaster is only ever the host's, whose own game runs this world.
         var player = mob.getServer().getPlayerList().getPlayer(ownerId(mob));
@@ -2004,7 +2005,7 @@ final class GameAccess {
         var cap = player != null ? BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), player.hasPermissions(2), host)
             : host ? null : BodySettings.Mode.CREATIVE_COMMANDS;
         return !state.mode().above(cap) ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
-            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.behaviors());
+            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.reflex(), state.behaviors());
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -2279,6 +2280,7 @@ final class GameAccess {
             // A stationed agent behaves as its station says; others as their own settings say.
             var station = StationIndex.get(current).occupiedBy(mob.getPersistentData().getString("too_many_agents_agent"));
             boolean worldAgent = agentState(mob).minecraftAccess();
+            if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands)) return;
             if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); return; }
             JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
                 : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());

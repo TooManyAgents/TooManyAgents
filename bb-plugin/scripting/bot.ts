@@ -263,6 +263,11 @@ export function createBot(initial: InitialFrame) {
       return set;
     },
 
+    setReflex(reflex) {
+      if (!['flee', 'fight', 'none'].includes(reflex)) throw new TypeError("The reflex is 'flee', 'fight' or 'none'");
+      return request('setReflex', { type: reflex }).then(() => {});
+    },
+
     async camera(options = {}) {
       const known = ['from', 'at', 'ortho', 'cut', 'fov', 'width', 'height', 'plan', 'entities'];
       const unknown = Object.keys(options).filter(key => !known.includes(key));
@@ -275,7 +280,7 @@ export function createBot(initial: InitialFrame) {
       const { camera } = reply;
       return { file: reply.file, camera: { ...camera, position: vec(camera.position), direction: vec(camera.direction), up: vec(camera.up) } };
     },
-  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'agents' | 'setBehavior' | 'camera'>;
+  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'agents' | 'setBehavior' | 'setReflex' | 'camera'>;
   Object.assign(bot, stationMethods);
 
   async function action(args: object) {

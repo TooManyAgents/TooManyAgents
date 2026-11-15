@@ -8,7 +8,7 @@ public final class BodySettings {
     public static JsonObject copy(JsonObject settings) {
         var result = new JsonObject();
         if (settings == null) return result;
-        for (String key : List.of("name", "mob", "mode", "behavior", "behaviors", "idleScript"))
+        for (String key : List.of("name", "mob", "mode", "behavior", "reflex", "behaviors", "idleScript"))
             if (settings.has(key)) result.add(key, settings.get(key).deepCopy());
         return result;
     }
@@ -16,7 +16,7 @@ public final class BodySettings {
     /** Keep the two kinds of agent settings separate; access itself is never saved here. */
     public static void forProject(JsonObject settings, boolean world) {
         if (world) settings.remove("behaviors");
-        else { settings.remove("mode"); settings.remove("behavior"); settings.remove("idleScript"); }
+        else { settings.remove("mode"); settings.remove("behavior"); settings.remove("reflex"); settings.remove("idleScript"); }
     }
 
     public static final java.util.List<String> WORLD_BEHAVIORS = java.util.List.of("stand", "wander", "follow");
@@ -25,6 +25,9 @@ public final class BodySettings {
         if (!WORLD_BEHAVIORS.contains(value)) throw new IllegalArgumentException("Invalid world behavior: " + value);
         return value;
     }
+
+    /** What a mortal world body does about a creature after it while no script drives it. */
+    public static final java.util.List<String> REFLEXES = java.util.List.of("flee", "fight", "none");
 
     /** A world agent's idle script: a .js file in its working folder, or "" for none. */
     public static String idleScript(String value) {

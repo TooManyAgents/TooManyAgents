@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
@@ -16,6 +17,8 @@ final class AmbientBehavior {
     private String running = "";
     private int lastTick = -2, wait, walking, returning;
     private Vec3 home;
+    private LivingEntity threat;
+    private int looked, replan;
     boolean failed;
 
     AmbientBehavior(Mob mob) { this.mob = mob; }
@@ -65,6 +68,79 @@ final class AmbientBehavior {
 
         }
         GameAccess.travelFollowingBody(mob, box);
+    }
+
+    /**
+     * A mortal body no script is driving looks after itself: it runs from a creature that is after it, or fights it.
+     * A body that flees but has nowhere to run fights back, and one that fights runs once under a third of its health.
+     * True while the reflex has the body.
+     */
+    boolean react(String reflex, AgentHands hands) {
+        if (reflex.equals("none") || mob.isPassenger() || mob.isSleeping()) return false;
+        if (--looked <= 0) { looked = 5; threat = threat(); }
+        if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return false; }
+        // The behavior starts over once the threat is gone.
+        lastTick = -2;
+        boolean flees = reflex.equals("flee") || mob.getHealth() < mob.getMaxHealth() / 3;
+        if (!(flees && runFrom(threat))) fight(threat, hands);
+        GameAccess.travelFollowingBody(mob, null);
+        return true;
+    }
+
+    /** The nearest creature within 16 blocks that targets this body, or hurt it in the last five seconds. Never a player or an agent. */
+    private LivingEntity threat() {
+        LivingEntity nearest = null;
+        var hunters = mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(16), other -> other.isAlive() && other.getTarget() == mob);
+        for (var hunter : hunters) if (nearest == null || hunter.distanceToSqr(mob) < nearest.distanceToSqr(mob)) nearest = hunter;
+        if (nearest != null) return nearest;
+        return mob.getLastHurtByMob() instanceof Mob attacker && attacker.isAlive() && mob.tickCount - mob.getLastHurtByMobTimestamp() < 100
+            && attacker.distanceToSqr(mob) < 16 * 16 && !attacker.getPersistentData().contains("too_many_agents_agent") ? attacker : null;
+    }
+
+    /** Sprints to somewhere farther from the threat, planning again as both move. False when there is nowhere to run. */
+    private boolean runFrom(LivingEntity threat) {
+        var navigation = mob.getNavigation();
+        if (--replan <= 0 || navigation.isDone()) {
+            replan = 10;
+            var away = mob.position().subtract(threat.position()).multiply(1, 0, 1);
+            away = away.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : away.normalize();
+            double from = Math.sqrt(threat.distanceToSqr(mob));
+            for (int turn : new int[] {0, 45, -45, 90, -90}) {
+                var spot = standNear(BlockPos.containing(mob.position().add(away.yRot((float) Math.toRadians(turn)).scale(12))));
+                var path = spot == null ? null : navigation.createPath(spot, 1);
+                var end = path == null ? null : path.getEndNode();
+                // A route that stops short still helps, as long as it ends farther from the threat than here.
+                if (end != null && Math.sqrt(threat.distanceToSqr(end.x + 0.5, end.y, end.z + 0.5)) > from + 3 && navigation.moveTo(path, 1.0)) break;
+            }
+            if (navigation.isDone()) return false;
+        }
+        GameAccess.steer(mob, Gait.SPRINT);
+        return true;
+    }
+
+    /** Closes with the threat and hits it as often as the held item allows. */
+    private void fight(LivingEntity threat, AgentHands hands) {
+        mob.getLookControl().setLookAt(threat, 30, 30);
+        if (hands.canReach(threat)) {
+            GameAccess.stopFollowingMotion(mob);
+            mob.getLookControl().tick();
+            // Busy hands, as while eating, simply don't swing this tick.
+            try { if (hands.attackTarget(threat, false).get("damaged").getAsBoolean()) mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND); }
+            catch (RuntimeException busy) { }
+            return;
+        }
+        if (--replan <= 0 || mob.getNavigation().isDone()) { replan = 10; mob.getNavigation().moveTo(threat, 1.0); }
+        GameAccess.steer(mob, Gait.travel(mob));
+    }
+
+    /** Somewhere to stand at or near a column: its highest walkable cell within six blocks of the body's height. */
+    private BlockPos standNear(BlockPos column) {
+        if (!mob.level().hasChunkAt(column)) return null;
+        for (int y = mob.blockPosition().getY() + 6; y >= mob.blockPosition().getY() - 6; y--) {
+            var pos = new BlockPos(column.getX(), y, column.getZ());
+            if (WalkNodeEvaluator.getPathTypeStatic(mob, pos) == PathType.WALKABLE) return Gait.flies(mob) ? pos.above() : pos;
+        }
+        return null;
     }
 
     /** Starts over on the next tick, wandering around wherever the body is now. */

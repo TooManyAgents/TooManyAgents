@@ -394,6 +394,7 @@ public final class Link {
         row.addProperty("active", state.active());
         row.addProperty("mode", state.mode().id);
         row.addProperty("behavior", state.behavior());
+        row.addProperty("reflex", state.reflex());
         row.add("behaviors", state.behaviors() == null ? new JsonObject() : state.behaviors());
         return row;
     }
@@ -404,6 +405,7 @@ public final class Link {
         return new AgentState(bounded(row, "projectId", 200), bounded(row, "activity", 64), JsonState.flag(row, "minecraftAccess"),
             row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
             BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
+            BodySettings.REFLEXES.contains(JsonState.text(row, "reflex")) ? JsonState.text(row, "reflex") : "flee",
             Station.knownBehaviors(row.get("behaviors")));
     }
 

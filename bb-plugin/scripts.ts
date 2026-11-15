@@ -22,6 +22,9 @@ const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and 
 const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat for 10 s, so the script was stopped. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
 
+const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If you are playing on your own, carry on with the next thing now, '
+  + 'and say anything worth saying with bot.chat as you go. If the player who spawned you told you to stop, you finished what they asked for, or you need their answer, '
+  + 'reply with one short line and do nothing in the world.';
 const BUG_REPORTS = 'https://reports.toomanyagents.net/bugs';
 const MAX_BUG_REPORTS = 3;
 // What an agent writes, with the endpoint's length limits. Only workaround may be null and only repro omitted.
@@ -623,6 +626,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         const request = object(value);
         if (operation === 'reportBug') return reportBug(request, threadId, live, agentId);
         if (operation === 'agents') return teammates(live, await call('agents', {}, requestSignal));
+        if (operation === 'setReflex') {
+          const { type } = request;
+          if (type !== 'flee' && type !== 'fight' && type !== 'none') throw new Error("The reflex is 'flee', 'fight' or 'none'");
+          await agents.settings(live, await agents.get(live, agentId), { reflex: type }, true);
+          return {};
+        }
         if (operation === 'setBehavior') {
           await setBehavior(request, live, agentId);
           // Choosing a behavior gives the body back to it until the script's next action.
@@ -804,7 +813,30 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   bb.events.on('thread.idle', ({ thread }) => {
     for (const state of idleScripts.values()) if (state.threadId === thread.id && !state.off) state.stopped = undefined;
     for (const [key, run] of runs) if (run.report && run.agent.threadId === thread.id) void tellEnded(run, key);
+    void keepPlaying(thread.id).catch(error => bb.log.warn(`Could not wake thread ${thread.id} to keep playing: ${describe(error)}`));
   });
+
+  // Agents end their turn at a natural checkpoint even while playing on their own, and then stand idle. A Survival
+  // agent whose turn ends is woken once to carry on; one that answers without running a script is left alone.
+  const acted = new Set<string>(), woken = new Set<string>();
+  async function keepPlaying(threadId: string) {
+    const ran = acted.delete(threadId), wasWoken = woken.delete(threadId);
+    if (wasWoken && !ran) return;
+    const identity = await worlds.identify(threadId);
+    if (!identity) return;
+    const live = worlds.session(identity.worldId);
+    const agent = await agents.get(live, identity.agentId);
+    if (!agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
+    if (!String(agent.settings.mode ?? 'survival').startsWith('survival') || agent.settings.idleScript) return;
+    // A script still running in the background wakes its agent itself.
+    for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
+    // A turn the player stopped, or one that failed, isn't woken.
+    const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
+    if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;
+    if ((await bb.sdk.threads.interactions.list({ threadId })).some(interaction => interaction.status === 'pending')) return;
+    woken.add(threadId);
+    await agents.notice(agent, [KEEP_PLAYING], 'queue-if-active');
+  }
 
   async function superviseIdleScripts() {
     const current = new Set<string>();
@@ -1017,6 +1049,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const run: Run = { file: hasFile ? String(input.file) : '', agent, started: Date.now(), stop: new AbortController(), done: undefined as unknown as Promise<Report>,
       failures: 0, shown: 0, failing: 0 };
     runs.set(key, run);
+    acted.add(ctx.threadId);
     run.done = runScript(run, key, live, ctx.threadId, source, input.args ?? {}, deadlineMs).then(report => {
       run.report = report;
       run.context = undefined;

@@ -17,7 +17,7 @@ import {
 } from "./protocol.js";
 
 // The UI sends character choices alongside BB choices; keep that translation out of Java.
-const characterFields = new Set(["name", "mob", "mode", "behavior", "behaviors", "idleScript"]);
+const characterFields = new Set(["name", "mob", "mode", "behavior", "reflex", "behaviors", "idleScript"]);
 const executionFields = ["providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"] as const;
 function split(request: ObjectValue) {
   const settings: ObjectValue = {},

@@ -504,7 +504,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 || Set.of("active","pending","starting","stopping").contains(text(agent.remote,"status")));
             result.put(agent.id,new GameAccess.AgentState(agent.projectId,activity,minecraftAccess(agent),finishedAt(agent),
                 agent.body,agent.threadId,active,BodySettings.mode(agent.settings),
-                agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",obj(agent.settings,"behaviors").deepCopy()));
+                agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",
+                BodySettings.REFLEXES.contains(text(agent.settings,"reflex")) ? text(agent.settings,"reflex") : "flee",obj(agent.settings,"behaviors").deepCopy()));
         }
         return result;
     }
@@ -1303,6 +1304,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     yield true;
                 }
                 case "behavior" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.WORLD_BEHAVIORS.contains(value.getAsString());
+                case "reflex" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.REFLEXES.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
                 case "idleScript" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.idleScript(value.getAsString()) != null;
                 default -> false;

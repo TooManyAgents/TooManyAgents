@@ -35,6 +35,16 @@ return bot.slice('x');                                               // text cro
 - **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full), and get away from danger. Death drops what you carried unless the world keeps agent inventories, and you respawn at once.
 - **Failures** reject with `error.code` and details; when Minecraft refused, `error.reason` is its snake_case reason, such as `not_hungry` or `block_action_restricted`. Inventory failures can leave items on the cursor: check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
 
+## Reflex
+
+Your character stands still whenever no script of yours is running: while you think between scripts, and after your turn ends. A zombie kills an unarmed character in about eight seconds, so in Survival and Adventure your character has a reflex for that time. When a creature targets it or has just hurt it, the reflex takes over until the creature is gone or your next script starts; a running script is never interrupted, so a script that fights or works near monsters still looks after itself.
+
+- `'flee'` (the default) sprints away from the creature, and hits back only when there is nowhere to run.
+- `'fight'` closes with the creature and hits it with whatever you hold, and runs once you are under a third of your health. Switch to it when you have a weapon and armor worth fighting in.
+- `'none'` does nothing: you stand and take it. Use it only when moving would be worse, as on a narrow ledge.
+
+`await bot.setReflex('fight')` is kept until you change it; `bb tma agents show --self` shows it. After fleeing you are somewhere else, so read `bot.entity.position` at the start of your next script instead of assuming where you stood. It never reacts to players or other agents, and does nothing in modes where you can't be hurt.
+
 ## Between turns
 
 When you aren't in a turn, two things can move your character: your behavior and your idle script. Your first script in a turn stops the idle script and takes over from your behavior, holding you where it leaves you until the turn ends.
@@ -74,6 +84,7 @@ interface Bot {
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you
+  setReflex(reflex: 'flee' | 'fight' | 'none'): Promise<void>;   // what your character does by itself when a creature is after it and no script of yours is running (see Reflex): 'flee' runs, 'fight' hits back, 'none' stands there; default 'flee'; kept until you change it
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
   camera(options?: {   // render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), you are the box labeled '<name> (you)'
     from?: Vec3;          // camera position, default your eyes
