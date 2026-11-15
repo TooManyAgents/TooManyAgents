@@ -109,14 +109,16 @@ final class ChatQueue {
             closeEditor(false);
         }
         this.width = width;
+        // Kept in step with the queue even while a message is edited: the queue can shrink meanwhile, and the rows
+        // are drawn again the moment the editor closes.
+        int row = rowHeight();
+        rows = Math.min(queued.size(), Math.clamp(budget / (row + GAP), 1, MAX_ROWS));
+        offset = Math.clamp(offset, 0, Math.max(0, queued.size() - rows));
         if (editing != null) {
             editor();
             int index = index(id(editing));
             return slivers(index) + editorHeight() + slivers(queued.size() - index - 1);
         }
-        int row = rowHeight();
-        rows = Math.min(queued.size(), Math.clamp(budget / (row + GAP), 1, MAX_ROWS));
-        offset = Math.clamp(offset, 0, Math.max(0, queued.size() - rows));
         if (queued.isEmpty()) return 0;
         return slivers(offset) + rows * (row + GAP) - GAP + slivers(queued.size() - offset - rows);
     }
@@ -141,6 +143,10 @@ final class ChatQueue {
         hits.clear();
         if (queued.isEmpty() || font == null) return;
         if (editing != null) { renderEditing(graphics, x0, x1, y, mouseX, mouseY); return; }
+        // Drawn from what is here now: the queue may have changed since it was last laid out, and a row that has
+        // gone must never be asked for.
+        var queued = this.queued;
+        int rows = Math.min(this.rows, queued.size()), offset = Math.clamp(this.offset, 0, Math.max(0, queued.size() - rows));
         int row = rowHeight(), below = queued.size() - offset - rows;
         y = drawSlivers(graphics, x0, x1, y, offset, true);
         for (int i = 0; i < rows; i++, y += row + GAP) {

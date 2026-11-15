@@ -85,8 +85,10 @@ final class AgentReplies {
             String kind = tag.speechKind();
             boolean addressed = kind.equals("reply") || kind.equals("question") || kind.equals("approval");
             // A request is announced once, whichever of its questions you're on.
-            String now = addressed ? kind + "\n" + (tag.interaction().isEmpty() ? tag.speechText() : tag.interaction()) : "";
-            String before = said.put(id, now);
+            String reply = agent.get("speech") instanceof com.google.gson.JsonObject speech ? JsonState.text(speech, "id") : "";
+            String now = addressed ? kind + "\n" + (!tag.interaction().isEmpty() ? tag.interaction() : reply.isEmpty() ? tag.speechText() : reply) : "";
+            // Working in between forgets nothing: a reply shown again after a turn that added nothing isn't announced twice.
+            String before = addressed ? said.put(id, now) : now;
             if (addressed && !now.equals(before) && wantedSince(agent) >= joined) announce(entry.getKey(), id, tag);
             boolean error = JsonState.text(agent, "status").equals("error");
             if (!error) stopped.remove(id);

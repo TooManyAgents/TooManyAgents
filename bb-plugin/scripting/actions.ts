@@ -74,13 +74,17 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     reportControlFailure();
     need(snapshot().session === session, 'WorldChanged', 'The native world session changed');
   }
+  // A message to an agent that its script didn't wait for: what the script does next waits for it instead.
+  let speaking: Promise<void> = Promise.resolve();
   async function native(operation: string, args: object) {
+    await speaking;
     noLook('act');
     ready();
     try { return await request(operation, args); }
     catch (error) { if (!isKnownActionError(error)) poisoned = error; throw error; }
   }
   async function perform(args: object) {
+    await speaking;
     ready(); await drainControls(); ready();
     let result;
     try { result = await action(args); }
@@ -466,7 +470,9 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     const text = String(message).replace(/\s+/g, ' ').trim();
     need(text.length > 0, 'InvalidChat', 'Chat message is empty');
     need(text.length <= 256, 'ChatTooLong', `A message to an agent is one chat line of up to 256 characters; this is ${text.length}`);
-    await perform({ type: 'chat', message: text, to: id });
+    const sent = perform({ type: 'chat', message: text, to: id });
+    speaking = sent.then(() => {}, () => {});
+    await sent;
   }
   const chat = ((message: string | number, options?: { to: unknown }) => {
     if (options === undefined) { sendChat(message); return; }

@@ -178,6 +178,10 @@ public final class ModSettings {
                     s.setBehaviors(behaviors);
                 }));
 
+        all.add(setting("keepAgentsGoing", Section.NEW_AGENTS, "Keep agents going",
+            "When a Survival or Adventure agent stops partway, wake it to carry on with what it was doing. It stays stopped once it says it is done, or when you stop it. Uses more tokens.",
+            new Toggle(), true, s -> new JsonPrimitive(s.keepAgentsGoing()), (s, v) -> s.setKeepAgentsGoing(v.getAsBoolean())));
+
         // Only the player decides whether anything leaves their machine.
         all.add(setting("sendBugReports", Section.NEW_AGENTS, "Send API bug reports",
             "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",

@@ -898,7 +898,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /**
      * Another player's message to one of these agents, or any agent's, from the world. Another player's, or their agent's,
      * reaches the agent only when this player lets other players message it; the world can't decide that for them. It
-     * waits its turn: only the owner steers a working agent. An agent's carries its id, so it can be answered; its turn's
+     * waits its turn: only the owner, and the owner's own agents, steer a working agent. An agent's carries its id, so it can be answered; its turn's
      * reply is for this player, as ever, so it isn't said in chat.
      */
     void told(String id,GameAccess.Speaker from,String text) {
@@ -918,7 +918,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String name=from.name().strip();
         String speaker=agent ? (name.matches("[\\p{L}\\p{N} _'-]{1,32}") ? name : "An agent")+" (agent "+from.agent()+")"
             : name.matches("[A-Za-z0-9_]{1,16}") ? name : "A player";
-        send(id,object("text",speaker+(answers || own && from.reply() ? " answers: " : " says: ")+text,"delivery","queue"))
+        send(id,object("text",speaker+(answers || own && from.reply() ? " answers: " : " says: ")+text,"delivery",own ? "steer-if-active" : "queue"))
             .thenRun(() -> { if(!agent) AgentReplies.mentioned(id); })
             .exceptionally(failure -> { com.mojang.logging.LogUtils.getLogger().warn("Could not deliver another player's message to agent {}",id,failure); return null; });
     }

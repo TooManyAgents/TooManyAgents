@@ -24,7 +24,8 @@ const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat 
 
 const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If there is more to do - what you were working on, what you said you would do next, '
   + 'or the next thing worth doing when no one has given you a job - carry on with it now. An unanswered question is no reason to wait when you can decide for yourself. '
-  + 'If you were told to stop, finished a job you were given, or truly cannot go on without an answer from the player who spawned you, reply with one short line and do nothing in the world.';
+  + 'If you were told to stop, finished a job you were given, or truly cannot go on without an answer from the player who spawned you, reply with only the word done: '
+  + 'you have already said what there was to say, and it is not shown again.';
 const WORLD_BACK = 'The Minecraft world is connected again. Your last script may have been cut off partway: check where you are and what you hold, '
   + 'then carry on with what you were doing.';
 const BUG_REPORTS = 'https://reports.toomanyagents.net/bugs';
@@ -853,6 +854,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     if (!['adventure', 'survival', 'survival_invulnerable'].includes(String(agent.settings.mode ?? 'survival')) || agent.settings.idleScript) return;
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
+    const settings = object(await worlds.callback(live, 'settings', { providers: {} })).settings as ObjectValue[];
+    if (settings.find(row => row.key === 'keepAgentsGoing')?.value === false) return;
     // A turn the player stopped, or one that failed, isn't woken.
     const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
     if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;

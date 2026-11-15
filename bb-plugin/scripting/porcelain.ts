@@ -444,7 +444,10 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       await bot.dig(over);
     }
     try { raised.push((await bot.pillarUp(1, { matching: scaffold })).floored().offset(0, -1, 0)); }
-    catch (error) { if ((error as { code?: string }).code !== 'NoBlocks') throw error; return false; }
+    catch (error) {
+      if ((error as { code?: string }).code !== 'NoBlocks') throw error;
+      throw failure('NoBlocks', `${block.name} at ${block.position} is ${Math.round(block.position.y - here.y)} blocks overhead with nothing to climb, and you have no dirt, cobblestone, planks or logs to pillar up with: gather some, or take a block you can reach from the ground`);
+    }
     return true;
   }
 

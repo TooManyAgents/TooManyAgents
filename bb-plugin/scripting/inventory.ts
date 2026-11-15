@@ -430,8 +430,10 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
   const openEntity: Bot['openEntity'] = entity => open(entity, null, null, true, false);
   const openContainer: Bot['openContainer'] = (target, direction, cursorPos) => {
     const kind = target?.constructor?.name;
+    if (kind === 'Block' && /furnace$|^smoker$/.test(target.name))
+      return Promise.reject(failure('NotContainer', `a ${target.name} is opened with bot.openFurnace(block): putInput, putFuel and takeOutput work it`));
     if (kind !== 'Entity' && !(kind === 'Block' && STORAGE.includes(target.name)))
-      return Promise.reject(failure('NotContainer', 'containerToOpen is neither a block nor an entity'));
+      return Promise.reject(failure('NotContainer', kind === 'Block' ? `${target.name} is not a storage block that openContainer opens` : 'containerToOpen is neither a block nor an entity'));
     return open(target, direction, cursorPos, kind === 'Entity', true);
   };
 

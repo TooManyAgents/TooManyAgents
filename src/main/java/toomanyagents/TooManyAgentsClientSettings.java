@@ -58,6 +58,8 @@ public final class TooManyAgentsClientSettings {
     private boolean onlySelectedMobs = true;
     // Whether world agents may send scripting API bug reports to the developers.
     private boolean sendBugReports = true;
+    // Whether a Survival or Adventure agent whose turn ended is woken to carry on. The plugin reads it.
+    private boolean keepAgentsGoing = true;
     // The working distance and undo, as they were kept here for every world before each world had them as gamerules.
     // Null when never set. Kept as written, so each world its own player opens takes them once (giveOldWorldRules).
     private Integer oldWorkingDistance;
@@ -119,6 +121,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
+            if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsBoolean();
             if (json.get("defaultMobs") instanceof JsonArray saved) defaultMobs = saved;
             if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
             if (json.get("providerMobs") instanceof JsonObject saved) providerMobs = saved;
@@ -202,6 +205,8 @@ public final class TooManyAgentsClientSettings {
     public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
     public boolean sendBugReports() { return sendBugReports; }
     public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
+    public boolean keepAgentsGoing() { return keepAgentsGoing; }
+    public void setKeepAgentsGoing(boolean keep) { keepAgentsGoing = keep; save(); }
     public synchronized List<String> defaultMobs() { return defaultMobs == null ? StarterAgents.MOBS : strings(defaultMobs); }
     public synchronized void setDefaultMobs(List<String> mobs) { defaultMobs = array(mobs); save(); }
     public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
@@ -282,6 +287,7 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("mobsByProvider", mobsByProvider);
         result.addProperty("onlySelectedMobs", onlySelectedMobs);
         result.addProperty("sendBugReports", sendBugReports);
+        result.addProperty("keepAgentsGoing", keepAgentsGoing);
         if (defaultMobs != null) result.add("defaultMobs", defaultMobs.deepCopy());
         if (defaultNames != null) result.add("defaultNames", defaultNames.deepCopy());
         result.add("providerMobs", providerMobs.deepCopy());
@@ -345,6 +351,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("mobsByProvider", mobsByProvider);
             json.addProperty("onlySelectedMobs", onlySelectedMobs);
             json.addProperty("sendBugReports", sendBugReports);
+            json.addProperty("keepAgentsGoing", keepAgentsGoing);
             if (defaultMobs != null) json.add("defaultMobs", defaultMobs);
             if (defaultNames != null) json.add("defaultNames", defaultNames);
             json.add("providerMobs", providerMobs);
