@@ -279,13 +279,16 @@ public final class DevelopmentClient {
         if (Files.exists(mc.gameDirectory.toPath().resolve("saves").resolve(name).resolve("level.dat"))) {
             flows.openWorld(name, () -> mc.setScreen(new TitleScreen()));
         } else {
-            if (eval == (seed == null)) throw new IllegalArgumentException("Only a new eval world takes a seed, and it needs one");
+            boolean survival = DevelopmentWorld.SURVIVAL_NAME.equals(name);
+            if (eval ? seed == null : seed != null && !survival)
+                throw new IllegalArgumentException("Only a new eval or survival world takes a seed, and the eval world needs one");
             var rules = new GameRules();
-            var settings = new LevelSettings("Too Many Agents development", plain ? GameType.SURVIVAL : GameType.CREATIVE, false,
-                Difficulty.PEACEFUL, !plain, rules, WorldDataConfiguration.DEFAULT);
-            flows.createFreshLevel(name, settings, new WorldOptions(eval ? seed : 17L, false, false),
+            var settings = new LevelSettings("Too Many Agents development", plain || survival ? GameType.SURVIVAL : GameType.CREATIVE, false,
+                survival ? Difficulty.NORMAL : Difficulty.PEACEFUL, !plain, rules, WorldDataConfiguration.DEFAULT);
+            long worldSeed = seed != null ? seed : survival ? WorldOptions.randomSeed() : 17L;
+            flows.createFreshLevel(name, settings, new WorldOptions(worldSeed, survival, false),
                 registries -> registries.registryOrThrow(Registries.WORLD_PRESET)
-                    .getHolderOrThrow(eval ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions(), new TitleScreen());
+                    .getHolderOrThrow(eval || survival ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions(), new TitleScreen());
         }
     }
 }
