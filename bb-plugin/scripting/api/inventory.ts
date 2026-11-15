@@ -10,7 +10,6 @@ export interface InventoryAPI {
   currentWindow: Window | null;
   /** destination defaults to the hand @core */
   equip(item: Item | number | string, destination?: EquipDestination): Promise<void>;
-  /** Move the equipped stack back to inventory. */
   unequip(destination: EquipDestination): Promise<void>;
   /** count default 1 @core */
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;
@@ -22,19 +21,19 @@ export interface InventoryAPI {
   store(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
   /** walk to the container and withdraw matching items, default all; returns what moved @core */
   take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
-  /** Selected hotbar index, from 0 to 8. */
+  /** selected hotbar index, 0-8 */
   quickBarSlot: number | null;
-  /** PICKUP, QUICK_MOVE, SWAP, CLONE, THROW */
+  /** mode 0 PICKUP, 1 QUICK_MOVE, 2 SWAP, 3 CLONE, 4 THROW; slot -999 with PICKUP drops the cursor */
   clickWindow(slot: number, button: number, mode: 0 | 1 | 2 | 3 | 4): Promise<void>;
-  /** Move a stack between slots in the current window. */
+  /** within the open menu, or the inventory */
   moveSlotItem(source: number, destination: number): Promise<void>;
-  /** 0..8 */
+  /** 0-8 */
   setQuickBarSlot(slot: number): void;
-  /** Drop the entire observed stack. */
+  /** drops this exact stack and closes any open menu */
   tossStack(item: Item): Promise<void>;
-  /** Open the menu belonging to a block. */
+  /** opens any block's menu, not only storage; doesn't walk */
   openBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;
-  /** Open the menu belonging to an entity. */
+  /** doesn't walk */
   openEntity(entity: Entity): Promise<Window>;
 }
 
@@ -45,36 +44,33 @@ export interface Item {
   type: number;
   /** @core */
   count: number;
-  /** Maximum count in one stack. */
   stackSize: number;
-  /** Slot containing this stack. */
+  /** index in its window's slots */
   slot?: number;
   /** text component or null */
   customName: unknown;
   /** text components or null */
   customLore: unknown;
-  /** native enchantment component data */
+  /** { enchantments: [{ id, level }] } or []; id indexes bot.nativeRegistries['minecraft:enchantment']. Enchanted books keep theirs in componentMap 'stored_enchantments' */
   enchants: unknown;
-  /** Damage already taken, or null for items without durability. */
+  /** damage taken; null without durability */
   durabilityUsed: number | null;
-  /** Total durability when this item can take damage. */
   maxDurability?: number;
   metadata: number;
-  /** Components added by the stack’s native patch. */
+  /** what this stack adds to its item's default components */
   components: unknown[];
-  /** Components removed by the stack’s native patch. */
+  /** default components this stack removes */
   removedComponents: unknown[];
-  /** Look up a component by its protocol name. */
+  /** components by type, e.g. 'damage', 'custom_name', 'enchantments' */
   componentMap: Map<string, { type: string; data: unknown }>;
-  /** Legacy NBT attached to this stack. */
+  /** null: observed stacks keep their data in components */
   nbt: unknown;
-  /** Cost from previous anvil work. */
+  /** extra anvil cost from earlier anvil work */
   repairCost: number;
-  /** Mob registry name derived from the spawn egg name. */
   spawnEggMobName: string;
-  /** Block names in the stack’s CanDestroy tag. */
+  /** from legacy NBT, so empty on observed stacks; see componentMap 'can_break' */
   blocksCanDestroy: unknown;
-  /** Block names in the stack’s CanPlaceOn tag. */
+  /** from legacy NBT, so empty on observed stacks; see componentMap 'can_place_on' */
   blocksCanPlaceOn: unknown;
 }
 
@@ -92,39 +88,32 @@ export interface Window {
   /** @core */
   close(): Promise<void>;
   type: string;
-  /** Plain inventory title or the native text component for an open menu. */
+  /** a string for the inventory, a text component for a menu */
   title: string | { type: string; value: unknown };
-  /** All slots in menu order. Empty slots contain null. */
   slots: (Item | null)[];
   /** cursor stack */
   selectedItem: Item | null;
-  /** First player inventory slot in this window. */
+  /** first slot of your inventory part */
   inventoryStart: number;
   /** exclusive */
   inventoryEnd: number;
-  /** First hotbar slot in this window. */
   hotbarStart: number;
-  /** Result slot, or -1 when absent. */
+  /** -1 when there is none */
   craftingResultSlot: number;
-  /** Count matching items in the container part of the window. */
   containerCount(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;
-  /** Find the first matching player stack, or null. */
+  /** first match in your inventory part; notFull skips full stacks */
   findInventoryItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;
-  /** Find the first matching container stack, or null. */
+  /** first match in the container part; notFull skips full stacks */
   findContainerItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;
-  /** Find a free player slot, optionally searching the hotbar first. */
+  /** hotbarFirst defaults to true */
   firstEmptyInventorySlot(hotbarFirst?: boolean): number | null;
-  /** Return a free hotbar slot, or null if full. */
   firstEmptyHotbarSlot(): number | null;
-  /** Return a free container slot, or null if full. */
   firstEmptyContainerSlot(): number | null;
-  /** Count free player inventory slots. */
+  /** empty slots in your inventory part */
   emptySlotCount(): number;
   on(event: 'updateSlot', listener: (slot: number, before: Item | null, after: Item | null) => void): Window;
   on(event: 'close' | 'ready', listener: () => void): Window;
-  /** Listen for the next matching event. */
   once(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;
-  /** Remove a listener. */
   off(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;
 }
 

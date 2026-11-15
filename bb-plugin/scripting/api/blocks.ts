@@ -4,9 +4,9 @@ import type { Gathered, ItemMatch, Entity } from './index.js';
 export interface BlocksAPI {
   /** tool, approach, dig, collect @core */
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };
-  /** fastest tool that still drops it */
+  /** equips the fastest tool that still drops it; if none does, keeps the hand as it is, or throws NoHarvestTool with requireHarvest */
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };
-  /** Whether the body can reach and mine this block. */
+  /** diggable and within reach from where the body stands now; doesn't check tools */
   canDigBlock(block: Block): boolean;
   /** mines a face the body can see @core */
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;
@@ -14,17 +14,16 @@ export interface BlocksAPI {
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;
   /** places the held block against a face @core */
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;
-  /** boats, minecarts, item frames, paintings, spawn eggs, armor stands */
+  /** places the held boat, raft, minecart (against a rail), item frame, painting, spawn egg, armor stand or end crystal */
   placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;
   /** use it like a right-click; doesn't walk @core */
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;
-  /** open the sign editor first; ≤4 lines of 45 chars */
+  /** queued; needs the sign editor, which placing the sign or activating it opens for 60 s and one update; ≤4 lines of 45 chars */
   updateSign(block: Block, text: string, back?: boolean): void;
-  /** ms estimate; native mining decides */
+  /** ms estimate, Infinity if unbreakable; native mining decides */
   digTime(block: Block): number;
-  /** Request cancellation of the active dig. */
+  /** cancels the active dig, which rejects with DiggingAborted */
   stopDigging(): void;
-  /** Block being mined, or null while idle. */
   targetDigBlock: Block | null;
   /** Use the held item against a face and return the target cell. */
   _genericPlace(reference: Block, face: Vec3, options?: PlaceOptions): Promise<Vec3>;
@@ -41,50 +40,41 @@ export interface Block {
   type: number;
   /** @core */
   position: Vec3;
-  /** Whether the block can be mined. */
   diggable: boolean;
-  /** Biome observed at this block. */
   biome: { name: string };
-  /** Simplified block entity data when loaded. */
+  /** simplified NBT of a chest, sign and the like; undefined when blockAt's extraInfos is false */
   blockEntity?: unknown;
   /** @core */
   getProperties(): Record<string, string | number | boolean>;
-  /** Numeric ID of this exact block state. */
   stateId: number;
-  /** Mining hardness from the block registry. */
   hardness: number;
-  /** Block light at this position. */
+  /** 0-15 */
   light: number;
-  /** Sky light at this position. */
+  /** 0-15 */
   skyLight: number;
-  /** Whether the registry marks the block transparent. */
   transparent: boolean;
-  /** Waterlogged state, or undefined when this property is absent. */
+  /** undefined for blocks that can't be waterlogged */
   isWaterlogged: boolean | undefined;
-  /** Material used to determine mining speed. */
+  /** which tools mine it faster, e.g. 'mineable/pickaxe' */
   material: string;
-  /** Whether the block has a solid collision box. */
+  /** 'empty': nothing to collide with */
   boundingBox: 'block' | 'empty';
-  /** Collision boxes in block-local coordinates. */
+  /** collision boxes [x0, y0, z0, x1, y1, z1], block-local */
   shapes: number[][];
-  /** Possible drops listed in the registry. */
   drops: unknown[];
-  /** Whether the held tool can obtain drops. */
+  /** truthy if mining with that item type (null: bare hand) gets drops */
   canHarvest(heldItemType: number | null): boolean | 0 | null | undefined;
 }
 
 export interface PlaceOptions {
-  /** Use the off hand for placement. */
   offhand?: boolean;
-  /** Control how the body turns before placing. */
+  /** 'ignore' keeps the current look; otherwise the body turns to the target */
   forceLook?: boolean | 'ignore';
-  /** Aim at the upper or lower half of the face. */
+  /** aim at a side face's upper or lower half: 'top' makes a top slab or upside-down stairs */
   half?: 'top' | 'bottom';
-  /** block-local hit point, each axis 0..1 */
+  /** block-local hit point, each axis 0..1; overrides half */
   delta?: Vec3;
-  /** Swing the specified arm. */
   swingArm?: 'left' | 'right';
-  /** Whether to show the hand swing. */
   showHand?: boolean;
 }
 

@@ -29,6 +29,9 @@ export function minecraftWorlds(bb: BbPluginApi) {
   const worldProjects = new Map<string, string>();
   // The worlds other players share, or have shared, as last reported by their games.
   const sharedWorlds = new Set<string>();
+  // Each agent and each world's player, as last reported by their games: a world agent's instructions say who it is.
+  const agentRecords = new Map<string, Agent>();
+  const players = new Map<string, string>();
 
   function session(worldId: string): Session {
     const live = sessions.get(worldId);
@@ -168,7 +171,9 @@ export function minecraftWorlds(bb: BbPluginApi) {
     }
   }
   async function agents(live: Session): Promise<Agent[]> {
-    return object(await callback(live, "agents", {}), "agents").agents as unknown as Agent[];
+    const all = object(await callback(live, "agents", {}), "agents").agents as unknown as Agent[];
+    for (const agent of all) agentRecords.set(agent.agentId, agent);
+    return all;
   }
 
   /** Screen tools need no body, so they may allow a removed one. */
@@ -377,6 +382,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
     identities.clear();
     worldProjects.clear();
     sharedWorlds.clear();
+    agentRecords.clear();
+    players.clear();
   });
   return {
     session,
@@ -384,6 +391,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
     activeGames,
     worldProjects,
     sharedWorlds,
+    agentRecords,
+    players,
     attach,
     detach,
     identify,

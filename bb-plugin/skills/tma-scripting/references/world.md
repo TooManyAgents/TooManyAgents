@@ -1,94 +1,88 @@
 # World, players and stations
 
-These add to the core interfaces in SKILL.md.
+- `findBlocks` returns at most `count` (up to 65536) positions and never matches unloaded cells. `blockAt(position, false)` skips block entity data.
+- Block `shapes`, `boundingBox` and `canHarvest(itemType)` are observations, not promises about what an action will do.
 
-- `findBlocks` searches loaded chunks within `maxDistance` (at most 64) and returns up to 65536 positions; unloaded cells never match. `useExtraInfo` loads block entity data, or filters with it. `blockAt(position, false)` skips block entity data.
-- `blockAtCursor(maxDistance, matcher, entity)` traces a line of sight. Block `shapes`, `boundingBox` and `canHarvest(itemType)` are observations, not promises about what an action will do.
-- `bot.registry` maps names to ids and details for blocks, items, entities, biomes, effects, enchantments and foods, plus loot hints. `nativeRegistries` holds world-specific component ids; don't assume they match protocol ids.
-- `players` maps names to player records, with `entity` once observed; `owner` is your player's name. `time` has `timeOfDay`, `isDay`, `day`, `moonPhase` and exact bigint `bigAge`/`bigTime` (convert bigints to strings before returning them). `rainState` and `thunderState` are strengths 0-1.
+## Stations and project blocks
 
-## Stations, project blocks and behavior
+Both are placed blocks (survival needs the item) and belong to whoever placed them: only those of the player who spawned you can be configured or spawned at. A blank project block stays inert until configured, and a blank station cannot spawn. `projectId` is a BB project id, not a world project. A project block can stamp its project onto a station item. Configure stations from anywhere with `bb tma stations set` (`--help` lists the area and behavior settings); a station keeps its project agent inside its area except while following.
 
-Stations and project blocks are placed blocks; survival needs the item. `bot.stations()` and `bot.projectBlocks()` list loaded ones within 32 blocks. `await bot.configureProjectBlock(pos, { projectId })` sets a nearby project block's project (not a world project); a blank one stays inert until configured, and a blank station cannot spawn. A project block can stamp its project onto a station item. Configure stations anywhere with `bb tma stations set`. Stations and project blocks belong to whoever placed them: only your player's can be configured or spawned at.
-
-A station's area is a square of radius 0-49 (width `2r+1`) that reaches `up` and `down` 0-99 blocks from the station's layer, default radius 1, up 2 and down 0. Only stationed project agents are confined to it, except while following. Its behaviors map `working`, `wants_you` and `idle` to a `{ type }` of stand, wander, follow, jump, spin or look (at your player); area and behaviors apply to its occupant at once, the rest to future spawns.
-
-World agents like you are never stationed. Set how your body moves between turns with `bot.setBehavior` (stand, wander, follow) and a script for it to run then with `minecraft_idle` (see Behavior and Idle script in SKILL.md); `bb tma agents show --self` shows both. Your first script or physical action in a turn holds your body until the turn ends; it then resumes from where you are. World-agent `--mode` is `adventure`, `survival`, `creative`, `creative_commands` or `gamemaster`; the last two allow commands, and `gamemaster` also changes the game with packs. Adventure carries nothing and changes nothing by hand: it walks, looks, rides and uses doors, levers, buttons and chests (to look inside).
+World agents like you are never stationed: your own between-turn movement is `bot.setBehavior` and `minecraft_idle` (SKILL.md), and `bb tma agents show --self` shows both.
 
 <!-- api -->
 ```ts
 interface Bot {
   // Body and world
-  stations(): ({ id: string; agentId: string; pos: Vec3; dimension: string })[];   // List loaded stations within 32 blocks of the body.
-  projectBlocks(): ProjectBlock[];   // List loaded project blocks within 32 blocks of the body.
-  configureProjectBlock(pos: Vec3, settings: { projectId?: string }): Promise<ProjectBlock>;   // Set the project on a nearby block and wait for its observed state.
-  username: string;   // In-game player name.
-  usingHeldItem: boolean;   // Whether the body is currently using its held item.
-  vehicle: Entity | null | undefined;   // Mount, null when unmounted, or undefined for an unobserved mount.
-  experience: Experience;   // Latest observed experience totals.
-  foodSaturation: number;   // Food saturation, used up before hunger falls.
-  time: Time;   // Daylight clock and world age in ticks.
-  isRaining: boolean;   // Whether rain is active in this world.
-  spawnPoint: Vec3 | null;   // null until observed
-  registry: Registry;   // Game data for this Minecraft version and world.
-  blockAtCursor(maxDistance?: number, matcher?: (block: Block) => boolean, entity?: Entity): Block | null;   // Trace the entity’s line of sight to the nearest matching block.
-  canSeeBlock(block: Block): boolean;   // Test whether this block is visible from the body’s eyes.
-  waitForChunksToLoad(): Promise<void>;   // Wait for nearby observed columns to finish loading.
-  settings: { mainHand: 'left' | 'right' };   // Observed body preferences.
-  setSettings(options: { mainHand: 'left' | 'right' }): void;   // Queue a change to the body’s preferred hand.
-  fireworkRocketDuration: number;   // Remaining ticks of firework boost while gliding.
-  rainState: number | null;   // Rain strength from zero to one, or null if unavailable.
-  thunderState: number | null;   // Thunder strength from zero to one, or null if unavailable.
-  version: string;   // Minecraft version used by this body.
-  nativeRegistries: Record<string, string[]>;   // world-specific component holder IDs
-  players: Record<string, { username: string; uuid: string; displayName: ChatMessage; entity: Entity | null }>;   // Player list indexed by username.
+  stations(): ({ id: string; agentId: string; pos: Vec3; dimension: string })[];   // loaded ones within 32 blocks
+  projectBlocks(): ProjectBlock[];   // loaded ones within 32 blocks
+  configureProjectBlock(pos: Vec3, settings: { projectId?: string }): Promise<ProjectBlock>;   // set a BB project on a project block of the player who spawned you within 32 blocks; resolves once the world shows it
+  username: string;   // your body's name
+  usingHeldItem: boolean;
+  vehicle: Entity | null | undefined;   // null when not riding; undefined when the mount isn't in bot.entities
+  experience: Experience;
+  foodSaturation: number;   // used up before food falls
+  time: Time;
+  isRaining: boolean;
+  spawnPoint: Vec3 | null;   // the world's spawn; null until observed
+  registry: Registry;
+  blockAtCursor(maxDistance?: number, matcher?: (block: Block) => boolean, entity?: Entity): Block | null;   // first block (or first matching one) along entity's line of sight, default yours; maxDistance default 256; throws if the ray meets an unloaded cell first
+  canSeeBlock(block: Block): boolean;   // clear line from your eyes to the block's center
+  waitForChunksToLoad(): Promise<void>;
+  settings: { mainHand: 'left' | 'right' };
+  setSettings(options: { mainHand: 'left' | 'right' }): void;   // queued
+  fireworkRocketDuration: number;   // ticks of firework boost left while gliding
+  rainState: number | null;   // 0-1
+  thunderState: number | null;   // 0-1
+  version: string;
+  nativeRegistries: Record<string, string[]>;   // names by this world's numeric id, for ids found in item components, e.g. nativeRegistries['minecraft:enchantment'][id]; not the ids in registry
+  players: Record<string, { username: string; uuid: string; displayName: ChatMessage; entity: Entity | null }>;   // online players by username; entity is null when not in bot.entities
 }
 
 interface Experience {
-  level?: number;   // Current experience level.
-  points?: number;   // Total experience points earned.
-  progress?: number;   // Fraction of progress to the next level.
+  level?: number;
+  points?: number;   // total, not within the level
+  progress?: number;   // 0-1 toward the next level
 }
 
 interface Game {
-  difficulty?: string;   // Difficulty when reported by the world.
-  hardcore?: boolean;   // Whether the world is hardcore, when reported.
-  minY: number;   // Lowest buildable Y coordinate.
-  height: number;   // Height in blocks.
+  difficulty?: string;
+  hardcore?: boolean;
+  minY: number;   // lowest block Y
+  height: number;   // blocks from minY to the build limit
 }
 
 interface Time {
-  timeOfDay: number;   // Daylight clock modulo 24,000 ticks.
-  isDay: boolean;   // Whether the daylight clock indicates daytime.
-  day: number;   // Day number on the daylight clock.
-  moonPhase: number;   // Moon phase from zero to seven.
-  doDaylightCycle: boolean;   // Whether daylight time advances.
-  age: number;   // World age as a number of ticks.
-  bigAge: bigint;   // Exact world age in ticks.
-  bigTime: bigint;   // Exact daylight clock in ticks.
+  timeOfDay: number;   // 0-23999; 0 is sunrise, 6000 noon, 18000 midnight
+  isDay: boolean;   // timeOfDay below 13000
+  day: number;
+  moonPhase: number;   // 0-7, 0 is full moon
+  doDaylightCycle: boolean;
+  age: number;   // world age in ticks
+  bigAge: bigint;   // exact age; convert to a string before returning it
+  bigTime: bigint;   // exact daylight clock, all days; convert to a string before returning it
 }
 
 interface Registry {
-  blocksByName: Record<string, { id: number; name: string; displayName: string; boundingBox: string }>;   // Block definitions indexed by registry name.
-  itemsByName: Record<string, { id: number; name: string; displayName: string; stackSize: number }>;   // Item definitions indexed by registry name.
+  blocksByName: Record<string, { id: number; name: string; displayName: string; boundingBox: string }>;
+  itemsByName: Record<string, { id: number; name: string; displayName: string; stackSize: number }>;
   items: Record<number, { id: number; name: string; displayName: string; stackSize: number }>;
-  attributesByName: Record<string, unknown>;   // Attribute definitions indexed by name.
-  biomesByName: Record<string, { id: number; name: string }>;   // World biome definitions indexed by resource name.
-  effects: Record<number, { id: number; name: string }>;   // Status effect definitions indexed by numeric ID.
-  effectsByName: Record<string, { id: number; name: string }>;   // Status effect definitions indexed by name.
-  enchantmentsByName: Record<string, { id: number; name: string; maxLevel: number }>;   // Enchantment definitions indexed by name.
-  entitiesByName: Record<string, { id: number; name: string; type: string }>;   // Entity definitions indexed by registry name.
-  foodsByName: Record<string, unknown>;   // Food definitions indexed by item name.
-  blockLoot: Record<string, unknown>;   // Loot entries indexed by block name.
-  entityLoot: Record<string, unknown>;   // Loot entries indexed by entity name.
-  particles: Record<number, { id: number; name: string }>;   // Particle definitions indexed by numeric ID.
+  attributesByName: Record<string, unknown>;
+  biomesByName: Record<string, { id: number; name: string }>;
+  effects: Record<number, { id: number; name: string }>;   // by the id in entity.effects
+  effectsByName: Record<string, { id: number; name: string }>;
+  enchantmentsByName: Record<string, { id: number; name: string; maxLevel: number }>;
+  entitiesByName: Record<string, { id: number; name: string; type: string }>;
+  foodsByName: Record<string, unknown>;
+  blockLoot: Record<string, unknown>;
+  entityLoot: Record<string, unknown>;
+  particles: Record<number, { id: number; name: string }>;
 }
 
 interface ProjectBlock {
-  pos: Vec3;   // Block coordinates in its dimension.
-  dimension: string;   // Dimension name.
-  projectId: string;   // Assigned project, or an empty string for an unconfigured block.
-  color: string;   // Configured display color.
+  pos: Vec3;
+  dimension: string;
+  projectId: string;   // '' when unconfigured or another player's
+  color: string;
 }
 ```
 <!-- /api -->

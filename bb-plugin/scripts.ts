@@ -62,6 +62,23 @@ async function readWorkingFile(bb: BbPluginApi, threadId: string, path: unknown)
   return Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8');
 }
 
+// Code an agent passes as its idle script is its own: it's kept in its thread's storage, out of the shared working folder.
+const OWN_IDLE = /^idle-[\w-]+\.js$/;
+
+async function ownIdleFile(bb: BbPluginApi, threadId: string, file: string) {
+  const storage = await bb.sdk.threads.storageLocation({ threadId });
+  return { hostId: storage.hostId, rootPath: storage.storageRootPath, path: pathStyle(storage.storageRootPath).join(storage.storageRootPath, file) };
+}
+
+// An idle script's source. Own code saved before it moved to thread storage is still in the working folder.
+async function readIdleScript(bb: BbPluginApi, threadId: string, file: string) {
+  if (OWN_IDLE.test(file)) {
+    const own = await bb.sdk.files.read(await ownIdleFile(bb, threadId, file)).catch(() => undefined);
+    if (own) return Buffer.from(own.content, own.contentEncoding === 'base64' ? 'base64' : 'utf8');
+  }
+  return readWorkingFile(bb, threadId, file);
+}
+
 // A pack crosses to the game as its files: text as text, everything else (structures, images) as base64.
 // The same extensions as the game's Packs.TEXT.
 const PACK_TEXT = /\.(json|mcfunction|mcmeta|js|txt|lang|md|snbt|toml|cfg|properties|yml|yaml|csv)$/i;
@@ -818,7 +835,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     // A turn's work comes first, even before its first script.
     if (WORKING.includes((await bb.sdk.threads.get({ threadId: agent.threadId })).status)) return;
     let source: string;
-    try { source = (await readWorkingFile(bb, agent.threadId, state.file)).toString('utf8'); }
+    try { source = (await readIdleScript(bb, agent.threadId, state.file)).toString('utf8'); }
     catch (error) {
       state.off = true;
       return tellIdleStopped(agent, state, `couldn't be read (${describe(error)})`);
@@ -886,16 +903,17 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const input = object(args);
     if (typeof input.code === 'string' && typeof input.file === 'string') throw new Error('Pass code or file, not both');
     const agent = await agents.get(live, agentId);
-    let file = '';
+    let file = '', saved = '';
     if (typeof input.code === 'string') {
-      // Agents in one world share a working folder, so each keeps its own file.
       file = `idle-${agent.name.replace(/[^\w-]/g, '_')}.js`;
-      await bb.sdk.files.write({ ...await workingFile(bb, threadId, file), content: input.code, contentEncoding: 'utf8', createParents: true });
+      const own = await ownIdleFile(bb, threadId, file);
+      await bb.sdk.files.write({ ...own, content: input.code, contentEncoding: 'utf8', createParents: true, expectedSha256: null });
+      saved = own.path;
     } else if (typeof input.file === 'string') {
       file = input.file;
       if (!file.endsWith('.js') || file.length > 200 || file.startsWith('/') || file.includes('..'))
         throw new Error('file is a .js file in your working folder, given by its path within the folder');
-      await readWorkingFile(bb, threadId, file).catch(error => {
+      await readIdleScript(bb, threadId, file).catch(error => {
         throw new Error(`${file} can't be read from your working folder (${describe(error)}). Write it first, or pass code.`);
       });
     }
@@ -906,7 +924,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     await state?.opening;
     state?.context?.close(handover('Idle script set again'));
     return file
-      ? `Your idle script is now ${file}. It runs whenever you aren't working in a turn, from the top each time, starting when this turn ends; `
+      ? `Your idle script is now ${file}${saved ? `, saved at ${saved}` : ''}. It runs whenever you aren't working in a turn, from the top each time, starting when this turn ends; `
         + `when it returns or throws you're woken with the result. Call this tool with nothing to stop it.`
       : 'You have no idle script now.';
   }
@@ -947,12 +965,19 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     if (typeof input.look === 'string') {
       if (hasCode || hasFile || input.cancel === true) throw new Error('Pass look alone');
       const run = running(key);
-      if (!run?.context) return reply('No script is running: pass this as code.', true);
+      // Between turns the idle script may hold the body: a look checks on it without stopping it.
+      const idle = run?.context ? undefined : idleScripts.get(key);
+      if (!run?.context && !idle?.context) return reply('No script is running: pass this as code.', true);
       try {
-        const { value, logs } = await run.context.look(input.look);
-        return reply({ look: value, ...(logs.length ? { logs } : {}), running: run.file || true, for: duration(Date.now() - run.started) });
+        if (idle?.context) {
+          const { value, logs } = await idle.context.look(input.look);
+          return reply({ look: value, ...(logs.length ? { logs } : {}), idle: idle.file, for: duration(Date.now() - idle.started) });
+        }
+        const { value, logs } = await run!.context!.look(input.look);
+        return reply({ look: value, ...(logs.length ? { logs } : {}), running: run!.file || true, for: duration(Date.now() - run!.started) });
       } catch (error) {
-        return reply(`Look failed: ${describe(error)}. ${run.report ? 'Your script has ended; call with no code for its result.' : 'Your script is still running.'}`, true);
+        if (idle) return reply(`Look failed: ${describe(error)}. Your idle script is still running.`, true);
+        return reply(`Look failed: ${describe(error)}. ${run!.report ? 'Your script has ended; call with no code for its result.' : 'Your script is still running.'}`, true);
       }
     }
     if (!hasCode && !hasFile) {
@@ -1065,7 +1090,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   function stopped(threadId: string) {
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) {
       run.stopped = 'player';
-      run.stop.abort(new Error('Stopped by your player'));
+      run.stop.abort(new Error('Stopped by the player who spawned you'));
     }
   }
 

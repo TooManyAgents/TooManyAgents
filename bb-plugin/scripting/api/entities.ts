@@ -4,7 +4,7 @@ import type { Block, Item, ChatMessage } from './index.js';
 export interface EntitiesAPI {
   /** among bot.entities @core */
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;
-  /** the agents you can reach: your player's at any distance, other players' in view (no threadId: reach those with bot.chat(text, { to })) @core */
+  /** the agents you can reach: those spawned by the same player as you at any distance, other players' in view (no threadId: reach those with bot.chat(text, { to })) @core */
   agents(): Promise<AgentInfo[]>;
   /** queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses @core */
   attack(entity: Entity, swing?: boolean): void;
@@ -12,23 +12,22 @@ export interface EntitiesAPI {
   fight(entity: Entity, options?: { untilHealth?: number }): Promise<'killed' | 'gone' | 'unreachable' | 'unharmed' | 'hurt'>;
   /** use it like a right-click @core */
   activateEntity(entity: Entity): Promise<void>;
-  /** Start using the selected hand. */
+  /** queued; starts using the held item (raise a shield, draw a bow) until deactivateItem */
   activateItem(offhand?: boolean): void;
-  /** Stop using the held item. */
+  /** queued */
   deactivateItem(): void;
   /** eat or drink the held item @core */
   consume(): Promise<void>;
-  /** Cast the held fishing rod and wait for the catch. */
+  /** cast the held rod; resolves once the catch is reeled in */
   fish(): Promise<void>;
-  /** Use the specified bed to sleep. */
+  /** only at night or in a thunderstorm */
   sleep(bed: Block): Promise<void>;
-  /** Leave the bed. */
   wake(): Promise<void>;
-  /** default 3.5 */
+  /** nearest entity in your line of sight, default 3.5 blocks, null if a block is in the way; skips objects such as dropped items and boats */
   entityAtCursor(maxDistance?: number): Entity | null;
-  /** Interact with the entity at a specific point. */
+  /** right-click at a world point on the entity, e.g. an armor stand's slot */
   activateEntityAt(entity: Entity, position: Vec3): Promise<void>;
-  /** Swing the specified arm. */
+  /** queued; animation only */
   swingArm(arm?: 'left' | 'right', showHand?: boolean): void;
 }
 
@@ -37,15 +36,15 @@ export interface AgentInfo {
   id: string;
   /** @core */
   name: string;
-  /** its player's username @core */
+  /** username of the player who spawned it @core */
   owner: string;
-  /** your player's agents only: its BB thread, for bb thread tell @core */
+  /** only for agents spawned by the same player as you: its BB thread, for bb thread tell @core */
   threadId?: string;
-  /** waiting: for its player @core */
+  /** waiting: for the player who spawned it @core */
   status: 'working' | 'waiting' | 'idle';
-  /** your player's agents only: its conversation's title @core */
+  /** only for agents spawned by the same player as you: its conversation's title @core */
   task?: string;
-  /** your player's agents only: id of the agent that spawned it @core */
+  /** only for agents spawned by the same player as you: id of the agent that spawned it @core */
   parent?: string;
   /** @core */
   dimension: string;
@@ -58,7 +57,6 @@ export interface AgentInfo {
 export interface Entity {
   /** @core */
   id: number;
-  /** Persistent identifier. */
   uuid: string;
   /** registry name, e.g. 'cow' @core */
   name: string;
@@ -71,58 +69,46 @@ export interface Entity {
   position: Vec3;
   /** @core */
   health?: number;
-  /** Whether the entity is standing on the ground. */
   onGround: boolean;
   /** still observed @core */
   isValid: boolean;
-  /** Whether the entity is alive. */
   alive?: boolean;
-  /** Whether the entity is crouched. */
   crouching?: boolean;
-  /** Whether the entity is asleep. */
   isSleeping?: boolean;
-  /** Whether the entity is in water. */
   isInWater?: boolean;
-  /** Whether the entity is in lava. */
   isInLava?: boolean;
-  /** Whether the entity is gliding. */
+  /** gliding with an elytra */
   elytraFlying?: boolean;
-  /** Remaining air in ticks. */
+  /** ticks */
   airSupply?: number;
-  /** Maximum air supply in ticks. */
+  /** ticks */
   maxAirSupply?: number;
   /** [mainHand, offHand, feet, legs, chest, head] */
   equipment: (Item | null)[];
-  /** Active status effects indexed by effect ID. */
+  /** by effect id (bot.registry.effects[id].name); duration in ticks, amplifier 0 is level I */
   effects: Record<number, { id: number; amplifier: number; duration: number }>;
-  /** a too-many-agents agent's body; owner is its player's username, when known. bot.agents() says more @core */
+  /** a too-many-agents agent's body; owner is the username of the player who spawned it, when known. bot.agents() says more @core */
   agent?: { id: string; name?: string; owner?: string };
-  /** Read the custom name component, or null. */
   getCustomName(): ChatMessage | null;
   /** for dropped item entities */
   getDroppedItem(): Item | null;
-  /** Velocity in blocks per tick. */
+  /** blocks per tick */
   velocity: Vec3;
-  /** Horizontal rotation in radians. */
+  /** radians, as in look */
   yaw: number;
-  /** Vertical rotation in radians. */
+  /** radians, as in look */
   pitch: number;
-  /** Width of the collision box in blocks. */
   width: number;
-  /** Height in blocks. */
   height: number;
-  /** Observed eye coordinates. */
   eyePosition?: { x: number; y: number; z: number };
-  /** Stack in the main hand. */
   heldItem: Item | null;
-  /** Preferred hand, when observed. */
   mainHand?: 'left' | 'right';
-  /** Riders in seat order. Unobserved riders leave an undefined entry. */
+  /** in seat order; undefined for a rider not in bot.entities */
   passengers: (Entity | undefined)[];
-  /** Mount, null when unmounted, or undefined for an unobserved mount. */
+  /** null when not riding; undefined when the mount isn't in bot.entities */
   vehicle: Entity | null | undefined;
   metadata: unknown[];
-  /** Observed attribute values and modifiers. */
+  /** by name: { value (base), modifiers } */
   attributes?: Record<string, unknown>;
   /** experience orb value */
   count?: number;
@@ -132,11 +118,9 @@ export interface Particle {
   id: number;
   name: string;
   position: Vec3;
-  /** Spread of particles on each axis. */
+  /** spread on each axis */
   offset: Vec3;
   count: number;
-  /** Speed supplied by the particle event. */
   movementSpeed: number;
-  /** Whether the effect renders at long range. */
   longDistanceRender: boolean;
 }

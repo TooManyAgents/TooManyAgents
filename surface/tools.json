@@ -2,7 +2,7 @@
   {
     "name": "minecraft_run",
     "minecraft": true,
-    "description": "Do all world work here: inspect your body, inventory, entities, players and blocks, then move, mine, place, craft, use items and menus, chat and run commands, as one JavaScript procedure using your body's bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. Waits `wait` seconds: returns the result and logs if the script ended, else `running`, and the script goes on with your body as a background task. Carry on or end your turn: you're woken when it ends or passes its `deadline`. A call with no code waits again; a message to you ends a wait. `replace` or `cancel` stops a running one. `look` runs a short read-only snippet beside a running one. For endless work between turns use minecraft_idle. Permissions and physical limits still apply; no automatic retry after uncertain outcomes. API coverage is in the scripting instructions.",
+    "description": "Do all world work here: inspect and act with your body - blocks, entities, inventory, movement, mining, building, crafting, chat, commands - as one JavaScript procedure using its bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. Waits `wait` seconds, then returns the result and logs if the script ended, or `running` while it goes on as a background task: carry on or end your turn, and you're woken when it ends or passes its `deadline`. A call with no code waits again; a message to you ends a wait. `replace` or `cancel` stops a running script; `look` runs a short read-only snippet beside it. For work that goes on between turns, use minecraft_idle.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -44,7 +44,7 @@
         "look": {
           "type": "string",
           "maxLength": 65536,
-          "description": "Alone: code that only reads (state, blocks, inventory, camera), run beside your running script. 5 s; can't wait for ticks."
+          "description": "Alone: code that only reads (state, blocks, inventory, camera), run beside your running script, or your idle script, without stopping it. 5 s; can't wait for ticks."
         }
       },
       "required": [],
@@ -55,19 +55,19 @@
   {
     "name": "minecraft_idle",
     "minecraft": true,
-    "description": "Set the script your body runs whenever you aren't working in a turn, with no model running: tending, guarding, watching, waiting. It takes the same code or file as minecraft_run with no args, uses the same bot API, and replaces any idle script you had. It starts when your turn has ended and no minecraft_run script is running, has no deadline, starts again from the top each time, and wakes you with its result when it returns or throws. What made it return will make it return again unless the script remembers it, in a file. Call it with neither code nor file to stop it.",
+    "description": "Set the script your body runs, with no model, whenever you aren't in a turn: tending, guarding, watching, waiting. Same code or file and bot API as minecraft_run, without args; it replaces any idle script you had. It starts once your turn has ended and no minecraft_run script is running, has no deadline, restarts from the top each time, and wakes you with its result when it returns or throws. How to write one: the tma-scripting skill, Between turns. Call with neither code nor file to stop it.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "code": {
           "type": "string",
           "maxLength": 262144,
-          "description": "JavaScript source, saved in your working folder as a file named after you."
+          "description": "JavaScript source, saved as idle-<your name>.js in your own thread storage, not the shared folder."
         },
         "file": {
           "type": "string",
           "maxLength": 200,
-          "description": "A .js file in your working folder to use instead of code."
+          "description": "A .js file in your working folder to use instead of code, such as a shared script in scripts/."
         }
       },
       "required": [],
@@ -77,7 +77,7 @@
   },
   {
     "name": "screen_list",
-    "description": "List the screens you can use, `limit` at a time (`truncated` counts the rest; raise `limit` if you don't find what you need). You use only screens your user placed; other players' screens aren't listed. Your station's screens come first, marked `yours`. Screens linked to any other station, occupied or free, aren't listed and can't be used; a free station's screens wait for an agent spawned there. Shared screens follow, nearest first. `distance` helps tell screens apart, e.g. when the user says 'this one over here'. `openedByYou` marks pages you opened, including in earlier turns. Each row has a stable UUID `id` and a unique readable `name`. Names can change; keep the UUID for future calls. Pickup ends that identity. A `lease` identifies the thread currently controlling the screen. Listing does not wake screens; `awake` reports whether a browser is running. `drawing` on a row means the user has drawn on that page, usually to point something out to whoever works on it; `secondsAgo` says how recently. Look at it with `screen_screenshot`.",
+    "description": "List the screens you can use: shared pages placed by the player who spawned you, which they see and can take over - a dashboard, whiteboard, site or your own HTML - for showing them something or working on a page together. Your station's screens come first, marked `yours`; then that player's unassigned screens, shared with their other agents, nearest first (`distance` helps with 'this one over here'). Other stations' screens, occupied or free, are off-limits (`no_access`) and not listed. Each row has a stable UUID `id` and a unique `name`: keep the UUID, which survives renaming but not pickup. `openedByYou` marks pages you opened, in any turn. A `lease` names a thread briefly using the screen: wait, or use another. `awake` says whether its browser runs; a sleeping screen wakes at its saved URL, without in-memory page state. `drawing` (with `secondsAgo`) means the user drew on the page, usually to point something out: look with `screen_screenshot` before opening anything over it, and `screen_erase` it once dealt with. `resource_limit` from a screen tool means close a screen or wait. Returns `limit` rows; `truncated` counts the rest.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -85,7 +85,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Most rows to return. Default 20, at most 50."
+          "description": "Most rows, default 20, at most 50."
         }
       },
       "required": [],
@@ -95,13 +95,13 @@
   },
   {
     "name": "screen_open",
-    "description": "Show a URL, file/folder, HTML page, Git changes, or an existing BB terminal on a screen. Terminal sessions must belong to your own environment; agents cannot type into them. File and changes views are read-only. File, page and changes views are confined to your environment folder, on whichever machine you run; paths and symlinks outside it are refused. Built-in views can be listed, captured and closed, but not driven through CDP. Waits for the page to load (up to about 15s), then returns `{ screen, url, title }`. Opening replaces the page, and a drawing the user made on it goes with it: if `screen_list` shows a `drawing` you haven't looked at, take a screenshot first. Rename a screen when its name no longer describes its use; otherwise leave it alone.",
+    "description": "Show on a screen: a web page (`url`), a file or folder (`file`), your own .html file live, reloading when it or its assets change (`page`), Git changes (`changes`), or an existing BB terminal of your environment (`terminal`; only the user can type into it). Built-in views (file, changes, terminal) are view-only: no CDP. File, page and changes are confined to your environment folder, on whichever machine you run. Waits for the load (about 15 s) and returns `{ screen, url, title }`. Opening replaces the page and any drawing on it. Rename a screen only when its name no longer describes its use. After a timeout the outcome is unknown: check with screen_list or screen_screenshot before acting again.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "screen": {
           "type": "string",
-          "description": "Screen UUID or unique name (case-insensitive). Prefer the UUID for lasting references; it survives renaming, but not pickup and replacement. Omit to use your station's only screen. A screen linked to any other station, occupied or free, fails with `no_access`."
+          "description": "Screen UUID or name (case-insensitive) from screen_list. Omit only when your station has exactly one screen."
         },
         "kind": {
           "type": "string",
@@ -115,17 +115,17 @@
         },
         "target": {
           "type": "string",
-          "description": "For kind terminal: an existing BB terminal ID or tma://terminal/<id>, in your environment. For kind url: an http/https URL. For kind page: an .html or .htm file path; it reloads when the file or its assets change. For file/changes: a raw file path (relative paths resolve from your working directory) or an explicit tma://files/absolute/root?open=relative/file#L20-L40 location. Raw paths keep literal ? and #. Kind file preserves a location's mode/base; kind changes forces Changes, and base overrides the location's base. Picker/internal URLs and other query keys are refused. File locations do not grant access."
+          "description": "url: an http/https URL. page: an .html or .htm file. file and changes: a path (relative paths resolve from your working directory; ? and # are literal) or a tma://files/<absolute root>?open=<relative file>#L20-L40 location; `file` keeps a location's mode and base, `changes` forces the changes view. terminal: a BB terminal ID or tma://terminal/<id>."
         },
         "base": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1024,
-          "description": "For kind changes: branch (default), uncommitted, or an explicit Git ref. Branch uses the merge base with the default branch; an explicit ref compares directly."
+          "description": "For changes: `branch` (default: since the merge base with the default branch), `uncommitted`, or a Git ref to compare against directly."
         },
         "name": {
           "type": "string",
-          "description": "Unique nonblank name, at most 32 characters. Names are unique across all screens, ignoring capitalization. Omit to keep the name."
+          "description": "New unique name, at most 32 characters; omit to keep it."
         }
       },
       "required": [
@@ -138,13 +138,13 @@
   },
   {
     "name": "screen_cdp",
-    "description": "Page-level Chrome DevTools Protocol for ordinary web screens. Built-in file and changes views return `view_only`; cross-browser and local filesystem capabilities are refused. To run JS: `Runtime.evaluate { expression, awaitPromise: true, returnByValue: true }`. Returns the method's result plus `{ url, title }`, and `drawing` while the user has drawn on the page (see `screen_screenshot`). One call, one result; events aren't streamed. Results are capped at about 64 KB (use `screen_screenshot` for images). Times out after about 30s. Wakes a sleeping screen at its saved URL; a screen with no URL is unavailable.",
+    "description": "Chrome DevTools Protocol on a web page screen; built-in file, changes and terminal views return `view_only`. To run JS: `Runtime.evaluate { expression, awaitPromise: true, returnByValue: true }`. One call, one result: no event stream. Results are capped near 64 KB (use `screen_screenshot` for images) and the call times out after about 30 s. Returns the method's result plus `{ url, title }`, and `drawing` while the user has drawn on the page.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "screen": {
           "type": "string",
-          "description": "Screen UUID or unique name (case-insensitive). Prefer the UUID for lasting references; it survives renaming, but not pickup and replacement. Omit to use your station's only screen. A screen linked to any other station, occupied or free, fails with `no_access`."
+          "description": "Screen UUID or name (case-insensitive) from screen_list. Omit only when your station has exactly one screen."
         },
         "method": {
           "type": "string",
@@ -163,13 +163,13 @@
   },
   {
     "name": "screen_screenshot",
-    "description": "Wake a screen if needed and capture a fresh frame at its viewport size. Saves the PNG and returns `{ path, url, title }`; open the path with your image tool. The user can draw on a page to point something out. The drawing is part of the page, so it is in the picture, and results then carry `drawing: { secondsAgo, rect: [x, y, width, height], inView }`: `rect` is where it is in the viewport now, in page pixels, and `inView: false` means some of it is scrolled out of the picture. Doesn't need the lease. Wakes a sleeping screen at its saved URL; a screen with no URL is unavailable.",
+    "description": "Capture a fresh frame of a screen at its viewport size, waking it if needed. Saves a PNG and returns `{ path, url, title }`: open the path with your image tool. A drawing the user made on the page is in the picture, and the result then has `drawing: { secondsAgo, rect: [x, y, width, height], inView }`: `rect` is where it is in the viewport now, in page pixels; `inView: false` means part of it is scrolled out of view. Works while another thread holds the lease.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "screen": {
           "type": "string",
-          "description": "Screen UUID or unique name (case-insensitive). Prefer the UUID for lasting references; it survives renaming, but not pickup and replacement. Omit to use your station's only screen. A screen linked to any other station, occupied or free, fails with `no_access`."
+          "description": "Screen UUID or name (case-insensitive) from screen_list. Omit only when your station has exactly one screen."
         }
       },
       "required": [],
@@ -179,13 +179,13 @@
   },
   {
     "name": "screen_erase",
-    "description": "Erase the user's drawing from a screen's page, all of it. Do this once you have dealt with what the user marked for you; leave a drawing you weren't asked about. Returns `{ screen, erased }`, the number of strokes removed.",
+    "description": "Erase all of the user's drawing from a screen's page, once you've dealt with what they marked for you; leave a drawing you weren't asked about. Returns `{ screen, erased }`, the number of strokes removed.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "screen": {
           "type": "string",
-          "description": "Screen UUID or unique name (case-insensitive). Prefer the UUID for lasting references; it survives renaming, but not pickup and replacement. Omit to use your station's only screen. A screen linked to any other station, occupied or free, fails with `no_access`."
+          "description": "Screen UUID or name (case-insensitive) from screen_list. Omit only when your station has exactly one screen."
         }
       },
       "required": [],
@@ -195,13 +195,13 @@
   },
   {
     "name": "screen_close",
-    "description": "Close a screen's page so it goes idle. Its id, name and station link stay, and a later `screen_open` brings it back. Releases your lease.",
+    "description": "Close a screen's page so it goes idle and releases your lease. Its id, name and station link stay; `screen_open` brings it back.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "screen": {
           "type": "string",
-          "description": "Screen UUID or unique name (case-insensitive). Prefer the UUID for lasting references; it survives renaming, but not pickup and replacement. Omit to use your station's only screen. A screen linked to any other station, occupied or free, fails with `no_access`."
+          "description": "Screen UUID or name (case-insensitive) from screen_list. Omit only when your station has exactly one screen."
         }
       },
       "required": [],

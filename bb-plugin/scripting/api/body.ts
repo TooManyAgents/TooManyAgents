@@ -2,66 +2,60 @@ import type { Vec3 } from 'vec3';
 import type { Bot, SearchBlock, Block, Entity, ChatMessage, BuildTarget, Schematic, SchematicSource } from './index.js';
 
 export interface BodyAPI {
-  /** List loaded stations within 32 blocks of the body. */
+  /** loaded ones within 32 blocks */
   stations(): ({ id: string; agentId: string; pos: Vec3; dimension: string })[];
-  /** List loaded project blocks within 32 blocks of the body. */
+  /** loaded ones within 32 blocks */
   projectBlocks(): ProjectBlock[];
-  /** Set the project on a nearby block and wait for its observed state. */
+  /** set a BB project on a project block of the player who spawned you within 32 blocks; resolves once the world shows it */
   configureProjectBlock(pos: Vec3, settings: { projectId?: string }): Promise<ProjectBlock>;
   /** your NPC body @core */
   entity: Entity;
-  /** In-game player name. */
+  /** your body's name */
   username: string;
-  /** your player's username: the one you work for; others in players are not your user @core */
+  /** username of the player who spawned you: the one you work for, not others in players @core */
   owner: string;
   /** entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id @core */
   entities: Record<number, Entity>;
-  /** Whether the body is currently using its held item. */
   usingHeldItem: boolean;
-  /** Mount, null when unmounted, or undefined for an unobserved mount. */
+  /** null when not riding; undefined when the mount isn't in bot.entities */
   vehicle: Entity | null | undefined;
-  /** Latest observed experience totals. */
   experience: Experience;
-  /** Your body's health, up to its maximum; it falls only in Adventure and Survival @core */
+  /** falls only in Adventure and Survival @core */
   health: number;
-  /** Hunger from 0 to 20; it falls only in Adventure and Survival @core */
+  /** 0-20; falls only in Adventure and Survival @core */
   food: number;
-  /** Food saturation, used up before hunger falls. */
+  /** used up before food falls */
   foodSaturation: number;
   /** @core */
   game: Game;
-  /** Daylight clock and world age in ticks. */
   time: Time;
-  /** Whether rain is active in this world. */
   isRaining: boolean;
-  /** null until observed */
+  /** the world's spawn; null until observed */
   spawnPoint: Vec3 | null;
-  /** Game data for this Minecraft version and world. */
   registry: Registry;
   /** null means unknown, not air @core */
   blockAt(position: Vec3, extraInfos?: boolean): Block | null;
   /** positions, nearest first @core */
   findBlocks(options: {
     matching: string | number | (string | number)[] | ((block: SearchBlock) => boolean);   // block names or ids
-    /** Request block entities, or filter with their data available. */
+    /** true loads each match's blockEntity; a function filters with it loaded */
     useExtraInfo?: boolean | ((block: Block) => boolean);
     maxDistance?: number;            // default 16, at most 64
     count?: number;                  // default 1
     point?: Vec3;                    // default: your position
   }): Vec3[];
-  /** Trace the entity’s line of sight to the nearest matching block. */
+  /** first block (or first matching one) along entity's line of sight, default yours; maxDistance default 256; throws if the ray meets an unloaded cell first */
   blockAtCursor(maxDistance?: number, matcher?: (block: Block) => boolean, entity?: Entity): Block | null;
-  /** Test whether this block is visible from the body’s eyes. */
+  /** clear line from your eyes to the block's center */
   canSeeBlock(block: Block): boolean;
-  /** Wait for nearby observed columns to finish loading. */
   waitForChunksToLoad(): Promise<void>;
   /** @core */
   waitForTicks(ticks: number): Promise<void>;
-  /** how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow', which follows your player @core */
+  /** how your body moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you @core */
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;
-  /** render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows the loaded world fully lit, creatures, items and other entities as labeled boxes their size, and signs labeled with their text @core */
+  /** render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), your own body is the box labeled '<name> (you)' @core */
   camera(options?: {
     from?: Vec3;          // camera position, default your eyes
     at?: Vec3;            // point it looks at, default where you look; looking straight down puts north at the top
@@ -81,32 +75,29 @@ export interface BodyAPI {
     workaround: string | null;  // what you did instead, or null if you're blocked
     repro?: string;             // the smallest script that shows it
   }): Promise<{ id: string }>;
-  /** Observed body preferences. */
   settings: { mainHand: 'left' | 'right' };
-  /** Queue a change to the body’s preferred hand. */
+  /** queued */
   setSettings(options: { mainHand: 'left' | 'right' }): void;
-  /** Remaining ticks of firework boost while gliding. */
+  /** ticks of firework boost left while gliding */
   fireworkRocketDuration: number;
-  /** Rain strength from zero to one, or null if unavailable. */
+  /** 0-1 */
   rainState: number | null;
-  /** Thunder strength from zero to one, or null if unavailable. */
+  /** 0-1 */
   thunderState: number | null;
-  /** Minecraft version used by this body. */
   version: string;
-  /** world-specific component holder IDs */
+  /** names by this world's numeric id, for ids found in item components, e.g. nativeRegistries['minecraft:enchantment'][id]; not the ids in registry */
   nativeRegistries: Record<string, string[]>;
   /** nearest match, or null @core */
   findBlock(options: Parameters<Bot['findBlocks']>[0]): Block | null;
-  /** Player list indexed by username. */
+  /** online players by username; entity is null when not in bot.entities */
   players: Record<string, { username: string; uuid: string; displayName: ChatMessage; entity: Entity | null }>;
 }
 
 export interface Experience {
-  /** Current experience level. */
   level?: number;
-  /** Total experience points earned. */
+  /** total, not within the level */
   points?: number;
-  /** Fraction of progress to the next level. */
+  /** 0-1 toward the next level */
   progress?: number;
 }
 
@@ -115,70 +106,52 @@ export interface Game {
   dimension: string;
   /** your own game mode @core */
   gameMode: 'adventure' | 'survival' | 'survival_invulnerable' | 'creative';
-  /** Difficulty when reported by the world. */
   difficulty?: string;
-  /** Whether the world is hardcore, when reported. */
   hardcore?: boolean;
-  /** Lowest buildable Y coordinate. */
+  /** lowest block Y */
   minY: number;
-  /** Height in blocks. */
+  /** blocks from minY to the build limit */
   height: number;
 }
 
 export interface Time {
-  /** Daylight clock modulo 24,000 ticks. */
+  /** 0-23999; 0 is sunrise, 6000 noon, 18000 midnight */
   timeOfDay: number;
-  /** Whether the daylight clock indicates daytime. */
+  /** timeOfDay below 13000 */
   isDay: boolean;
-  /** Day number on the daylight clock. */
   day: number;
-  /** Moon phase from zero to seven. */
+  /** 0-7, 0 is full moon */
   moonPhase: number;
-  /** Whether daylight time advances. */
   doDaylightCycle: boolean;
-  /** World age as a number of ticks. */
+  /** world age in ticks */
   age: number;
-  /** Exact world age in ticks. */
+  /** exact age; convert to a string before returning it */
   bigAge: bigint;
-  /** Exact daylight clock in ticks. */
+  /** exact daylight clock, all days; convert to a string before returning it */
   bigTime: bigint;
 }
 
 export interface Registry {
-  /** Block definitions indexed by registry name. */
   blocksByName: Record<string, { id: number; name: string; displayName: string; boundingBox: string }>;
-  /** Item definitions indexed by registry name. */
   itemsByName: Record<string, { id: number; name: string; displayName: string; stackSize: number }>;
   items: Record<number, { id: number; name: string; displayName: string; stackSize: number }>;
-  /** Attribute definitions indexed by name. */
   attributesByName: Record<string, unknown>;
-  /** World biome definitions indexed by resource name. */
   biomesByName: Record<string, { id: number; name: string }>;
-  /** Status effect definitions indexed by numeric ID. */
+  /** by the id in entity.effects */
   effects: Record<number, { id: number; name: string }>;
-  /** Status effect definitions indexed by name. */
   effectsByName: Record<string, { id: number; name: string }>;
-  /** Enchantment definitions indexed by name. */
   enchantmentsByName: Record<string, { id: number; name: string; maxLevel: number }>;
-  /** Entity definitions indexed by registry name. */
   entitiesByName: Record<string, { id: number; name: string; type: string }>;
-  /** Food definitions indexed by item name. */
   foodsByName: Record<string, unknown>;
-  /** Loot entries indexed by block name. */
   blockLoot: Record<string, unknown>;
-  /** Loot entries indexed by entity name. */
   entityLoot: Record<string, unknown>;
-  /** Particle definitions indexed by numeric ID. */
   particles: Record<number, { id: number; name: string }>;
 }
 
 export interface ProjectBlock {
-  /** Block coordinates in its dimension. */
   pos: Vec3;
-  /** Dimension name. */
   dimension: string;
-  /** Assigned project, or an empty string for an unconfigured block. */
+  /** '' when unconfigured or another player's */
   projectId: string;
-  /** Configured display color. */
   color: string;
 }

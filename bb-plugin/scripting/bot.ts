@@ -83,7 +83,7 @@ export function createBot(initial: InitialFrame) {
   let snapshot: Frame;
   let lastPhysicsTick: number;
   // Frames skip ticks while the guest only waits, so the current tick is estimated from when the last one arrived.
-  let lastFrameAt = Date.now();
+  let lastFrameAt = Date.now(), framesSeen = 0;
   const currentTick = () => lastPhysicsTick + Math.min(100, Math.floor((Date.now() - lastFrameAt) / 50));
   const stateWaits = new Set<({ revision: number } | { sequence: number }) & { resolve(): void }>();
   // waitForTicks calls, by the game tick each resumes at.
@@ -164,12 +164,21 @@ export function createBot(initial: InitialFrame) {
       // Count ticks after earlier controls reached native state, not queued frames
       // from before a synchronous setControlState/activateItem call.
       await drainControls();
+      // A lagging game is slow, not stuck: the game sends a frame at least every 100 ticks, so give up only when
+      // frames stop. Guest timers stand still while the game is paused, so a pause never counts.
       await new Promise<void>((resolve, reject) => {
+        let seen = framesSeen, quiet = 0;
+        const check = () => {
+          if (framesSeen !== seen) { seen = framesSeen; quiet = 0; }
+          else if (++quiet >= 6) {
+            tickWaits.delete(wait);
+            reject(new Error(`No game frame for 30 s while waiting for ${ticks} ticks`));
+            return;
+          }
+          timeout = setTimeout(check, 5000);
+        };
+        let timeout = setTimeout(check, 5000);
         const wait = { tick: currentTick() + ticks, resolve: () => { clearTimeout(timeout); resolve(); } };
-        const timeout = setTimeout(() => {
-          tickWaits.delete(wait);
-          reject(new Error(`Timeout waiting for ${ticks} ticks after ${(ticks * 50 + 5000)}ms`));
-        }, ticks * 50 + 5000);
         tickWaits.add(wait);
       });
     },
@@ -482,6 +491,7 @@ export function createBot(initial: InitialFrame) {
       for (let tick = Math.max(lastPhysicsTick, next.tick - 20); tick < next.tick; tick++) emit('physicsTick');
       lastPhysicsTick = next.tick;
       lastFrameAt = Date.now();
+      framesSeen++;
       for (const wait of tickWaits) if (wait.tick <= next.tick) { tickWaits.delete(wait); wait.resolve(); }
     }
     for (const event of next.entityEvents ?? []) {

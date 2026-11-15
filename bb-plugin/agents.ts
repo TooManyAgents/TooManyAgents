@@ -2,7 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { heldBy, type MinecraftThreads } from "./threads.js";
 import type { MinecraftProjects } from "./projects.js";
-import { changes, intro } from "./notices.js";
+import { changes } from "./notices.js";
 import {
   ApiError,
   describe,
@@ -100,7 +100,7 @@ export function minecraftAgents(
     const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => named(row) && row.mine === true) ?? rows.find(named);
     if (!found) throw new ApiError("station_missing", `No station is named ${idOrName}.`);
     if (found.mine !== true)
-      throw new ApiError("station_not_yours", `Station ${found.name} is another player's; you can only spawn at your player's stations.`);
+      throw new ApiError("station_not_yours", `Station ${found.name} is another player's; you can only spawn at stations of the player who spawned you.`);
     if (!found.projectId)
       throw new ApiError("station_without_project", `Station ${found.name} has no project yet.`);
     return found;
@@ -114,11 +114,10 @@ export function minecraftAgents(
     try {
       const { mode: _mode, ...request } = message;
       const instructions = await bb.storage.kv.get<string>(`instructions:${agent.agentId}`);
-      // The intro names the player when the world says who it is; a world that doesn't answer leaves it out.
+      // Its instructions, which say who it is, are built from what the game last reported: this agent and the world's player.
+      worlds.agentRecords.set(agent.agentId, agent);
       world ??= agent.minecraftAccess ? await projects.metadata(live).catch(() => undefined) : undefined;
-      const player = world?.player ?? "";
-      const told = [...(agent.minecraftAccess ? [intro(agent, typeof player === "string" ? player : "")] : []), ...(instructions ? [instructions] : [])];
-      if (told.length && Array.isArray(request.input)) request.input = [gameText(told), ...request.input];
+      if (instructions && Array.isArray(request.input)) request.input = [gameText([instructions]), ...request.input];
       const selection = await projects.selection(live, {
         ...agent.draft,
         ...request,

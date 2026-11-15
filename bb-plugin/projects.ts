@@ -76,6 +76,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     if (typeof world.worldProjectId === "string" && world.worldProjectId)
       worlds.worldProjects.set(live.worldId, world.worldProjectId);
     if (shared(world)) worlds.sharedWorlds.add(live.worldId);
+    if (typeof world.player === "string") worlds.players.set(live.worldId, world.player);
     return world;
   }
 

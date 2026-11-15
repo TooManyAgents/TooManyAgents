@@ -5,7 +5,6 @@ export type SchematicSource = string | [number, number, number, string][] | { fr
 
 /** Where a plan goes. Blocks are [x, y, z, 'oak_stairs[facing=east]'] relative to any corner you like. */
 export type BuildTarget = {
-  /** a .schem, .litematic or .nbt file in your working folder, a loaded Schematic, or your own blocks */
   schematic: Schematic | SchematicSource;
   /** the build's min corner (lowest x, y and z) after turning */
   origin: Vec3;
@@ -37,7 +36,7 @@ export type BuildDiff = {
   wrongState: number;
   /** another block is in the way (or any block where air is wanted) */
   conflicts: number;
-  /** bottom-layer blocks with nothing under them */
+  /** bottom-layer blocks with nothing solid under them */
   floating: number;
   /** missing blocks no chain of faces joins to the world: placing this plan alone can never reach them */
   unanchored: number;
@@ -55,10 +54,11 @@ export type BuildResult = {
   stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
   /** cells set this run, cleared ones included, and cells left */
   placed: number; remaining: number;
-  /** cells left, by why they wait: materials, blocked (another block there), protected, unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
+  /** cells left, by why they wait: materials, blocked (another block there), protected (a ward), unreachable, occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
   waiting: Record<string, number>;
   /** a few cells per reason; why: what stopped the body reaching an unreachable cell; by: who is in an occupied cell */
   examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;
+  /** items to fetch for the cells waiting on materials */
   need?: Record<string, { need: number; have: number }>;
 };
 
@@ -72,6 +72,6 @@ export interface BuildingAPI {
   };
   /** compare a plan with the world where target puts it; changes nothing @core */
   diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;
-  /** place what's missing (a bare list of [x, y, z, 'block'] cells builds them where they are), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks @core */
+  /** place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything @core */
   build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;
 }

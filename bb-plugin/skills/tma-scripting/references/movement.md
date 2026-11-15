@@ -1,25 +1,23 @@
 # Movement controls, vehicles and gliding
 
-These add to the core interfaces in SKILL.md. `moveTo`, `approach` and `pillarUp` cover ordinary travel.
+`moveTo`, `approach` and `pillarUp` cover ordinary travel; creative flight is in [creative.md](creative.md).
 
-- `look(yaw, pitch)` uses radians (pitch -π/2 to π/2); `lookAt(point)` turns toward a world point.
-- `setControlState(control, state)` holds forward, back, left, right, jump, sprint or sneak; `await bot.waitForTicks(n)` lets it act. There is no local physics. `stopMoving()` and `clearControlStates()` release them; don't start `moveTo` with controls held.
-- `mount(entity)` and `dismount()` are queued. `moveVehicle(left, forward)` steers boats, saddled mounts and minecarts, each input in [-1, 1].
-- `elytraFly()` starts gliding when eligible; `fireworkRocketDuration` is the remaining rocket boost.
-- Creative flight is in [creative.md](creative.md).
+- Controls have no local physics: hold one with `setControlState`, then `await bot.waitForTicks(n)` while the body acts on it. `stopMoving()` or `clearControlStates()` releases them. While any control is held, `moveTo`, `approach`, `build`, `pillarUp` and `creative.flyTo` reject, so release first.
+- `moveVehicle` steers a boat, a saddled mount you control, or a minecart.
+- `fireworkRocketDuration` is the boost left from a rocket used while gliding.
 
 <!-- api -->
 ```ts
 interface Bot {
   // Movement
-  mount(entity: Entity): void;   // Ride a nearby entity.
-  dismount(): void;   // Leave the current mount.
-  look(yaw: number, pitch: number, force?: boolean): Promise<void>;   // radians
-  setControlState(control: Control, state: boolean): void;   // Queue a change to a movement control.
-  getControlState(control: Control): boolean;   // Read the last requested state of a control.
-  clearControlStates(): void;   // Release all held movement controls.
-  moveVehicle(left: number, forward: number): void;   // each in [-1, 1]
-  elytraFly(): Promise<void>;   // Start gliding with an elytra.
+  mount(entity: Entity): void;   // queued; doesn't walk: approach first
+  dismount(): void;   // queued
+  look(yaw: number, pitch: number, force?: boolean): Promise<void>;   // radians: yaw 0 faces north (-z), π/2 west, π south; pitch π/2 straight up, -π/2 down
+  setControlState(control: Control, state: boolean): void;   // queued; held until released
+  getControlState(control: Control): boolean;
+  clearControlStates(): void;
+  moveVehicle(left: number, forward: number): void;   // queued; each -1 to 1, held until changed; (0, 0) stops
+  elytraFly(): Promise<void>;   // needs a working elytra worn and the body airborne (not riding or in water); some mob bodies can't glide
 }
 
 type Control = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'sneak';

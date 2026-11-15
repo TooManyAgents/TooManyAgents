@@ -8,6 +8,7 @@ import { minecraftThreads } from "./threads.js";
 import { minecraftAgents } from "./agents.js";
 import { minecraftProjects } from "./projects.js";
 import { describe } from "./protocol.js";
+import { intro } from "./notices.js";
 import { loadDevelopment, publishDiscovery } from "./discovery.js";
 import { namespace } from "./stage-development.mjs";
 import { minecraftScripts } from "./scripts.js";
@@ -87,10 +88,15 @@ export default async function tma(bb: BbPluginApi) {
       return { tools: [], skills: [] };
     // Only agents in their world's own project act in Minecraft. Java checks every call again.
     const access = project.id === worlds.worldProjects.get(pluginMetadata.worldId);
+    const self = access ? worlds.agentRecords.get(pluginMetadata.agentId) : undefined;
     return {
       tools: tools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
       skills: ["tma-cli", ...(access ? ["tma-scripting"] : [])].map(names.skill),
-      instructions: worlds.sharedWorlds.has(pluginMetadata.worldId) ? `${instructions}\n${sharedWorld}` : instructions,
+      instructions: [
+        ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "")] : []),
+        instructions,
+        ...(worlds.sharedWorlds.has(pluginMetadata.worldId) ? [sharedWorld] : []),
+      ].join("\n\n"),
     };
   });
 }

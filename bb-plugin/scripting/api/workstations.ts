@@ -1,99 +1,79 @@
 import type { Block, Item, Window, Entity } from './index.js';
 
 export interface WorkstationsAPI {
-  /** Open a furnace, smoker, or blast furnace. */
+  /** also a smoker or blast furnace */
   openFurnace(block: Block): Promise<Furnace>;
-  /** Open the table and observe the available offers. */
   openEnchantmentTable(block: Block): Promise<EnchantmentTable>;
-  /** Open an anvil to rename or combine items. */
   openAnvil(block: Block): Promise<Anvil>;
-  /** Open the villager’s trading window. */
+  /** villagers only, not wandering traders; trades is set once it resolves */
   openVillager(entity: Entity): Promise<Villager>;
 }
 
 export interface Furnace extends Window {
-  /** Read the stack being smelted. */
   inputItem(): Item | null;
-  /** Read the stack in the fuel slot. */
   fuelItem(): Item | null;
   outputItem(): Item | null;
-  /** Fraction of the current fuel burn remaining. */
+  /** fraction of the current fuel item's burn left, 0..1 */
   fuel: number;
-  /** fractions 0..1 */
+  /** fraction of the current item done, 0..1 */
   progress: number;
-  /** Transfer items into the input slot. */
   putInput(itemType: number | string, metadata: number | null, count: number): Promise<void>;
-  /** Transfer items into the fuel slot. */
   putFuel(itemType: number | string, metadata: number | null, count: number): Promise<void>;
-  /** Move the input stack into inventory. */
   takeInput(): Promise<Item>;
-  /** Move the fuel stack into inventory. */
   takeFuel(): Promise<Item>;
-  /** Move the finished stack into inventory. */
   takeOutput(): Promise<Item>;
-  /** Seconds of burn time remaining. */
+  /** seconds of burn left */
   fuelSeconds: number;
-  /** remaining */
+  /** seconds until the current item is done */
   progressSeconds: number;
-  /** ticks */
+  /** ticks one item takes */
   totalProgress: number;
 }
 
 export interface Villager extends Window {
-  /** Observed offers, or null until the merchant sends them. */
   trades: Trade[] | null;
-  /** times ≤ 256; omitted = all remaining */
+  /** times ≤ 256 and ≤ uses left, default all uses left; errors carry completedTrades */
   trade(index: number, times?: number): Promise<void>;
-  /** Currently selected offer, or null. */
   selectedTrade: Trade | null;
 }
 
 export interface Trade {
-  /** First payment stack with the current price adjustment. */
+  /** first payment as priced now: what you pay */
   costA: Item;
-  /** Second payment stack, or null when only one is required. */
+  /** second payment, if any */
   inputItem2: Item | null;
   outputItem: Item;
-  /** Whether the offer is sold out. */
+  /** sold out */
   tradeDisabled: boolean;
-  /** Base cost of the first input stack. */
+  /** first payment before price adjustments */
   inputItem1: Item;
-  /** Number of times the offer has been used. */
+  /** uses so far */
   nbTradeUses: number;
-  /** Maximum uses before the offer sells out. */
   maximumNbTradeUses: number;
-  /** Demand adjustment reported by the merchant. */
   demand: number;
-  /** Special price adjustment reported by the merchant. */
   specialPrice: number;
-  /** Multiplier used to adjust the price for demand. */
   priceMultiplier: number;
-  /** Experience awarded to the merchant. */
+  /** experience the villager gains */
   xp: number;
-  /** Whether the trade also rewards player experience. */
+  /** whether you also gain experience */
   rewardExp: boolean;
 }
 
 export interface EnchantmentTable extends Window {
-  /** 3 offers */
+  /** three offers: level is the XP level it needs, ≤ 0 for no offer; expected is the enchantment the table hints at */
   enchantments: { level: number; expected: { enchant: number; level: number } }[];
-  /** Read the item in the enchantment slot. */
   targetItem(): Item | null;
-  /** Move the item to the enchantment slot. */
   putTargetItem(item: Item): Promise<void>;
-  /** Move lapis lazuli to the payment slot. */
   putLapis(item: Item): Promise<void>;
-  /** Choose one of the three offers and return the enchanted item. */
+  /** pays the game's costs and returns the enchanted item */
   enchant(choice: 0 | 1 | 2): Promise<Item>;
-  /** Move the target stack back to inventory. */
   takeTargetItem(): Promise<Item>;
-  /** Enchantment seed reported by the table. */
   xpseed: number;
 }
 
 export interface Anvil extends Window {
-  /** name ≤ 35 chars */
+  /** name ≤ 35 chars; takes the result into your inventory */
   rename(item: Item, name: string): Promise<void>;
-  /** Combine the two items, optionally naming the result. */
+  /** takes the result into your inventory */
   combine(first: Item, second: Item, name?: string): Promise<void>;
 }

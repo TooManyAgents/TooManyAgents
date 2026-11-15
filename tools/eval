@@ -183,6 +183,18 @@ def bb(*args):
     return done.stdout
 
 
+def script_pending(events):
+    """Whether the agent's last minecraft_run left a script running with no turn since."""
+    pending = False
+    for event in events:
+        item = (event.get('data') or {}).get('item') or {}
+        if event['type'] == 'item/completed' and item.get('type') == 'toolCall' and item.get('tool', '').endswith('_run'):
+            pending = '"running":true' in (item.get('result') or '')
+        elif event['type'] == 'turn/started':
+            pending = False
+    return pending
+
+
 def thread_events(thread):
     return json.loads(bb('thread', 'log', thread, '--json', '--all'))
 
@@ -475,8 +487,15 @@ def run_once(game, task, args, out, lanes):
     # Let the turn begin before waiting for it to finish.
     bb('thread', 'wait', thread, '--event', 'turn/started', '--timeout', '120s')
     finished = True
+    deadline = started + task.budget_minutes * 60
     try:
         bb('thread', 'wait', thread, '--status', 'idle', '--timeout', f'{task.budget_minutes * 60}s')
+        # An agent that ended its turn on a running script is woken when the script ends, and that turn counts.
+        while script_pending(thread_events(thread)):
+            left = deadline - time.monotonic()
+            if left <= 0: raise RuntimeError('out of budget waiting for a script')
+            time.sleep(2)
+            bb('thread', 'wait', thread, '--status', 'idle', '--timeout', f'{max(1, int(left))}s')
     except RuntimeError:
         finished = False
         game.call('stop', agent_id)

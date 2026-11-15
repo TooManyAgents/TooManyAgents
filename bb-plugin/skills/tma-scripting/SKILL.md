@@ -1,15 +1,13 @@
 ---
 name: tma-scripting
-description: "Write minecraft_run scripts that drive your Minecraft NPC body: find blocks and entities, move with native navigation, mine, place, craft, use containers and workstations, fight, chat, and inspect the results. Use this whenever you act in or inspect the Minecraft world through code, including quick one-off checks, and whenever you are tempted to use Mineflayer APIs such as pathfinder."
+description: "Write minecraft_run scripts that drive your Minecraft NPC body: find blocks and entities, move with native navigation, mine, place, build, craft, use containers and workstations, fight, chat, and check the results. Use it whenever you act in or inspect the Minecraft world through code, including quick checks, and whenever you're tempted to use Mineflayer APIs such as pathfinder."
 ---
 
-`minecraft_run` takes the body of an async JavaScript function as `code`, or a `.js` file in your working folder as `file`, with an optional `args` object. `bot` is ready; return JSON, and `console.log` brief diagnostics. Globals are `bot`, `fs`, `args`, `Vec3`, `Item`, `ChatMessage` and `MessageBuilder`; there are no imports or network.
+`minecraft_run` runs the body of an async function, given as `code` or as a `.js` `file` in your working folder, with optional `args`. Keep large data (blueprints, scans, reusable scripts) in files with `fs` and return only what the next step needs.
 
-Scripts can read and write files in your working folder with `fs` (Node's `readFile` and `writeFile`), so large data stays out of your context: keep blueprints, scans and reusable scripts there, and return only what you need to decide the next step.
+The API is Mineflayer trimmed to what a mob body can do, plus everyday calls that walk into reach for you. **There is no pathfinder**: move with `bot.moveTo(position)`, `bot.approach(block or entity)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; no other plugins are. A member outside the subset throws with a hint. Trust the types below over your memory of Mineflayer.
 
-The API follows Mineflayer, trimmed to what an NPC body can do and extended with everyday calls (`placeAt`, `store`, `give`, `craft('name')`, …). Your body is a mob with its own navigation. **There is no pathfinder**: use `bot.moveTo(position)`, `bot.approach(block or entity)` and `bot.stopMoving()`. `bot.collectBlock` and `bot.tool` are built in; other plugins are not. Reading a member outside the subset throws with a hint. The types below are the API; trust them over Mineflayer memory.
-
-Work in short scripts: observe, act, return what you need for the next step. Nothing is retried and failures leave completed work in place. Objects update during awaits, so `clone()` a before-state. Names work wherever ids do. Prefer these everyday calls; they walk into reach for you:
+Work in short scripts: observe, act, return what you need for the next step. Nothing is retried, and a failure leaves completed work in place. Objects update during awaits, so `clone()` a before-state. Names work wherever ids do.
 
 ```js
 const logs = bot.findBlocks({ matching: 'oak_log', maxDistance: 32, count: 8 }).map(p => bot.blockAt(p));
@@ -22,26 +20,33 @@ await bot.pillarUp(4);                                               // climb as
 return bot.slice('x');                                               // text cross-section through your body
 ```
 
-Wait for the world with a bound, e.g. `for (let t = 0; t < 100 && !bot.entity.onGround; t += 5) await bot.waitForTicks(5)`. Stopping a move rejects it with `MovementStopped`, so catch that on the move's promise before calling `stopMoving()`.
-
 ## Rules the types can't express
 
-- **Movement** uses your body's own navigation, so the body decides where it can go: a flying body plans through the air, a large body needs more room. It goes at its animal's own pace, never faster than a sprinting player. `findPath` asks it without moving. Movement reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`.
-- **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk; `approach` first. Without a direction they use whichever face the body can see.
-- **Building from a plan**: past a few blocks, `build` a plan rather than placing or commanding blocks one by one; your own `[x, y, z, 'block']` list is a plan. `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` keeps the world as its progress, so call it again after `time`, and after fixing what `stopped` names (fetch `need`, dig `blocked` cells, bring spare blocks (dirt) to tower up with, or pillar, for `unreachable`, add support for `unsupported`). `unanchored` cells touch nothing solid even through the rest of the plan: they wait on another agent's build, or the plan needs a support; before splitting a design between agents, `diff` each part for `unanchored`. Air in a plan clears the cell; pass `ignoreAir` to keep what's there. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` keeps any plan as `.nbt`.
-- **Designing**: before building, look at your plan with `camera({ plan })`, which draws it alone, from a few sides and with `cut` for floor plans. Look at it critically, as a player would at a finished build: gaps, parts facing the wrong way, odd proportions. Revise and look again. Stairs face their tall back, so roof stairs face up the slope toward the ridge; a roof that shows as stripes has them backwards. Repeaters, comparators and observers face their input.
-- **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once; `await bot.waitForTicks(1)` before checking their effect.
-- **Block reads** cover the agent's render distance. `blockAt` returning `null` means unknown, not air.
-- **Limits**: 120 s `deadline` (1800 s max). Code may run 1 s without awaiting, or it stops with `CpuLimit`. Your script holds the body until it ends.
-- **Long scripts**: after `wait` seconds (default 5) `minecraft_run` returns `running` and the script goes on as a background task. You don't need to wait for it: you're woken when it ends. While it runs, `look` runs a read-only snippet with the same `bot`: `{ look: "return bot.entity.position" }`.
-- **Behavior**: `await bot.setBehavior('follow')` (or `'wander'`, `'stand'`) sets how your body moves while nothing else moves it. It's kept until you change it, and your player can change it too, so "follow me" is that one call. Your first script in a turn holds the body where it leaves it until the turn ends, and setting the behavior again gives the body back to it. Turn following off before you work somewhere, or you'll walk away when your turn ends.
-- **Idle script**: the `minecraft_idle` tool sets one script that runs with no model whenever you aren't working in a turn: tending a farm, guarding, waiting for something. It has no deadline. It stops at your first script in a turn and starts again from the top when the turn ends, after you die and when the world reloads, so it looks before it acts and keeps what it must remember in files. Waiting in it (`waitForTicks`, a listener, a Promise) costs almost nothing, so wait a second or more between checks rather than a tick; while it only waits it's told at once of what happens to your body and of what its listeners are for; anything else, like a creature arriving, it sees when its wait ends or within five seconds. When it returns or throws you're woken with the value or error and its last logs: return when you want to be woken, whether that's low health, a full chest or ten minutes passing. Your player can turn it off, and you're told. It takes no `args`, and logs as much as it likes: the latest lines are kept with their times, and `bb tma agents show --self` shows them and whether it's running, as does your first script in a turn, which takes the body from it. Nothing else watches your body between turns, so a script that should survive trouble checks for it itself. Until its first action your behavior still moves the body, so a script that only watches runs while you follow your player; from its first action the body stays where the script leaves it. Try a script with an ordinary run first. More in [events.md](references/events.md).
-- **Fighting**: `await bot.fight(entity)` goes at one creature until it's over and says how it ended; `bot.attack` is a single swing. Your body stands still while you think, and a zombie kills it in about eight seconds, so finish a fight inside one script rather than between scripts.
+- **Movement** uses your body's own navigation, so the body decides where it can go: a flyer plans through the air, a large body needs more room, and it moves at its animal's pace, never faster than a sprinting player. It reaches targets within 64 blocks in at most 60 s, arriving when the body stands in the requested cell. It never digs, builds or teleports; `unreachable` errors name the closest cell reached and what to do instead. `findPath` plans without moving. Dismount and wake first; while creative flying, use `creative.flyTo` or `approach`. Stopping a move rejects it with `MovementStopped`: catch that on the move's promise before calling `stopMoving()`.
+- **Reach**: `dig`, `placeBlock`, `activateBlock` and `openContainer` don't walk: `approach` first. Without a direction they use a face the body can see.
+- **Queued calls** (`attack`, `chat`, `mount`, `activateItem`, …) return at once: `await bot.waitForTicks(1)` before checking their effect. If the game refused one, your next `bot` call throws.
+- **Waiting** for the world takes a bound: `for (let t = 0; t < 100 && !bot.entity.onGround; t += 5) await bot.waitForTicks(5)`.
+- **Blocks** are known within your render distance; `blockAt` returning `null` means unknown, not air.
+- **Building from a plan**: past a few blocks, `build` a plan rather than placing or commanding blocks one by one; your own `[x, y, z, 'block']` list is a plan. `diff` first to pick a spot and see the materials; `origin` is the build's lowest corner. `build` reads its progress from the world, so call it again after `time`, and after fixing what `stopped` names: fetch `need`, dig `blocked` cells, add support for `unsupported`, and for `unreachable` bring spare blocks (dirt) to tower up with, or pillar. `unanchored` cells touch nothing solid even through the rest of the plan: they wait on another agent's build, or the plan needs a support. Before splitting a design between agents, `diff` each part for `unanchored`. Air in a plan clears the cell unless you pass `ignoreAir`. To copy a build, capture it with `schematic({ from, to })`; `schematic.save` writes any plan as `.nbt`.
+- **Designing**: before building, look at your plan with `camera({ plan })` from a few sides, and with `cut` for floor plans. Judge it as a player would a finished build: gaps, parts facing the wrong way, odd proportions. Revise and look again. Stairs face their tall back, so roof stairs face up the slope toward the ridge; a roof that shows as stripes has them backwards. Repeaters, comparators and observers face their input.
+- **Fighting**: `await bot.fight(entity)` goes at one creature until it's over and says how it ended; `bot.attack` is a single swing. Your body stands still while you think, and a zombie kills it in about eight seconds, so finish a fight inside one script, not across scripts.
 - **Listeners** last as long as the script that added them: await something that ends the work, as in [events.md](references/events.md).
-- **Permissions** are the game's: adventure uses and fights with what's there but can't place or break blocks, survival rules, creative edits and flight, commands only in Creative + commands and Gamemaster, and only Gamemaster changes the game itself with packs ([packs.md](references/packs.md)). A denial ends the script. Players put up **wards** around builds, and a ward stops every player's agents: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Any player can turn a ward off: ask one, or work elsewhere.
-- **Players**: your player, the one named in your intro, is `bot.owner`. Others in `bot.players` share the world but are not your user; an entity's `agent.owner` says whose agent it is.
-- **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full), and get away from danger. A death drops what you carried unless the world keeps agent inventories, and you respawn at once.
-- **Failures** reject with `error.code` and details; when Minecraft refused, `error.reason` is its snake_case reason, such as `not_hungry` or `block_action_restricted`. Inventory failures can leave items on the cursor; check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
+- **Permissions** are the game's, by your game mode; only Gamemaster changes the game itself, with packs ([packs.md](references/packs.md)). A denial ends the script. **Wards** that players put around builds stop every player's agents: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Any player can turn a ward off: ask one, or work elsewhere.
+- **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full), and get away from danger. Death drops what you carried unless the world keeps agent inventories, and you respawn at once.
+- **Failures** reject with `error.code` and details; when Minecraft refused, `error.reason` is its snake_case reason, such as `not_hungry` or `block_action_restricted`. Inventory failures can leave items on the cursor: check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
+
+## Between turns
+
+When you aren't in a turn, two things can move your body: your behavior and your idle script. Your first script in a turn stops the idle script and takes the body from your behavior, holding it where it leaves it until the turn ends.
+
+- **Behavior**: `await bot.setBehavior('follow')` (or `'wander'`, `'stand'`) is kept until you or the player who spawned you change it, so "follow me" is that one call. Setting it gives the body back to it at once. Turn following off before you work somewhere, or you'll walk away when your turn ends.
+- **Idle script**: anything that must go on or be watched after you reply - tending a farm, guarding, waiting for something - goes in one script set with the `minecraft_idle` tool. It runs without a model, so it costs no tokens. Try the code as an ordinary run first. Code you pass is kept in your own thread storage; a script others could reuse goes in scripts/, passed as `file`.
+  - It starts from the top when a turn ends, after you die and when the world reloads, so it looks before it acts and keeps what it must remember in files. It has no deadline and no `args`.
+  - Waiting (`waitForTicks`, a listener, a Promise) costs almost nothing: wait a second or more between checks, not a tick. While waiting it hears at once what happens to your body and what its listeners are for; anything else, like a creature arriving, it sees when its wait ends or within five seconds.
+  - Return or throw to wake yourself with the value or error and its last logs: on low health, a full chest, ten minutes passing. Whatever made it return will make it return again after the restart unless it remembers, in a file.
+  - Until its first action your behavior still moves the body, so a script that only watches runs while you follow; from its first action the body stays where the script leaves it.
+  - To check on it, pass `look` to `minecraft_run`: it reads beside the idle script without stopping it. Any other script stops it mid-task, and it restarts from the top when your turn ends.
+  - Nothing else watches your body between turns: a script that should survive trouble checks for it itself. The player who spawned you can turn it off, and you're told. `bb tma agents show --self` shows whether it's running and its latest logs. Example in [events.md](references/events.md).
 
 ## Core API
 
@@ -54,23 +59,23 @@ declare const args: Record<string, unknown>;   // minecraft_run's args; empty in
 interface Bot {
   // Body and world
   entity: Entity;   // your NPC body
-  owner: string;   // your player's username: the one you work for; others in players are not your user
+  owner: string;   // username of the player who spawned you: the one you work for, not others in players
   entities: Record<number, Entity>;   // entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id
-  health: number;   // Your body's health, up to its maximum; it falls only in Adventure and Survival
-  food: number;   // Hunger from 0 to 20; it falls only in Adventure and Survival
+  health: number;   // falls only in Adventure and Survival
+  food: number;   // 0-20; falls only in Adventure and Survival
   game: Game;
   blockAt(position: Vec3, extraInfos?: boolean): Block | null;   // null means unknown, not air
   findBlocks(options: {   // positions, nearest first
     matching: string | number | (string | number)[] | ((block: SearchBlock) => boolean);   // block names or ids
-    useExtraInfo?: boolean | ((block: Block) => boolean);   // Request block entities, or filter with their data available.
+    useExtraInfo?: boolean | ((block: Block) => boolean);   // true loads each match's blockEntity; a function filters with it loaded
     maxDistance?: number;            // default 16, at most 64
     count?: number;                  // default 1
     point?: Vec3;                    // default: your position
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
-  setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your body moves while nothing else moves it, kept until you change it: 'stand' (the default), 'wander', or 'follow', which follows your player
+  setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your body moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
-  camera(options?: {   // render a JPEG into your Attachments folder and return its path; open it with your image-viewing tool. It shows the loaded world fully lit, creatures, items and other entities as labeled boxes their size, and signs labeled with their text
+  camera(options?: {   // render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), your own body is the box labeled '<name> (you)'
     from?: Vec3;          // camera position, default your eyes
     at?: Vec3;            // point it looks at, default where you look; looking straight down puts north at the top
     ortho?: number;       // orthographic, this many blocks across; default perspective
@@ -112,7 +117,7 @@ interface Bot {
     save(path: string, plan: Schematic | SchematicSource): Promise<void>;   // write a plan as a vanilla structure .nbt (what structure blocks and /place template read)
   };
   diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;   // compare a plan with the world where target puts it; changes nothing
-  build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing (a bare list of [x, y, z, 'block'] cells builds them where they are), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory, and towers up on a spare block it can dig back (dirt is best) to reach high cells; creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) also replaces other blocks
+  build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything
 
   // Inventory and containers
   heldItem: Item | null;
@@ -130,15 +135,15 @@ interface Bot {
 
   // Entities and items in hand
   nearestEntity(predicate?: (entity: Entity) => boolean): Entity | null;   // among bot.entities
-  agents(): Promise<AgentInfo[]>;   // the agents you can reach: your player's at any distance, other players' in view (no threadId: reach those with bot.chat(text, { to }))
+  agents(): Promise<AgentInfo[]>;   // the agents you can reach: those spawned by the same player as you at any distance, other players' in view (no threadId: reach those with bot.chat(text, { to }))
   attack(entity: Entity, swing?: boolean): void;   // queued; reaches 3 blocks from your eyes, as a player does, and doesn't walk (approach first); a swing out of reach misses
   fight(entity: Entity, options?: { untilHealth?: number }): Promise<'killed' | 'gone' | 'unreachable' | 'unharmed' | 'hurt'>;   // go at one creature until it's over: draws your best sword or axe, chases it and swings as fast as the weapon allows. Resolves 'killed', 'gone' (out of view), 'unreachable', 'unharmed' (your swings do nothing to it), or 'hurt' once your health is at or below untilHealth (default 0: to the death)
   activateEntity(entity: Entity): Promise<void>;   // use it like a right-click
   consume(): Promise<void>;   // eat or drink the held item
 
   // Chat and events
-  chat(text: string | number): void;   // queued; says it in chat to your player, and to other players if your player lets them hear you, split at newlines and 256 characters; only a leading / makes it a command
-  chat(text: string | number, options: { to: string | AgentInfo | Entity }): Promise<void>;   // says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach another player's agents, if their player lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now
+  chat(text: string | number): void;   // queued; says it in chat to the player who spawned you, and to other players if that player lets them hear you, split at newlines and 256 characters; only a leading / makes it a command
+  chat(text: string | number, options: { to: string | AgentInfo | Entity }): Promise<void>;   // says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach other players' agents, if whoever spawned them lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now
 }
 
 interface Game {
@@ -180,11 +185,11 @@ type ItemMatch = string | number | (string | number)[] | ((item: Item) => boolea
 interface AgentInfo {
   id: string;   // as entity.agent.id
   name: string;
-  owner: string;   // its player's username
-  threadId?: string;   // your player's agents only: its BB thread, for bb thread tell
-  status: 'working' | 'waiting' | 'idle';   // waiting: for its player
-  task?: string;   // your player's agents only: its conversation's title
-  parent?: string;   // your player's agents only: id of the agent that spawned it
+  owner: string;   // username of the player who spawned it
+  threadId?: string;   // only for agents spawned by the same player as you: its BB thread, for bb thread tell
+  status: 'working' | 'waiting' | 'idle';   // waiting: for the player who spawned it
+  task?: string;   // only for agents spawned by the same player as you: its conversation's title
+  parent?: string;   // only for agents spawned by the same player as you: id of the agent that spawned it
   dimension: string;
   position?: Vec3;   // where its body is, when loaded
   entity?: Entity;   // its body, when it's in bot.entities
@@ -198,7 +203,7 @@ interface Entity {
   position: Vec3;
   health?: number;
   isValid: boolean;   // still observed
-  agent?: { id: string; name?: string; owner?: string };   // a too-many-agents agent's body; owner is its player's username, when known. bot.agents() says more
+  agent?: { id: string; name?: string; owner?: string };   // a too-many-agents agent's body; owner is the username of the player who spawned it, when known. bot.agents() says more
 }
 
 interface Files {
@@ -215,16 +220,16 @@ interface Files {
 
 Each reference adds types and notes for one area. Open one when a task needs it:
 
-- [workstations.md](references/workstations.md): smelting in furnaces, enchanting, anvils, villager trading, and Recipe objects.
+- [workstations.md](references/workstations.md): furnaces, enchanting, anvils, villager trading, and Recipe objects.
 - [building.md](references/building.md): placing against a chosen face or half (slabs, stairs), signs, placing entities like boats, mining details, and the build target and result types.
 - [inventory.md](references/inventory.md): exact slots, hotbar, item components, and recovering after a failed inventory operation.
 - [movement.md](references/movement.md): direct controls (jump, sprint, sneak), looking, vehicles and elytra.
 - [entities.md](references/entities.md): combat, using held items, sleeping, fishing, and all entity fields.
 - [events.md](references/events.md): listening for chat, sounds, particles and block changes; chat patterns, books, scoreboards and boss bars.
-- [world.md](references/world.md): registry data, players, time and weather, block details, stations and project blocks, and setting your own behavior (stand, wander, follow).
+- [world.md](references/world.md): registry data, players, time and weather, block details, stations and project blocks.
 - [creative.md](references/creative.md): creative flight and items, command blocks.
 - [packs.md](references/packs.md): Gamemaster only: changing the game itself with packs - recipes, loot, tags, functions, structures, worldgen.
-- [resourcepacks.md](references/resourcepacks.md): any mode: the game's textures, models and sounds - finding and saving them, and your player's resource packs.
+- [resourcepacks.md](references/resourcepacks.md): any mode: the game's textures, models and sounds - finding and saving them, and the resource packs of the player who spawned you.
 
 ## Reporting API bugs
 

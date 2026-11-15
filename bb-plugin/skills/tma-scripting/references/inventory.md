@@ -1,71 +1,70 @@
 # Inventory and slots
 
-These add to the core interfaces in SKILL.md. `store`, `take`, `equip` and `toss` cover most needs; use exact slots for a specific stack or an unusual menu.
+`store`, `take`, `equip` and `toss` cover most needs; use exact slots for a specific stack or an unusual menu.
 
-Inventory operations run one at a time. Between clicks the menu and cursor are checked against the game; a known failure tries to put the cursor back without tossing, and attaches any recovery failure as `error.recoveryError`. An unknown outcome blocks further inventory work. Completed steps are not rolled back.
+Inventory calls run one at a time, in call order. A failed one tries to put the cursor stack back without tossing it, and sets `error.recoveryError` if that fails too; completed steps are not rolled back. After an unknown outcome every inventory call fails.
 
-- **Slots** in the player inventory: hotbar 36-44, offhand 45, armor 5-8. Open menus have their own layout; read `window.slots`, `inventoryStart`, `inventoryEnd` (exclusive), `hotbarStart` and `selectedItem` (the cursor).
-- `clickWindow(slot, button, mode)` supports PICKUP (0), QUICK_MOVE (1), SWAP (2), CLONE (3) and THROW (4); button is 0 or 1, SWAP takes a hotbar index or 40 for the offhand. Slot -999 drops the cursor. `moveSlotItem(from, to)` moves an exact stack within the current menu.
-- `setQuickBarSlot(0..8)` selects the hotbar slot. `tossStack(item)` drops that exact stack.
-- **Variants**: use `null` metadata for modern items. Type or name matches can hit several component variants; pick exact slots to choose one. `components` and `removedComponents` are the stack's serialized patch; `componentMap` indexes it.
-- `openBlock` and `openEntity` open any menu; with a short body, pass a visible face and hit point, e.g. `openBlock(block, new Vec3(-1, 0, 0), new Vec3(0, 0.5, 0.5))`.
-- Window events: `updateSlot(slot, before, after)`, `close()` and, for workstations, `ready()`.
+- **Slots** in the player inventory: armor 5-8 (head to feet), main 9-35, hotbar 36-44, offhand 45. An open menu has its own layout; its `inventoryStart` and `inventoryEnd` say where your part is.
+- `clickWindow` buttons: 0 (left) or 1 (right); SWAP takes a hotbar index 0-8, or 40 for the offhand; CLONE takes 2.
+- **Variants**: pass `null` metadata. A name or type matches every component variant of an item (any enchanted sword, say); to choose one, use its exact slot.
+- With a short body, pass `openBlock` a visible face and hit point, e.g. `openBlock(block, new Vec3(-1, 0, 0), new Vec3(0, 0.5, 0.5))`.
+- Window events: `updateSlot(slot, before, after)`, `close()` and `ready()`, once an enchanting table's offers or a villager's trades arrive.
 
 <!-- api -->
 ```ts
 interface Bot {
   // Inventory and containers
-  unequip(destination: EquipDestination): Promise<void>;   // Move the equipped stack back to inventory.
-  quickBarSlot: number | null;   // Selected hotbar index, from 0 to 8.
-  clickWindow(slot: number, button: number, mode: 0 | 1 | 2 | 3 | 4): Promise<void>;   // PICKUP, QUICK_MOVE, SWAP, CLONE, THROW
-  moveSlotItem(source: number, destination: number): Promise<void>;   // Move a stack between slots in the current window.
-  setQuickBarSlot(slot: number): void;   // 0..8
-  tossStack(item: Item): Promise<void>;   // Drop the entire observed stack.
-  openBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;   // Open the menu belonging to a block.
-  openEntity(entity: Entity): Promise<Window>;   // Open the menu belonging to an entity.
+  unequip(destination: EquipDestination): Promise<void>;
+  quickBarSlot: number | null;   // selected hotbar index, 0-8
+  clickWindow(slot: number, button: number, mode: 0 | 1 | 2 | 3 | 4): Promise<void>;   // mode 0 PICKUP, 1 QUICK_MOVE, 2 SWAP, 3 CLONE, 4 THROW; slot -999 with PICKUP drops the cursor
+  moveSlotItem(source: number, destination: number): Promise<void>;   // within the open menu, or the inventory
+  setQuickBarSlot(slot: number): void;   // 0-8
+  tossStack(item: Item): Promise<void>;   // drops this exact stack and closes any open menu
+  openBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;   // opens any block's menu, not only storage; doesn't walk
+  openEntity(entity: Entity): Promise<Window>;   // doesn't walk
 }
 
 interface Item {
   displayName: string;
   type: number;
-  stackSize: number;   // Maximum count in one stack.
-  slot?: number;   // Slot containing this stack.
+  stackSize: number;
+  slot?: number;   // index in its window's slots
   customName: unknown;   // text component or null
   customLore: unknown;   // text components or null
-  enchants: unknown;   // native enchantment component data
-  durabilityUsed: number | null;   // Damage already taken, or null for items without durability.
-  maxDurability?: number;   // Total durability when this item can take damage.
+  enchants: unknown;   // { enchantments: [{ id, level }] } or []; id indexes bot.nativeRegistries['minecraft:enchantment']. Enchanted books keep theirs in componentMap 'stored_enchantments'
+  durabilityUsed: number | null;   // damage taken; null without durability
+  maxDurability?: number;
   metadata: number;
-  components: unknown[];   // Components added by the stack’s native patch.
-  removedComponents: unknown[];   // Components removed by the stack’s native patch.
-  componentMap: Map<string, { type: string; data: unknown }>;   // Look up a component by its protocol name.
-  nbt: unknown;   // Legacy NBT attached to this stack.
-  repairCost: number;   // Cost from previous anvil work.
-  spawnEggMobName: string;   // Mob registry name derived from the spawn egg name.
-  blocksCanDestroy: unknown;   // Block names in the stack’s CanDestroy tag.
-  blocksCanPlaceOn: unknown;   // Block names in the stack’s CanPlaceOn tag.
+  components: unknown[];   // what this stack adds to its item's default components
+  removedComponents: unknown[];   // default components this stack removes
+  componentMap: Map<string, { type: string; data: unknown }>;   // components by type, e.g. 'damage', 'custom_name', 'enchantments'
+  nbt: unknown;   // null: observed stacks keep their data in components
+  repairCost: number;   // extra anvil cost from earlier anvil work
+  spawnEggMobName: string;
+  blocksCanDestroy: unknown;   // from legacy NBT, so empty on observed stacks; see componentMap 'can_break'
+  blocksCanPlaceOn: unknown;   // from legacy NBT, so empty on observed stacks; see componentMap 'can_place_on'
 }
 
 interface Window {
   type: string;
-  title: string | { type: string; value: unknown };   // Plain inventory title or the native text component for an open menu.
-  slots: (Item | null)[];   // All slots in menu order. Empty slots contain null.
+  title: string | { type: string; value: unknown };   // a string for the inventory, a text component for a menu
+  slots: (Item | null)[];
   selectedItem: Item | null;   // cursor stack
-  inventoryStart: number;   // First player inventory slot in this window.
+  inventoryStart: number;   // first slot of your inventory part
   inventoryEnd: number;   // exclusive
-  hotbarStart: number;   // First hotbar slot in this window.
-  craftingResultSlot: number;   // Result slot, or -1 when absent.
-  containerCount(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;   // Count matching items in the container part of the window.
-  findInventoryItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;   // Find the first matching player stack, or null.
-  findContainerItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;   // Find the first matching container stack, or null.
-  firstEmptyInventorySlot(hotbarFirst?: boolean): number | null;   // Find a free player slot, optionally searching the hotbar first.
-  firstEmptyHotbarSlot(): number | null;   // Return a free hotbar slot, or null if full.
-  firstEmptyContainerSlot(): number | null;   // Return a free container slot, or null if full.
-  emptySlotCount(): number;   // Count free player inventory slots.
+  hotbarStart: number;
+  craftingResultSlot: number;   // -1 when there is none
+  containerCount(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;
+  findInventoryItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;   // first match in your inventory part; notFull skips full stacks
+  findContainerItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;   // first match in the container part; notFull skips full stacks
+  firstEmptyInventorySlot(hotbarFirst?: boolean): number | null;   // hotbarFirst defaults to true
+  firstEmptyHotbarSlot(): number | null;
+  firstEmptyContainerSlot(): number | null;
+  emptySlotCount(): number;   // empty slots in your inventory part
   on(event: 'updateSlot', listener: (slot: number, before: Item | null, after: Item | null) => void): Window;
   on(event: 'close' | 'ready', listener: () => void): Window;
-  once(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;   // Listen for the next matching event.
-  off(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;   // Remove a listener.
+  once(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;
+  off(event: 'updateSlot' | 'close' | 'ready', listener: (...args: never[]) => void): Window;
 }
 ```
 <!-- /api -->

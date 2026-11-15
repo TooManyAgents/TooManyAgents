@@ -16,21 +16,19 @@ export interface MovementAPI {
   stopMoving(): Promise<void>;
   /** @core */
   lookAt(point: Vec3, force?: boolean): Promise<void>;
-  /** Ride a nearby entity. */
+  /** queued; doesn't walk: approach first */
   mount(entity: Entity): void;
-  /** Leave the current mount. */
+  /** queued */
   dismount(): void;
-  /** radians */
+  /** radians: yaw 0 faces north (-z), π/2 west, π south; pitch π/2 straight up, -π/2 down */
   look(yaw: number, pitch: number, force?: boolean): Promise<void>;
-  /** Queue a change to a movement control. */
+  /** queued; held until released */
   setControlState(control: Control, state: boolean): void;
-  /** Read the last requested state of a control. */
   getControlState(control: Control): boolean;
-  /** Release all held movement controls. */
   clearControlStates(): void;
-  /** each in [-1, 1] */
+  /** queued; each -1 to 1, held until changed; (0, 0) stops */
   moveVehicle(left: number, forward: number): void;
-  /** Start gliding with an elytra. */
+  /** needs a working elytra worn and the body airborne (not riding or in water); some mob bodies can't glide */
   elytraFly(): Promise<void>;
 }
 

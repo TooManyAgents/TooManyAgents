@@ -4,32 +4,31 @@ import type { Block } from './index.js';
 export interface CraftingAPI {
   /** runs the recipe count times (≤ 256); throws MissingIngredients naming what's short @core */
   craft(item: string | Recipe, count?: number, craftingTable?: Block | Vec3 | null): Promise<void>;
-  /** affordable now */
+  /** recipes your inventory can make minResultCount (default 1) of now; recipes needing a table only when craftingTable is truthy */
   recipesFor(item: number | string, metadata: number | null, minResultCount: number | null, craftingTable: Block | boolean | null): Recipe[];
-  /** List matching recipes regardless of available ingredients. */
+  /** as recipesFor, ignoring what you have */
   recipesAll(item: number | string, metadata: number | null, craftingTable: Block | boolean | null): Recipe[];
 }
 
 export interface Recipe {
-  /** Stack produced by the recipe. */
   result: RecipeItem;
-  /** Input grid of a shaped recipe. */
+  /** shaped recipes only */
   inShape: RecipeItem[][] | null;
-  /** Inputs of a shapeless recipe. */
+  /** shapeless recipes only */
   ingredients: RecipeItem[] | null;
   /** net inventory change of one craft: ingredients negative, result positive */
   delta: RecipeItem[];
-  /** Whether crafting requires a table. */
+  /** needs the 3x3 grid of a crafting table */
   requiresTable: boolean;
-  /** Items returned to the crafting grid after one craft. */
+  /** always null: the server doesn't say what stays in the grid (cake's buckets), and delta leaves it out */
   outShape: RecipeItem[][] | null;
 }
 
 export interface RecipeItem {
   id: number;
-  /** Registry name, or null for an empty cell. */
+  /** null for an empty cell */
   name: string | null;
   count: number;
-  /** Variant, or null for any variant. */
+  /** null for any variant */
   metadata: number | null;
 }
