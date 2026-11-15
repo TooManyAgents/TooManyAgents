@@ -59,7 +59,7 @@ declare const args: Record<string, unknown>;   // minecraft_run's args; empty in
 interface Bot {
   // Character and world
   entity: Entity;   // your character
-  owner: string;   // username of the player who spawned you: the one you work for, not others in players
+  owner: string;   // username of the player who spawned you: the one you answer to, not others in players
   entities: Record<number, Entity>;   // entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id
   health: number;   // falls only in Adventure and Survival
   food: number;   // 0-20; falls only in Adventure and Survival

@@ -12,7 +12,7 @@ export interface BodyAPI {
   entity: Entity;
   /** your character's name */
   username: string;
-  /** username of the player who spawned you: the one you work for, not others in players @core */
+  /** username of the player who spawned you: the one you answer to, not others in players @core */
   owner: string;
   /** entities a player client would track, within the working distance (48 blocks by default); the nearest 128, by id @core */
   entities: Record<number, Entity>;
