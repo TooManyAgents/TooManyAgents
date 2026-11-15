@@ -13,7 +13,7 @@ export interface InventoryAPI {
   unequip(destination: EquipDestination): Promise<void>;
   /** count default 1 @core */
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;
-  /** walk up to the player and toss matching items, default all @core */
+  /** walk up to the player and toss matching items, default all; count is the total across every match @core */
   give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
   /** doesn't walk; approach first @core */
   openContainer(target: Block | Entity, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;

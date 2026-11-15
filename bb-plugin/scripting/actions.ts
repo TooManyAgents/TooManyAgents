@@ -112,13 +112,17 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
       ['water','flowing_water'].includes(bot.blockAt(eyes())?.name ?? ''), !bot.entity.onGround,
       [...miningEnchants(held), ...miningEnchants(helmet)], bot.entity.effects);
   };
+  // How long this block takes to mine holding that item, or the bare hand.
+  function timeWith(block: Block, item: Item | null) {
+    return digTime(block, item?.type ?? null, bot.game.gameMode === 'creative',
+      ['water','flowing_water'].includes(bot.blockAt(eyes())?.name ?? ''), !bot.entity.onGround,
+      [...miningEnchants(item), ...miningEnchants(bot.inventory.slots[5])], bot.entity.effects);
+  }
   // The fastest tool to mine this block with that still drops it, or the bare hand.
   const tool: Bot['tool'] = {
     equipForBlock: async (block, options = {}) => {
       need(block && Number.isInteger(block.stateId), 'InvalidBlock', 'equipForBlock requires a Block');
-      const creative = bot.game.gameMode === 'creative', water = ['water','flowing_water'].includes(bot.blockAt(eyes())?.name ?? '');
-      const time = (item: Item | null) => digTime(block, item?.type ?? null, creative, water, !bot.entity.onGround,
-        [...miningEnchants(item), ...miningEnchants(bot.inventory.slots[5])], bot.entity.effects);
+      const time = (item: Item | null) => timeWith(block, item);
       const choices = [null, ...bot.inventory.items()].filter(item => block.canHarvest(item?.type ?? null));
       if (!choices.length) {
         need(!options.requireHarvest, 'NoHarvestTool', `Nothing in the inventory can harvest ${block.name}; it would drop nothing`);
@@ -177,6 +181,12 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
         if (previous) await previous.done.catch(() => {});
         ready(); await drainControls(); ready();
         if (active.cancelRequested) throw failure('DiggingAborted', 'Digging aborted');
+        // A held item that doesn't help with this block, like a sword on stone, gives way to the best tool.
+        const held = bot.heldItem;
+        if (!held || !block.canHarvest(held.type) || timeWith(block, held) >= timeWith(block, null)) {
+          await tool.equipForBlock(block);
+          ready();
+        }
         observed(block);
         targetOwner = active; bot.targetDigBlock = block;
         const started = await native('startAction', { type: 'mine', ...target, forceLook: force });

@@ -2,13 +2,13 @@ import type { Vec3 } from 'vec3';
 import type { Gathered, ItemMatch, Entity } from './index.js';
 
 export interface BlocksAPI {
-  /** tool, approach, dig, collect @core */
+  /** tool, approach (digging down or in to a buried block), dig, collect @core */
   collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };
   /** equips the fastest tool that still drops it; if none does, keeps the hand as it is, or throws NoHarvestTool with requireHarvest */
   tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };
   /** diggable and within reach from where the body stands now; doesn't check tools */
   canDigBlock(block: Block): boolean;
-  /** mines a face the body can see @core */
+  /** mines a face the body can see; first swaps a held item that doesn't help (a sword on stone) for the best tool @core */
   dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;
   /** fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place @core */
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;

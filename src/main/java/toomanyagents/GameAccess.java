@@ -2711,15 +2711,18 @@ final class GameAccess {
         return player;
     }
 
-    private static Mob body(MinecraftServer server, Body body) { return body(server, body, false); }
+    private Mob body(MinecraftServer server, Body body) { return body(server, body, false); }
 
-    private static Mob body(MinecraftServer server, Body body, boolean allowRemoving) {
+    private Mob body(MinecraftServer server, Body body, boolean allowRemoving) {
         if (body == null || !Objects.equals(body.world(), world(server))) throw error("body_world_mismatch");
         var id = ResourceLocation.tryParse(body.dimension());
         if (id == null) throw error("invalid_body_dimension");
         var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
         if (level == null) throw error("body_dimension_unavailable");
         var entity = level.getEntity(UUID.fromString(body.entityUuid()));
+        // A body that died is told apart from one that is only out of reach.
+        if (entity instanceof Mob dying && dying.isDeadOrDying() || deaths.containsKey(UUID.fromString(body.entityUuid())))
+            throw ScriptRequestRejection.bodyDead();
         if (!(entity instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()) throw ScriptRequestRejection.bodyUnavailable();
         if (!AgentRules.isAgent(mob)) throw error("entity_is_not_an_agent_body");
         if (!allowRemoving && mob.getPersistentData().getBoolean("too_many_agents_removing")) throw error("agent_body_removal_pending");
@@ -2931,7 +2934,8 @@ final class GameAccess {
         deaths.put(mob.getUUID(), new Death(ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"),
             mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn == null ? null : respawn.newLevel().dimension(),
             respawn == null ? null : respawn.pos(), where,
-            "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died")));
+            "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died, at "
+                + mob.getBlockX() + ", " + mob.getBlockY() + ", " + mob.getBlockZ())));
         // Each player's oldest are forgotten past the limit, the host's too.
         var owner = ownerId(mob);
         if (deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)

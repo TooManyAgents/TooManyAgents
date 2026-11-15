@@ -335,7 +335,39 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     return craft(recipe, count, recipe.requiresTable ? table : null);
   };
 
-  // Mineflayer collectBlock: for each block, the best tool, walk into reach, dig, then gather its drops.
+  // The first solid block between the body's eyes and this one, if any.
+  function inTheWay(block: Block) {
+    const at = bot.entity.eyePosition, goal = block.position.offset(0.5, 0.5, 0.5);
+    const eye = at ? new Vec3(at.x, at.y, at.z) : bot.entity.position.offset(0, bot.entity.height * 0.9, 0);
+    const steps = Math.ceil(eye.distanceTo(goal) * 10);
+    for (let i = 1; i < steps; i++) {
+      const cell = eye.plus(goal.minus(eye).scaled(i / steps)).floored();
+      if (cell.equals(block.position)) return null;
+      const there = bot.blockAt(cell);
+      if (there && there.boundingBox === 'block') return there;
+    }
+    return null;
+  }
+  const fluid = (cell: Vec3) => /water|lava/.test(bot.blockAt(cell)?.name ?? '');
+  const SIDES = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]] as const;
+
+  // Walk into reach of a block, digging toward it, a block at a time, when it is buried with nowhere to stand.
+  // Never opens a way to water or lava.
+  async function reachBuried(block: Block) {
+    for (let dug = 0; ; dug++) {
+      try { return await bot.approach(block); }
+      catch (error) {
+        if ((error as { code?: string }).code !== 'MovementFailed' || !/nowhere to stand/.test((error as Error).message) || dug >= 16) throw error;
+        const wall = inTheWay(block);
+        if (!wall?.diggable || SIDES.some(([x, y, z]) => fluid(wall.position.offset(x, y, z)))) throw error;
+        await bot.approach(wall);
+        await bot.dig(bot.blockAt(wall.position)!);
+      }
+    }
+  }
+
+  // Mineflayer collectBlock: for each block, the best tool, walk into reach (digging down or in to a buried one), dig,
+  // then gather its drops.
   const collectBlock: Bot['collectBlock'] = {
     collect: async targets => {
       const queue = [targets].flat();
@@ -351,7 +383,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           let block = bot.blockAt(target.position);
           if (!block || block.type !== target.type) continue;   // already gone or changed
           await bot.tool.equipForBlock(block, { requireHarvest: true });
-          await bot.approach(block);
+          await reachBuried(block);
           block = bot.blockAt(target.position);
           // Only what this block drops is gathered, not whatever else lies about.
           const lying = new Set(Object.values(bot.entities).filter(isDrop));

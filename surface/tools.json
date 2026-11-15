@@ -2,7 +2,7 @@
   {
     "name": "minecraft_run",
     "minecraft": true,
-    "description": "Do all world work here: inspect and act with your body - blocks, entities, inventory, movement, mining, building, crafting, chat, commands - as one JavaScript procedure using its bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. Waits `wait` seconds, then returns the result and logs if the script ended, or `running` while it goes on as a background task: carry on or end your turn, and you're woken when it ends or passes its `deadline`. A call with no code waits again; a message to you ends a wait. `replace` or `cancel` stops a running script; `look` runs a short read-only snippet beside it. For work that goes on between turns, use minecraft_idle.",
+    "description": "Do all world work here: inspect and act with your body - blocks, entities, inventory, movement, mining, building, crafting, chat, commands - as one JavaScript procedure using its bot API, passed as code or as a file in your working folder. Prefer one script per meaningful step over many small calls. Waits for the script and returns its result and logs. A wait ends early, with the script still running, after 4 minutes, when a message reaches you or when its actions keep failing; call with no code to wait again. With `background`, it returns at once: end your turn, and you're woken with the result. `replace` or `cancel` stops a running script; `look` runs a short read-only snippet beside it. For work that goes on between turns, use minecraft_idle.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -19,19 +19,16 @@
           "type": "object",
           "description": "Values available to the script as args."
         },
-        "wait": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 30,
-          "default": 5,
-          "description": "Seconds to wait for the script. It runs on either way."
+        "background": {
+          "type": "boolean",
+          "description": "Return at once and leave the script running, for work that takes minutes: end your turn, and you're woken with its result."
         },
         "deadline": {
           "type": "number",
           "minimum": 1,
           "maximum": 1800,
-          "default": 120,
-          "description": "Seconds of game time the script may run. Set it near what the work should take: passing it is how you hear of a script that got stuck."
+          "default": 600,
+          "description": "Seconds of game time the script may run before it is stopped."
         },
         "replace": {
           "type": "boolean",
@@ -44,7 +41,7 @@
         "look": {
           "type": "string",
           "maxLength": 65536,
-          "description": "Alone: code that only reads (state, blocks, inventory, camera), run beside your running script, or your idle script, without stopping it. 5 s; can't wait for ticks."
+          "description": "Alone: code that only reads (state, blocks, inventory, camera), run beside your running script, or your idle script, without stopping it, or as a script of its own when neither runs. 5 s; can't wait for ticks."
         }
       },
       "required": [],

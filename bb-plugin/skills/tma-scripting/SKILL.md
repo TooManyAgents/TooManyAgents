@@ -105,8 +105,8 @@ interface Bot {
   lookAt(point: Vec3, force?: boolean): Promise<void>;
 
   // Blocks
-  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach, dig, collect
-  dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face the body can see
+  collectBlock: { collect(target: Block | Entity | (Block | Entity)[]): Promise<Gathered> };   // tool, approach (digging down or in to a buried block), dig, collect
+  dig(block: Block, forceLook?: boolean | 'ignore', digFace?: Vec3): Promise<void>;   // mines a face the body can see; first swaps a held item that doesn't help (a sword on stone) for the best tool
   placeAt(position: Vec3, block?: ItemMatch): Promise<Block>;   // fill the cell, default the held block (creative takes any block by name, and a state like 'oak_stairs[facing=north]' places exactly that); walks into place
   placeBlock(referenceBlock: Block, faceVector: Vec3): Promise<void>;   // places the held block against a face
   activateBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<void>;   // use it like a right-click; doesn't walk
@@ -125,7 +125,7 @@ interface Bot {
   currentWindow: Window | null;   // open menu, or null
   equip(item: Item | number | string, destination?: EquipDestination): Promise<void>;   // destination defaults to the hand
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;   // count default 1
-  give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk up to the player and toss matching items, default all
+  give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk up to the player and toss matching items, default all; count is the total across every match
   openContainer(target: Block | Entity, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;   // doesn't walk; approach first
   store(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk to the container and deposit matching items, default all; returns what moved
   take(container: Block | Vec3, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;   // walk to the container and withdraw matching items, default all; returns what moved

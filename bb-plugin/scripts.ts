@@ -219,6 +219,10 @@ const BODY_GONE = new Set(['body_dead', 'body_unloaded', 'body_missing_or_unload
 const goneCode = (error: unknown) => error instanceof ApiError
   ? [error.nativeCode, error.code].find(code => code !== undefined && BODY_GONE.has(code)) : undefined;
 
+// How long a call waits on its script: under BB's 5 minutes for any one tool call, which also stops the script.
+const WAIT_MS = 4 * 60_000;
+// Actions failing in a row before a script counts as stuck and its agent hears of it.
+const FAILING = 3;
 const duration = (ms: number) => ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`;
 
 const failed = (reason: string) => Object.assign(new Error(`Bug report not sent: ${reason}. Keep working.`), { code: 'BugReportFailed' });
@@ -380,7 +384,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     let terminalReadRejection = false;
     const deferToStream = (error: unknown) => {
       if (!streaming || !(error instanceof ApiError) || error.code !== 'minecraft_action_failed'
-          || !['body_missing_or_unloaded', 'script_no_longer_controls_body'].includes(error.nativeCode ?? '')) return false;
+          || !['body_dead', 'body_missing_or_unloaded', 'script_no_longer_controls_body'].includes(error.nativeCode ?? '')) return false;
       terminalReadRejection = true;
       return true;
     };
@@ -958,16 +962,19 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   ): Promise<PluginAgentToolResult> {
     const input = object(args);
     const key = `${live.worldSessionId}:${agentId}`;
+    // A look with no script to look beside runs as a script of its own.
+    if (typeof input.look === 'string' && !running(key)?.context && !idleScripts.get(key)?.context) {
+      input.code ??= input.look;
+      delete input.look;
+    }
     const hasCode = typeof input.code === 'string', hasFile = typeof input.file === 'string';
     if (hasCode && hasFile) throw new Error('Pass code or file, not both');
-    // Short, so an agent is never long away from a script that isn't getting anywhere.
-    const wait = seconds(input.wait, 'wait', 5, 0, 30);
+    if (input.background != null && typeof input.background !== 'boolean') throw new Error('background must be true or false');
     if (typeof input.look === 'string') {
       if (hasCode || hasFile || input.cancel === true) throw new Error('Pass look alone');
       const run = running(key);
       // Between turns the idle script may hold the body: a look checks on it without stopping it.
       const idle = run?.context ? undefined : idleScripts.get(key);
-      if (!run?.context && !idle?.context) return reply('No script is running: pass this as code.', true);
       try {
         if (idle?.context) {
           const { value, logs } = await idle.context.look(input.look);
@@ -983,7 +990,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     if (!hasCode && !hasFile) {
       const run = runs.get(key);
       if (!run) return reply('No script is running.');
-      if (input.cancel !== true) return waitFor(run, key, wait, ctx);
+      if (input.cancel !== true) return waitFor(run, key, false, ctx);
       if (!run.report) {
         run.stopped = 'agent';
         run.stop.abort(new Error('Cancelled by you'));
@@ -993,7 +1000,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     }
     if (input.cancel === true) throw new Error('Pass cancel alone, then run your next script');
     if (input.args != null && (typeof input.args !== 'object' || Array.isArray(input.args))) throw new Error('args must be an object');
-    const deadlineMs = Math.round(seconds(input.deadline, 'deadline', 120, 1, 1800) * 1000);
+    const deadlineMs = Math.round(seconds(input.deadline, 'deadline', 600, 1, 1800) * 1000);
     // Everything awaited comes first: from finding no script running to starting this one, no other call can get in.
     const source = hasCode ? input.code as string : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
     const agent = await agents.get(live, agentId);
@@ -1018,14 +1025,14 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       return report;
     });
     // The script before this one, replaced or ended unread.
-    return waitFor(run, key, wait, ctx, current ? { previous: current.report!.body } : {});
+    return waitFor(run, key, input.background === true, ctx, current ? { previous: current.report!.body } : {});
   }
 
-  // Waits on a script until it ends, the wait passes, its agent is sent a message or one of its actions fails: a failure
-  // the script caught is still news to its agent. A stopped turn stops the script.
-  async function waitFor(run: Run, key: string, wait: number, ctx: { signal: AbortSignal }, before: Record<string, unknown> = {}) {
-    let why: '' | 'message' | 'failed' = run.failures > run.shown ? 'failed' : '';
-    if (!run.report && !why) {
+  // Waits on a script until it ends, WAIT passes, its agent is sent a message or its actions keep failing, even if the
+  // script catches them; a background script isn't waited on. A stopped turn stops the script it waits on.
+  async function waitFor(run: Run, key: string, background: boolean, ctx: { signal: AbortSignal }, before: Record<string, unknown> = {}) {
+    let why: '' | 'message' | 'failed' | 'waited' = run.failing >= FAILING && run.failures > run.shown ? 'failed' : '';
+    if (!run.report && !why && !background) {
       const timer = new AbortController();
       const stop = () => { run.stopped = 'player'; run.stop.abort(new Error('Your turn was stopped')); };
       ctx.signal.addEventListener('abort', stop, { once: true });
@@ -1033,7 +1040,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       try {
         why = await Promise.race([
           run.done.then(() => '' as const),
-          delay(wait * 1000, '' as const, { signal: timer.signal }).catch(() => '' as const),
+          delay(WAIT_MS, 'waited' as const, { signal: timer.signal }).catch(() => '' as const),
           new Promise<'message' | 'failed'>(resolve => { run.wake = resolve; }),
         ]);
       } finally { timer.abort(); run.wake = undefined; ctx.signal.removeEventListener('abort', stop); }
@@ -1045,8 +1052,13 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     return reply({
       ...before, running: run.file || true, for: duration(Date.now() - run.started),
       ...(action ? { doing: [action.type, action.lastObserved, action.detail].filter(Boolean).join(' ') } : {}), ...(logs.length ? { logs } : {}),
-      note: (why === 'message' ? 'A message arrived; act on it. ' : why === 'failed' ? 'An action failed, see doing. ' : '')
-        + 'The script runs on in the background: no need to wait, you\'re woken when it ends. look checks on it.',
+      note: background
+        ? 'Running in the background. You\'re woken with its result when it ends, so end your turn now unless you have other '
+          + 'work: don\'t wait or poll. look checks on it; replace or cancel changes course.'
+        : (why === 'message' ? 'A message arrived; act on it. ' : '')
+          + (run.failing >= FAILING ? `Its last ${run.failing} actions failed, see doing. ` : '')
+          + (why === 'waited' ? `Still running after ${duration(WAIT_MS)}. ` : 'Still running. ')
+          + 'Call with no code to wait again, replace or cancel it, or end your turn: you\'re woken with its result when it ends.',
     });
   }
 
@@ -1122,8 +1134,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         if (status !== 'failed' && status !== 'timeout') { run.failing = 0; return; }
         run.failures++;
         run.failing++;
+        // A failure the script gets past, like collect skipping a block, isn't news; a run of them is.
+        if (run.failing !== FAILING) return;
         if (run.wake) run.wake('failed');
-        else if (run.failing === 3 && !run.toldFailing) void tellFailing(run);
+        else if (!run.toldFailing) void tellFailing(run);
       });
       const opened = context;
       const cancel = () => opened.close(run.stop.signal.reason instanceof Error ? run.stop.signal.reason : new Error('Script cancelled'));
