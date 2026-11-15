@@ -443,8 +443,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         # World memory
 
         Only lasting facts every future agent here needs, one line each: where the base, storage, farms and portals are, \
-        lasting hazards, and the player's rules and playstyle. Not gear, plans, progress, deaths, ore or API tips: those \
-        go stale and bury the rest. Delete any line that doesn't belong.
+        lasting hazards, and how the player wants things done - when they tell you something that should hold from now \
+        on, write it here. Not gear, plans, progress, deaths, ore or API tips: those go stale and bury the rest. Delete \
+        any line that doesn't belong.
 
         """;
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
