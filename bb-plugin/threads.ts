@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { git } from "./git.js";
 import { imageUploads } from "./images.js";
@@ -158,13 +159,31 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return next;
   }
 
+  // BB won't start a thread in a folder while another thread's environment there is still being prepared,
+  // so threads in a project's checkout start one at a time, each once the last one's environment is ready.
+  const checkouts = new Map<string, Promise<void>>();
+
+  function oneAtATime<T extends { id: string }>(projectId: string, spawn: () => Promise<T>) {
+    const created = (checkouts.get(projectId) ?? Promise.resolve()).then(spawn);
+    const ready = created.then((thread) => environmentReady(thread.id)).catch(() => undefined);
+    checkouts.set(projectId, ready);
+    void ready.then(() => { if (checkouts.get(projectId) === ready) checkouts.delete(projectId); });
+    return created;
+  }
+
+  /** While BB prepares a new thread's environment, the thread is starting; a stuck one is waited on for a minute. */
+  async function environmentReady(threadId: string) {
+    for (const until = Date.now() + 60_000; Date.now() < until; await delay(250))
+      if ((await bb.sdk.threads.get({ threadId })).status !== "starting") return;
+  }
+
   async function start(
     live: Session,
     agentId: string,
     spawn: SpawnOptions,
   ) {
     const nonce = randomUUID();
-    const created = await withImages(spawn.projectId, spawn as unknown as ObjectValue, async (prepared) => {
+    const begin = () => withImages(spawn.projectId, spawn as unknown as ObjectValue, async (prepared) => {
       // Uploads can fail without starting a thread; record the nonce only at the mutation boundary.
       await worlds.callback(live, "body.begin", { agentId, nonce });
       return bb.sdk.threads.spawn({
@@ -177,6 +196,11 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
         pluginMetadata: { worldId: live.worldId, agentId, nonce },
       });
     });
+    // A worktree or personal workspace is a folder of its own.
+    const environment = spawn.environment;
+    const checkout = environment?.type === "reuse" ||
+      (environment?.type === "provider" && environment.environmentProviderId === "project-checkout");
+    const created = await (checkout ? oneAtATime(spawn.projectId, begin) : begin());
     worlds.identities.set(created.id, { worldId: live.worldId, agentId });
     await worlds.callback(live, "body.bind", { agentId, threadId: created.id, nonce });
     // A missed record is repaired on the next world sync.
