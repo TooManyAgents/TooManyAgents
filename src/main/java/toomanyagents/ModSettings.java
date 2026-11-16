@@ -178,9 +178,12 @@ public final class ModSettings {
                     s.setBehaviors(behaviors);
                 }));
 
-        all.add(setting("keepAgentsGoing", Section.NEW_AGENTS, "Keep agents going",
-            "When a Survival or Adventure agent stops partway, wake it to carry on with what it was doing. It stays stopped once it says it is done, or when you stop it. Uses more tokens.",
-            new Toggle(), true, s -> new JsonPrimitive(s.keepAgentsGoing()), (s, v) -> s.setKeepAgentsGoing(v.getAsBoolean())));
+        var keepGoing = new ArrayList<Option>();
+        keepGoing.add(new Option("off", "Off"));
+        for (var mode : BodySettings.Mode.values()) keepGoing.add(new Option(mode.id, mode.label));
+        all.add(choice("keepAgentsGoing", Section.NEW_AGENTS, "Keep agents going",
+            "When an agent playing this game mode or a lower one stops partway, wake it to carry on with what it was doing. It stays stopped once it says it is done, or when you stop it. Uses more tokens.",
+            keepGoing, true, TooManyAgentsClientSettings::keepAgentsGoing, TooManyAgentsClientSettings::setKeepAgentsGoing));
 
         // Only the player decides whether anything leaves their machine.
         all.add(setting("sendBugReports", Section.NEW_AGENTS, "Send API bug reports",

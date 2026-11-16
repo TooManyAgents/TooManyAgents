@@ -817,9 +817,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     void keepPlaying(thread.id).catch(error => bb.log.warn(`Could not wake thread ${thread.id} to keep playing: ${describe(error)}`));
   });
 
-  // Agents end their turn at a natural checkpoint even while playing on their own, and then stand idle. An Adventure
-  // or Survival agent whose turn ends is woken to carry on, if it did something in the world that turn: one that only
-  // answered, a question or the wake itself, is left alone.
+  // Agents end their turn at a natural checkpoint even while playing on their own, and then stand idle. One whose turn
+  // ends is woken to carry on, if its game mode is one the player keeps going and it did something in the world that
+  // turn: one that only answered, a question or the wake itself, is left alone.
+  const MODES = ['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands', 'gamemaster'];
   const acted = new Set<string>();
 
   // An agent is marked while a script of its is running. A mark left behind means the script was cut off: the world went
@@ -849,11 +850,13 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const live = worlds.session(identity.worldId);
     const agent = await agents.get(live, identity.agentId);
     if (!agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
-    if (!['adventure', 'survival', 'survival_invulnerable'].includes(String(agent.settings.mode ?? 'survival')) || agent.settings.idleScript) return;
+    if (agent.settings.idleScript) return;
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
     const settings = object(await worlds.callback(live, 'settings', { providers: {} })).settings as ObjectValue[];
-    if (settings.find(row => row.key === 'keepAgentsGoing')?.value === false) return;
+    // The player chooses the highest game mode whose agents are woken, or off.
+    const upTo = MODES.indexOf(String(settings.find(row => row.key === 'keepAgentsGoing')?.value));
+    if (MODES.indexOf(String(agent.settings.mode ?? 'survival')) > upTo) return;
     // A turn the player stopped, or one that failed, isn't woken.
     const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
     if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;

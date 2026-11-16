@@ -59,7 +59,8 @@ public final class TooManyAgentsClientSettings {
     // Whether world agents may send scripting API bug reports to the developers.
     private boolean sendBugReports = true;
     // Whether a Survival or Adventure agent whose turn ended is woken to carry on. The plugin reads it.
-    private boolean keepAgentsGoing = true;
+    // "off", or the highest game mode whose agents are woken to carry on.
+    private String keepAgentsGoing = "survival_invulnerable";
     private JsonArray defaultMobs;
     private JsonArray defaultNames;
     private JsonObject providerMobs = new JsonObject();
@@ -111,7 +112,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
-            if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsBoolean();
+            if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsString();
             if (json.get("defaultMobs") instanceof JsonArray saved) defaultMobs = saved;
             if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
             if (json.get("providerMobs") instanceof JsonObject saved) providerMobs = saved;
@@ -192,8 +193,8 @@ public final class TooManyAgentsClientSettings {
     public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
     public boolean sendBugReports() { return sendBugReports; }
     public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
-    public boolean keepAgentsGoing() { return keepAgentsGoing; }
-    public void setKeepAgentsGoing(boolean keep) { keepAgentsGoing = keep; save(); }
+    public String keepAgentsGoing() { return keepAgentsGoing; }
+    public void setKeepAgentsGoing(String upTo) { keepAgentsGoing = upTo; save(); }
     public synchronized List<String> defaultMobs() { return defaultMobs == null ? StarterAgents.MOBS : strings(defaultMobs); }
     public synchronized void setDefaultMobs(List<String> mobs) { defaultMobs = array(mobs); save(); }
     public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
