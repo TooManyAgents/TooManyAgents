@@ -35,8 +35,7 @@ final class ScriptColumns {
     private final Set<BlockPos> blocks = new LinkedHashSet<>();
     private final Set<SectionPos> light = new LinkedHashSet<>();
     private boolean more;
-    // Whether blocks changed since the body last looked for ore: digging opens faces.
-    private boolean dug = true;
+    private OreSight sight;
 
     /** Whether loaded chunks are still waiting to be sent. */
     boolean incomplete() { return more; }
@@ -45,7 +44,7 @@ final class ScriptColumns {
 
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
-        if (event.block != null) dug = true;
+        if (event.block != null && sight != null) sight.changed();
         if (event.block != null && sent.contains(ChunkPos.asLong(event.block))) {
             // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
             if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
@@ -60,7 +59,8 @@ final class ScriptColumns {
         if (level != this.level) { sent.clear(); blocks.clear(); light.clear(); this.level = level; }
         // Ore that came into view is a change like any other: the rock it was taken for turns out to be ore. Before any
         // chunk is written, so a new chunk has it too.
-        if (sight != null) { blocks.addAll(sight.look(level, body, dug)); dug = false; }
+        this.sight = sight;
+        if (sight != null) blocks.addAll(sight.look(level, body));
         var center = body.blockPosition();
         var wanted = new ArrayList<ChunkPos>();
         int x0 = Math.floorDiv(center.getX() - radius, 16), x1 = Math.floorDiv(center.getX() + radius, 16);

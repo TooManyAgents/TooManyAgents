@@ -22,6 +22,8 @@ final class OreSight {
     private static final int RANGE = 24;
     private final LongOpenHashSet seen = new LongOpenHashSet();
     private BlockPos lookedFrom;
+    private boolean changed = true;
+    private int lookedAt = -100;
 
     static boolean hides(BlockState state) { return state.is(Tags.Blocks.ORES) || state.is(Blocks.ANCIENT_DEBRIS); }
 
@@ -34,12 +36,17 @@ final class OreSight {
     /** What the body takes this block for. */
     BlockState shown(BlockPos pos, BlockState state) { return hides(state) && !seen.contains(pos.asLong()) ? rock(state) : state; }
 
-    /** Ore that has just come into view. Looks again only once the body has moved or blocks have changed. Server thread. */
-    List<BlockPos> look(ServerLevel level, Mob body, boolean changed) {
+    /** A block changed somewhere: digging opens faces. */
+    void changed() { changed = true; }
+
+    /** Ore that has just come into view. Looks four times a second at most, and only once the body has moved or blocks have changed. Server thread. */
+    List<BlockPos> look(ServerLevel level, Mob body) {
         var eyes = body.getEyePosition();
         var from = BlockPos.containing(eyes);
-        if (!changed && from.equals(lookedFrom)) return List.of();
+        if (body.tickCount - lookedAt < 5 || !changed && from.equals(lookedFrom)) return List.of();
         lookedFrom = from;
+        lookedAt = body.tickCount;
+        changed = false;
         var found = new ArrayList<BlockPos>();
         int minY = Math.max(level.getMinBuildHeight(), from.getY() - RANGE), maxY = Math.min(level.getMaxBuildHeight() - 1, from.getY() + RANGE);
         var pos = new BlockPos.MutableBlockPos();
