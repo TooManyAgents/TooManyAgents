@@ -23,6 +23,9 @@ public final class AgentRules {
         GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
+    /** Off: Survival and Adventure agents see ore only where a face of it is open and in view, as players do. On: all of it, through rock. */
+    public static final GameRules.Key<GameRules.BooleanValue> SEE_HIDDEN_ORE =
+        GameRules.register("agentsSeeHiddenOre", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
     static final int DEFAULT_WORKING_DISTANCE = 48;
     static final boolean DEFAULT_UNDO = true;
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */

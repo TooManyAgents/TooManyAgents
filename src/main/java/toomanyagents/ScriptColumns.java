@@ -20,6 +20,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /**
  * The chunks a script sees: those its render distance keeps loaded around the body. Each chunk is sent
@@ -34,6 +35,8 @@ final class ScriptColumns {
     private final Set<BlockPos> blocks = new LinkedHashSet<>();
     private final Set<SectionPos> light = new LinkedHashSet<>();
     private boolean more;
+    // Whether blocks changed since the body last looked for ore: digging opens faces.
+    private boolean dug = true;
 
     /** Whether loaded chunks are still waiting to be sent. */
     boolean incomplete() { return more; }
@@ -42,6 +45,7 @@ final class ScriptColumns {
 
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
+        if (event.block != null) dug = true;
         if (event.block != null && sent.contains(ChunkPos.asLong(event.block))) {
             // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
             if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
@@ -50,9 +54,13 @@ final class ScriptColumns {
         if (event.light != null && sent.contains(event.light.chunk().toLong())) light.add(event.light);
     }
 
-    JsonObject snapshot(ServerLevel level, Mob body, int radius) {
+    /** sight is what the body knows of the ore around it, or null for a body that sees all of it. */
+    JsonObject snapshot(ServerLevel level, Mob body, int radius, OreSight sight) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("columns_require_server_thread");
         if (level != this.level) { sent.clear(); blocks.clear(); light.clear(); this.level = level; }
+        // Ore that came into view is a change like any other: the rock it was taken for turns out to be ore. Before any
+        // chunk is written, so a new chunk has it too.
+        if (sight != null) { blocks.addAll(sight.look(level, body, dug)); dug = false; }
         var center = body.blockPosition();
         var wanted = new ArrayList<ChunkPos>();
         int x0 = Math.floorDiv(center.getX() - radius, 16), x1 = Math.floorDiv(center.getX() + radius, 16);
@@ -72,7 +80,7 @@ final class ScriptColumns {
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
             if (sent.contains(pos.toLong())) { keep.add(pos.toLong()); continue; }
             if (columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
-            columns.add(pos.x + "," + pos.z, column(level, chunk, nbtBudget));
+            columns.add(pos.x + "," + pos.z, column(level, chunk, nbtBudget, sight));
             keep.add(pos.toLong());
         }
         for (long key : sent) if (!keep.contains(key)) removed.add(ChunkPos.getX(key) + "," + ChunkPos.getZ(key));
@@ -84,7 +92,7 @@ final class ScriptColumns {
             long key = ChunkPos.asLong(pos);
             if (!sent.contains(key) || !keep.contains(key)) continue;
             var state = level.getBlockState(pos);
-            changes.add(pos.getX()); changes.add(pos.getY()); changes.add(pos.getZ()); changes.add(Block.getId(state));
+            changes.add(pos.getX()); changes.add(pos.getY()); changes.add(pos.getZ()); changes.add(Block.getId(sight == null ? state : sight.shown(pos, state)));
             var entity = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
             var tag = entity == null ? null : entity.getUpdateTag(level.registryAccess());
             entities.add(JsonState.object("x", pos.getX(), "y", pos.getY(), "z", pos.getZ(),
@@ -106,14 +114,16 @@ final class ScriptColumns {
             "dimension", level.dimension().location().toString(), "radius", radius);
     }
 
-    private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget) {
+    private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, OreSight sight) {
+        var sections = chunk.getSections().clone();
+        if (sight != null) for (int i = 0; i < sections.length; i++) sections[i] = unseen(sections[i], chunk.getPos(), level.getSectionYFromSectionIndex(i), sight);
         int size = 0;
-        for (var section : chunk.getSections()) size = Math.addExact(size, section.getSerializedSize());
+        for (var section : sections) size = Math.addExact(size, section.getSerializedSize());
         if (size > 2 * 1024 * 1024) throw new IllegalStateException("column_wire_limit");
         var buffer = new FriendlyByteBuf(Unpooled.buffer(size, size));
         byte[] wire;
         try {
-            for (var section : chunk.getSections()) section.write(buffer);
+            for (var section : sections) section.write(buffer);
             wire = new byte[buffer.readableBytes()]; buffer.readBytes(wire);
         } finally { buffer.release(); }
         var pos = chunk.getPos();
@@ -140,6 +150,21 @@ final class ScriptColumns {
         }
         row.add("blockEntities", entities);
         return row;
+    }
+
+    /** The section as the body knows it: a copy with the ore it hasn't seen turned to rock, or the section itself when there is none. */
+    private static LevelChunkSection unseen(LevelChunkSection section, ChunkPos chunk, int sectionY, OreSight sight) {
+        if (section.hasOnlyAir() || !section.maybeHas(OreSight::hides)) return section;
+        var copy = new LevelChunkSection(section.getStates().copy(), section.getBiomes());
+        var pos = new BlockPos.MutableBlockPos();
+        for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            var state = copy.getBlockState(x, y, z);
+            if (!OreSight.hides(state)) continue;
+            var shown = sight.shown(pos.set(chunk.getMinBlockX() + x, (sectionY << 4) + y, chunk.getMinBlockZ() + z), state);
+            if (shown != state) copy.setBlockState(x, y, z, shown, false);
+        }
+        copy.recalcBlockCounts();
+        return copy;
     }
 
     private static JsonElement light(ServerLevel level, ChunkPos chunk, int sectionY, LightLayer kind) {

@@ -540,7 +540,7 @@ final class GameAccess {
             StationIndex.get(current);
             // The world's agent gamerules, by id, for every player to see.
             var rules = new JsonObject();
-            for (var key : List.of(AgentRules.UNDO, AgentRules.KEEP_INVENTORY, AgentRules.RESPAWN_LIKE_PLAYERS, AgentRules.HOSTILES_HUNT))
+            for (var key : List.of(AgentRules.UNDO, AgentRules.KEEP_INVENTORY, AgentRules.RESPAWN_LIKE_PLAYERS, AgentRules.HOSTILES_HUNT, AgentRules.SEE_HIDDEN_ORE))
                 rules.addProperty(key.getId(), current.getGameRules().getBoolean(key));
             for (var key : List.of(AgentRules.WORKING_DISTANCE, AgentRules.BODIES, AgentRules.STATIONS, AgentRules.SCREENS, AgentRules.ARCHIVED_BODIES))
                 rules.addProperty(key.getId(), current.getGameRules().getInt(key));
@@ -1831,7 +1831,9 @@ final class GameAccess {
             if (entity != null) ScriptEntities.enrich(entity, observed, items);
         }
         snapshot.add("action", controller.status(""));
-        snapshot.add("columnView", controller.columns.snapshot(level, mob, workingRadius(current)));
+        // A body that plays Survival sees ore as a player does, unless the world lets agents see through rock.
+        boolean seesAll = agentState(mob).mode().creative || current.getGameRules().getBoolean(AgentRules.SEE_HIDDEN_ORE);
+        snapshot.add("columnView", controller.columns.snapshot(level, mob, workingRadius(current), seesAll ? null : controller.sight));
         snapshot.addProperty("minY", mob.level().getMinBuildHeight());
         snapshot.addProperty("height", mob.level().getHeight());
         snapshot.addProperty("revision", controller.nextSnapshotRevision());
