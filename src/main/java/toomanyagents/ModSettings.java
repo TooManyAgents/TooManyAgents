@@ -230,8 +230,8 @@ public final class ModSettings {
         all.add(rule(AgentRules.RESPAWN_LIKE_PLAYERS, "Respawn at bed or world spawn",
             "Where an agent comes back after it dies, as players do. Off: next to its player.", server, rules, locked));
         all.add(rule(AgentRules.HOSTILES_HUNT, "Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", server, rules, locked));
-        all.add(rule(AgentRules.SEE_HIDDEN_ORE, "Agents see hidden ore",
-            "Off: Survival and Adventure agents find ore as players do, only where it shows. On: they see it through rock.", server, rules, locked));
+        all.add(rule(AgentRules.SEE_THROUGH_GROUND, "Agents see through the ground",
+            "Off: Survival and Adventure agents find caves, ore and buried things as players do, by getting to them. On: they see it all through rock.", server, rules, locked));
         var most = new Range(1, 1024, 1, Integer::toString);
         all.add(rule(AgentRules.BODIES, "Agents per player", "Agents in this world at once. Archived agents don't count.", most, server, rules, locked));
         all.add(rule(AgentRules.STATIONS, "Stations per player", "Stations each player may place in this world.", most, server, rules, locked));

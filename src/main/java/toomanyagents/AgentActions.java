@@ -105,7 +105,7 @@ final class AgentActions {
     private long actionSequence, completedActionSequence;
     ScriptColumns columns;
     /** The ore this body has seen, kept from one script to the next. */
-    final OreSight sight = new OreSight();
+    final GroundSight sight = new GroundSight();
 
     AgentActions(Mob mob, String session, Map<String, Long> holds, Supplier<ServerPlayer> player, Supplier<BodySettings.Mode> mode,
                  java.util.function.Function<JsonObject, JsonObject> chatAction,
@@ -506,10 +506,10 @@ final class AgentActions {
                 var level = (ServerLevel) mob.level();
                 if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
                 if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw ScriptRequestRejection.beforeStart("target_unloaded_or_outside_world");
-                // Ore the body hasn't seen is rock to its script, and is still the block it means.
+                // Ground the body doesn't know is rock to its script, and is still the block it means.
                 var there = level.getBlockState(pos);
                 int expected = integer(args, "expectedStateId", -1);
-                if (args.has("expectedStateId") && Block.getId(there) != expected && !(OreSight.hides(there) && Block.getId(OreSight.rock(there)) == expected))
+                if (args.has("expectedStateId") && Block.getId(there) != expected && Block.getId(GroundSight.ground(level, pos.getY())) != expected)
                     throw ScriptRequestRejection.beforeStart("target_changed");
             }
         }

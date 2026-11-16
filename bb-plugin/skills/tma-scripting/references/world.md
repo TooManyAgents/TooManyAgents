@@ -1,6 +1,7 @@
 # World, players and stations
 
 - `findBlocks` returns at most `count` (up to 65536) positions and never matches unloaded cells. `blockAt(position, false)` skips block entity data.
+- In Survival and Adventure, ground you haven't reached reads as stone to both (your intro says what shows), so a block that reads as stone can be something else once you dig to it.
 - Block `shapes`, `boundingBox` and `canHarvest(itemType)` are observations, not promises about what an action will do.
 
 ## Stations and project blocks
