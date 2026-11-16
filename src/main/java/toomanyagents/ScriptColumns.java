@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -22,6 +23,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainer;
 
 /**
@@ -157,17 +159,31 @@ final class ScriptColumns {
     /** The section as the body knows it: a copy with the ore it hasn't seen turned to rock, or the section itself when there is none. */
     private static LevelChunkSection unseen(LevelChunkSection section, ChunkPos chunk, int sectionY, OreSight sight) {
         if (section.hasOnlyAir() || !section.maybeHas(OreSight::hides)) return section;
-        // Built cell by cell into a container of its own: a copied container still grows the original's palette.
-        var states = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
         var pos = new BlockPos.MutableBlockPos();
-        boolean hidden = false;
+        var cells = new IntArrayList();
+        var rocks = new ArrayList<BlockState>();
+        BlockState last = null;
+        boolean ore = false;
         for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
             var state = section.getBlockState(x, y, z);
-            var shown = OreSight.hides(state) ? sight.shown(pos.set(chunk.getMinBlockX() + x, (sectionY << 4) + y, chunk.getMinBlockZ() + z), state) : state;
-            hidden |= shown != state;
-            states.getAndSetUnchecked(x, y, z, shown);
+            if (state != last) { last = state; ore = OreSight.hides(state); }
+            if (!ore) continue;
+            var shown = sight.shown(pos.set(chunk.getMinBlockX() + x, (sectionY << 4) + y, chunk.getMinBlockZ() + z), state);
+            if (shown != state) { cells.add(x | z << 4 | y << 8); rocks.add(shown); }
         }
-        if (!hidden) return section;
+        if (cells.isEmpty()) return section;
+        // A copied container still grows the original's palette, so a copy only takes rock the section already has;
+        // otherwise the section is built again cell by cell into a container of its own.
+        PalettedContainer<BlockState> states;
+        if (rocks.stream().distinct().allMatch(rock -> section.maybeHas(state -> state == rock))) states = section.getStates().copy();
+        else {
+            states = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
+            for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) states.getAndSetUnchecked(x, y, z, section.getBlockState(x, y, z));
+        }
+        for (int i = 0; i < cells.size(); i++) {
+            int cell = cells.getInt(i);
+            states.getAndSetUnchecked(cell & 15, cell >> 8, cell >> 4 & 15, rocks.get(i));
+        }
         var copy = new LevelChunkSection(states, section.getBiomes());
         copy.recalcBlockCounts();
         return copy;
