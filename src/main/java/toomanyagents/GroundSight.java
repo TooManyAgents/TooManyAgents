@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -7,6 +8,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -20,13 +22,12 @@ import net.neoforged.neoforge.common.Tags;
  * Its scripts are sent everything else underground as plain rock - caves it has no way into, what lies in them, and
  * ore that no open space of its own touches.
  *
- * The surface is each column's top few blocks, at any distance. The body's space is the cave, tunnel or room around
+ * The surface is each column's natural ground, a few blocks deep, and everything standing on it, at any distance. The body's space is the cave, tunnel or room around
  * it, followed through air and water for a number of steps; that space and its walls are known, and stay known, and
  * so is the drop under its far edge. The body's size and where it faces don't matter. Ore shows only where the body's space touches it, even at the surface.
  */
 final class GroundSight {
-    // How far the body's space is followed, and the most cells of it looked at. Open ground takes about 30,000 cells and
-    // 2 ms to follow the whole way; a tunnel or cave is usually a tenth of that.
+    // How far the body's space is followed, and the most cells of it looked at.
     private static final int STEPS = 32, CELLS = 48_000, SIDE = 2 * STEPS + 1;
     // How many blocks under a column's top show without being reached.
     private static final int SURFACE = 6;
@@ -36,6 +37,10 @@ final class GroundSight {
     private final BitSet visited = new BitSet(SIDE * SIDE * SIDE);
     private final int[] queue = new int[CELLS];
     private final byte[] steps = new byte[CELLS];
+    // Each column's surface, for the length of one look.
+    private final Long2IntOpenHashMap surfaces = new Long2IntOpenHashMap();
+    // Each column's highest block, likewise.
+    private final Long2IntOpenHashMap tops = new Long2IntOpenHashMap();
     private BlockPos lookedFrom;
     private boolean changed = true;
     private int lookedAt = -100;
@@ -48,9 +53,25 @@ final class GroundSight {
             : y < 0 ? Blocks.DEEPSLATE : Blocks.STONE).defaultBlockState();
     }
 
-    /** The lowest height of a column that shows from above: a little under its ground or sea bed, whichever is lower. Leaves don't count as ground. */
+    /**
+     * The lowest height of a column that shows from above: a little under its natural ground or sea bed. What stands on
+     * the ground - trees, buildings and the rooms in them - is above it. Where the world has a roof, as the Nether
+     * does, there is no ground to be under and only ore is hidden.
+     */
     static int surface(LevelChunk chunk, int x, int z) {
-        return Math.min(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x & 15, z & 15), chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15)) - SURFACE;
+        var level = chunk.getLevel();
+        if (level.dimensionType().hasCeiling()) return level.getMinBuildHeight();
+        int y = Math.min(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x & 15, z & 15), chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15));
+        var pos = new BlockPos.MutableBlockPos(x, y, z);
+        for (int bottom = Math.max(level.getMinBuildHeight(), y - 64); y > bottom && !natural(chunk.getBlockState(pos.setY(y))); y--);
+        return y - SURFACE;
+    }
+
+    /** Ground the world is made of, as against what is built or grows on it. */
+    private static boolean natural(BlockState state) {
+        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.TERRACOTTA)
+            || state.is(BlockTags.ICE) || state.is(Tags.Blocks.GRAVELS) || state.is(Tags.Blocks.SANDSTONE_BLOCKS) || state.is(Tags.Blocks.END_STONES)
+            || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.CLAY);
     }
 
     /** The known cells of a chunk section, bit x + 16 z + 256 y, or null when none are. */
@@ -80,6 +101,8 @@ final class GroundSight {
         changed = false;
         var found = new ArrayList<BlockPos>();
         visited.clear();
+        surfaces.clear();
+        tops.clear();
         int head = 0, tail = 0;
         // From the eyes and the feet: a tall body's are in different cells.
         for (var start : new BlockPos[] {from, body.blockPosition()}) {
@@ -108,11 +131,11 @@ final class GroundSight {
                 if (chunk == null) continue;
                 var state = chunk.getBlockState(pos);
                 learn(chunk, pos, state, found);
-                if (state.isSolidRender(level, pos)) continue;
+                if (state.isSolidRender(level, pos) || sky(level, pos.getX(), pos.getY(), pos.getZ())) continue;
                 if (step < STEPS && tail < CELLS) { queue[tail] = next; steps[tail++] = (byte) (step + 1); }
                 // Where the following stops, the drop below is still looked down: open space the body knows never
                 // has a floor it only supposes.
-                else if (pos.getY() < surface(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinBuildHeight()) {
+                else if (pos.getY() < surfaceNow(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinBuildHeight()) {
                     var below = chunk.getBlockState(pos.move(0, -1, 0));
                     learn(chunk, pos, below, found);
                     if (below.isSolidRender(level, pos)) break;
@@ -124,12 +147,36 @@ final class GroundSight {
 
     /** The body's space or a wall of it. Only what wouldn't show anyway is kept. */
     private void learn(LevelChunk chunk, BlockPos pos, BlockState state, List<BlockPos> found) {
-        if (!ore(state) && pos.getY() >= surface(chunk, pos.getX(), pos.getZ())) return;
+        if (!ore(state) && pos.getY() >= surfaceNow(chunk, pos.getX(), pos.getZ())) return;
         var bits = known.computeIfAbsent(SectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4), key -> new BitSet(4096));
         int bit = bit(pos);
         if (bits.get(bit)) return;
         bits.set(bit);
         if (state != ground(chunk.getLevel(), pos.getY())) found.add(pos.immutable());
+    }
+
+    /**
+     * Open air clear of the ground and of any wall beside it. Nothing up there is hidden, so the look keeps to the
+     * ground and the faces of hills and buildings, where ore can show.
+     */
+    private boolean sky(ServerLevel level, int x, int y, int z) {
+        int clear = y - 3;
+        return clear > top(level, x, z) && clear > top(level, x + 1, z) && clear > top(level, x - 1, z) && clear > top(level, x, z + 1) && clear > top(level, x, z - 1);
+    }
+
+    private int top(ServerLevel level, int x, int z) {
+        long key = (long) x << 32 | z & 0xFFFFFFFFL;
+        if (tops.containsKey(key)) return tops.get(key);
+        var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        int top = chunk == null ? Integer.MIN_VALUE : chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+        tops.put(key, top);
+        return top;
+    }
+
+    private int surfaceNow(LevelChunk chunk, int x, int z) {
+        long key = (long) x << 32 | z & 0xFFFFFFFFL;
+        if (!surfaces.containsKey(key)) surfaces.put(key, surface(chunk, x, z));
+        return surfaces.get(key);
     }
 
     /** A cell of the box around the eyes, by its offset from them, or -1 outside it. */

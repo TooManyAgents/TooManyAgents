@@ -23,9 +23,9 @@ public final class AgentRules {
         GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
-    /** Off: Survival and Adventure agents know the surface and the caves they are in, as players do; the rest of the ground is rock to them. On: all of it. */
-    public static final GameRules.Key<GameRules.BooleanValue> SEE_THROUGH_GROUND =
-        GameRules.register("agentsSeeThroughGround", GameRules.Category.PLAYER, GameRules.BooleanValue.create(false));
+    /** On: Survival and Adventure agents know the surface and the caves they are in, as players do; the rest of the ground is rock to them. Off: they see all of it. */
+    public static final GameRules.Key<GameRules.BooleanValue> PREVENT_XRAY =
+        GameRules.register("preventAgentXray", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
     static final int DEFAULT_WORKING_DISTANCE = 48;
     static final boolean DEFAULT_UNDO = true;
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
