@@ -13,8 +13,7 @@ import { pathToFileURL } from "node:url";
 // their own tool, CLI and skill names, because BB keeps these unique across plugins.
 export function namespace(pluginId, toolNames) {
   const canonical = pluginId === "tma";
-  // Preserve physical tool names across the plugin/CLI rename.
-  const prefix = pluginId.replace(/^tma(?=-|$)/, "minecraft").replaceAll("-", "_");
+  const prefix = pluginId.replaceAll("-", "_");
   const tool = (name) => canonical ? name : `${prefix}_${name.replace(/^minecraft_/, "")}`;
   const tools = new RegExp(`\\b(${toolNames.join("|")})\\b`, "g");
   // Already rewritten text is left unchanged.

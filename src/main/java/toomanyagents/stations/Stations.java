@@ -169,18 +169,9 @@ public final class Stations {
         return player != null && player.equals(host(server));
     }
 
-    /**
-     * Whose a body, station, project block, screen or station item is, from the player id saved with it. Everything new
-     * saves one. A blank was saved before multiplayer: it is the world's owner's, or no one's (null) when the world has
-     * none. Nothing else reads what was saved.
-     */
-    public static UUID owner(MinecraftServer server, UUID saved) {
-        return saved != null ? saved : toomanyagents.WorldState.owner(server);
-    }
-
-    /** owner, for an id saved as text. Text that isn't a player id is no one's, never the world's owner's. */
-    public static UUID owner(MinecraftServer server, String saved) {
-        if (saved.isBlank()) return owner(server, (UUID) null);
+    /** Whose a body is, from the player id saved as text with it: blank is no one's (null), as is text that isn't a player id. */
+    public static UUID owner(String saved) {
+        if (saved.isBlank()) return null;
         try { return UUID.fromString(saved); } catch (IllegalArgumentException invalid) { return new UUID(0, 0); }
     }
 

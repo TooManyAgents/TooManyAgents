@@ -73,11 +73,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private static final class Agent {
         String id, name, bbInstanceId="", projectId="", threadId="", parentThreadId="", startNonce="";
         GameAccess.Body body;
-        // Where the body first stood, however it was spawned; null for bodies spawned before this was kept.
+        // Where the body first stood, however it was spawned.
         GameAccess.SpawnPoint spawnPoint;
         BodyState bodyState=BodyState.PRESENT;
-        // A stored body as an older version saved it here, until it is restored; blank for one the world keeps.
-        String storedBody="";
         Conversation conversation=Conversation.ACTIVE;
         // The archive state was chosen in Minecraft, so BB's doesn't override it.
         boolean localArchive;
@@ -186,8 +184,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
 
     /** Brings an archived agent's body back into the world. */
     private CompletableFuture<Void> unarchive(Agent agent,String session) {
-        return game.get().unarchiveBody(agent.body,agent.id,agent.settings,agent.storedBody,session).thenCompose(given -> {
-            synchronized(this) { requireCurrent(agent,session); returned(agent,given,"archived"); agent.bodyState=BodyState.PRESENT; agent.storedBody=""; }
+        return game.get().unarchiveBody(agent.body,agent.id,agent.settings,session).thenCompose(given -> {
+            synchronized(this) { requireCurrent(agent,session); returned(agent,given,"archived"); agent.bodyState=BodyState.PRESENT; }
             return save();
         });
     }
@@ -211,7 +209,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return removal.thenCompose(done -> game.get().releaseStation(agent.id,session)).thenCompose(done -> {
             synchronized(this) {
                 requireCurrent(agent,session);
-                agent.conversation=Conversation.DELETED; agent.bodyState=BodyState.REMOVED; agent.storedBody="";
+                agent.conversation=Conversation.DELETED; agent.bodyState=BodyState.REMOVED;
             }
             return save();
         });
@@ -253,10 +251,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         UUID.fromString(agent.id);
         agent.body=JSON.fromJson(row.get("body"),GameAccess.Body.class);
         if(agent.body!=null) agent.body=new GameAccess.Body(agent.body.entityUuid(),worldId,agent.body.dimension());
-        var settings=obj(row,"settings");
-        // Older saves called the mob "body".
-        if(settings.has("body") && !settings.has("mob")) settings.add("mob",settings.get("body"));
-        agent.settings=BodySettings.copy(settings);
+        agent.settings=BodySettings.copy(obj(row,"settings"));
         if(agent.settings.has("behaviors")) try { validateBehaviors(agent.settings.get("behaviors")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behaviors"); }
         if(agent.settings.has("behavior")) try { BodySettings.behavior(text(agent.settings,"behavior")); }
@@ -265,7 +260,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             catch(IllegalArgumentException obsolete) { agent.settings.remove("mode"); }
         agent.projectId=text(row,"projectId"); agent.threadId=text(row,"threadId");
         agent.bodyState=BodyState.valueOf(text(row,"bodyState").toUpperCase(Locale.ROOT));
-        if(agent.bodyState==BodyState.STORED) agent.storedBody=text(row,"storedBody");
         agent.conversation=Conversation.valueOf(text(row,"conversation").toUpperCase(Locale.ROOT)); agent.localArchive=flag(row,"localArchive");
         agent.bbInstanceId=text(row,"bbInstanceId");
         agent.startNonce=text(row,"startNonce");
@@ -351,7 +345,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             var row=object("id",agent.id,"name",agent.name,"body",agent.body,"bodyState",name(agent.bodyState),
                 "conversation",name(agent.conversation),"localArchive",agent.localArchive,"settings",agent.settings,
                 "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint);
-            if(!agent.storedBody.isBlank()) row.addProperty("storedBody",agent.storedBody);
             rows.add(row);
         }
         return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"agents",rows));
@@ -1014,7 +1007,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 requireCurrent(agent,session);
                 if(agent.removed()) return CompletableFuture.completedFuture(null);
                 removed=game.get().removeAgent(agent.body,session,agent.id,agent.bodyState!=BodyState.PRESENT)
-                    .thenCompose(done -> { synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.REMOVED; agent.storedBody=""; } return save(); });
+                    .thenCompose(done -> { synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.REMOVED; } return save(); });
             }
             return removed.thenCompose(done -> game.get().releaseStation(agent.id,session));
         });

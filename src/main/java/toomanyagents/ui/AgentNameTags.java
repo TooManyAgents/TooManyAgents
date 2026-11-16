@@ -71,13 +71,10 @@ public final class AgentNameTags {
             return new NameTag(name, providerId, projectColor, title, speechKind, text, speechMore, speechAt, interaction, scripted, other);
         }
 
-        /**
-         * Another player's agent from the host's public tag row. Its owner's name captions the tag. Hosts that don't send
-         * takesMessages yet read as taking messages, so the world decides; hearsYou only words a refusal.
-         */
+        /** Another player's agent from the host's public tag row. Its owner's name captions the tag. */
         public static NameTag other(JsonObject row) {
             var other = new Other(AgentModels.text(row, "owner"), AgentModels.text(row, "ownerName"),
-                !row.has("takesMessages") || AgentModels.flag(row, "takesMessages"), row.has("hearsYou") ? AgentModels.flag(row, "hearsYou") : null);
+                AgentModels.flag(row, "takesMessages"), AgentModels.flag(row, "hearsYou"));
             String whose = (other.ownerName().isBlank() ? "Another player" : other.ownerName()) + "'s agent";
             return new NameTag(AgentModels.text(row, "name"), AgentModels.text(row, "provider"), AgentModels.text(row, "color"),
                 whose, AgentModels.text(row, "speechKind"), AgentModels.text(row, "speechText"),

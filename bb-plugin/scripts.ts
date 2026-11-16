@@ -76,13 +76,11 @@ async function ownIdleFile(bb: BbPluginApi, threadId: string, file: string) {
   return { hostId: storage.hostId, rootPath: storage.storageRootPath, path: pathStyle(storage.storageRootPath).join(storage.storageRootPath, file) };
 }
 
-// An idle script's source. Own code saved before it moved to thread storage is still in the working folder.
+// An idle script's source: the agent's own code from its thread storage, else a file in its working folder.
 async function readIdleScript(bb: BbPluginApi, threadId: string, file: string) {
-  if (OWN_IDLE.test(file)) {
-    const own = await bb.sdk.files.read(await ownIdleFile(bb, threadId, file)).catch(() => undefined);
-    if (own) return Buffer.from(own.content, own.contentEncoding === 'base64' ? 'base64' : 'utf8');
-  }
-  return readWorkingFile(bb, threadId, file);
+  if (!OWN_IDLE.test(file)) return readWorkingFile(bb, threadId, file);
+  const own = await bb.sdk.files.read(await ownIdleFile(bb, threadId, file));
+  return Buffer.from(own.content, own.contentEncoding === 'base64' ? 'base64' : 'utf8');
 }
 
 // A pack crosses to the game as its files: text as text, everything else (structures, images) as base64.
@@ -975,6 +973,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       file = input.file;
       if (!file.endsWith('.js') || file.length > 200 || file.startsWith('/') || file.includes('..'))
         throw new Error('file is a .js file in your working folder, given by its path within the folder');
+      if (OWN_IDLE.test(file)) throw new Error(`${file} names the code you pass as your idle script; give the file another name, or pass code`);
       await readIdleScript(bb, threadId, file).catch(error => {
         throw new Error(`${file} can't be read from your working folder (${describe(error)}). Write it first, or pass code.`);
       });

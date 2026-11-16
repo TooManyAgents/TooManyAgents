@@ -8,7 +8,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * The world's identity and owner, in its world.json. Accessed on the server thread; only serialized snapshots leave that
+ * The world's identity, in its world.json. Accessed on the server thread; only serialized snapshots leave that
  * thread. A host's computer also remembers where each world is, so a moved or copied world asks which it is.
  */
 public final class WorldState {
@@ -19,8 +19,6 @@ public final class WorldState {
     private volatile JsonObject data;
     private String previousPath = "";
     private volatile boolean needsDecision;
-    // Decided once as the world opens: resolving a copy keeps the owner.
-    private final UUID owner;
     private boolean locationUnreadable, newerFormat;
 
     boolean needsDecision() { return needsDecision; }
@@ -34,10 +32,6 @@ public final class WorldState {
         newerFormat = JsonState.newer(record);
         data = JsonState.object("id",JsonState.text(record,"id"));
         UUID.fromString(id());
-        // The first player to host the world owns it, for good, and what was saved before multiplayer: see Stations.owner.
-        String recorded = JsonState.text(record,"owner");
-        owner = !recorded.isBlank() ? UUID.fromString(recorded) : toomanyagents.stations.Stations.host(server);
-        if (owner != null) data.addProperty("owner",owner.toString());
         if (JsonState.flag(record,"shared")) data.addProperty("shared",true);
         // A dedicated server's world.json is its identity: no one's local records follow it from folder to folder.
         if (server.isDedicatedServer()) { if (!newerFormat) JsonState.write(file,data); return; }
@@ -89,10 +83,6 @@ public final class WorldState {
     }
     String id() { return JsonState.text(data,"id"); }
 
-    /** The world's first host, whose are its things saved before multiplayer, or null when no one has hosted it from their client. */
-    public static UUID owner(MinecraftServer server) {
-        return server == null ? null : get(server).owner;
-    }
     String activeId() { return needsDecision ? "unresolved:" + folder : id(); }
     JsonObject snapshot() {
         var result = data.deepCopy();
@@ -120,7 +110,6 @@ public final class WorldState {
             if (originalExists) throw new IllegalArgumentException("The original world still exists. Choose a separate copy.");
         } else if (choice.equals("copy")) {
             var copy = JsonState.object("id",UUID.randomUUID().toString());
-            if (data.has("owner")) copy.add("owner",data.get("owner"));
             if (data.has("shared")) copy.add("shared",data.get("shared"));
             data = copy;
         } else throw new IllegalArgumentException("Choose move or copy for this relocated world.");

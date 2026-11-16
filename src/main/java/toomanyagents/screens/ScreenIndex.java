@@ -31,7 +31,7 @@ final class ScreenIndex extends SavedData {
     private static final String FILE = "too_many_agents_screens";
     static final int MAX_NAME = 32;
 
-    /** Where a placed screen is, as last seen on the server, and who placed it (Stations.owner): null for no one. */
+    /** Where a placed screen is, as last seen on the server, and who placed it: null for no one. */
     record Entry(UUID entity, Screen screen, String dimension, BlockPos pos, String facing, String up, int width, int height, UUID owner) {
         Entry with(Screen record) { return new Entry(entity, record, dimension, pos, facing, up, width, height, owner); }
 
@@ -131,7 +131,7 @@ final class ScreenIndex extends SavedData {
     }
 
     private static ScreenIndex saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, (tag, registries) -> load(tag, server)), FILE);
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, (tag, registries) -> load(tag)), FILE);
     }
 
     /** The latest snapshot for this server, safe to read from any thread. */
@@ -456,7 +456,7 @@ final class ScreenIndex extends SavedData {
         return tag;
     }
 
-    private static ScreenIndex load(CompoundTag tag, MinecraftServer server) {
+    private static ScreenIndex load(CompoundTag tag) {
         var index = new ScreenIndex();
         if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
         for (var item : tag.getList("screens", Tag.TAG_COMPOUND)) {
@@ -469,7 +469,7 @@ final class ScreenIndex extends SavedData {
             if (!normalized.equals(screen)) index.setDirty();
             index.entries.put(normalized.id(), new Entry(entity, normalized, row.getString("dimension"), pos,
                 row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height"),
-                toomanyagents.stations.Stations.owner(server, row.hasUUID("owner") ? row.getUUID("owner") : null)));
+                row.hasUUID("owner") ? row.getUUID("owner") : null));
         }
         return index;
     }

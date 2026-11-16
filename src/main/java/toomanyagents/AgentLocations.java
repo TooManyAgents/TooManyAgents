@@ -44,7 +44,7 @@ final class AgentLocations extends SavedData {
     private MinecraftServer server;
 
     static AgentLocations get(MinecraftServer server) {
-        var locations = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, (tag, registries) -> load(tag, server)), "too_many_agents_locations");
+        var locations = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, (tag, registries) -> load(tag)), "too_many_agents_locations");
         locations.server = server;
         return locations;
     }
@@ -167,13 +167,13 @@ final class AgentLocations extends SavedData {
         return tag;
     }
 
-    private static AgentLocations load(CompoundTag tag, MinecraftServer server) {
+    private static AgentLocations load(CompoundTag tag) {
         var result = new AgentLocations();
         if (TooManyAgents.newer(tag)) result.newer = tag.copy();
         for (var value : tag.getList("bodies", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) value;
             if (row.hasUUID("id")) result.entries.put(row.getUUID("id"), new Location(row.getString("agent"),
-                row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), toomanyagents.stations.Stations.owner(server, row.getString("owner"))));
+                row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), toomanyagents.stations.Stations.owner(row.getString("owner"))));
         }
         result.key = tag.getByteArray("key");
         for (var value : tag.getList("lost", Tag.TAG_INT_ARRAY)) result.lost.add(net.minecraft.nbt.NbtUtils.loadUUID(value));

@@ -41,8 +41,8 @@ public final class ProjectBlockEntity extends BlockEntity {
         return result;
     }
     public String color() { return color; }
-    /** Server: whose it is (Stations.owner). */
-    public UUID owner() { return Stations.owner(level.getServer(), owner); }
+    /** Whose it is, or null for no one's. */
+    public UUID owner() { return owner; }
 
     /** Server: sets one of the player's BB projects, never a world project, or clears it with a blank id. The tint is its color. */
     public void setProject(UUID player, String projectId) {

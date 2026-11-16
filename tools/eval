@@ -218,9 +218,9 @@ def metrics(events):
         if event['type'] == 'turn/completed': turn_end = event['createdAt']
         if event['type'] == 'thread/tokenUsage/updated': tokens = data['tokenUsage']['total']
         item = data.get('item') or {}
-        # The plugin names it minecraft_<instance>_run.
+        # minecraft_run, or <instance>_run for a development plugin.
         tool = item.get('tool') or ''
-        if item.get('type') != 'toolCall' or not (tool.startswith('minecraft') and tool.endswith('_run')): continue
+        if item.get('type') != 'toolCall' or not tool.endswith('_run'): continue
         if event['type'] == 'item/started': started[item['id']] = event['createdAt']
         if event['type'] == 'item/completed':
             scripts += 1
@@ -570,9 +570,9 @@ def compare(a, b):
     """Median per task and measure; spread is the A runs' range, so a delta inside it is noise."""
     left, right = summary(a), summary(b)
     # The game keeps ticking while the model thinks, so a faster rate also inflates game_ticks.
-    for key, default, what, measures in [('lanes', 1, 'numbers of parallel clients', 'wall_s and idle_s'),
-                                         ('tick_rate', 20, 'tick rates', 'wall_s, idle_s and game_ticks')]:
-        sides = [{row.get(key, default) for rows in side.values() for row in rows} for side in (left, right)]
+    for key, what, measures in [('lanes', 'numbers of parallel clients', 'wall_s and idle_s'),
+                                ('tick_rate', 'tick rates', 'wall_s, idle_s and game_ticks')]:
+        sides = [{row[key] for rows in side.values() for row in rows} for side in (left, right)]
         if sides[0] != sides[1]: print(f'Runs used different {what} ({sides[0]} vs {sides[1]}); {measures} are not comparable.')
     for task in sorted(set(left) | set(right)):
         x, y = left.get(task, []), right.get(task, [])

@@ -280,7 +280,7 @@ def _prune(keep_ids):
     used = set()
     for path in ARTIFACTS.glob('*/manifest.json'):
         manifest = json.loads(path.read_text())
-        used.update(manifest['launch']['classpath'], (manifest.get('server') or {}).get('classpath', []))
+        used.update(manifest['launch']['classpath'], manifest['server']['classpath'])
         for launch_file in (path.parent / 'launch').iterdir():
             used.update(re.findall(re.escape(str(LIBS)) + r'/[^\s"\':=,;]+', launch_file.read_text()))
     for path in LIBS.glob('*.jar'):

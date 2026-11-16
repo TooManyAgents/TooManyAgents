@@ -539,7 +539,7 @@ final class WorldServer {
             case "recoverBody" -> world.recoverBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(Link::json);
             case "respawnBody" -> world.respawnBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(Link::json);
             case "archiveBody" -> done(world.archiveBody(Link.body(a.get("body")), session));
-            case "unarchiveBody" -> world.unarchiveBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), "", session).thenApply(Link::json);
+            case "unarchiveBody" -> world.unarchiveBody(Link.body(a.get("body")), JsonState.string(a, "agentId"), JsonState.obj(a, "settings"), session).thenApply(Link::json);
             case "removeAgent" -> done(world.removeAgent(Link.body(a.get("body")), session, JsonState.string(a, "agentId"), JsonState.flag(a, "knownRemoved")));
             case "discardSpawn" -> {
                 String agentId = JsonState.string(a, "agentId");

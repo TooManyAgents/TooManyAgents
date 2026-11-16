@@ -36,8 +36,8 @@ public final class StationBlockEntity extends BlockEntity {
     public Station station() { return station; }
     public String projectColor() { return projectColor; }
 
-    /** Server: whose it is (Stations.owner). */
-    public UUID owner() { return Stations.owner(server(), owner); }
+    /** Whose it is, or null for no one's. */
+    public UUID owner() { return owner; }
 
     void ownedBy(UUID owner) {
         this.owner = owner;
@@ -102,8 +102,7 @@ public final class StationBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         projectColor = tag.getString("projectColor");
-        station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK)
-            .withProject(tag.getString("projectId"));
+        station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK);
         owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
     }
 

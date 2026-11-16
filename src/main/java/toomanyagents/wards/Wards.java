@@ -179,10 +179,8 @@ public final class Wards extends SavedData {
         for (var item : tag.getList("wards", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;
             var pos = BlockPos.of(row.getLong("pos"));
-            // Older saves have one height, centered on the block.
-            int height = Math.clamp(row.getInt("height"), 1, MAX_SIZE), down = row.contains("down") ? reach(row.getInt("down")) : (height - 1) / 2;
-            int up = row.contains("up") ? reach(row.getInt("up")) : height - 1 - down;
-            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), up, down, !row.contains("active") || row.getBoolean("active"));
+            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), reach(row.getInt("up")), reach(row.getInt("down")),
+                !row.contains("active") || row.getBoolean("active"));
             result.wards.put(ward.dimension() + " " + pos.asLong(), ward);
         }
         return result;

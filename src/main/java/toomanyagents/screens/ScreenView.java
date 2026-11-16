@@ -373,7 +373,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     /** Keeps the browser in step with the screen's record. An idle screen has no browser. */
     void sync(Screen record) {
-        // A saved address no browser may load, such as an old file: page, leaves the screen idle.
+        // A saved address no browser may load leaves the screen idle.
         String value = Screen.place(record.url()) == Screen.Place.NOWHERE ? "" : record.url();
         if (record.revision() > revision) {
             revision = record.revision();

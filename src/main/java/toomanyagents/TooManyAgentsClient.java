@@ -160,7 +160,6 @@ public final class TooManyAgentsClient {
                 Minecraft.getInstance().getSoundManager().queueTickingSound(new BeeHoverSound(bee));
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) -> {
-            TooManyAgentsClientSettings.get().giveOldWorldRules(event.getServer());
             var rolledBack = PackGuard.opened(event.getServer());
             KubePacks.reconcile(event.getServer(), rolledBack);
         });

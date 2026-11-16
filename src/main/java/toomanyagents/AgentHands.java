@@ -143,7 +143,7 @@ public final class AgentHands extends FakePlayer {
 
     /** Whose agent a body is, from its owner tag (Stations.owner). */
     static UUID owner(net.minecraft.world.entity.Entity body) {
-        return toomanyagents.stations.Stations.owner(body.getServer(), body.getPersistentData().getString("too_many_agents_owner"));
+        return toomanyagents.stations.Stations.owner(body.getPersistentData().getString("too_many_agents_owner"));
     }
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }

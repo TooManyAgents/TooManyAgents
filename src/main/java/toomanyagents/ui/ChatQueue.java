@@ -58,7 +58,7 @@ final class ChatQueue {
     private JsonObject editing;
     private ChatInput editor;
     private ComposerMentions editorMentions;
-    private String context = "", error = "";
+    private String error = "";
     private boolean saving, focused;
     // When the hold on the edited message lapses unless renewed, and when to renew it.
     private long heldUntil, renewAt;
@@ -234,22 +234,19 @@ final class ChatQueue {
         editing = message.deepCopy();
         var block = firstText(editing);
         String text = block == null ? "" : AgentModels.text(block, "text");
-        int contextAt = AgentInteractions.contextStart(text);
-        context = contextAt < 0 ? "" : text.substring(contextAt);
-        String own = contextAt < 0 ? text : text.substring(0, contextAt);
         // Mentions keep their place as ranges of the message's own text.
         editorMentions = new ComposerMentions(access, agentId, () -> "", () -> "");
         var placed = new ArrayList<ComposerMentions.Mention>();
         if (block != null) for (var value : AgentModels.array(block, "mentions")) {
             var mention = value.getAsJsonObject();
             int start = mention.get("start").getAsInt(), end = mention.get("end").getAsInt();
-            if (start >= 0 && start < end && end <= own.length())
-                placed.add(new ComposerMentions.Mention(start, end, own.substring(start, end), "", AgentModels.object(mention, "resource").deepCopy()));
+            if (start >= 0 && start < end && end <= text.length())
+                placed.add(new ComposerMentions.Mention(start, end, text.substring(start, end), "", AgentModels.object(mention, "resource").deepCopy()));
         }
         editor = null;
         editor();
-        editor.setValue(own);
-        editorMentions.place(own, placed);
+        editor.setValue(text);
+        editorMentions.place(text, placed);
         focused = true;
         editor.setFocused(true);
         heldUntil = 0;
@@ -314,7 +311,7 @@ final class ChatQueue {
         var outgoing = editorMentions.outgoing(editor.getValue().strip());
         var text = new JsonObject();
         text.addProperty("type", "text");
-        text.addProperty("text", AgentModels.text(outgoing, "text") + context);
+        text.addProperty("text", AgentModels.text(outgoing, "text"));
         text.add("mentions", outgoing.get("mentions"));
         var block = firstText(editing);
         var input = new JsonArray();
@@ -355,7 +352,7 @@ final class ChatQueue {
         editor = null;
         heldUntil = 0;
         saving = focused = false;
-        error = context = "";
+        error = "";
     }
 
     /** The chat is going away: let any held message go. */
@@ -443,7 +440,7 @@ final class ChatQueue {
 
     // --- text
 
-    /** One line: the message's own words, without the Minecraft context the plugin appended, then any attachments. */
+    /** One line: the message's own words, then any attachments. */
     private static String preview(JsonObject message) {
         var words = new ArrayList<String>();
         int files = 0;
@@ -452,8 +449,7 @@ final class ChatQueue {
             var block = item.getAsJsonObject();
             if (!AgentModels.text(block, "type").equals("text")) { files++; continue; }
             String text = AgentModels.text(block, "text");
-            int context = AgentInteractions.contextStart(text);
-            words.add((context < 0 ? text : text.substring(0, context)).strip().replaceAll("\\s+", " "));
+            words.add(text.strip().replaceAll("\\s+", " "));
         }
         String text = String.join(" ", words).strip();
         String attached = files == 0 ? "" : files == 1 ? "1 attachment" : files + " attachments";

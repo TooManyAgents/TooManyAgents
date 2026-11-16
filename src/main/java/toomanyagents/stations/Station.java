@@ -6,7 +6,6 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
-import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -47,13 +46,11 @@ public record Station(String id, String name, String projectId, String projectRe
     // A codec takes at most 16 fields, so the area's are one group.
     private record Area(int radius, int up, int down) {}
 
-    // Older saves have one height, counted up from the block's own layer.
     private static final MapCodec<Area> AREA = RecordCodecBuilder.mapCodec(instance -> instance.group(
         Codec.INT.optionalFieldOf("radius", BLANK.radius).forGetter(Area::radius),
-        Codec.INT.optionalFieldOf("up").forGetter(area -> Optional.of(area.up())),
-        Codec.INT.optionalFieldOf("down", BLANK.down).forGetter(Area::down),
-        Codec.INT.optionalFieldOf("height").forGetter(area -> Optional.<Integer>empty())
-    ).apply(instance, (radius, up, down, height) -> new Area(radius, up.orElse(height.map(h -> h - 1).orElse(BLANK.up)), down)));
+        Codec.INT.optionalFieldOf("up", BLANK.up).forGetter(Area::up),
+        Codec.INT.optionalFieldOf("down", BLANK.down).forGetter(Area::down)
+    ).apply(instance, Area::new));
 
     static final Codec<Station> CODEC = toomanyagents.TooManyAgents.tolerant(RecordCodecBuilder.create(instance -> instance.group(
         Codec.STRING.optionalFieldOf("id", "").forGetter(Station::id),
@@ -70,12 +67,10 @@ public record Station(String id, String name, String projectId, String projectRe
         BEHAVIORS.optionalFieldOf("behaviors", new JsonObject()).forGetter(Station::behaviors),
         AREA.forGetter(station -> new Area(station.radius, station.up, station.down)),
         Codec.STRING.optionalFieldOf("mob", "").forGetter(Station::mob),
-        // Older stations saved their mob as "body".
-        Codec.STRING.optionalFieldOf("body").forGetter(station -> Optional.<String>empty()),
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
     ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, area, mob, oldMob, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
-                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, area.radius(), area.up(), area.down(), mob.isEmpty() ? oldMob.orElse("") : mob, agentId))));
+            behaviors, area, mob, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
+                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, area.radius(), area.up(), area.down(), mob, agentId))));
 
     // Project IDs are synchronized for native UI, but never saved in world or item data.
     private static final Codec<Station> NETWORK_CODEC = RecordCodecBuilder.create(instance -> instance.group(

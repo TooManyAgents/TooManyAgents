@@ -541,8 +541,7 @@ final class RemoteWorld implements World {
         return done("archiveBody", args("body", Link.json(ref), "session", session));
     }
 
-    /** What an older version saved on this computer stays here: the host has nothing to vouch for it. */
-    public CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
+    public CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String session) {
         return request("unarchiveBody", args("body", Link.json(ref), "agentId", agentId, "settings", settings, "session", session),
             REQUEST_MILLIS, Link::respawn);
     }

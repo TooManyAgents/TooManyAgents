@@ -48,7 +48,7 @@ public final class StationIndex extends SavedData {
         "mill", "office", "outpost", "parlor", "pantry", "patio", "pavilion", "pier",
         "roost", "shed", "shop", "stall", "study", "terrace", "tower", "vault"};
 
-    /** Where a placed station is, as last seen on the server, and whose its block says it is (Stations.owner): null is no one's. */
+    /** Where a placed station is, as last seen on the server, and whose its block says it is: null is no one's. */
     public record Entry(Station station, String dimension, BlockPos pos, UUID owner) {
         public JsonObject json() {
             var row = station.json();
@@ -107,7 +107,7 @@ public final class StationIndex extends SavedData {
     }
 
     private static StationIndex saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, (tag, registries) -> load(tag, server)), FILE);
+        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, (tag, registries) -> load(tag)), FILE);
     }
 
     /** The latest snapshot for this server, safe to read from any thread. */
@@ -452,7 +452,7 @@ public final class StationIndex extends SavedData {
         return tag;
     }
 
-    private static StationIndex load(CompoundTag tag, MinecraftServer server) {
+    private static StationIndex load(CompoundTag tag) {
         var index = new StationIndex();
         if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
         for (var item : tag.getList("stations", Tag.TAG_COMPOUND)) {
@@ -460,7 +460,7 @@ public final class StationIndex extends SavedData {
             var station = Station.CODEC.parse(NbtOps.INSTANCE, row.get("station")).result().orElse(null);
             var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
             if (station == null || pos == null || station.id().isEmpty()) continue;
-            index.put(new Entry(station, row.getString("dimension"), pos, Stations.owner(server, row.hasUUID("owner") ? row.getUUID("owner") : null)));
+            index.put(new Entry(station, row.getString("dimension"), pos, row.hasUUID("owner") ? row.getUUID("owner") : null));
         }
         for (var item : tag.getList("departed", Tag.TAG_COMPOUND)) {
             var row = (CompoundTag) item;

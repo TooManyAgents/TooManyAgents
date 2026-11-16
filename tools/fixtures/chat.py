@@ -86,7 +86,6 @@ index 3b18e51..a9c2f04 100644
      }
 '''
 BUILD = '\n'.join(f'> Task :compileJava{" UP-TO-DATE" if i % 3 else ""} ({i})' for i in range(1, 60)) + '\n\nBUILD SUCCESSFUL in 14s'
-CONTEXT = '\n\n[minecraft user context]\nLooking at: minecraft:oak_log at 12 64 -30\nHolding: minecraft:bone_meal x12\n[/minecraft user context]'
 
 
 def finished_turn():
@@ -210,7 +209,7 @@ def fixture():
     reply = (FOLDER / 'reply.md').read_text()
     rows = [
         system('Provisioned thread', 'thread-provisioning', turn=None, detail='Preparing workspace\nGenerated title (1s)'),
-        message('user', REQUEST + CONTEXT, mentions=REQUEST_MENTIONS,
+        message('user', REQUEST, mentions=REQUEST_MENTIONS,
                 attachments=attachments(['photo.jpg'], ['/Users/agent/project/notes/plan.md']), turnRequest={'kind': 'message', 'status': 'accepted'}),
         finished_turn(),
         message('assistant', reply),

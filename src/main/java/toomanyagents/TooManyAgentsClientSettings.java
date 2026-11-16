@@ -60,12 +60,6 @@ public final class TooManyAgentsClientSettings {
     private boolean sendBugReports = true;
     // Whether a Survival or Adventure agent whose turn ended is woken to carry on. The plugin reads it.
     private boolean keepAgentsGoing = true;
-    // The working distance and undo, as they were kept here for every world before each world had them as gamerules.
-    // Null when never set. Kept as written, so each world its own player opens takes them once (giveOldWorldRules).
-    private Integer oldWorkingDistance;
-    private Boolean oldUndo;
-    // The ids of the worlds that took them.
-    private JsonArray worldsGivenOldRules = new JsonArray();
     private JsonArray defaultMobs;
     private JsonArray defaultNames;
     private JsonObject providerMobs = new JsonObject();
@@ -87,9 +81,6 @@ public final class TooManyAgentsClientSettings {
         if (path == null || !Files.exists(path)) return;
         try (var reader = Files.newBufferedReader(path)) {
             var json = JsonParser.parseReader(reader).getAsJsonObject();
-            // Older settings called mobs "bodies".
-            for (var name : new String[][]{{"bodiesByProvider", "mobsByProvider"}, {"onlySelectedBodies", "onlySelectedMobs"}, {"defaultBodies", "defaultMobs"}, {"providerBodies", "providerMobs"}})
-                if (json.has(name[0]) && !json.has(name[1])) json.add(name[1], json.remove(name[0]));
             if (json.has("showAgentCommunication")) showAgentCommunication = json.get("showAgentCommunication").getAsBoolean();
             if (json.has("sidebarCollapsed")) sidebarCollapsed = json.get("sidebarCollapsed").getAsBoolean();
             if (json.has("detailsCollapsed")) detailsCollapsed = json.get("detailsCollapsed").getAsBoolean();
@@ -97,8 +88,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("detailsWidth")) detailsWidth = json.get("detailsWidth").getAsInt();
             if (json.has("panelScaleStep")) panelScaleStep = Math.clamp(json.get("panelScaleStep").getAsInt(), 0, MAX_PANEL_SCALE_STEP);
             if (json.has("agentFaces")) agentFaces = json.get("agentFaces").getAsBoolean();
-            // Once on or off: on is the default now, the faces; off stays off.
-            if (json.has("inventoryAgents")) inventoryAgents = switch (json.get("inventoryAgents").getAsString()) { case "off", "false" -> "off"; case "full" -> "full"; default -> "icons"; };
+            if (json.has("inventoryAgents")) inventoryAgents = switch (json.get("inventoryAgents").getAsString()) { case "off" -> "off"; case "full" -> "full"; default -> "icons"; };
             if (json.has("modernChatFont")) modernChatFont = json.get("modernChatFont").getAsBoolean();
             if (json.has("sortByStatus")) sortByStatus = json.get("sortByStatus").getAsBoolean();
             if (json.has("collapseNewChildThreads")) collapseNewChildThreads = json.get("collapseNewChildThreads").getAsBoolean();
@@ -127,9 +117,6 @@ public final class TooManyAgentsClientSettings {
             if (json.get("providerMobs") instanceof JsonObject saved) providerMobs = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
-            if (json.has("agentWorkingDistance")) oldWorkingDistance = Math.clamp(json.get("agentWorkingDistance").getAsInt(), 16, 96);
-            if (json.has("undoAgentEdits")) oldUndo = json.get("undoAgentEdits").getAsBoolean();
-            if (json.get("worldsGivenOldRules") instanceof JsonArray saved) worldsGivenOldRules = saved;
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
         }
@@ -297,25 +284,6 @@ public final class TooManyAgentsClientSettings {
         return result;
     }
 
-    /**
-     * Server thread, as a world starts: a world its own player opens takes the working distance and undo they set before
-     * these were the world's gamerules, once, for each rule still at its default.
-     */
-    public synchronized void giveOldWorldRules(net.minecraft.server.MinecraftServer server) {
-        int distance = oldWorkingDistance == null ? AgentRules.DEFAULT_WORKING_DISTANCE : oldWorkingDistance;
-        boolean undo = oldUndo == null ? AgentRules.DEFAULT_UNDO : oldUndo;
-        if (distance == AgentRules.DEFAULT_WORKING_DISTANCE && undo == AgentRules.DEFAULT_UNDO) return;
-        var host = toomanyagents.stations.Stations.host(server);
-        if (host == null || !host.equals(WorldState.owner(server))) return;
-        var world = WorldState.resolvedId(server);
-        if (world == null || worldsGivenOldRules.contains(new com.google.gson.JsonPrimitive(world))) return;
-        var rules = server.getGameRules();
-        if (rules.getInt(AgentRules.WORKING_DISTANCE) == AgentRules.DEFAULT_WORKING_DISTANCE) rules.getRule(AgentRules.WORKING_DISTANCE).set(distance, server);
-        if (rules.getBoolean(AgentRules.UNDO) == AgentRules.DEFAULT_UNDO) rules.getRule(AgentRules.UNDO).set(undo, server);
-        worldsGivenOldRules.add(world);
-        save();
-    }
-
     private synchronized void save() {
         if (path == null) return;
         try {
@@ -357,9 +325,6 @@ public final class TooManyAgentsClientSettings {
             json.add("providerMobs", providerMobs);
             json.addProperty("worldBehavior", worldBehavior);
             json.addProperty("worldMode", worldMode);
-            if (oldWorkingDistance != null) json.addProperty("agentWorkingDistance", oldWorkingDistance);
-            if (oldUndo != null) json.addProperty("undoAgentEdits", oldUndo);
-            if (!worldsGivenOldRules.isEmpty()) json.add("worldsGivenOldRules", worldsGivenOldRules);
             var temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n");
             try {

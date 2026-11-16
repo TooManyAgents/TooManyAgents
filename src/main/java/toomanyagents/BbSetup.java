@@ -325,7 +325,7 @@ public final class BbSetup {
             for (String used : List.of(expectedPluginRoot, replacedRoot)) if (!used.isBlank()) keep.add(Path.of(used));
             for (var instance : discover()) {
                 String used = text(request(instance.url(), setupPath(), null), "pluginRoot");
-                if (used.isBlank()) return; // An older plugin cannot say which release it uses.
+                if (used.isBlank()) return; // Without knowing which release it uses, none can go.
                 keep.add(Path.of(used));
             }
             try (var releases = Files.newDirectoryStream(root.resolve("plugins"), path -> !path.getFileName().toString().startsWith("extract-"))) {

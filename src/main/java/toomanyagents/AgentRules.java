@@ -26,8 +26,8 @@ public final class AgentRules {
     /** On: Survival and Adventure agents know the surface and the caves they are in, as players do; the rest of the ground is rock to them. Off: they see all of it. */
     public static final GameRules.Key<GameRules.BooleanValue> PREVENT_XRAY =
         GameRules.register("preventAgentXray", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
-    static final int DEFAULT_WORKING_DISTANCE = 48;
-    static final boolean DEFAULT_UNDO = true;
+    private static final int DEFAULT_WORKING_DISTANCE = 48;
+    private static final boolean DEFAULT_UNDO = true;
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
     public static final GameRules.Key<GameRules.IntegerValue> WORKING_DISTANCE =
         number("agentWorkingDistance", DEFAULT_WORKING_DISTANCE, blocks -> Math.clamp(blocks / 16 * 16, 16, 96));

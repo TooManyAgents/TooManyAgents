@@ -66,11 +66,8 @@ interface World {
     CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String expectedSession);
     /** Drops what the body carries and keeps the rest of it in the world's data, until unarchiveBody. */
     CompletableFuture<Void> archiveBody(Body ref, String session);
-    /**
-     * As recoverBody, for an archived agent: its archived body back as it was. saved is the body as an older version kept
-     * it on this computer, blank for none; only the world this game runs takes it, since nothing vouches for it elsewhere.
-     */
-    CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session);
+    /** As recoverBody, for an archived agent: its archived body back as it was. */
+    CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String session);
     CompletableFuture<Void> removeAgent(Body ref, String expectedSession, String agentId, boolean knownRemoved);
     CompletableFuture<Boolean> tell(String body, String text, String expectedSession);
     /** Your agent's reply to a mention askedAgo milliseconds ago, said in chat by its body unless it has spoken there since. */

@@ -1061,8 +1061,8 @@ final class GameAccess {
             public CompletableFuture<Respawn> recoverBody(Body ref, String agentId, JsonObject settings, String session) { return game.recoverBody(player, ref, agentId, settings, session); }
             public CompletableFuture<Respawn> respawnBody(Body ref, String agentId, JsonObject settings, String session) { return game.respawnBody(player, ref, agentId, settings, session); }
             public CompletableFuture<Void> archiveBody(Body ref, String session) { return game.archiveBody(player, ref, session); }
-            public CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String saved, String session) {
-                return game.unarchiveBody(player, ref, agentId, settings, saved, session);
+            public CompletableFuture<Respawn> unarchiveBody(Body ref, String agentId, JsonObject settings, String session) {
+                return game.unarchiveBody(player, ref, agentId, settings, session);
             }
             public CompletableFuture<Void> removeAgent(Body ref, String session, String agentId, boolean knownRemoved) {
                 return game.removeAgent(player, ref, session, agentId, knownRemoved);
@@ -2125,7 +2125,7 @@ final class GameAccess {
             // Actions add/remove entities (fishing hooks, loot, orphaned bodies).
             // Snapshot bodies before running them; the live entity iterator is not mutation-safe.
             var bodies = new ArrayList<Mob>();
-            for (var mob : tagged(level)) if (AgentRules.isAgent(mob) || adopt(current, mob, connected, records)) bodies.add(mob);
+            for (var mob : tagged(level)) if (AgentRules.isAgent(mob)) bodies.add(mob);
             for (var mob : bodies) {
                 if (!mob.isAlive() || mob.isRemoved()) continue;
                 // Its agent was removed while it was unloaded.
@@ -2252,28 +2252,6 @@ final class GameAccess {
             bodySnapshots.remove(ref);
         }
         drainTools(current);
-    }
-
-    /**
-     * Server thread: a body of the world's owner saved before multiplayer, untagged and unrecorded, which their records
-     * still know, is recorded now, so it stays an agent's and can be recovered: one whose agent they keep, only when its
-     * state names this very body; one they don't keep, to be removed with its items, as it was then. A mob given an
-     * agent's tags by hand can't take a body's place, since it can't have that body's UUID.
-     */
-    private boolean adopt(MinecraftServer current, Mob mob, Map<UUID, Owner> connected, Map<Owner, BodyRecords> records) {
-        var data = mob.getPersistentData();
-        String agent = data.getString("too_many_agents_agent");
-        if (agent.isBlank() || data.contains(OWNER) || !data.getString("too_many_agents_world").equals(world(current))) return false;
-        var locations = AgentLocations.get(current);
-        var owner = connected.get(ownerId(mob));
-        var known = owner == null ? null : records.get(owner);
-        if (known == null || !known.known().contains(agent) || locations.entries.containsKey(mob.getUUID())) return false;
-        var state = owner.states.get().get(agent);
-        if (known.retained().contains(agent) && (state == null || state.body() == null || !state.body().entityUuid().equals(mob.getStringUUID())))
-            return false;
-        locations.observe(mob);
-        restoreBody(mob);
-        return true;
     }
 
     /**
@@ -2504,9 +2482,9 @@ final class GameAccess {
 
     /**
      * The body an archived agent has now: its archived one back as it was, or a fresh one beside its player when this world
-     * no longer keeps it. saved is the body as an older version kept it on its owner's computer, blank for none.
+     * no longer keeps it.
      */
-    CompletableFuture<Respawn> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String saved, String session) {
+    CompletableFuture<Respawn> unarchiveBody(UUID actor, Body ref, String agentId, JsonObject settings, String session) {
         var id = UUID.fromString(ref.entityUuid());
         var named = settings.deepCopy();
         return schedule(session, current -> {
@@ -2531,11 +2509,6 @@ final class GameAccess {
             }
             for (var other : current.getAllLevels()) if (other.getEntity(id) != null) throw error("character_exists_elsewhere");
             var tag = locations.archived.get(id);
-            // Archived by an older version, which kept it on its owner's computer: it comes back while this world still records it.
-            if (tag == null && location != null && !saved.isBlank()) {
-                try { tag = net.minecraft.nbt.TagParser.parseTag(saved); }
-                catch (CommandSyntaxException failure) { throw error("invalid_saved_character"); }
-            }
             if (tag == null) {
                 // The old record goes only once the fresh body is made: a refusal changes nothing.
                 locations.remove(id);
@@ -2593,7 +2566,7 @@ final class GameAccess {
             }
             if (bodies.isEmpty() && !knownRemoved) throw error("character_missing_or_unloaded");
             for (var mob : bodies) removeBody(mob, current);
-            // A body already gone, or kept on its owner's computer, is forgotten with its agent.
+            // A body already gone is forgotten with its agent.
             AgentLocations.get(current).forget(agentId, actor);
             return null;
         }));

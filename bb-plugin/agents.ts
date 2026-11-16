@@ -141,9 +141,6 @@ export function minecraftAgents(
     request: ObjectValue,
     caller?: { threadId: string; signal: AbortSignal },
   ) {
-    for (const key of ["role", "minecraftAccess", "notifyInChat"])
-      if (request[key] != null)
-        throw new ApiError("invalid_request", `${key} is no longer a spawn choice. Minecraft access follows the project.`);
     // spawnAt is where a summoning rod's cast landed.
     const { worktree, machine, stationId, spawnAt, ...choicesRequest } = request;
     // Read once for the whole spawn.
@@ -312,8 +309,7 @@ export function minecraftAgents(
 
   /** self: the agent changed itself, so it needs no notice. */
   async function settings(live: Session, agent: Agent, request: ObjectValue, self = false) {
-    for (const key of ["role", "minecraftAccess", "notifyInChat", "stationId"])
-      if (request[key] != null) throw new ApiError("invalid_request", `${key} is not an agent setting.`);
+    if (request.stationId != null) throw new ApiError("invalid_request", "stationId is not an agent setting.");
     const { settings, draft: patch } = split(request);
     if (agent.threadId && (patch.permissionMode || patch.serviceTier))
       throw new ApiError(

@@ -1895,8 +1895,6 @@ public final class AgentChatScreen extends Screen {
             return;
         }
         String error=AgentModels.text(AgentModels.object(row,"turnRequest"),"status").equals("rejected")?"Not sent: "+AgentModels.text(row,"detail"):"";
-        int contextOffset = AgentInteractions.contextStart(text);
-        if (contextOffset >= 0) text = text.substring(0, contextOffset);
         int attachments=attachmentCount(row);
         int maxWidth=Math.max(40,(contentWidth-40)*3/4);
         int textWidth=Math.min(maxWidth,100);

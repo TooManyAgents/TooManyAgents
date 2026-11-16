@@ -55,7 +55,7 @@ public final class StationItem extends BlockItem {
                 stack.set(Stations.STATION_OWNER.get(), holder);
                 return entry.station().settings();
             }
-        } else if (holder.equals(Stations.owner(server, stack.get(Stations.STATION_OWNER.get())))) return settings;
+        } else if (holder.equals(stack.get(Stations.STATION_OWNER.get()))) return settings;
         var shown = settings.shown().settings();
         stack.set(Stations.STATION_DATA.get(), shown);
         stack.set(Stations.STATION_OWNER.get(), holder);

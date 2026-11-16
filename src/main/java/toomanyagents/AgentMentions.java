@@ -115,8 +115,6 @@ final class AgentMentions {
         for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null));
         // Other players' agents, by body; their owners decide whether they answer you.
         service.others().forEach((body, tag) -> {
-            // An older host may send a row with no name, which nobody could type.
-            if (tag.name() == null || tag.name().isBlank()) return;
             var agent = JsonState.object("id", body.toString(), "name", tag.name(), "projectColor", tag.projectColor());
             var other = Other.of(tag);
             all.add(new Candidate(agent, name(agent), "", other.ownerName(), other));

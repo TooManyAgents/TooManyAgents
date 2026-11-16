@@ -168,14 +168,4 @@ public final class AgentInteractions {
                 lines.add((key.equals("read") ? "Read: " : "Write: ") + path.getAsString());
         return String.join("\n", lines);
     }
-
-    // Older messages carry the player's view between these lines; the transcript hides it.
-    static final String CONTEXT_OPEN = "\n\n[minecraft user context]\n", CONTEXT_CLOSE = "\n[/minecraft user context]";
-
-    /** Where that trailing context begins in a message's text, or -1. */
-    static int contextStart(String text) {
-        String trimmed = text.stripTrailing();
-        int start = trimmed.lastIndexOf(CONTEXT_OPEN);
-        return start >= 0 && trimmed.endsWith(CONTEXT_CLOSE) ? start : -1;
-    }
 }

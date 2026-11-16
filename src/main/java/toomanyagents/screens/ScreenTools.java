@@ -257,7 +257,7 @@ public final class ScreenTools {
         }
     }
 
-    /** A screen linked to a station, and who placed it (Stations.owner). Its page is its owner's alone. */
+    /** A screen linked to a station, and who placed it. Its page is its owner's alone. */
     public record ScreenLink(String screenId, String screenName, String stationId, UUID owner) {}
 
     /** Server thread: every linked screen, by the same rule the tools use. Unlinked screens are left out. */

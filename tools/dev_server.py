@@ -171,8 +171,6 @@ def build():
     artifact = artifacts.build(log, on_wait=lambda: say('Waiting for another build in this checkout...'))
     for old in sorted(builds.glob('*.log'))[:-10]:
         old.unlink(missing_ok=True)
-    if 'server' not in artifact:
-        raise RuntimeError(f'Artifact {artifact["id"]} has no server launch; rebuild after changing build.gradle.')
     return artifact
 
 

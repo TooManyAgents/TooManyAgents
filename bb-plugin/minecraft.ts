@@ -5,7 +5,6 @@ import { bbInstanceId } from "./discovery.js";
 import { explain } from "./notices.js";
 
 const START_EXPIRY_MS = 10_000;
-// Keep saved conversation ownership compatible with earlier plugin IDs.
 // The packaged plugin's namespace also records which instance owns each conversation.
 const OWNERSHIP_NAMESPACE = "tma";
 const INSTANCE = /^tma(-[a-z0-9]+)*$/;
