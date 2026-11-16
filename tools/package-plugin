@@ -38,8 +38,8 @@ def main():
     for file in ('scripting.md', 'playing.md'):
         if units((PLUGIN / 'surface' / file).read_text()) > 4096:
             raise RuntimeError(f"surface/{file} exceeds BB's 4096-character limit for a tool's instructions.")
-    # An agent's own instructions are its intro, which differs by game mode, with these two files. BB 0.49 keeps 32768
-    # characters of them, but older versions silently cut them at 4096.
+    # An agent's own instructions are its intro, which differs by game mode, with these files. BB silently cuts them
+    # at 32768 characters.
     longest = subprocess.run(['node', '--input-type=module', '-e', """
         import { intro } from './notices.ts';
         const modes = ['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands', 'gamemaster'];
@@ -48,9 +48,9 @@ def main():
         """], cwd=PLUGIN, capture_output=True, text=True)
     if longest.returncode:
         raise RuntimeError(f"Could not measure the agent intro in notices.ts (needs Node 23.6 or newer): {longest.stderr.strip()}")
-    own = int(longest.stdout) + sum(units((PLUGIN / 'surface' / file).read_text()) for file in ('agent-instructions.md', 'shared-world.md')) + 4
-    if own > 4096:
-        raise RuntimeError(f"The longest intro in notices.ts with agent-instructions.md and shared-world.md is {own} characters: older BB cuts an agent's instructions at 4096. Move what needs no names or mode to surface/playing.md.")
+    own = int(longest.stdout) + sum(units((PLUGIN / 'surface' / file).read_text()) for file in ('agent-instructions.md', 'shared-world.md', 'shared-world-playing.md')) + 6
+    if own > 32768:
+        raise RuntimeError(f"The longest intro in notices.ts with agent-instructions.md and the shared-world files is {own} characters: BB cuts an agent's instructions at 32768.")
     env = build_environment()
     bb_env = dict(env)
     bb = bb_command(bb_env)

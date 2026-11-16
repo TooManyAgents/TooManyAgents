@@ -15,6 +15,9 @@ function activity(thread: Thread, hasPendingInteraction: boolean, held: string):
   return "idle";
 }
 
+type Including<T, K extends PropertyKey> = T extends unknown ? (K extends keyof T ? T : never) : never;
+type ThreadWithEnvironment = Including<Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>, "environment">;
+type Environment = NonNullable<ThreadWithEnvironment["environment"]> & { machine: string };
 type QueuedMessage = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["queuedMessages"]["list"]>>[number];
 
 /** Why BB holds a thread's next turn when the cause lies outside the thread, such as a concurrency limit; "" otherwise. */
@@ -35,31 +38,31 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const gitApi = git(bb);
   const pending = new Map<string, Promise<void>>();
   let disposed = false;
-  const environments = new Map<string, { until: number; value: ReturnType<typeof readEnvironment> }>();
+  const statuses = new Map<string, { until: number; value: ReturnType<typeof gitApi.status> }>();
 
-  const hosts = new Map<string, Promise<string>>();
-
-  function hostName(id: string) {
-    let name = hosts.get(id);
-    if (!name) {
-      name = bb.sdk.hosts.get({ hostId: id }).then((host) => host.name).catch(() => { hosts.delete(id); return ""; });
-      hosts.set(id, name);
-    }
-    return name;
+  /** A thread with its environment and that environment's machine name, as BB's own thread view reads it. */
+  async function getThread(threadId: string) {
+    const { environment = null, environmentHostName = null, host: _, ...thread } = await bb.sdk.threads.get({ threadId, include: "environment,host" }) as ThreadWithEnvironment;
+    return { thread: thread as Thread, environment: environment && { ...environment, machine: environmentHostName ?? "" } };
   }
 
-  async function readEnvironment(environmentId: string) {
-    const [environment, status] = await Promise.all([
-      bb.sdk.environments.get({ environmentId }),
-      gitApi.status(environmentId).catch(() => null),
-    ]);
-    const machine = await hostName(environment.hostId);
+  // Share one live workspace read across threads and streaming events for five seconds.
+  function gitStatus(environmentId: string) {
+    const cached = statuses.get(environmentId);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const value = gitApi.status(environmentId);
+    statuses.set(environmentId, { until: Date.now() + 5_000, value });
+    return value;
+  }
+
+  async function readEnvironment(environment: Environment) {
+    const status = await gitStatus(environment.id).catch(() => null);
     const workspace = status?.outcome === "available" ? status.workspace : null;
     const isGitRepo = workspace !== null || environment.isGitRepo;
     const tree = workspace?.workingTree;
     return {
       id: environment.id, path: environment.path,
-      machine,
+      machine: environment.machine,
       isWorktree: environment.isWorktree && isGitRepo,
       isGitRepo,
       branchName: workspace ? workspace.branch.currentBranch : environment.branchName,
@@ -71,24 +74,13 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     };
   }
 
-  function environmentFor(thread: Thread) {
-    const id = thread.environmentId;
-    if (!id) return null;
-    const cached = environments.get(id);
-    if (cached && cached.until > Date.now()) return cached.value;
-    // Share one live workspace read across threads and streaming events for five seconds.
-    const value = readEnvironment(id);
-    environments.set(id, { until: Date.now() + 5_000, value });
-    return value;
-  }
-
-  async function read(thread: Thread) {
+  async function read(thread: Thread, withEnvironment: Environment | null) {
     const threadId = thread.id;
     const [executionOptions, interactions, queuedMessages, environment] = await Promise.all([
       bb.sdk.threads.defaultExecutionOptions({ threadId }),
       bb.sdk.threads.interactions.list({ threadId }),
       bb.sdk.threads.queuedMessages.list({ threadId }),
-      environmentFor(thread)?.catch(() => null) ?? null,
+      withEnvironment && readEnvironment(withEnvironment),
     ]);
     const hasPendingInteraction = interactions.some((interaction) => interaction.status === "pending");
     const queuedWork = queuedMessages.some((message) => message.failureReason != null)
@@ -131,8 +123,9 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
         try {
           // Minecraft trusts a finished turn only if it was read after the body's latest physical work.
           const observedAt = Date.now();
-          thread = await bb.sdk.threads.get({ threadId });
-          const view = { ...(await read(thread)), observedAt };
+          const got = await getThread(threadId);
+          thread = got.thread;
+          const view = { ...(await read(thread, got.environment)), observedAt };
           update = {
             view: thread.deletedAt != null ? { ...view, status: "disconnected", error: "This conversation is unavailable in BB." } : view,
             state:
@@ -262,7 +255,8 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     }
   }
 
-  bb.events.on("thread.created", ({ thread }) => bind(thread.id));
+  // Only this plugin's spawns carry an agent's metadata, and spawning one makes it the thread's origin.
+  bb.events.on("thread.created", ({ thread }) => thread.originPluginId === bb.pluginId ? bind(thread.id) : undefined);
   bb.events.on("thread.deleted", ({ thread }) => {
     speech.forget(thread.id);
   });
@@ -282,7 +276,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     bb.events.on(event, ({ entry }) => changed(entry.threadId));
   bb.onDispose(() => {
     disposed = true;
-    environments.clear();
+    statuses.clear();
   });
   return { sync, start, withImages, reconnect };
 }

@@ -24,7 +24,7 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 ## Requirements
 
 - Minecraft 1.21.1 with NeoForge 21.1.251+
-- bb 0.48.0 or newer, and at least one supported coding agent installed/signed in
+- bb 0.49.0 or newer, and at least one supported coding agent installed/signed in
 
 The TypeScript plugin in `bb-plugin/` uses the BB plugin SDK. BB remains your
 existing external dependency: these tools never download, install, start, stop,

@@ -114,26 +114,19 @@ async function machine(bb: BbPluginApi, file: { hostId?: string }) {
 }
 
 // Sends every file under a folder in the working folder to the game in parts, as one upload; returns the pack's name
-// and the upload its apply names. BB's listing leaves out hidden names.
+// and the upload its apply names. Hidden names are left out.
 async function sendPack(bb: BbPluginApi, threadId: string, folder: unknown, name: unknown, put: (values: Record<string, unknown>) => Promise<Record<string, unknown>>) {
   const root = await workingFile(bb, threadId, folder);
   const style = pathStyle(root.path);
   const pack = packName(name ?? style.basename(root.path));
   const hostId = await machine(bb, root);
-  const paths: string[] = [];
-  const walk = async (directory: string): Promise<void> => {
-    const listing = await bb.sdk.hosts.directory({ hostId, path: directory }).catch(error => {
-      if (directory === root.path) throw new Error(`${folder} isn't a folder in your working folder (${describe(error)})`);
-      throw error;
-    });
-    for (const entry of listing.entries) {
-      const path = style.join(directory, entry.name);
-      if (entry.kind === 'directory') await walk(path);
-      else paths.push(path);
-    }
-  };
-  await walk(root.path);
-  if (!paths.length) throw new Error(`${folder} is empty`);
+  // Every file, node_modules and the like too: BB skips those unless told which names to skip.
+  const listing = await bb.sdk.files.listPaths({
+    hostId, path: root.path, includeFiles: true, includeDirectories: false, includeHidden: false, excludeNames: [], limit: 10_000,
+  }).catch(error => { throw new Error(`${folder} isn't a folder in your working folder (${describe(error)})`); });
+  if (listing.truncated) throw new Error(`${folder} has more than 10000 files`);
+  const paths = listing.paths.map(entry => entry.path);
+  if (!paths.length) throw new Error(`${folder} is empty or isn't a folder`);
   let upload: unknown, part: PackFile[] = [], size = 0;
   const send = async () => {
     upload = (await put({ action: 'put', name: pack, ...(upload ? { upload } : {}), files: part })).upload;
@@ -149,11 +142,11 @@ async function sendPack(bb: BbPluginApi, threadId: string, folder: unknown, name
   for (let start = 0; start < paths.length; start += 16) {
     const batch = paths.slice(start, start + 16);
     const contents = await Promise.all(batch.map(async path => {
-      const file = await bb.sdk.files.read({ ...root, path });
+      const file = await bb.sdk.files.read({ ...root, path: style.join(root.path, ...path.split('/')) });
       return Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8');
     }));
     for (const [index, content] of contents.entries()) {
-      const path = relativeInside(root.path, batch[index])!;
+      const path = batch[index];
       // Text that isn't valid UTF-8 would be damaged as a string.
       const text = content.toString('utf8');
       const length = PACK_TEXT.test(path) && Buffer.from(text, 'utf8').equals(content) ? Buffer.byteLength(JSON.stringify(text)) : Infinity;
@@ -271,16 +264,21 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   async function teammates(live: Session, bodies: ObjectValue) {
     const all = await worlds.agents(live);
     const byThread = new Map(all.map(agent => [agent.threadId, agent.agentId]));
-    const rows = await Promise.all((bodies.agents as ObjectValue[]).map(async body => {
+    const mine = (bodies.agents as ObjectValue[]).flatMap(body => {
+      const agent = body.mine ? all.find(row => row.agentId === body.id) : undefined;
+      return agent?.minecraftAccess && agent.threadId && agent.conversation !== 'archived' ? [agent.threadId] : [];
+    });
+    // One read for all of them; a deleted thread is left out.
+    const threads = new Map(mine.length
+      ? (await bb.sdk.threads.list({ threadIds: mine, includeHidden: true, limit: mine.length })).map(thread => [thread.id, thread]) : []);
+    const rows = (bodies.agents as ObjectValue[]).map(body => {
       const seen = { dimension: body.dimension, ...(body.position ? { position: body.position } : {}) };
       if (!body.mine) return [{ id: body.id, name: body.name, owner: body.owner, status: body.status, ...seen }];
       const agent = all.find(row => row.agentId === body.id);
-      if (!agent?.minecraftAccess || !agent.threadId || agent.conversation === 'archived') return [];
-      const thread = await bb.sdk.threads.get({ threadId: agent.threadId }).catch(() => undefined);
-      if (!thread || thread.archivedAt != null) return [];
+      const thread = agent?.threadId ? threads.get(agent.threadId) : undefined;
+      if (!agent || !thread || thread.archivedAt != null) return [];
       const working = ['active', 'pending', 'starting', 'stopping'].includes(thread.status);
-      const asking = !working && (await bb.sdk.threads.interactions.list({ threadId: agent.threadId }).catch(() => []))
-        .some(interaction => interaction.status === 'pending');
+      const asking = !working && thread.hasPendingInteraction;
       const parent = thread.parentThreadId ? byThread.get(thread.parentThreadId) : undefined;
       return [{
         id: agent.agentId, name: agent.name, owner: body.owner, threadId: agent.threadId,
@@ -289,7 +287,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         ...(parent ? { parent } : {}),
         ...seen,
       }];
-    }));
+    });
     return rows.flat();
   }
 
@@ -1000,13 +998,15 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     await agents.settings(live, await agents.get(live, agentId), { behavior: type }, true);
   }
 
-  let supervising = false;
-  const supervisor = setInterval(() => {
-    if (supervising) return;
-    supervising = true;
-    void superviseIdleScripts().catch(error => bb.log.warn(`Idle scripts: ${describe(error)}`)).finally(() => { supervising = false; });
-  }, 2000);
-  bb.onDispose(() => clearInterval(supervisor));
+  // BB stops this before the plugin's dispose hooks run, so no idle script starts as scripts are torn down.
+  bb.background.service('tma-idle-scripts', {
+    async start(signal) {
+      while (!signal.aborted) {
+        await superviseIdleScripts().catch(error => bb.log.warn(`Idle scripts: ${describe(error)}`));
+        await delay(2000, undefined, { signal }).catch(() => undefined);
+      }
+    },
+  });
 
   const seconds = (value: unknown, name: string, fallback: number, min: number, max: number) => {
     const given = value ?? fallback;

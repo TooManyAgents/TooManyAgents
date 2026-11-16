@@ -1,6 +1,5 @@
 import type { BbPluginApi } from '@get-bb/plugin-sdk';
 import { Worker } from 'node:worker_threads';
-import { join } from 'node:path';
 import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -24,10 +23,8 @@ export function chatAssets(bb: BbPluginApi) {
     const cached = cache.get(key);
     if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
     if (workers.size >= 2) throw new Error('Diagram renderer is busy. Click Retry shortly.');
-    const plugin = (await bb.sdk.plugins.list()).plugins.find(item => item.id === bb.pluginId);
-    if (!plugin) throw new Error('Too Many Agents plugin directory is unavailable.');
     return new Promise((accept, reject) => {
-      const worker = new Worker(join(plugin.rootDir, 'dist/diagram/worker.mjs'), {
+      const worker = new Worker(new URL('./dist/diagram/worker.mjs', import.meta.url), {
         workerData:{source, pixels}, resourceLimits:{maxOldGenerationSizeMb:128,stackSizeMb:4},
       });
       workers.add(worker);

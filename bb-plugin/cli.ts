@@ -225,6 +225,13 @@ export function registerTmaCli(
       throw new PluginCliError("--behaviors takes a JSON object, e.g. {\"idle\":{\"type\":\"spin\"}}.", { code: "invalid_value" });
     }
   };
+  const jsonOption = (value: string, name: string): Json => {
+    try {
+      return JSON.parse(value);
+    } catch {
+      throw new PluginCliError(`${name} takes JSON.`, { code: "invalid_value" });
+    }
+  };
   bb.cli.register(
     defineCli({
       name: names.cli,
@@ -412,7 +419,7 @@ export function registerTmaCli(
               const provider = (await bb.sdk.environments.listProviders({ projectId: spawn.projectId }))
                 .find(row => row.id === o["environment-provider"]);
               if (!provider) throw new PluginCliError(`Unknown environment provider: ${o["environment-provider"]}`);
-              let inputs = o["environment-inputs"] === undefined ? null : JSON.parse(o["environment-inputs"]);
+              let inputs = o["environment-inputs"] === undefined ? null : jsonOption(o["environment-inputs"], "--environment-inputs");
               if (provider.inputs !== null && inputs === null) {
                 if (!provider.acceptsEmptyInputs) throw new PluginCliError(`The '${provider.id}' environment provider needs --environment-inputs <json>.`);
                 inputs = {};
@@ -460,7 +467,7 @@ export function registerTmaCli(
                 ...spawn,
                 ...(o.mode ? { mode: o.mode } : {}),
                 ...(o.behavior ? { behavior: o.behavior } : {}),
-                ...(o.behaviors ? { behaviors: object(JSON.parse(o.behaviors)) } : {}),
+                ...(o.behaviors ? { behaviors: behaviorsOption(o.behaviors) } : {}),
                 name: o.name,
                 ...(o.mob ? { mob: o.mob } : {}),
                 stationId: o.station,

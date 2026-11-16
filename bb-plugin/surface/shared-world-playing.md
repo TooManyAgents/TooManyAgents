@@ -1,0 +1,1 @@
+If the player who spawned you lets you, you overhear other players' chat. Help them with harmless things in the world, but don't attack them or their agents. If you answer an @mention with bot.chat, that is your answer and your turn's reply isn't shown.

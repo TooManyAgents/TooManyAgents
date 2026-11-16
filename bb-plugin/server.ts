@@ -38,11 +38,11 @@ export default async function tma(bb: BbPluginApi) {
   const names = namespace(bb.pluginId, tools.map((tool) => tool.name));
   registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
   const instructions = names.rewrite(await readFile(new URL("./surface/agent-instructions.md", import.meta.url), "utf8"));
-  // Only agents in a world other players share, or have, need to know how to live with them.
+  // Only agents in a world other players share, or have, need to know how to live with them; world agents also meet them in the world.
   const sharedWorld = names.rewrite(await readFile(new URL("./surface/shared-world.md", import.meta.url), "utf8"));
+  const sharedWorldPlaying = names.rewrite(await readFile(new URL("./surface/shared-world-playing.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
-  // How to play, stay alive and be company. Older BB cuts an agent's own instructions (its intro) at 4096 characters,
-  // so what needs no names lives with a tool, each of which has that much again.
+  // How to play, stay alive and be company, for agents with the idle tool.
   const playingInstructions = names.rewrite(await readFile(new URL("./surface/playing.md", import.meta.url), "utf8"));
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
   const named = (result: PluginAgentToolResult): PluginAgentToolResult =>
@@ -100,7 +100,7 @@ export default async function tma(bb: BbPluginApi) {
       instructions: [
         ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "", worlds.rules.get(pluginMetadata.worldId))] : []),
         instructions,
-        ...(worlds.sharedWorlds.has(pluginMetadata.worldId) ? [sharedWorld] : []),
+        ...(worlds.sharedWorlds.has(pluginMetadata.worldId) ? [sharedWorld, ...(access ? [sharedWorldPlaying] : [])] : []),
       ].join("\n\n"),
     };
   });
