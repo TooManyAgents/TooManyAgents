@@ -25,9 +25,9 @@ public final class Mobs {
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F)
             .build("too_many_agents:claude"));
-    public static final DeferredHolder<EntityType<?>, EntityType<Claude>> HAIKU = TYPES.register("haiku",
+    public static final DeferredHolder<EntityType<?>, EntityType<Claude>> SMALL_CLAUDE = TYPES.register("small_claude",
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
-            .build("too_many_agents:haiku"));
+            .build("too_many_agents:small_claude"));
     public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
         () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)
             .build("too_many_agents:codex"));
@@ -42,7 +42,7 @@ public final class Mobs {
         modBus.addListener((EntityAttributeCreationEvent event) -> {
             event.put(CLAWD.get(), Clawd.attributes().build());
             event.put(CLAUDE.get(), Claude.attributes().build());
-            event.put(HAIKU.get(), Claude.attributes().build());
+            event.put(SMALL_CLAUDE.get(), Claude.attributes().build());
             event.put(CODEX.get(), Codex.attributes().build());
         });
         modBus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent event) -> {

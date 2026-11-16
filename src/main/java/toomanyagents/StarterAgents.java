@@ -16,7 +16,7 @@ public final class StarterAgents {
 
     // Picked from by default: our own mobs, the plainest humanoids, and animals small enough for a door.
     public static final List<String> MOBS = List.of(
-        "too_many_agents:claude", "too_many_agents:haiku", "too_many_agents:codex", "too_many_agents:clawd",
+        "too_many_agents:claude", "too_many_agents:small_claude", "too_many_agents:codex", "too_many_agents:clawd",
         "minecraft:villager", "minecraft:piglin", "minecraft:zombie", "minecraft:skeleton",
         "minecraft:fox", "minecraft:wolf", "minecraft:cat", "minecraft:ocelot", "minecraft:pig", "minecraft:cow",
         "minecraft:sheep", "minecraft:goat", "minecraft:llama", "minecraft:chicken", "minecraft:rabbit", "minecraft:frog",
@@ -56,7 +56,7 @@ public final class StarterAgents {
 
     /** A provider's own mobs; one we don't know gets one friendly mob, the same each time. */
     public static List<String> mobs(String providerId) {
-        if (providerId.startsWith("claude")) return List.of("too_many_agents:clawd", "too_many_agents:claude", "too_many_agents:haiku");
+        if (providerId.startsWith("claude")) return List.of("too_many_agents:clawd", "too_many_agents:claude", "too_many_agents:small_claude");
         if (providerId.startsWith("codex")) return List.of("too_many_agents:codex");
         return List.of(switch (providerId) {
             case "acp-cursor" -> "minecraft:parrot";

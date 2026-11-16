@@ -16,7 +16,7 @@ import net.minecraft.world.entity.HumanoidArm;
 
 /**
  * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a purple long-sleeved shirt, jeans
- * and brown shoes. Haiku, the baby, is its own smaller model in a blue shirt and khakis, drawn at the same pixel size
+ * and brown shoes. Small Claude is its own smaller model in a blue shirt and khakis, drawn at the same pixel size
  * rather than a shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
  * players.
  */
@@ -24,13 +24,13 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
         ResourceLocation.fromNamespaceAndPath("too_many_agents", "claude"), "main");
     static final ModelLayerLocation BABY_LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "haiku"), "main");
+        ResourceLocation.fromNamespaceAndPath("too_many_agents", "small_claude"), "main");
     private final ResourceLocation texture;
 
     ClaudeRenderer(EntityRendererProvider.Context context, boolean baby) {
         super(context, new Model(context.bakeLayer(baby ? BABY_LAYER : LAYER), baby), baby ? 0.3F : 0.45F);
         texture = ResourceLocation.fromNamespaceAndPath("too_many_agents",
-            baby ? "textures/entity/haiku.png" : "textures/entity/claude.png");
+            baby ? "textures/entity/small_claude.png" : "textures/entity/claude.png");
     }
 
     @Override

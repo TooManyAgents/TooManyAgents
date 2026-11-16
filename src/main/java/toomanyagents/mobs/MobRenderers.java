@@ -18,7 +18,7 @@ public final class MobRenderers {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(Mobs.CLAWD.get(), ClawdRenderer::new);
             event.registerEntityRenderer(Mobs.CLAUDE.get(), context -> new ClaudeRenderer(context, false));
-            event.registerEntityRenderer(Mobs.HAIKU.get(), context -> new ClaudeRenderer(context, true));
+            event.registerEntityRenderer(Mobs.SMALL_CLAUDE.get(), context -> new ClaudeRenderer(context, true));
             event.registerEntityRenderer(Mobs.CODEX.get(), CodexRenderer::new);
         });
     }

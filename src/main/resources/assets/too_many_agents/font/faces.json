@@ -29,7 +29,7 @@
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/frog.png", "ascent": 7, "height": 8, "chars": ["\uE019"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/goat.png", "ascent": 7, "height": 8, "chars": ["\uE01A"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/guardian.png", "ascent": 7, "height": 8, "chars": ["\uE01B"]},
-    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/haiku.png", "ascent": 7, "height": 8, "chars": ["\uE01C"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/small_claude.png", "ascent": 7, "height": 8, "chars": ["\uE01C"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/hoglin.png", "ascent": 7, "height": 8, "chars": ["\uE01D"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/horse.png", "ascent": 7, "height": 8, "chars": ["\uE01E"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/husk.png", "ascent": 7, "height": 8, "chars": ["\uE01F"]},
