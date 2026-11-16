@@ -20,7 +20,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
 
 /**
  * The chunks a script sees: those its render distance keeps loaded around the body. Each chunk is sent
@@ -155,14 +157,18 @@ final class ScriptColumns {
     /** The section as the body knows it: a copy with the ore it hasn't seen turned to rock, or the section itself when there is none. */
     private static LevelChunkSection unseen(LevelChunkSection section, ChunkPos chunk, int sectionY, OreSight sight) {
         if (section.hasOnlyAir() || !section.maybeHas(OreSight::hides)) return section;
-        var copy = new LevelChunkSection(section.getStates().copy(), section.getBiomes());
+        // Built cell by cell into a container of its own: a copied container still grows the original's palette.
+        var states = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
         var pos = new BlockPos.MutableBlockPos();
+        boolean hidden = false;
         for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-            var state = copy.getBlockState(x, y, z);
-            if (!OreSight.hides(state)) continue;
-            var shown = sight.shown(pos.set(chunk.getMinBlockX() + x, (sectionY << 4) + y, chunk.getMinBlockZ() + z), state);
-            if (shown != state) copy.setBlockState(x, y, z, shown, false);
+            var state = section.getBlockState(x, y, z);
+            var shown = OreSight.hides(state) ? sight.shown(pos.set(chunk.getMinBlockX() + x, (sectionY << 4) + y, chunk.getMinBlockZ() + z), state) : state;
+            hidden |= shown != state;
+            states.getAndSetUnchecked(x, y, z, shown);
         }
+        if (!hidden) return section;
+        var copy = new LevelChunkSection(states, section.getBiomes());
         copy.recalcBlockCounts();
         return copy;
     }

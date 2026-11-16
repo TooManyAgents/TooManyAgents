@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Build the plugin and bundle its runtime files for installation from the mod JAR."""
-import re
 import json
 import hashlib
 from pathlib import Path
@@ -39,12 +38,19 @@ def main():
     for file in ('scripting.md', 'playing.md'):
         if units((PLUGIN / 'surface' / file).read_text()) > 4096:
             raise RuntimeError(f"surface/{file} exceeds BB's 4096-character limit for a tool's instructions.")
-    # An agent's own instructions are its intro with these two files. BB 0.49 keeps 32768 characters of them, but older
-    # versions silently cut them at 4096.
-    intro = re.search(r'return `(You are playing.*?)`;', (PLUGIN / 'notices.ts').read_text(), re.S).group(1)
-    own = units(intro) + sum(units((PLUGIN / 'surface' / file).read_text()) for file in ('agent-instructions.md', 'shared-world.md'))
-    if own > 3800:
-        raise RuntimeError(f"The intro in notices.ts with agent-instructions.md and shared-world.md is {own} characters: older BB cuts an agent's instructions at 4096, and names need room. Move what needs no names to surface/playing.md.")
+    # An agent's own instructions are its intro, which differs by game mode, with these two files. BB 0.49 keeps 32768
+    # characters of them, but older versions silently cut them at 4096.
+    longest = subprocess.run(['node', '--input-type=module', '-e', """
+        import { intro } from './notices.ts';
+        const modes = ['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands', 'gamemaster'];
+        const rules = { agentKeepInventory: false, agentRespawnLikePlayers: false };
+        console.log(Math.max(...modes.map(mode => intro({ name: 'A'.repeat(16), settings: { mode, mob: 'minecraft:glow_squid' } }, 'P'.repeat(16), rules).length)));
+        """], cwd=PLUGIN, capture_output=True, text=True)
+    if longest.returncode:
+        raise RuntimeError(f"Could not measure the agent intro in notices.ts (needs Node 23.6 or newer): {longest.stderr.strip()}")
+    own = int(longest.stdout) + sum(units((PLUGIN / 'surface' / file).read_text()) for file in ('agent-instructions.md', 'shared-world.md')) + 4
+    if own > 4096:
+        raise RuntimeError(f"The longest intro in notices.ts with agent-instructions.md and shared-world.md is {own} characters: older BB cuts an agent's instructions at 4096. Move what needs no names or mode to surface/playing.md.")
     env = build_environment()
     bb_env = dict(env)
     bb = bb_command(bb_env)
