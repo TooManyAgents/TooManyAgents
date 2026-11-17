@@ -36,6 +36,8 @@ const axes = ['x', 'y', 'z'] as const;
 const faces = ['down', 'up', 'north', 'south', 'west', 'east'];
 const normals = [new Vec3(0,-1,0), new Vec3(0,1,0), new Vec3(0,0,-1), new Vec3(0,0,1), new Vec3(-1,0,0), new Vec3(1,0,0)];
 // Minecraft's reasons start with a snake_case word, sometimes followed by an explanation.
+// A null block is most often blockAt's answer for a cell you can't see.
+export const NO_BLOCK = "no block given (null): bot.blockAt returns null for cells outside the chunks around you that you can see, so go closer and read it again";
 export const reason = (detail = '') => /^[a-z0-9_]+/.exec(detail)?.[0] ?? '';
 export const explain = (detail = '') => reason(detail) !== 'block_is_warded' ? detail
   : `${detail === 'block_is_warded' ? 'block_is_warded: inside a ward' : detail} - ask a player to turn it off, or work elsewhere.`;
@@ -93,10 +95,11 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     return result;
   }
   function observed(block: Block) {
-    const position = vector(block?.position, 'block position');
+    need(block != null, 'BlockUnavailable', NO_BLOCK);
+    const position = vector(block.position, 'block position');
     need(axes.every(axis => Number.isSafeInteger(position[axis])), 'InvalidBlock', 'Block position must be integral');
     const current = bot.blockAt(position);
-    need(current, 'BlockUnavailable', 'Block is outside the loaded snapshot');
+    need(current, 'BlockUnavailable', `${position} is outside the chunks around you that you can see now; go closer`);
     need(Number.isInteger(block.stateId) && current.stateId === block.stateId, 'BlockChanged', 'The observed block has changed');
     return { position, expectedStateId: current.stateId };
   }

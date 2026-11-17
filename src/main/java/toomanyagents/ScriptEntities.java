@@ -78,8 +78,17 @@ final class ScriptEntities {
             result.add("customName", ScriptNbt.typed(tag));
         }
 
-        if (entity instanceof ItemEntity dropped) result.add("droppedItem", stack(dropped.getItem(), items));
-        else result.remove("droppedItem");
+        if (entity instanceof ItemEntity dropped) {
+            result.add("droppedItem", stack(dropped.getItem(), items));
+            // Who dropped it, if known: a body's hands stand for the body.
+            var thrower = dropped.getOwner();
+            if (thrower instanceof AgentHands hands) thrower = hands.visibleBody();
+            if (thrower == null) result.remove("thrower");
+            else result.addProperty("thrower", thrower.getId());
+        } else {
+            result.remove("droppedItem");
+            result.remove("thrower");
+        }
 
         var equipment = new JsonArray();
         for (var slot : EQUIPMENT) {

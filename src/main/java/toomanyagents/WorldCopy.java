@@ -67,9 +67,15 @@ final class WorldCopy implements World {
         };
     }
 
-    /** The sections of loaded chunks from one chunk corner to the other that are in view. Server thread only; a copy is cheap. */
+    // Turn ground the body hasn't seen into rock, section by section; run off the server thread before drawing.
+    private final java.util.List<Runnable> masks = new java.util.ArrayList<>();
+
+    /**
+     * The sections of loaded chunks from one chunk corner to the other that are in view, as a body knows them with sight,
+     * or as they are without. Server thread only; a copy is cheap, and hiding what the body hasn't seen waits for hideUnseen.
+     */
     @SuppressWarnings("unchecked")
-    static WorldCopy of(ServerLevel level, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ, FrustumIntersection view, Vec3 eye) {
+    static WorldCopy of(ServerLevel level, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ, FrustumIntersection view, Vec3 eye, GroundSight sight) {
         var copy = new WorldCopy(level, minChunkX, minChunkZ, maxChunkX, maxChunkZ, level.getMinBuildHeight(), level.getSectionsCount());
         copy.tops = new int[copy.columns.length * 16];
         Arrays.fill(copy.tops, copy.minY - 1);
@@ -80,13 +86,30 @@ final class WorldCopy implements World {
             if (chunk == null) continue;
             var column = copy.new Column();
             var sections = chunk.getSections();
+            int[] ground = sight == null ? null : GroundSight.surfaces(chunk);
+            int highest = ground == null ? 0 : Arrays.stream(ground).max().getAsInt();
             for (int i = 0; i < sections.length; i++) {
                 var section = sections[i];
                 float y = (float) (copy.minY + i * 16 - eye.y);
                 // Out of view is left as air: the faces it would hide are out of view too.
                 if (!view.testAab(x, y, z, x + 16, y + 16, z + 16)) continue;
-                if (!section.hasOnlyAir()) column.states[i] = section.getStates().copy();
+                boolean empty = section.hasOnlyAir();
+                int index = i, bottom = level.getSectionYFromSectionIndex(i) << 4;
                 column.biomes[i] = ((PalettedContainer<Holder<Biome>>) section.getBiomes()).copy();
+                // An empty section under the ground can be a cave the body hasn't found; above it, nothing is hidden.
+                boolean masked = sight != null && (!empty || bottom < highest);
+                if (empty && !masked) continue;
+                var states = section.getStates().copy();
+                // Kept even empty when it may turn to rock, so the picture reaches it.
+                column.states[i] = states;
+                if (!masked) continue;
+                var known = sight.known(cx, bottom >> 4, cz);
+                var seen = known == null ? null : (java.util.BitSet) known.clone();
+                var rock = GroundSight.ground(level, bottom);
+                copy.masks.add(() -> {
+                    var shown = GroundSight.unseen(states, bottom, seen, rock, ground);
+                    column.states[index] = shown == states && empty ? null : shown;
+                });
             }
             copy.columns[copy.index(cx, cz)] = column;
             var surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE);
@@ -124,6 +147,12 @@ final class WorldCopy implements World {
     }
 
     WorldCopy biomes(DataPack data) { this.data = data; return this; }
+
+    /** Turns what the body hasn't seen into rock, as its scripts see it. Any thread, once, before anything reads the blocks. */
+    void hideUnseen() {
+        masks.parallelStream().forEach(Runnable::run);
+        masks.clear();
+    }
 
     private int index(int cx, int cz) { return (cx - minChunkX) * chunksZ + cz - minChunkZ; }
 

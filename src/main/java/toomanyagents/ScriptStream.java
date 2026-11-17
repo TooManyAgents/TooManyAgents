@@ -131,7 +131,10 @@ final class ScriptStream {
         var cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
         String message = cause.getMessage();
         if (message != null && message.length() > 512) message = message.substring(0, 512) + "…";
-        return encode(JsonState.object("type", "error", "message", message), 4096);
+        var frame = JsonState.object("type", "error", "message", message);
+        // A rejection's code, when its message says more than the code.
+        if (cause instanceof ScriptRequestRejection rejection) frame.addProperty("code", rejection.code);
+        return encode(frame, 4096);
     }
 
     private void close(byte[] ending, Throwable failure) {

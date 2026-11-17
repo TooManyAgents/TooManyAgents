@@ -22,8 +22,10 @@ final class ScriptRequestRejection extends IllegalStateException {
         return new ScriptRequestRejection("character_missing_or_unloaded", "character_missing_or_unloaded");
     }
 
-    static ScriptRequestRejection bodyDead() {
-        return new ScriptRequestRejection("character_dead", "character_dead: your character died. You'll be told where, and where you respawned.");
+    /** told: what its agent is told of the death, such as "You died: Tess tried to swim in lava at 3, 64, -7", or null if unknown. */
+    static ScriptRequestRejection bodyDead(String told) {
+        return new ScriptRequestRejection("character_dead", "character_dead: " + (told == null ? "your character died" : told)
+            + ". You respawn at once, and will be told where.");
     }
 
     static ScriptRequestRejection leaseUnavailable() {

@@ -25,6 +25,8 @@ export interface EntityObservation extends Partial<Pick<Entity, 'width' | 'heigh
   rawMetadata: MetadataFrame;
   equipment?: StackObservation[]; passengers?: number[]; vehicle?: number | null;
   experienceValue?: number; fireworkAttachedTo?: number; fireworkTicksRemaining?: number;
+  // For a dropped item, the id of whoever threw it, when known.
+  thrower?: number;
 }
 type Slotted = StackObservation & { slot: number };
 type Located<T> = Omit<T, 'pos'> & { pos: [number, number, number] };

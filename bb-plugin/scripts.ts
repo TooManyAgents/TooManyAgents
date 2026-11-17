@@ -364,12 +364,25 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     packHolds.add(onHold);
     const state = { bridgeOperations: 0 };
     const actions: Array<Record<string, unknown>> = [];
+    // How many breaks each action has reported so far.
+    const brokeCounts = new Map<Record<string, unknown>, number>();
+    // Tools that wore out and broke during its actions, in order.
+    const broke: string[] = [];
     // The code the game gave once the body or its world was gone, from a refused call, the stream's end or an action's end.
     let gone: string | undefined;
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
       if (!record) return;
-      if (typeof state.detail === 'string' && CHARACTER_GONE.has(state.detail)) gone ??= state.detail;
+      // A detail starts with its code, as in "character_dead: You died: ...".
+      const code = typeof state.detail === 'string' ? state.detail.split(':')[0] : undefined;
+      if (code !== undefined && CHARACTER_GONE.has(code)) gone ??= code;
+      // An action is seen more than once; each break is counted once.
+      // Frames can arrive out of order, so only a longer list has news.
+      const counted = brokeCounts.get(record) ?? 0;
+      if (Array.isArray(state.broke) && state.broke.length > counted) {
+        broke.push(...state.broke.slice(counted).map(String));
+        brokeCounts.set(record, state.broke.length);
+      }
       // An action reply can arrive before an older queued stream frame.
       if (state.status === 'running' && record.lastObserved !== 'running') return;
       record.lastObserved = state.status;
@@ -781,7 +794,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       throw Object.assign(error as Error, { controlRelease: await released });
     }
     return {
-      scriptId, state, actions, signal, released, runner, idle,
+      scriptId, state, actions, broke, signal, released, runner, idle,
       watch: (listener: (status: string) => void) => { onAction = listener; },
       get gone() { return gone; },
       look: (source: string) => look(source),
@@ -1115,13 +1128,16 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     return reply({
       ...before, running: run.file || true, for: duration(Date.now() - run.started),
       ...(action ? { doing: [action.type, action.lastObserved, action.detail].filter(Boolean).join(' ') } : {}), ...(logs.length ? { logs } : {}),
+      ...(run.context?.broke.length ? { broke: run.context.broke } : {}),
       note: background
-        ? 'Running in the background. You\'re woken with its result when it ends, so end your turn now unless you have other '
-          + 'work: don\'t wait or poll. look checks on it; replace or cancel changes course.'
+        ? 'Running in the background. End your turn now unless you have other work to do: you\'re woken with its result when '
+          + 'it ends, so don\'t wait for it or check on it.'
         : (why === 'message' ? 'A message arrived; act on it. ' : '')
-          + (run.failing >= FAILING ? `Its last ${run.failing} actions failed, see doing. ` : '')
-          + (why === 'waited' ? `Still running after ${duration(WAIT_MS)}. ` : 'Still running. ')
-          + 'Call with no code to wait again, replace or cancel it, or end your turn: you\'re woken with its result when it ends.',
+          + (run.failing >= FAILING
+            ? `Still running, but its last ${run.failing} actions failed, see doing: it's likely stuck. Cancel it or replace it with `
+              + 'a fix; wait again only if it will get past this by itself.'
+            : (why === 'waited' ? `Still running after ${duration(WAIT_MS)}. ` : 'Still running. ')
+              + 'Call with no code to wait again, replace or cancel it, or end your turn: you\'re woken with its result when it ends.'),
     });
   }
 
@@ -1225,6 +1241,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const body = {
       ...(run.file ? { script: run.file } : {}),
       scriptId: context?.scriptId, ...(failure ? { error: describe(failure) } : { result: outcome }),
+      ...(context?.broke.length ? { broke: context.broke } : {}),
       ...(failure instanceof Error && 'requests' in failure ? {
         execution: {
           requests: failure.requests,
@@ -1242,6 +1259,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     };
     const said = `Your script${run.file ? ` ${run.file}` : ''} `
       + (failure ? `stopped (${describe(failure)})` : `returned ${JSON.stringify(result?.value ?? null)}`) + ` after ${duration(elapsedMs)}.`
+      + (context?.broke.length ? ` Worn out, these broke and are gone: ${context.broke.join(', ')}.` : '')
       + (logs.length ? `\nIts last logs:\n${logs.slice(-10).join('\n')}` : '');
     const gone = context?.gone ?? goneCode(failure);
     return { body, failed: failure !== undefined, said, worldGone: gone !== undefined && WORLD_GONE.has(gone) };

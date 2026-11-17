@@ -98,6 +98,7 @@ public final class AgentHands extends FakePlayer {
     Consumer<JsonObject> presentationSink;
     Consumer<net.minecraft.network.protocol.Packet<?>> soundSink;
     Consumer<net.minecraft.network.protocol.Packet<?>> blockEventSink;
+    Consumer<net.minecraft.world.item.Item> breakSink;
     private JsonObject tablist = JsonState.object("header", "", "footer", "");
     private final Mob body;
     private final EnumMap<EquipmentSlot, ItemStack> previousEquipment = new EnumMap<>(EquipmentSlot.class);
@@ -264,6 +265,12 @@ public final class AgentHands extends FakePlayer {
 
     @Override public MinecraftServer getServer() { return serverLevel().getServer(); }
 
+    // A worn-out item: the action that wore it out names it.
+    @Override public void onEquippedItemBroken(net.minecraft.world.item.Item item, EquipmentSlot slot) {
+        super.onEquippedItemBroken(item, slot);
+        if (breakSink != null) breakSink.accept(item);
+    }
+
     // Dominant arm belongs to the visible body, not the Player-shaped proxy.
     @Override public net.minecraft.world.entity.HumanoidArm getMainArm() {
         return body == null ? super.getMainArm() : body.getMainArm();
@@ -296,6 +303,7 @@ public final class AgentHands extends FakePlayer {
 
     void syncBody() {
         requireThread();
+        if (body.isDeadOrDying()) throw error("character_dead");
         if (closed || body.isRemoved() || !body.isAlive()) throw error("character_missing_or_unloaded");
         if (body.level() != level()) throw error("character_dimension_changed");
         reconcileNativeUse();
@@ -438,6 +446,10 @@ public final class AgentHands extends FakePlayer {
                 if (!serverLevel().getBlockState(pos).isAir()) throw error("mining_target_changed");
                 return result;
             }
+            // Pushed by water or a creature, or falling, the body can drift out of reach of a dig it started in reach.
+            if (!canInteractWithBlock(miningPos, 0)) throw error(String.format(java.util.Locale.ROOT,
+                "block_out_of_reach: you moved to %.2f blocks from it while digging, and reach is %.2f; approach it again",
+                Math.sqrt(new AABB(miningPos).distanceToSqr(getEyePosition())), blockInteractionRange()));
             miningFace = checkedHit(miningPos, miningFaceNamed ? miningFace : null).getDirection();
             if (serverLevel().getBlockState(miningPos) != miningState) throw error("mining_target_changed");
             int tick = getServer().getTickCount();
@@ -577,8 +589,10 @@ public final class AgentHands extends FakePlayer {
             if (!getAbilities().mayBuild && !getItemInHand(hand).canPlaceOnBlockInAdventureMode(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level(), hit.getBlockPos(), false)))
                 throw error("block_action_restricted");
             requireUnwarded(placement.getClickedPos());
+            // Against a block a placed one replaces, such as air, water or grass, it goes in that block's own cell.
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))
-                throw error("placement_destination_changed");
+                throw error("placement_destination_changed: " + name(level().getBlockState(placement.getClickedPos())) + " at " + at(placement.getClickedPos()) + " can't be placed against: a block placed on it"
+                    + " goes there instead of at " + at(expectedDestination) + ". Place against a solid block beside " + at(expectedDestination));
         }
         var oldMenu = containerMenu;
         var oldOrigin = menuOrigin;
@@ -643,8 +657,33 @@ public final class AgentHands extends FakePlayer {
         if (result.shouldSwing()) body.swing(hand);
         save();
         var response = interaction(result);
+        // A bucket that filled or poured nothing says why, from what the look meets.
+        if (held.getItem() instanceof net.minecraft.world.item.BucketItem bucket && !result.consumesAction()) {
+            response.addProperty("status", "failed");
+            response.addProperty("reason", bucketFailure(bucket));
+        }
         response.addProperty("usingItem", isUsingItem() || body.isUsingItem());
         return response;
+    }
+
+    // Why a bucket did nothing. It fills from a water or lava source block, or pours onto a block face, along the look and within reach.
+    private String bucketFailure(net.minecraft.world.item.BucketItem bucket) {
+        boolean empty = bucket.content == net.minecraft.world.level.material.Fluids.EMPTY;
+        var hit = net.minecraft.world.item.Item.getPlayerPOVHitResult(level(), this, empty ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE);
+        var fluid = net.minecraft.world.item.Item.getPlayerPOVHitResult(level(), this, ClipContext.Fluid.ANY);
+        String reach = String.format(java.util.Locale.ROOT, "%.1f", blockInteractionRange());
+        if (empty && fluid.getType() == HitResult.Type.BLOCK && !level().getFluidState(fluid.getBlockPos()).isEmpty()
+            && !level().getFluidState(fluid.getBlockPos()).isSource())
+            return "the " + name(level().getBlockState(fluid.getBlockPos())) + " your look meets at " + at(fluid.getBlockPos())
+                + " is flowing, and only a source block (level 0) fills a bucket: look at a source within " + reach + " blocks";
+        if (hit.getType() != HitResult.Type.BLOCK) return empty
+            ? "no water or lava source along your look within " + reach + " blocks: look at a source block in reach, then use the bucket"
+            : "nothing to pour onto along your look within " + reach + " blocks: look at the block face where it should go";
+        var pos = hit.getBlockPos();
+        if (!level().mayInteract(this, pos)) return "you may not change blocks at " + at(pos);
+        return empty
+            ? "your look meets " + name(level().getBlockState(pos)) + " at " + at(pos) + " before any water or lava source: look at the source block itself, with nothing solid in between"
+            : "it can't be poured where your look meets " + name(level().getBlockState(pos)) + " at " + at(pos);
     }
 
     private InteractionResult boostWithFirework(ItemStack rocketItem, InteractionHand hand) {
@@ -1147,7 +1186,8 @@ public final class AgentHands extends FakePlayer {
         syncBody();
         var bounds = body.getBoundingBox().inflate(1.0, 0.5, 1.0);
         boolean collected = false;
-        for (var item : serverLevel().getEntitiesOfClass(ItemEntity.class, bounds)) {
+        // Mid-move, with a stack on the cursor, a drop could take the slot that stack is going back to.
+        if (containerMenu.getCarried().isEmpty()) for (var item : serverLevel().getEntitiesOfClass(ItemEntity.class, bounds)) {
             int before = item.getItem().getCount();
             item.playerTouch(this);
             collected |= item.isRemoved() || item.getItem().getCount() < before;

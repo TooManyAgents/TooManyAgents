@@ -2,7 +2,7 @@
 
 `moveTo`, `approach` and `pillarUp` cover ordinary travel; creative flight is in [creative.md](creative.md).
 
-- Controls have no local physics: hold one with `setControlState`, then `await bot.waitForTicks(n)` while you act on it. `stopMoving()` or `clearControlStates()` releases them. While any control is held, `moveTo`, `approach`, `build`, `pillarUp` and `creative.flyTo` reject, so release first.
+- Controls have no local physics: hold one with `setControlState`, then `await bot.waitForTicks(n)` while you act on it. `stopMoving()` or `clearControlStates()` releases them. They act as a player's keys do: `forward` walks the way you face, so `lookAt` where you're going first; a wall stops you, and a full block up takes `jump`. Nothing fails when you don't move, so check your position after. While any control is held, `moveTo`, `approach`, `build`, `pillarUp` and `creative.flyTo` reject, so release first.
 - `moveVehicle` steers a boat, a saddled mount you control, or a minecart.
 - `fireworkRocketDuration` is the boost left from a rocket used while gliding.
 

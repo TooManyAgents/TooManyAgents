@@ -55,8 +55,11 @@ final class AgentActions {
     private JsonObject action;
     private JsonObject args;
     private String kind;
-    private int ticks, stillTicks;
-    private Vec3 lastPosition;
+    private int ticks;
+    // A walk's progress window: its ticks so far and where it began; the tick and goal of the last walk step.
+    private int windowTicks, walkedAt;
+    private Vec3 windowStart;
+    private BlockPos walkingTo;
     private BlockPos openedDoor;
     private BlockState original;
     private boolean mining;
@@ -104,13 +107,14 @@ final class AgentActions {
     private int lastFrameFood;
     private long actionSequence, completedActionSequence;
     ScriptColumns columns;
-    /** The ore this body has seen, kept from one script to the next. */
-    final GroundSight sight = new GroundSight();
+    /** What this body has seen of the ground, kept from one script to the next, and by GameAccess across its deaths. */
+    final GroundSight sight;
 
-    AgentActions(Mob mob, String session, Map<String, Long> holds, Supplier<ServerPlayer> player, Supplier<BodySettings.Mode> mode,
+    AgentActions(Mob mob, GroundSight sight, String session, Map<String, Long> holds, Supplier<ServerPlayer> player, Supplier<BodySettings.Mode> mode,
                  java.util.function.Function<JsonObject, JsonObject> chatAction,
                  java.util.function.Function<JsonObject, CompletableFuture<com.mojang.brigadier.suggestion.Suggestions>> tabComplete) {
         this.mob = mob;
+        this.sight = sight;
         this.session = session;
         this.holds = holds;
         this.player = player;
@@ -128,6 +132,13 @@ final class AgentActions {
         hands.presentationSink = this::recordMessage;
         hands.soundSink = this::recordSound;
         hands.blockEventSink = this::recordBlockPacket;
+        // A tool that wears out during an action is named in it, so its agent hears of it. One that breaks between
+        // actions, as armour in a fight while a script waits, shows only as gone from the inventory.
+        hands.breakSink = item -> {
+            if (!busy()) return;
+            if (!action.has("broke")) action.add("broke", new JsonArray());
+            action.getAsJsonArray("broke").add(Building.name(item));
+        };
         ambient = new AmbientBehavior(mob);
     }
 
@@ -146,6 +157,8 @@ final class AgentActions {
 
     boolean busy() { return action != null && "running".equals(action.get("status").getAsString()); }
     boolean scripted() { return scriptId != null; }
+    /** Whether a turn's script, rather than an idle one, has the body. */
+    boolean turnScripted() { return scripted() && !idleScript; }
     String currentScriptId() { return scriptId; }
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
     /** Whether that script still has its lease, now. */
@@ -170,7 +183,7 @@ final class AgentActions {
      * seconds, so whatever it does about the attack is left alone.
      */
     void interruptWhenAttacked(String reflex) {
-        if (!busy() || reflex.equals("none") || "attack".equals(kind) || fightsItself() || mob.tickCount - interruptedAt < 200) return;
+        if (!busy() || !mob.isAlive() || reflex.equals("none") || "attack".equals(kind) || fightsItself() || mob.tickCount - interruptedAt < 200) return;
         if (!(mob.getLastHurtByMob() instanceof Mob attacker) || !attacker.isAlive() || mob.tickCount - mob.getLastHurtByMobTimestamp() > 20
             || attacker.getPersistentData().contains("too_many_agents_agent")) return;
         interruptedAt = mob.tickCount;
@@ -530,8 +543,8 @@ final class AgentActions {
         action.addProperty("sequence", ++actionSequence);
         history.put(text(action, "id"), action);
         while (history.size() > 32) history.remove(history.keySet().iterator().next());
-        ticks = stillTicks = 0;
-        lastPosition = mob.position();
+        ticks = 0;
+        walkedAt = -2;
         original = args.has("position") && List.of("mine", "place", "interact", "place_entity").contains(kind)
             ? mob.level().getBlockState(BlockPos.containing(position(args))) : null;
         mining = false;
@@ -567,15 +580,16 @@ final class AgentActions {
     }
 
     void close(String reason) {
-        close(reason, false);
+        close(error(reason), false);
     }
 
-    void closeAfterDeath(String expectedSession) {
+    /** told: what its agent is told of the death, or null if unknown. */
+    void closeAfterDeath(String expectedSession, String told) {
         boolean terminalDeath = Objects.equals(session, expectedSession) && mob.isDeadOrDying();
-        close(terminalDeath ? "character_dead" : "character_unloaded", terminalDeath);
+        close(terminalDeath ? ScriptRequestRejection.bodyDead(told) : error("character_unloaded"), terminalDeath);
     }
 
-    private void close(String reason, boolean terminalDeath) {
+    private void close(RuntimeException reason, boolean terminalDeath) {
         boolean notifyDeath = terminalDeath && scripted();
         // Revoke mutation authority now; retain columns and queues until the
         // final snapshot has captured native cleanup effects and action status.
@@ -584,7 +598,7 @@ final class AgentActions {
         try {
             stopElytraFlight();
             clearControls();
-            if (busy()) finish("interrupted", reason, null);
+            if (busy()) finish("interrupted", reason.getMessage(), null);
             if (mob.getRemovalReason() == Entity.RemovalReason.CHANGED_DIMENSION) hands.closeAfterTransfer();
             else hands.closeHands();
             if (notifyDeath && stateStream != null && stateStream.open() && stateSnapshot != null)
@@ -595,7 +609,7 @@ final class AgentActions {
         } finally {
             columns = null;
             // ScriptStream drains queued frames before writing this terminal error.
-            if (stateStream != null) stateStream.fail(error(reason));
+            if (stateStream != null) stateStream.fail(reason);
             stateStream = null;
             stateSnapshot = null;
         }
@@ -612,7 +626,13 @@ final class AgentActions {
             // Explicit pickup must collect and report its own target before it disappears.
             if (minecraftAccess) hands.pickupNearby();
             if (!busy()) return;
-            if (++ticks > 1200) { finish("timeout", "game_time_limit", null); return; }
+            if (++ticks > 1200) {
+                // A dig starts over, so running it again can't finish it.
+                finish("timeout", "game_time_limit: an action stops after 60 s of game time (1200 ticks), and this one hadn't finished. "
+                    + ("mine".equals(kind) ? "Digging this block takes longer than that: use a better tool, standing on the ground and out of water"
+                        : "What it did stays done; run it again to carry on from where you are"), null);
+                return;
+            }
             switch (kind) {
                 case "walk" -> {
                     var wanted = target();
@@ -833,6 +853,8 @@ final class AgentActions {
                 }
             }
         } catch (RuntimeException failure) {
+            // A body that just died ends its action with the death once it is gone (closeAfterDeath), not with what failed.
+            if (!mob.isAlive()) return;
             if (busy()) finish("failed", failure.getMessage(), null);
             else if (releasedTick != mob.getServer().getTickCount()) throw failure;
         } finally {
@@ -851,7 +873,7 @@ final class AgentActions {
                     GameAccess.travelFollowingBody(mob, null);
                 }
             }
-            if (stateStream != null) {
+            if (stateStream != null && mob.isAlive()) {
                 if (stateStream.open() && frameDue()) {
                     try { stateStream.offer(stateSnapshot.apply(false)); }
                     catch (RuntimeException failure) { stateStream.fail(failure); }
@@ -934,8 +956,10 @@ final class AgentActions {
     }
 
     // Whether the body can start a move from where it is: a walker once on the ground, a flyer anywhere.
+    // A walker that has just pushed off for a jump still reads as on the ground for that tick, then rises a block.
     private boolean settled() {
-        return flightPace() != null || mob.onGround() || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation);
+        if (flightPace() != null || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation)) return true;
+        return mob.onGround() && !(mob.getDeltaMovement().y > 0 && !mob.isInWater() && !mob.isInLava());
     }
 
     // How the body flies now; null while it walks.
@@ -1148,20 +1172,29 @@ final class AgentActions {
         var level = (ServerLevel) mob.level();
         if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
         var pos = BlockPos.containing(target);
-        // A body in the air lands before it plans; one in water or lava swims from where it is.
-        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround() && !mob.isInWater() && !mob.isInLava()) {
+        // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
+        if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
+        walkedAt = ticks;
+        walkingTo = pos;
+        // A body in the air plans once it lands, since a path planned mid-step starts in the air. Until then it steers
+        // along the path it has, as a mob does, or with none just falls; one in water or lava swims from where it is.
+        boolean airborne = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
+            && !mob.onGround() && !mob.isInWater() && !mob.isInLava();
+        if (airborne && mob.getNavigation().isDone()) {
+            mob.stopInPlace();
             travelled = true;
             GameAccess.travelFollowingBody(mob, null);
             action.addProperty("phase","landing");
+            checkProgress(null);
             return;
         }
         if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw error("target_unloaded_or_outside_world");
         if (!level.isPositionEntityTicking(pos)) throw error("target_outside_simulated_chunks");
-        if (ticks == 1 || ticks % 10 == 0 || mob.getNavigation().isDone()) {
+        if (!airborne && (ticks == 1 || ticks % 10 == 0 || mob.getNavigation().isDone())) {
             // The convenience moveTo overload accepts a neighboring tile (accuracy 1).
             // Coordinate goals need the actual target tile before our arrival check.
             // Use the physical tool's range rather than this mob species' follow range.
-            var path = mob.getNavigation().createPath(pos, accuracy, 64);
+            var path = plan(pos, accuracy);
             // A path ending on the target reaches it, though some species' pathfinders (bees beside water) say not.
             // Navigation keeps a path it already has; once walked to its end, the body is there.
             // A chase walks as close as it can get, and gives up only when that is where the body already stands.
@@ -1184,9 +1217,39 @@ final class AgentActions {
         GameAccess.travelFollowingBody(mob, null);
         action.addProperty("phase", "approaching");
         action.add("position", Observations.position(mob.position()));
-        if (mob.position().distanceToSqr(lastPosition) < 0.0001) stillTicks++; else stillTicks = 0;
-        lastPosition = mob.position();
-        if (stillTicks > 80) throw error("stuck");
+        checkProgress(path);
+    }
+
+    // A walk that gets nowhere in five seconds, standing still, hopping in place or caught in the air, is stuck.
+    // A hop rises 1.25 blocks.
+    private void checkProgress(net.minecraft.world.level.pathfinder.Path path) {
+        if (++windowTicks < 100) return;
+        var moved = mob.position().subtract(windowStart);
+        if (moved.horizontalDistance() < 1 && Math.abs(moved.y) < 1.5) throw error(stuck(path));
+        windowTicks = 0;
+        windowStart = mob.position();
+    }
+
+    // Where the body is stuck, where it was stepping next, and the block in the way of that step if there is one.
+    private String stuck(net.minecraft.world.level.pathfinder.Path path) {
+        var level = mob.level();
+        var text = "stuck at " + at(mob.blockPosition())
+            + (mob.isInWater() ? " in water" : mob.isInLava() ? " in lava" : path == null && !mob.onGround() ? " in the air, held up by something" : "");
+        if (path == null || path.isDone()) return text;
+        var next = path.getNextNodePos();
+        text += ", stepping to " + at(next);
+        var toward = Vec3.atBottomCenterOf(next).subtract(mob.position()).multiply(1, 0, 1);
+        if (toward.lengthSqr() < 1e-4) return text;
+        // The body's box a little way along the step, raised onto the next cell when that is higher.
+        var box = mob.getBoundingBox().move(toward.normalize().scale(0.3)).move(0, Math.max(0, next.getY() - mob.getY()), 0);
+        for (var cell : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+            var state = level.getBlockState(cell);
+            if (state.getCollisionShape(level, cell).move(cell.getX(), cell.getY(), cell.getZ()).toAabbs().stream().anyMatch(box::intersects))
+                return text + ": " + Building.name(state.getBlock()) + " at " + at(cell) + " is in the way";
+        }
+        for (var entity : level.getEntities(mob, box, entity -> entity.isAlive() && (entity.canBeCollidedWith() || entity.isPushable())))
+            return text + ": " + entity.getName().getString() + " is in the way";
+        return text;
     }
 
     // Goes through a door as a player does: opens it on reaching it and shuts it once through.
@@ -1250,7 +1313,11 @@ final class AgentActions {
     /** The most a schematic file may unpack to, for every player. A guest's file itself comes within Link's message cap. */
     static final long PLAN_LIMIT = 256L * 1024 * 1024;
 
-    void requireSchematicRoom() { if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8"); }
+    void requireSchematicRoom() {
+        if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8: a script keeps every plan it loads until it ends - each schematic"
+            + " call, and each build of a block list it hasn't built before - and holds 8 at most. Build all the cells as one list in one call,"
+            + " or carry on in a new script");
+    }
 
     /** Keeps a loaded plan for this script, until it ends: its id and summary. */
     JsonObject keep(Schematic plan) {
@@ -1318,9 +1385,11 @@ final class AgentActions {
         var goal = BlockPos.containing(position(args));
         // Vanilla keeps the last planned target in the navigation, which a running action relies on.
         if (busy()) throw error("await_or_stop_the_current_action_first");
-        if (!mob.level().hasChunkAt(goal)) throw error("target_unloaded_or_outside_world");
+        // A goal out of loaded ground still gets the route toward it as far as the ground is loaded.
+        if (mob.level().isOutsideBuildHeight(goal) || !mob.level().getWorldBorder().isWithinBounds(goal)) throw error("target_outside_world");
         var pace = flightPace();
         if (pace != null) {
+            if (!mob.level().hasChunkAt(goal)) throw error("target_unloaded");
             // Plan to where flyTo or moveTo would go: the exact point, or the requested tile.
             // Answered within one tick: a search that needs longer reports how far it got.
             var route = creativeFlying ? new FlightRoute(mob, position(args), pace, FlightRoute.Arrival.EXACT)
@@ -1337,8 +1406,8 @@ final class AgentActions {
             return result;
         }
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround() && !mob.isInLiquid())
-            throw error("not_on_ground");
-        var path = mob.getNavigation().createPath(goal, 0, 64);
+            throw error("not_on_ground: you are in the air at " + at(mob.blockPosition()) + ", falling, jumping or bobbing on water; a walking path starts from where you stand, so wait until you land or are in the water");
+        var path = plan(goal, 0);
         var cells = new com.google.gson.JsonArray();
         if (path != null) for (int i = 0; i < path.getNodeCount(); i++) cells.add(cell(path.getNodePos(i)));
         var end = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
@@ -1694,7 +1763,7 @@ final class AgentActions {
         if (face == null || !face.getAxis().isHorizontal() || flightPace() != null
             || mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation) return false;
         if (!standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos.above()))) return false;
-        var path = mob.getNavigation().createPath(pos.above(), 0, 64);
+        var path = plan(pos.above(), 0);
         if (path == null || !path.canReach()) return false;
         var feet = edgeSpot(pos, face);
         return mob.level().noCollision(mob, mob.getDimensions(mob.getPose()).makeBoundingBox(feet))
@@ -1739,12 +1808,12 @@ final class AgentActions {
         spots.sort(java.util.Comparator.comparingDouble(cell -> cell.distSqr(mob.blockPosition())));
         // Pathfinding is costly, so only the nearest few are tried.
         for (var cell : spots.subList(0, Math.min(16, spots.size()))) {
-            var path = mob.getNavigation().createPath(cell, 0, 64);
+            var path = plan(cell, 0);
             if (path != null && path.canReach()) return cell;
         }
         var nearest = spots.get(0);
         throw error(unreachable("no walking path to a spot " + what + ", the nearest being " + at(nearest),
-            nearest, mob.getNavigation().createPath(nearest, 0, 64)));
+            nearest, plan(nearest, 0)));
     }
 
     // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti apart from other ground.
@@ -1758,8 +1827,52 @@ final class AgentActions {
     // Why walking can't get there, and the closest the body can get.
     private String unreachable(String why, BlockPos goal, net.minecraft.world.level.pathfinder.Path path) {
         var from = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
-        return String.format("unreachable: %s; the closest walkable cell is %s, %.1f blocks away",
+        var text = String.format("unreachable: %s; the closest walkable cell is %s, %.1f blocks away",
             why, at(from), Math.sqrt(from.distSqr(goal)));
+        if (!(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation)) return text;
+        // What a walk can't get past, which a player's eye on the terrain otherwise has to guess.
+        int drop = dropAllowance();
+        return text + String.format(" (a walk steps up at most %d, %s and needs %d blocks of headroom)",
+            net.minecraft.util.Mth.floor(Math.max(1, mob.maxUpStep())),
+            drop >= mob.level().getHeight() ? "drops from any height" : "drops at most " + drop + (hands.mortal.getAsBoolean() ? " at your health" : ""),
+            net.minecraft.util.Mth.ceil(mob.getBbHeight()));
+    }
+
+    /** The controller planning a walk right now, whose body takes the drops it can afford. */
+    static AgentActions planning;
+    private long droppedAt = -1;
+    private int drop;
+
+    // The body's own pathfinder, planning a walk.
+    private net.minecraft.world.level.pathfinder.Path plan(BlockPos goal, int accuracy) {
+        planning = this;
+        try { return mob.getNavigation().createPath(goal, accuracy, 64); } finally { planning = null; }
+    }
+
+    /**
+     * The highest drop a walk takes. A body that can be hurt takes one whose fall costs at most a quarter of its full
+     * health and leaves it at least half, so hurt it takes only the drops that don't hurt; any other takes any drop.
+     */
+    int dropAllowance() {
+        long now = mob.level().getGameTime();
+        if (droppedAt == now) return drop;
+        droppedAt = now;
+        int most = mob.level().getHeight();
+        if (!hands.mortal.getAsBoolean()) return drop = most;
+        float spare = Math.max(0, Math.min(mob.getMaxHealth() / 4, mob.getHealth() - mob.getMaxHealth() / 2));
+        int height = 0;
+        while (height < most && fallDamage(height + 1) <= spare) height++;
+        return drop = height;
+    }
+
+    // The damage landing from this height does, as hurting counts it: after Feather Falling, Protection and Resistance. Armor doesn't stop a fall.
+    private float fallDamage(int height) {
+        float damage = ((toomanyagents.mixin.FallDamage) mob).tooManyAgents$fallDamage(height, 1);
+        if (damage <= 0) return 0;
+        var resistance = mob.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+        if (resistance != null) damage *= Math.max(0, 25 - (resistance.getAmplifier() + 1) * 5) / 25f;
+        return net.minecraft.world.damagesource.CombatRules.getDamageAfterMagicAbsorb(damage,
+            net.minecraft.world.item.enchantment.EnchantmentHelper.getDamageProtection((ServerLevel) mob.level(), mob, mob.damageSources().fall()));
     }
 
     private static String at(BlockPos pos) { return pos.getX() + "," + pos.getY() + "," + pos.getZ(); }

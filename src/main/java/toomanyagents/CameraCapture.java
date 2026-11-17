@@ -162,7 +162,7 @@ final class CameraCapture {
             new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
         try {
             for (var view : views) {
-                var scene = copy(level, null, view);
+                var scene = copy(level, null, view, null);
                 WORKER.execute(() -> {
                     try { draw(resources().join(), scene, view); }
                     catch (Exception failure) { LOG.warn("Camera warm-up failed", failure); }
@@ -171,8 +171,8 @@ final class CameraCapture {
         } catch (RuntimeException failure) { LOG.warn("Camera warm-up failed", failure); }
     }
 
-    /** One body's camera image, copied now on the server thread and drawn in request order. */
-    static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view) {
+    /** One body's camera image, copied now on the server thread and drawn in request order. sight is what the body knows of the ground, or null when it sees all. */
+    static CompletableFuture<JsonObject> capture(ServerLevel level, UUID body, View view, GroundSight sight) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Camera images are copied on the server thread");
         if (ClientAssets.off()) return CompletableFuture.failedFuture(new IllegalStateException(ClientAssets.OFF));
         var entity = level.getEntity(body);
@@ -181,7 +181,7 @@ final class CameraCapture {
         if (!waiting(owner, 1)) return CompletableFuture.failedFuture(new IllegalStateException("Too many camera images are waiting; await some before asking for more."));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         Scene scene;
-        try { scene = copy(level, entity, view); }
+        try { scene = copy(level, entity, view, sight); }
         catch (RuntimeException failure) { waiting(owner, -1); return CompletableFuture.failedFuture(failure); }
         return CompletableFuture.supplyAsync(() -> {
             var resources = await(resources(), deadline);
@@ -215,7 +215,7 @@ final class CameraCapture {
     }
 
     /** The camera and everything loaded in its view, out to the server's view distance from what it looks at. */
-    private static Scene copy(ServerLevel level, Entity body, View view) {
+    private static Scene copy(ServerLevel level, Entity body, View view, GroundSight sight) {
         var eye = view.from() != null ? view.from() : body.getEyePosition();
         float yaw, pitch;
         if (view.at() == null) { yaw = body.getYHeadRot(); pitch = body.getXRot(); }
@@ -246,33 +246,45 @@ final class CameraCapture {
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));
             var frustum = new FrustumIntersection(projection(view, near, (float) corner.length() + 1).mul(camera));
-            world = WorldCopy.of(level, cx - radius, cz - radius, cx + radius, cz + radius, frustum, eye);
+            world = WorldCopy.of(level, cx - radius, cz - radius, cx + radius, cz + radius, frustum, eye, sight);
             far = world.reach(eye) + 1;
             // Whose agent looks.
             UUID viewer = body == null ? null : AgentHands.owner(body);
-            if (view.entities()) for (var entity : level.getEntities((Entity) null, range, e -> !e.isInvisible() && !e.isSpectator())) {
+            // Without entities, the body still marks itself; nor are there creatures where it takes the ground for rock.
+            for (var entity : level.getEntities((Entity) null, range, e -> (view.entities() || e == body) && !e.isInvisible() && !e.isSpectator())) {
                 if (entity == body && view.from() == null) continue;
                 var box = entity.getBoundingBox().move(-eye.x, -eye.y, -eye.z);
                 if (!frustum.testAab((float) box.minX, (float) box.minY, (float) box.minZ, (float) box.maxX, (float) box.maxY, (float) box.maxZ)) continue;
+                if (entity != body && hidden(level, sight, entity.blockPosition())) continue;
                 // Seen from elsewhere, the body is in its own picture and should know itself.
                 things.add(new Thing(entity.getBoundingBox(), entity == body ? label(entity, viewer) + " (you)" : label(entity, viewer), color(entity)));
                 far = Math.max(far, entity.getBoundingBox().getCenter().distanceTo(eye) + entity.getBoundingBox().getSize() + 1);
             }
-            signs(level, range, frustum, eye, things);
+            signs(level, range, frustum, eye, things, sight);
         }
         var matrix = projection(view, near, (float) Math.max(far, near + 16)).mul(camera);
         return new Scene(world, things, eye, look, up, matrix, view.plan() == null && level.dimensionType().hasSkyLight());
     }
 
+    /** Whether the body takes this cell for rock it hasn't seen into. */
+    private static boolean hidden(ServerLevel level, GroundSight sight, BlockPos pos) {
+        if (sight == null) return false;
+        // Never loads a chunk: one that isn't loaded has no ground in the picture either.
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null) return true;
+        var state = chunk.getBlockState(pos);
+        return sight.shown(chunk, pos, state) != state;
+    }
+
     /** Signs say what they say over themselves: their text is too small to read at most distances. */
-    private static void signs(ServerLevel level, AABB range, FrustumIntersection frustum, Vec3 eye, List<Thing> things) {
+    private static void signs(ServerLevel level, AABB range, FrustumIntersection frustum, Vec3 eye, List<Thing> things, GroundSight sight) {
         for (int cx = (int) range.minX >> 4; cx < (int) range.maxX >> 4; cx++) for (int cz = (int) range.minZ >> 4; cz < (int) range.maxZ >> 4; cz++) {
             float x = (float) (cx * 16 - eye.x), z = (float) (cz * 16 - eye.z);
             if (!frustum.testAab(x, (float) (range.minY - eye.y), z, x + 16, (float) (range.maxY - eye.y), z + 16)) continue;
             var chunk = level.getChunkSource().getChunkNow(cx, cz);
             if (chunk == null) continue;
             for (var entity : chunk.getBlockEntities().values()) {
-                if (!(entity instanceof SignBlockEntity sign)) continue;
+                if (!(entity instanceof SignBlockEntity sign) || hidden(level, sight, sign.getBlockPos())) continue;
                 var pos = sign.getBlockPos();
                 var shape = sign.getBlockState().getShape(level, pos);
                 var box = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(pos);
@@ -308,10 +320,11 @@ final class CameraCapture {
     }
 
     private static JsonObject draw(Resources resources, Scene scene, View view) throws Exception {
+        scene.world().hideUnseen();
         var world = scene.world().biomes(resources.data());
         var eye = scene.eye();
         // Mesh only what some pixel's ray reaches, a section at a time on whichever thread picks it up.
-        var stopped = Sight.cast(world, resources.cubes(), scene.matrix(), eye, view.width(), view.height());
+        var stopped = Sight.cast(world, resources.cubes(), scene.matrix(), eye, view.width(), view.height(), view.cut());
         int baseX = (int) Math.floor(eye.x), baseY = (int) Math.floor(eye.y), baseZ = (int) Math.floor(eye.z);
         var sections = new ArrayList<int[]>();
         for (int cx = world.minChunkX; cx < world.minChunkX + world.chunksX; cx++) for (int cz = world.minChunkZ; cz < world.minChunkZ + world.chunksZ; cz++) {

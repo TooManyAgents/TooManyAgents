@@ -69,6 +69,12 @@ public final class AgentRules {
         return location != null && location.agent().equals(agent) && java.util.Objects.equals(location.owner(), AgentHands.owner(entity));
     }
 
+    /** The highest drop an agent's walk being planned for this body takes, or -1 when none is. */
+    public static int walkDrop(Mob mob) {
+        var planner = AgentActions.planning;
+        return planner != null && planner.mob == mob ? planner.dropAllowance() : -1;
+    }
+
     /** For brain mobs: the player they'd hunt, or a nearer agent they can see and attack. */
     public static Optional<? extends LivingEntity> hunt(Mob mob, Optional<? extends LivingEntity> player, Predicate<LivingEntity> also) {
         if (!(mob.level() instanceof ServerLevel level) || !level.getGameRules().getBoolean(HOSTILES_HUNT)) return player;

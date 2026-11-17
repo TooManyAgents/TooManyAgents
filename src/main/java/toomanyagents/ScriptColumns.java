@@ -1,6 +1,5 @@
 package toomanyagents;
 
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -21,7 +20,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -124,13 +122,8 @@ final class ScriptColumns {
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, GroundSight sight) {
         var sections = chunk.getSections().clone();
         if (sight != null) {
-            var surface = new int[256];
-            int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
-            for (int i = 0; i < 256; i++) {
-                surface[i] = GroundSight.surface(chunk, i & 15, i >> 4);
-                lowest = Math.min(lowest, surface[i]); highest = Math.max(highest, surface[i]);
-            }
-            for (int i = 0; i < sections.length; i++) sections[i] = unseen(level, sections[i], chunk.getPos(), level.getSectionYFromSectionIndex(i), sight, surface, lowest, highest);
+            var surface = GroundSight.surfaces(chunk);
+            for (int i = 0; i < sections.length; i++) sections[i] = unseen(level, sections[i], chunk.getPos(), level.getSectionYFromSectionIndex(i), sight, surface);
         }
         int size = 0;
         for (var section : sections) size = Math.addExact(size, section.getSerializedSize());
@@ -168,43 +161,11 @@ final class ScriptColumns {
         return row;
     }
 
-    /**
-     * The section as the body knows it: a copy with what it doesn't know turned to rock, or the section itself when it
-     * knows all of it. surface is each column's lowest height that shows from above, and lowest and highest its range.
-     */
-    private static LevelChunkSection unseen(ServerLevel level, LevelChunkSection section, ChunkPos chunk, int sectionY, GroundSight sight, int[] surface, int lowest, int highest) {
+    /** The section as the body knows it: a copy with what it doesn't know turned to rock, or the section itself when it knows all of it. */
+    private static LevelChunkSection unseen(ServerLevel level, LevelChunkSection section, ChunkPos chunk, int sectionY, GroundSight sight, int[] surface) {
         int bottom = sectionY << 4;
-        // All above ground: only ore can be hidden.
-        if (bottom >= highest && (section.hasOnlyAir() || !section.maybeHas(GroundSight::ore))) return section;
-        var known = sight.known(chunk.x, sectionY, chunk.z);
-        var ground = GroundSight.ground(level, bottom);
-        // All below ground and none of it reached: solid rock.
-        if (known == null && bottom + 15 < lowest) return rock(section, new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, ground, PalettedContainer.Strategy.SECTION_STATES));
-        var hidden = new IntArrayList();
-        BlockState last = null;
-        boolean ore = false;
-        for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-            int cell = x | z << 4 | y << 8;
-            if (known != null && known.get(cell)) continue;
-            var state = section.getBlockState(x, y, z);
-            if (state == ground) continue;
-            if (state != last) { last = state; ore = GroundSight.ore(state); }
-            if (ore || bottom + y < surface[x | z << 4]) hidden.add(cell);
-        }
-        if (hidden.isEmpty()) return section;
-        // A copied container still grows the original's palette, so a copy only takes rock the section already has;
-        // otherwise the section is built again cell by cell into a container of its own.
-        PalettedContainer<BlockState> states;
-        if (section.maybeHas(state -> state == ground)) states = section.getStates().copy();
-        else {
-            states = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
-            for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) states.getAndSetUnchecked(x, y, z, section.getBlockState(x, y, z));
-        }
-        for (int i = 0; i < hidden.size(); i++) {
-            int cell = hidden.getInt(i);
-            states.getAndSetUnchecked(cell & 15, cell >> 8, cell >> 4 & 15, ground);
-        }
-        return rock(section, states);
+        var states = GroundSight.unseen(section.getStates(), bottom, sight.known(chunk.x, sectionY, chunk.z), GroundSight.ground(level, bottom), surface);
+        return states == section.getStates() ? section : rock(section, states);
     }
 
     private static LevelChunkSection rock(LevelChunkSection section, PalettedContainer<BlockState> states) {

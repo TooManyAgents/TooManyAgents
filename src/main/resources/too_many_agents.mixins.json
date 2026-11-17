@@ -26,6 +26,8 @@
     "AgentTamesMixin",
     "AgentTamesHorseMixin",
     "SunBurnMixin",
+    "AgentDropsMixin",
+    "FallDamage",
     "MobLootMixin",
     "WitchPotionsMixin",
     "HandsGameModeMixin",

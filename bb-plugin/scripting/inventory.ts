@@ -1,4 +1,5 @@
 import { noLook } from './guard.js';
+import { NO_BLOCK } from './actions.js';
 import type { Bot, Window, Item as Stack, Recipe, RecipeItem, EquipDestination, Block, Entity } from './api/index.js';
 import type { MerchantMenuData } from './specialized-windows.js';
 import type { ItemClass } from './items.js';
@@ -69,6 +70,9 @@ function sameData(a: unknown, b: unknown): boolean {
 }
 const sameStack = (a: Stack | null | undefined, b: Stack | null | undefined) => a && b && a.type === b.type && a.metadata === b.metadata &&
   sameData(a.nbt, b.nbt) && sameData(a.components, b.components) && sameData(a.removedComponents, b.removedComponents);
+// What to do about a stack left on the cursor with no room for it.
+const stuck = (item: Stack) => `${item.count} ${item.name} is left on the cursor (window.selectedItem), and closing the window would drop it: `
+  + 'swap it onto something you can spare with bot.clickWindow(slot, 0, 0), then throw that out with bot.clickWindow(-999, 0, 0)';
 const matches = (item: Stack | null | undefined, type: number, metadata?: number | null, nbt?: unknown) => item && item.type === type &&
   (metadata == null || item.metadata === metadata) && (nbt == null || sameData(item.nbt, nbt));
 
@@ -166,7 +170,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     while (ctx.window.selectedItem) {
       const fallback = preferred != null && !excluded.includes(preferred) && capacity(ctx, preferred) > 0 ? preferred : null;
       const slot = (preferFirst ? fallback : null) ?? destination(ctx, start, end, excluded) ?? fallback;
-      requireValue(slot != null, 'DestinationFull', 'destination full; carried items remain on the cursor');
+      requireValue(slot != null, 'DestinationFull', `no room for the ${ctx.window.selectedItem!.count} ${ctx.window.selectedItem!.name} on the cursor`);
       await placeCursor(ctx, slot);
       preferred = null;
     }
@@ -176,8 +180,13 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     if (!w.selectedItem) return;
     let space = 0;
     for (let slot = w.inventoryStart; slot < w.inventoryEnd; slot++) if (!excluded.includes(slot)) space += capacity(ctx, slot);
-    requireValue(space >= w.selectedItem.count, 'OccupiedCursor', 'No safe inventory capacity for the existing cursor item');
+    requireValue(space >= w.selectedItem.count, 'OccupiedCursor', `no room in the inventory: ${stuck(w.selectedItem)}`);
     await storeCursor(ctx, w.inventoryStart, w.inventoryEnd, null, excluded);
+  }
+  // A failed call that leaves a stack on the cursor says so, once, and what to do about it.
+  function noteStuck(ctx: Context, error: unknown) {
+    const note = ctx.window.selectedItem && stuck(ctx.window.selectedItem);
+    if (note && !(error as Error).message.includes(note)) (error as Error).message += `; ${note}`;
   }
   async function recover<T>(ctx: Context, work: () => Promise<T>, preferred: () => number | null = () => null) {
     try { return await work(); }
@@ -189,6 +198,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
         } catch (recoveryError) {
           // Preserve the original failure and the authoritative cursor. Never toss.
           (error as Error & { recoveryError?: unknown }).recoveryError = recoveryError;
+          noteStuck(ctx, error);
         }
       }
       if (poisoned) throw poisoned;
@@ -249,7 +259,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
       await pickup(ctx, source);
       await click(ctx, dest);
       requireValue(sameStack(item, ctx.window.slots[dest]) && (!sameStack(item, before) || ctx.window.slots[dest]!.count > count),
-        'NoProgress', 'Native destination did not accept the item');
+        'NoProgress', `slot ${dest} didn't take the ${item!.name}` + (before ? `: it holds ${before.count} ${before.name}` : ''));
       if (ctx.window.selectedItem) await storeCursor(ctx, source, source + 1, source);
     }, () => source);
   }
@@ -346,6 +356,9 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     if (destination === 'hand') {
       const nativeSource = slotInfo(ctx, source)!.inventorySlot;
       if (integer(nativeSource) && nativeSource >= 0 && nativeSource < 9) { await select(nativeSource, ticket); return; }
+      // The same item already on the hotbar is held as it is, as a player would: moving it there could meet a full stack of it.
+      const onHotbar = [0, 1, 2, 3, 4, 5, 6, 7, 8].find(slot => sameStack(item, bot.inventory.slots[36 + slot]));
+      if (onHotbar !== undefined) { await select(onHotbar, ticket); return; }
       let dest = bot.inventory.firstEmptyHotbarSlot();
       if (dest == null) { dest = 36 + nextQuickBarSlot; nextQuickBarSlot = (nextQuickBarSlot + 1) % 9; }
       const target = mappedSlot(ctx, dest);
@@ -400,7 +413,8 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
       requireValue(!!target && 'uuid' in target && typeof target.uuid === 'string' && target.uuid.length > 0, 'InvalidEntity', 'Entity has no native UUID');
       return { type: 'interact', entity: target.uuid };
     }
-    const position = vector((target as Block | null)?.position, 'block position');
+    requireValue(target != null, 'BlockUnavailable', NO_BLOCK);
+    const position = vector((target as Block).position, 'block position');
     requireValue(Object.values(position).every(integer), 'InvalidBlock', 'Block position must be integral');
     // Without a direction, Minecraft uses whichever face the body can see.
     if (direction == null && cursorPos == null) return { type: 'interact', position };
@@ -478,6 +492,15 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     requireValue(cells.some(Boolean), 'InvalidRecipe', 'Recipe has no ingredients');
     return cells;
   }
+  // How many of this stack the inventory part of the window has room for.
+  function room(ctx: Context, stack: Stack) {
+    let space = 0;
+    for (let slot = ctx.window.inventoryStart; slot < ctx.window.inventoryEnd; slot++) {
+      const item = ctx.window.slots[slot];
+      space += !item ? stack.stackSize : sameStack(item, stack) ? Math.max(0, item.stackSize - item.count) : 0;
+    }
+    return space;
+  }
   async function clearCraftingGrid(ctx: Context, grid: ReturnType<typeof craftingGrid>) {
     await reserveCursor(ctx);
     for (const slot of grid.inputs) {
@@ -534,6 +557,9 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
           const result = ctx.window.slots[grid.result];
           requireValue(matches(result, recipe.result.id, recipe.result.metadata),
             'CraftResultUnavailable', 'Native crafting result is empty or does not match the requested recipe');
+          // Taken with nowhere to go, the result would stay on the cursor; the ingredients go back instead.
+          requireValue(room(ctx, result!) >= result!.count, 'InventoryFull',
+            `your inventory is full, with no room for ${result!.count} ${result!.name}${completedCrafts ? ` after ${completedCrafts} crafts` : ''}: toss or store something first`);
           // ResultSlot.onTake owns consumption, components and all remainders.
           // Never QUICK_MOVE: it can perform more than one recipe operation.
           await pickup(ctx, grid.result);
@@ -553,7 +579,10 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
             // Failed recovery leaves the real cursor/grid visible, never closes
             // the menu to provoke native overflow drops.
             if (opened) await close(ctx);
-          } catch (recoveryError) { (error as Error & { recoveryError?: unknown }).recoveryError = recoveryError; }
+          } catch (recoveryError) {
+            (error as Error & { recoveryError?: unknown }).recoveryError = recoveryError;
+            noteStuck(ctx, error);
+          }
         }
         if (poisoned) throw poisoned;
         throw error;

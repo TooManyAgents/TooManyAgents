@@ -1,8 +1,10 @@
 package toomanyagents.mobs;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.HumanoidArmorModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
+import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
@@ -11,6 +13,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
+import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.HumanoidArm;
 
@@ -31,6 +34,8 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
         super(context, new Model(context.bakeLayer(baby ? BABY_LAYER : LAYER), baby), baby ? 0.3F : 0.45F);
         texture = ResourceLocation.fromNamespaceAndPath("too_many_agents",
             baby ? "textures/entity/small_claude.png" : "textures/entity/claude.png");
+        addLayer(new HumanoidArmorLayer<>(this, new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
+            new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)), context.getModelManager()));
     }
 
     @Override
@@ -121,6 +126,26 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
                 leftArm.x *= 0.8F;
                 leftArm.z *= 0.8F;
             }
+        }
+
+        // Armour is shaped for a player's 8px head, 8x12x4 body and 4x12x4 limbs; each piece is scaled to fit this model's.
+        @Override
+        public void copyPropertiesTo(HumanoidModel<Claude> armor) {
+            super.copyPropertiesTo(armor);
+            if (baby) {
+                scale(armor.head, 0.875F, 0.875F);
+                scale(armor.body, 0.75F, 0.5F);
+                scale(armor.rightArm, 0.5F, 0.5F);
+                scale(armor.leftArm, 0.5F, 0.5F);
+                scale(armor.rightLeg, 0.75F, 5 / 12F);
+                scale(armor.leftLeg, 0.75F, 5 / 12F);
+            } else scale(armor.head, 1.125F, 1.125F);
+            armor.hat.copyFrom(armor.head);
+        }
+
+        private static void scale(ModelPart part, float across, float tall) {
+            part.xScale = part.zScale = across;
+            part.yScale = tall;
         }
 
         // Held items are placed for a player's 10px reach to the hand; at half size they sit in the baby's 5px one.

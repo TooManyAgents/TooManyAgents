@@ -576,7 +576,7 @@ export function createBot(initial: InitialFrame) {
   async function drainControls() { await inventory.drainControls(); await actions.drainControls(); await behaviorSet; }
   lastPhysicsTick = initial.tick;
   const recipeMethods = installRecipeQueries(bot, recipeFactory);
-  const porcelainMethods = installPorcelain(bot, inventory.transferStack, Item, action);
+  const porcelainMethods = installPorcelain(bot, inventory.transferStack, Item, action, entity => hydrated.get(entity)?.thrower);
   const buildingMethods = building.methods;
   Object.assign(bot, buildingMethods);
   const packMethods = installPacks(request, recipeFactory.setRecipes);

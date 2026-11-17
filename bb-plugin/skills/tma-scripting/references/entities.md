@@ -8,6 +8,7 @@ for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.di
   if (await bot.fight(foe, { untilHealth: 8 }) !== 'killed') break;
 }
 ```
+- **Buckets** fill and pour along your look, within reach, as a player's right-click does; `approach` doesn't aim it. An empty bucket fills from a water or lava source block (`getProperties().level === 0`; flowing water can't be picked up), so look at a point of the source you can see, such as the middle of its surface: `await bot.lookAt(source.position.offset(0.5, 0.85, 0.5)); bot.activateItem()`. Its centre is often hidden by the rim of the hole it lies in. A full bucket pours into the cell in front of the block face you look at. A refused use says what your look met.
 - What you tame belongs to the player who spawned you: it follows, sits for and defends them, not you.
 
 <!-- api -->

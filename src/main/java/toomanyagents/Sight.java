@@ -24,9 +24,10 @@ final class Sight {
 
     /**
      * Marks what each pixel's ray reaches in the copy, and returns which pixels' rays stopped at a surface. The matrix is
-     * eye-relative. Cubes says which blocks are plain cubes, or null.
+     * eye-relative. Cubes says which blocks are plain cubes, or null. A camera inside opaque blocks sees out of them, as
+     * all their faces turn away from it, unless a cut fills them.
      */
-    static boolean[] cast(WorldCopy world, Function<BlockState, Cube> cubes, Matrix4f matrix, Vec3 eye, int width, int height) {
+    static boolean[] cast(WorldCopy world, Function<BlockState, Cube> cubes, Matrix4f matrix, Vec3 eye, int width, int height, boolean cut) {
         var stopped = new boolean[width * height];
         var inverse = new Matrix4f(matrix).invert();
         // Points on the near and far planes are affine in the pixel's position, so each is a blend of three corners.
@@ -52,7 +53,7 @@ final class Sight {
         float[] envelope = world.tops == null ? null : Raster.depth(envelope(world, eye), matrix, width, height);
         int[] around = world.tops == null ? null : around(world);
         IntStream.range(0, height).parallel().forEach(row -> {
-            var ray = new Ray(world, clearance, cubes, baseX, baseY, baseZ);
+            var ray = new Ray(world, clearance, cubes, baseX, baseY, baseZ, !cut);
             var hit = new Vector3f();
             float v = (row + 0.5F) / height;
             for (int column = 0; column < width; column++) {
@@ -176,6 +177,7 @@ final class Sight {
         private final byte[] clearance;
         private final Function<BlockState, Cube> cubes;
         private final int baseX, baseY, baseZ;
+        private final boolean throughStart;
         double start, end;
         private double ax, ay, az, dx, dy, dz, nextX, nextY, nextZ, inverseX, inverseY, inverseZ, stepX, stepY, stepZ;
         private int x, y, z;
@@ -184,11 +186,14 @@ final class Sight {
         private double enteredAt;
         // Whether the block before this one was empty, so nothing could have culled the face between them.
         private boolean open;
+        // Whether every block since the start has been opaque, and the ray passes through such blocks.
+        private boolean buried;
         private BlockState lastState;
         private Cube lastCube;
 
-        Ray(WorldCopy world, byte[] clearance, Function<BlockState, Cube> cubes, int baseX, int baseY, int baseZ) {
+        Ray(WorldCopy world, byte[] clearance, Function<BlockState, Cube> cubes, int baseX, int baseY, int baseZ, boolean throughStart) {
             this.world = world;
+            this.throughStart = throughStart;
             this.clearance = clearance;
             this.cubes = cubes;
             this.baseX = baseX;
@@ -215,6 +220,8 @@ final class Sight {
             enter(floor(ax + dx * start), floor(ay + dy * start), floor(az + dz * start));
             entered = -1;
             open = false;
+            // Only a ray from the camera itself, not one that comes into the copy from outside or skips ahead to it.
+            buried = throughStart && start == 0;
             WorldCopy.Column column = null;
             int columnX = Integer.MIN_VALUE, columnZ = Integer.MIN_VALUE;
             while (true) {
@@ -244,6 +251,11 @@ final class Sight {
                 }
                 int index = (wy & 15) << 8 | (wz & 15) << 4 | wx & 15;
                 long bit = 1L << index;
+                if (buried && (blocks.opaque()[index >> 6] & bit) != 0) {
+                    if (!step()) return false;
+                    continue;
+                }
+                buried = false;
                 if ((blocks.filled()[index >> 6] & bit) != 0) {
                     column.see(section, index);
                     if ((blocks.opaque()[index >> 6] & bit) != 0) return true;
@@ -320,6 +332,7 @@ final class Sight {
             entered = onX && !onY && !onZ ? (dx > 0 ? WEST : EAST) : onY && !onX && !onZ ? (dy > 0 ? DOWN : UP) : onZ && !onX && !onY ? (dz > 0 ? NORTH : SOUTH) : -1;
             enteredAt = exit;
             open = true;
+            buried = false;
             enter(exitX == exit ? cubeX + (dx > 0 ? size : -1) : Math.clamp(floor(ax + dx * exit), cubeX, cubeX + size - 1),
                 exitY == exit ? cubeY + (dy > 0 ? size : -1) : Math.clamp(floor(ay + dy * exit), cubeY, cubeY + size - 1),
                 exitZ == exit ? cubeZ + (dz > 0 ? size : -1) : Math.clamp(floor(az + dz * exit), cubeZ, cubeZ + size - 1));

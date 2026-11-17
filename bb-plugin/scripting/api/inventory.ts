@@ -11,7 +11,7 @@ export interface InventoryAPI {
   /** destination defaults to the hand @core */
   equip(item: Item | number | string, destination?: EquipDestination): Promise<void>;
   unequip(destination: EquipDestination): Promise<void>;
-  /** count default 1 @core */
+  /** count default 1; flies the way you look, and you pick it up again 2 s later if it lands within a block of you, as when thrown at a wall @core */
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;
   /** walk up to a player, or an agent in view (its name or id), and toss matching items, default all; count is the total across every match @core */
   give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;

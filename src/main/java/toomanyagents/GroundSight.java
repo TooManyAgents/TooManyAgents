@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
@@ -11,9 +12,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.common.Tags;
 
@@ -43,7 +46,7 @@ final class GroundSight {
     private final Long2IntOpenHashMap tops = new Long2IntOpenHashMap();
     private BlockPos lookedFrom;
     private boolean changed = true;
-    private int lookedAt = -100;
+    private long lookedAt = -100;
 
     static boolean ore(BlockState state) { return state.is(Tags.Blocks.ORES) || state.is(Blocks.ANCIENT_DEBRIS); }
 
@@ -89,15 +92,63 @@ final class GroundSight {
         return (ore(state) ? knows(pos) : pos.getY() >= surface(chunk, pos.getX(), pos.getZ()) || knows(pos)) ? state : ground(chunk.getLevel(), pos.getY());
     }
 
+    /**
+     * A section's states as the body knows them: what it doesn't know under the surface, and ore it hasn't reached,
+     * turned to rock. The states themselves when it knows all of them; otherwise new ones, which can be built off the
+     * server thread from copies. bottom is the section's lowest y, known its known cells or null, and surface each
+     * column's lowest height that shows from above.
+     */
+    static PalettedContainer<BlockState> unseen(PalettedContainer<BlockState> states, int bottom, BitSet known, BlockState ground, int[] surface) {
+        int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
+        for (int height : surface) { lowest = Math.min(lowest, height); highest = Math.max(highest, height); }
+        // All above ground: only ore can be hidden.
+        if (bottom >= highest && !states.maybeHas(GroundSight::ore)) return states;
+        // All below ground and none of it reached: solid rock.
+        if (known == null && bottom + 15 < lowest) return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, ground, PalettedContainer.Strategy.SECTION_STATES);
+        var hidden = new IntArrayList();
+        BlockState last = null;
+        boolean ore = false;
+        for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            int cell = x | z << 4 | y << 8;
+            if (known != null && known.get(cell)) continue;
+            var state = states.get(x, y, z);
+            if (state == ground) continue;
+            if (state != last) { last = state; ore = ore(state); }
+            if (ore || bottom + y < surface[x | z << 4]) hidden.add(cell);
+        }
+        if (hidden.isEmpty()) return states;
+        // A copied container still grows the original's palette, so a copy only takes rock the states already have;
+        // otherwise they are built again cell by cell into a container of their own.
+        PalettedContainer<BlockState> shown;
+        if (states.maybeHas(state -> state == ground)) shown = states.copy();
+        else {
+            shown = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
+            for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) shown.getAndSetUnchecked(x, y, z, states.get(x, y, z));
+        }
+        for (int i = 0; i < hidden.size(); i++) {
+            int cell = hidden.getInt(i);
+            shown.getAndSetUnchecked(cell & 15, cell >> 8, cell >> 4 & 15, ground);
+        }
+        return shown;
+    }
+
+    /** Each column's lowest height that shows from above, by x + 16 z within the chunk. */
+    static int[] surfaces(LevelChunk chunk) {
+        var surface = new int[256];
+        for (int i = 0; i < 256; i++) surface[i] = surface(chunk, i & 15, i >> 4);
+        return surface;
+    }
+
     /** A block changed somewhere: digging opens the way. */
     void changed() { changed = true; }
 
     /** Blocks the body's space has just reached that aren't the rock they were taken for. Looks four times a second at most, and only once the body has moved or blocks have changed. Server thread. */
     List<BlockPos> look(ServerLevel level, Mob body) {
         var from = BlockPos.containing(body.getEyePosition());
-        if (body.tickCount - lookedAt < 5 || !changed && from.equals(lookedFrom)) return List.of();
+        // By the game's clock: the body may be a new one, after a death.
+        if (level.getGameTime() - lookedAt < 5 || !changed && from.equals(lookedFrom)) return List.of();
         lookedFrom = from;
-        lookedAt = body.tickCount;
+        lookedAt = level.getGameTime();
         changed = false;
         var found = new ArrayList<BlockPos>();
         visited.clear();

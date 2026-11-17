@@ -7,9 +7,12 @@ import type { installInventory } from './inventory.js';
 import type { ItemClass } from './items.js';
 
 const failure = (code: string, message: string) => Object.assign(new Error(message), { name: 'ActionError', code });
+// An action the game stopped because a creature is hurting the body. That ends the whole call, as it ends an approach:
+// what to do about the attacker is the script's choice, not something to carry on past.
+const attacked = (error: unknown) => (error as { reason?: string } | null)?.reason === 'attacked';
 
 export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof installInventory>['transferStack'], Item: ItemClass,
-  action: (args: object) => Promise<unknown>) {
+  action: (args: object) => Promise<unknown>, thrower: (entity: Entity) => number | undefined) {
   const isDrop = (entity: Entity) => entity?.isValid && !!entity.getDroppedItem?.();
 
   function hasDroppedItem(value: unknown): value is Entity {
@@ -59,8 +62,9 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       if (!(maxDistance > 0 && maxDistance <= 64)) throw failure('InvalidDistance', 'maxDistance must be within 64 blocks');
       matches = itemMatcher(matching);
       if (count != null) limit = count;
+      // A sweep leaves what the body threw away; pass the drop itself to take it back.
       drops = Object.values(bot.entities).filter(entity => isDrop(entity) && matches(entity.getDroppedItem()!)
-        && entity.position.distanceTo(point) <= maxDistance);
+        && entity.position.distanceTo(point) <= maxDistance && thrower(entity) !== bot.entity.id);
     }
     const before = counts(), missed: Gathered['missed'] = [], names = new Set();
     const miss = (drop: Entity, item: Item, position: Vec3, reason: string) => {
@@ -88,7 +92,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         position = drop.position.clone();
         try { await bot.moveTo(restingCell(position)); }
         catch (error) {
-          if ((error as { code?: string }).code !== 'MovementFailed') throw error;
+          if ((error as { code?: string }).code !== 'MovementFailed' || attacked(error)) throw error;
           reason = `${(error as Error).message} - if it lies in a hole your body doesn't fit, stand beside it or dig the hole wider`;
           break;
         }
@@ -140,7 +144,11 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     // A block state such as 'oak_stairs[facing=north]' is placed exactly, as build places plans.
     if (typeof matching === 'string' && matching.includes('[')) {
       const result = await bot.build({ schematic: [[0, 0, 0, matching]], origin: cell });
-      if (result.stopped !== 'done') throw failure('NotPlaced', `${matching} at ${at(cell)} was not placed: ${result.stopped}`);
+      if (result.stopped !== 'done') {
+        const example = result.examples[result.stopped === 'needMaterials' ? 'materials' : result.stopped]?.[0];
+        const why = example?.why ?? (example?.has ? `${example.has} is there` : undefined);
+        throw failure('NotPlaced', `${matching} at ${at(cell)} was not placed: ${result.stopped}${why ? ` (${why})` : ''}`);
+      }
       return bot.blockAt(cell)!;
     }
     const heldBlock = bot.heldItem && bot.registry.blocksByName[bot.heldItem.name] ? bot.heldItem : null;
@@ -164,7 +172,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     for (const support of supports) {
       const face = cell.minus(support.position);
       try { await bot.approach(support, face); }
-      catch (error) { if ((error as { code?: string }).code !== 'MovementFailed') throw error; firstError ??= error; continue; }
+      catch (error) { if ((error as { code?: string }).code !== 'MovementFailed' || attacked(error)) throw error; firstError ??= error; continue; }
       await bot.placeBlock(bot.blockAt(support.position)!, face);
       return bot.blockAt(cell)!;
     }
@@ -341,7 +349,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     if (recipe.requiresTable) {
       try { await bot.approach(table!); }
       catch (error) {
-        if ((error as { code?: string }).code !== 'MovementFailed') throw error;
+        if ((error as { code?: string }).code !== 'MovementFailed' || attacked(error)) throw error;
         throw failure('RequiresCraftingTable', `${name} needs a crafting table, and the nearest, at ${at(table!.position)}, can't be walked to; place one where you are, or pass the table to use`);
       }
     }
@@ -371,7 +379,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       try { return await bot.approach(block); }
       catch (error) {
         const above = Math.round(block.position.y - bot.entity.position.y);
-        if ((error as { code?: string }).code === 'MovementFailed' && above >= 3 && !/overhead/.test((error as Error).message))
+        if ((error as { code?: string }).code === 'MovementFailed' && above >= 3 && !attacked(error) && !/overhead/.test((error as Error).message))
           (error as Error).message += ` - it is ${above} blocks overhead: pillarUp beneath it, or take one you can reach from the ground`;
         if ((error as { code?: string }).code !== 'MovementFailed' || !/nowhere to stand/.test((error as Error).message) || dug >= 16) throw error;
         const wall = inTheWay(block);
@@ -408,7 +416,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           missed.push(...(await collect(Object.values(bot.entities).filter(entity =>
             isDrop(entity) && !lying.has(entity) && entity.position.distanceTo(target.position) <= 6))).missed);
         } catch (error) {
-          if (!(error as { code?: string }).code) throw error;
+          if (!(error as { code?: string }).code || attacked(error)) throw error;
           failures++; firstError ??= error;
           missed.push({ name: target.name, position: target.position.clone(), reason: (error as Error).message });
         }

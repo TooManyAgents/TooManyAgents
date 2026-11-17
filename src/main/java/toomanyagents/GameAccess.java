@@ -131,6 +131,8 @@ final class GameAccess {
     private final Map<Body, AgentActions> actions = new HashMap<>();
     /** The same controllers by mob, for events that name only the mob. Kept with actions: removed only through drop. */
     private final Map<Mob, AgentActions> byMob = new java.util.IdentityHashMap<>();
+    /** What each body has seen of the ground, by body and dimension: it outlives a controller, so a body that dies or unloads keeps it. */
+    private final Map<Body, GroundSight> sights = new HashMap<>();
     /**
      * Mobs that joined a level carrying an agent's tags and aren't removed yet: every body is one, so the tick needn't walk
      * every entity. Server thread.
@@ -375,7 +377,7 @@ final class GameAccess {
                     var controller = actions(call.body, mob);
                     controller.requireScript(string(call.args, "scriptId", 80));
                     var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
-                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view).whenComplete((result, failure) -> {
+                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view, groundSight(current, mob, controller)).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
                     });
@@ -884,12 +886,12 @@ final class GameAccess {
     private AgentActions actions(Body ref, Mob mob) {
         if (!Objects.equals(actionSession, worldSession.get())) {
             actions.values().forEach(a -> a.close("world_session_changed"));
-            actions.clear(); byMob.clear(); bodySnapshots.clear(); bodyPositions = Map.of(); behaviorHolds.clear(); actionSession = worldSession.get();
+            actions.clear(); byMob.clear(); sights.clear(); unheard.clear(); bodySnapshots.clear(); bodyPositions = Map.of(); behaviorHolds.clear(); actionSession = worldSession.get();
         }
         var existing = actions.get(ref);
         if (existing != null && existing.mob != mob) { existing.close("character_reloaded"); drop(ref); }
         return actions.computeIfAbsent(ref, ignored -> {
-            var controller = new AgentActions(mob, actionSession, behaviorHolds,
+            var controller = new AgentActions(mob, sights.computeIfAbsent(ref, known -> new GroundSight()), actionSession, behaviorHolds,
                 () -> mob.getServer().getPlayerList().getPlayer(ownerId(mob)), () -> agentState(mob).mode(),
                 request -> scriptChat(mob, request), request -> tabComplete(mob, request));
             controller.hands.mortal = () -> mortal(mob);
@@ -1165,7 +1167,7 @@ final class GameAccess {
         scopes.forEach(scope -> scope.close("world_closed"));
         actionStops.clear();
         actions.values().forEach(a -> a.close("world_closed"));
-        actions.clear(); byMob.clear(); tagged.clear(); ticking = null; bodySnapshots.clear(); bodyPositions = Map.of(); actionSession = null;
+        actions.clear(); byMob.clear(); sights.clear(); unheard.clear(); tagged.clear(); ticking = null; bodySnapshots.clear(); bodyPositions = Map.of(); actionSession = null;
         scriptScoreboard = null;
         scriptRegistries = null;
         worldSources = null;
@@ -1218,7 +1220,7 @@ final class GameAccess {
             if (!snapshot.has("bodyUuid")) throw error("run_native_checks_first");
             var fixture = level.getEntity(UUID.fromString(snapshot.get("bodyUuid").getAsString()));
             if (fixture == null || !fixture.getPersistentData().getBoolean("too_many_agents_development_fixture")) throw error("development_fixture_missing");
-            return CameraCapture.capture(level, fixture.getUUID(), CameraCapture.View.EYES);
+            return CameraCapture.capture(level, fixture.getUUID(), CameraCapture.View.EYES, null);
         }).thenCompose(image -> image);
     }
 
@@ -1236,7 +1238,7 @@ final class GameAccess {
                 plan = new CameraCapture.Plan(schematic, new Schematic.Placement(BlockPos.ZERO,
                     net.minecraft.world.level.block.Rotation.NONE, net.minecraft.world.level.block.Mirror.NONE));
             }
-            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan));
+            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan), byMob.get(mob) instanceof AgentActions controller ? groundSight(current, mob, controller) : null);
         }).thenCompose(image -> image);
     }
 
@@ -1756,6 +1758,7 @@ final class GameAccess {
         var entity = level.getEntity(id);
         var locations = AgentLocations.get(current);
         var location = locations.entries.get(id);
+        if (entity == null && deaths.get(id) instanceof Death death) throw ScriptRequestRejection.bodyDead(death.notice());
         if (entity == null && (location == null || !worldMatches(location.world(), world(current))
             || !location.dimension().equals(ref.dimension()))) throw ScriptRequestRejection.bodyUnavailable();
         String owner = ownerKey(entity == null ? location.owner() : ownerId(entity));
@@ -1831,14 +1834,21 @@ final class GameAccess {
             if (entity != null) ScriptEntities.enrich(entity, observed, items);
         }
         snapshot.add("action", controller.status(""));
-        // A body that plays Survival sees ore as a player does, unless the world lets agents see through rock.
-        boolean seesAll = agentState(mob).mode().creative || !current.getGameRules().getBoolean(AgentRules.PREVENT_XRAY);
-        snapshot.add("columnView", controller.columns.snapshot(level, mob, workingRadius(current), seesAll ? null : controller.sight));
+        snapshot.add("columnView", controller.columns.snapshot(level, mob, workingRadius(current), groundSight(current, mob, controller)));
         snapshot.addProperty("minY", mob.level().getMinBuildHeight());
         snapshot.addProperty("height", mob.level().getHeight());
         snapshot.addProperty("revision", controller.nextSnapshotRevision());
         snapshot.addProperty("completedActionSequence", controller.completedActionSequence());
         return snapshot;
+    }
+
+    /**
+     * What a body knows of the ground, which its scripts and camera see instead of the ground itself; null when it sees all.
+     * A body that plays Survival sees ore as a player does, unless the world lets agents see through rock.
+     */
+    private GroundSight groundSight(MinecraftServer current, Mob mob, AgentActions controller) {
+        boolean seesAll = agentState(mob).mode().creative || !current.getGameRules().getBoolean(AgentRules.PREVENT_XRAY);
+        return seesAll ? null : controller.sight;
     }
 
     private JsonObject executeOperation(MinecraftServer current, Body body, Operation operation, JsonObject arguments) {
@@ -1858,7 +1868,13 @@ final class GameAccess {
         if (operation.equals("end")) { controller.endScript(id); return new JsonObject(); }
         if (operation.equals("begin")) {
             int timeout = args.get("timeoutMs").getAsInt();
-            controller.claimScript(id, timeout, args.has("idle") && args.get("idle").getAsBoolean());
+            boolean idle = args.has("idle") && args.get("idle").getAsBoolean();
+            // Its agent may not know yet that it died since its last script; a turn that has finished since was told.
+            var missed = idle ? null : unheard.remove(mob.getUUID());
+            if (missed != null && agentState(mob).finishedAt() < missed.at())
+                throw ScriptRequestRejection.of("character_dead", "character_dead: " + missed.told()
+                    + " That was after your last script, so this one didn't run: check where you are now before you send it again.");
+            controller.claimScript(id, timeout, idle);
         } else controller.requireScript(id);
         return switch (operation) {
             case "begin", "snapshot" -> {
@@ -2252,7 +2268,7 @@ final class GameAccess {
                 && (mob.getRemovalReason() == null || mob.getRemovalReason() == Entity.RemovalReason.KILLED)
                 && (level.getEntity(mob.getUUID()) == mob || mob.getRemovalReason() == Entity.RemovalReason.KILLED
                     && level.getEntity(mob.getUUID()) == null))
-                controller.closeAfterDeath(worldSession.get());
+                controller.closeAfterDeath(worldSession.get(), deaths.get(mob.getUUID()) instanceof Death death ? death.notice() : null);
             else controller.close("character_unloaded");
             bodySnapshots.remove(ref);
         }
@@ -2288,7 +2304,8 @@ final class GameAccess {
             boolean worldAgent = agentState(mob).minecraftAccess();
             if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands, false)) return;
             if (worldAgent && mortal(mob) && controller.ambient.eat(controller.hands)) return;
-            if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); return; }
+            // Held for its turn between scripts, a body stays put but still falls, and keeps its head up in deep water below.
+            if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); rest(mob); travelFollowingBody(mob, null); return; }
             JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
                 : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());
             boolean follows = behavior instanceof JsonObject b && "follow".equals(b.has("type") ? b.get("type").getAsString() : "");
@@ -2586,6 +2603,7 @@ final class GameAccess {
         stopFollowingMotion(mob);
         drop(ref);
         bodySnapshots.remove(ref);
+        sights.keySet().removeIf(seen -> seen.entityUuid().equals(ref.entityUuid()));
         controller.close("agent_removed");
         if (dropItems) dropInventory(mob, controller.hands);
         AgentLocations.get(current).remove(mob.getUUID());
@@ -2726,8 +2744,9 @@ final class GameAccess {
         if (level == null) throw error("character_dimension_unavailable");
         var entity = level.getEntity(UUID.fromString(body.entityUuid()));
         // A body that died is told apart from one that is only out of reach.
-        if (entity instanceof Mob dying && dying.isDeadOrDying() || deaths.containsKey(UUID.fromString(body.entityUuid())))
-            throw ScriptRequestRejection.bodyDead();
+        var death = deaths.get(UUID.fromString(body.entityUuid()));
+        if (entity instanceof Mob dying && dying.isDeadOrDying() || death != null)
+            throw ScriptRequestRejection.bodyDead(death == null ? null : death.notice());
         if (!(entity instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()) throw ScriptRequestRejection.bodyUnavailable();
         if (!AgentRules.isAgent(mob)) throw error("entity_is_not_an_agent");
         if (!allowRemoving && mob.getPersistentData().getBoolean("too_many_agents_removing")) throw error("agent_removal_pending");
@@ -2922,6 +2941,12 @@ final class GameAccess {
                          String where, String notice) {}
     // Oldest first: each player keeps at most MAX_LOST, as for lost bodies.
     private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
+    /**
+     * Deaths between scripts in their agent's turn, by body, and when: the turn's next script is refused with what to
+     * tell, since news sent into a working turn may reach it only after that script has acted on a body somewhere else.
+     */
+    private record Unheard(String told, long at) {}
+    private final Map<UUID, Unheard> unheard = new HashMap<>();
 
     private void bodyDied(Mob mob, ServerLevel level) {
         AgentPresence.died(mob);
@@ -2937,11 +2962,14 @@ final class GameAccess {
         if (hands != null) hands.bodyDied(keep);
         var message = mob.getCombatTracker().getDeathMessage();
         if (rules.getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) level.getServer().getPlayerList().broadcastSystemMessage(message, false);
+        String told = "You died: " + message.getString() + " at " + mob.getBlockX() + ", " + mob.getBlockY() + ", " + mob.getBlockZ() + ". "
+            + (keep ? "You kept your inventory" : "You dropped what you carried there");
         deaths.put(mob.getUUID(), new Death(ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"),
             mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn == null ? null : respawn.newLevel().dimension(),
-            respawn == null ? null : respawn.pos(), where,
-            "You died: " + message.getString() + ". " + (keep ? "You kept your inventory" : "You dropped what you carried where you died, at "
-                + mob.getBlockX() + ", " + mob.getBlockY() + ", " + mob.getBlockZ())));
+            respawn == null ? null : respawn.pos(), where, told));
+        // A script of the turn's own hears of it as it ends.
+        if (!(byMob.get(mob) instanceof AgentActions controller && controller.turnScripted()) && "working".equals(agentState(mob).activity()))
+            unheard.put(mob.getUUID(), new Unheard(told, System.currentTimeMillis()));
         // Each player's oldest are forgotten past the limit, the host's too.
         var owner = ownerId(mob);
         if (deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)
@@ -2983,7 +3011,9 @@ final class GameAccess {
             var body = new Body(ref.entityUuid(), ref.world(), level.dimension().location().toString());
             cacheBody(body, mob);
             String where = at != null ? death.where() : "next to " + player.getName().getString();
-            return new Respawn(body, (death == null ? "You died" : death.notice()) + ", and respawned " + where + ".");
+            String told = (death == null ? "You died" : death.notice()) + ", and respawned " + where + ".";
+            unheard.computeIfPresent(uuid, (id, missed) -> new Unheard(told, missed.at()));
+            return new Respawn(body, told);
         }));
     }
 
