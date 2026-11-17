@@ -2109,10 +2109,12 @@ final class GameAccess {
             if (level == null) return;
             var entity = level.getEntity(id);
             positions.put(state.body().entityUuid(), position(location, entity));
-            if (!state.minecraftAccess() || !state.active()) return;
+            if (!state.minecraftAccess()) return;
             try {
-                chunks.retain("body:" + state.body().entityUuid(), ownerKey(location.owner()), level,
-                    entity == null ? location.center() : entity.blockPosition(), radius);
+                var center = entity == null ? location.center() : entity.blockPosition();
+                if (state.active()) chunks.retain("body:" + state.body().entityUuid(), ownerKey(location.owner()), level, center, radius);
+                // As a player's area stays loaded while they idle, so does the body's, while no working agent needs the room.
+                else chunks.retainIdle("body:" + state.body().entityUuid(), ownerKey(location.owner()), level, center, radius);
             } catch (RuntimeException capacity) {
                 // Tool preparation reports the limit; existing owners keep their area until its grace period ends.
                 // A body outside the world border has no area to keep.
@@ -2121,6 +2123,7 @@ final class GameAccess {
         bodyPositions = Map.copyOf(positions);
         // Without its owner's record, a body waits for the owner's confirmation before it is removed.
         records.forEach((owner, known) -> owner.making.removeIf(known.known()::contains));
+        AgentPresence.begin();
         for (var level : current.getAllLevels()) {
             // Actions add/remove entities (fishing hooks, loot, orphaned bodies).
             // Snapshot bodies before running them; the live entity iterator is not mutation-safe.
@@ -2175,6 +2178,7 @@ final class GameAccess {
                 try {
                     // Worked out once for its whole tick: agentState answers this for it until the tick ends.
                     var state = agentState(mob);
+                    AgentPresence.observe(mob, state);
                     ticking = mob;
                     tickingState = state;
                     mob.setNoAi(true);
@@ -2234,6 +2238,7 @@ final class GameAccess {
                 }
             }
         }
+        AgentPresence.finish();
         for (var owner : connected.values()) owner.unowned = unowned.getOrDefault(owner, 0);
         var unloaded = actions.keySet().stream().filter(ref -> !seen.contains(ref)).toList();
         for (var ref : unloaded) {
@@ -2919,6 +2924,7 @@ final class GameAccess {
     private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
 
     private void bodyDied(Mob mob, ServerLevel level) {
+        AgentPresence.died(mob);
         var rules = level.getGameRules();
         boolean keep = rules.getBoolean(AgentRules.KEEP_INVENTORY);
         var hands = hands(mob);

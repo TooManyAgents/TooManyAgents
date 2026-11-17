@@ -64,7 +64,6 @@ import net.minecraft.world.item.component.WrittenBookContent;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -148,6 +147,8 @@ public final class AgentHands extends FakePlayer {
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }
 
+    public Mob body() { return body; }
+
     /** Query only: do not sync, open or close a menu during native recounting. */
     boolean isContainerOpener(ServerLevel level, net.minecraft.world.phys.AABB bounds) {
         return !closed && body.isAlive() && !body.isRemoved()
@@ -163,9 +164,13 @@ public final class AgentHands extends FakePlayer {
         return player != null ? player : tamer;
     }
 
+    /** The player an agent's body acts as: its hands, and its stand-in in AgentPresence. */
+    static GameProfile profile(Mob body) {
+        return new GameProfile(UUID.nameUUIDFromBytes(("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8)), "[TooManyAgents]");
+    }
+
     AgentHands(Mob body, java.util.function.Supplier<BodySettings.Mode> mode) {
-        super((ServerLevel) body.level(), new GameProfile(UUID.nameUUIDFromBytes(
-            ("too_many_agents-hands:" + body.getUUID()).getBytes(StandardCharsets.UTF_8)), "[TooManyAgents]"));
+        super((ServerLevel) body.level(), profile(body));
         this.body = body;
         this.mode = mode;
         requireThread();
@@ -302,8 +307,7 @@ public final class AgentHands extends FakePlayer {
         setXRot(body.getXRot());
         setOnGround(body.onGround());
         setShiftKeyDown(body.isShiftKeyDown());
-        var mode = mode().creative ? GameType.CREATIVE
-            : mode() == BodySettings.Mode.ADVENTURE ? GameType.ADVENTURE : GameType.SURVIVAL;
+        var mode = mode().gameType();
         if (gameMode.getGameModeForPlayer() != mode) gameMode.changeGameModeForPlayer(mode);
         getAbilities().flying = false;
         syncEquipment();
@@ -838,6 +842,12 @@ public final class AgentHands extends FakePlayer {
             // As often as the held item lets a player hit at full strength: a sword every 12.5 ticks, an axe every 20 or more.
             nextMeleeAttackTick = now + Math.max(1, Math.round(getCurrentItemAttackStrengthDelay()));
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
+                // Credited as a player's hit, as Minecraft does for 100 ticks: only a player's kill drops blaze rods,
+                // other player-only loot and experience. Set first, since this hit may be the kill.
+                if (target instanceof LivingEntity living) {
+                    living.setLastHurtByPlayer(this);
+                    living.lastHurtByPlayerTime = 100;
+                }
                 // A creeper's own melee does nothing, so its body lands the hit every other mob does.
                 try { damaged = body instanceof net.minecraft.world.entity.monster.Creeper ? plainHit(target) : body.doHurtTarget(target); }
                 finally { save(); }

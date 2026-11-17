@@ -28,7 +28,19 @@
     "SunBurnMixin",
     "MobLootMixin",
     "WitchPotionsMixin",
-    "HandsGameModeMixin"
+    "HandsGameModeMixin",
+    "AgentSpawnerMixin",
+    "AgentSpawnChunksMixin",
+    "AgentMobCapMixin",
+    "AgentSpawnDistanceMixin",
+    "AgentDespawnMixin",
+    "AgentDragonFightMixin",
+    "AgentDragonMixin",
+    "AgentDragonTargetsMixin",
+    "AgentTrialsMixin",
+    "AgentPatrolsPhantomsMixin",
+    "AgentRaidOmenMixin",
+    "AgentRaidHeroMixin"
   ],
   "client": [
     "ProjectBreakingMixin",

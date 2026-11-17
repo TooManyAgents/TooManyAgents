@@ -10,13 +10,16 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentHands;
+import toomanyagents.AgentPresence;
 
-/** An agent's hands are in no client's player list, so their game mode is told to no one. */
+/** An agent's hands and stand-in are in no client's player list, so their game mode is told to no one. */
 @Mixin(ServerPlayerGameMode.class)
 abstract class HandsGameModeMixin {
     @Shadow @Final protected ServerPlayer player;
 
     @WrapWithCondition(method = "changeGameModeForPlayer", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/server/players/PlayerList;broadcastAll(Lnet/minecraft/network/protocol/Packet;)V"))
-    private boolean toPlayersOnly(PlayerList players, Packet<?> packet) { return !(player instanceof AgentHands); }
+    private boolean toPlayersOnly(PlayerList players, Packet<?> packet) {
+        return !(player instanceof AgentHands || player instanceof AgentPresence.StandIn);
+    }
 }

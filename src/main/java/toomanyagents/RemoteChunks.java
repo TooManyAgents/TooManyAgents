@@ -29,17 +29,22 @@ public final class RemoteChunks {
     private static final TicketType<ChunkPos> TICKET = TicketType.create("too_many_agents_remote", Comparator.comparingLong(ChunkPos::toLong));
     private static final Map<MinecraftServer, RemoteChunks> instances = new HashMap<>();
     private static final int MAX_CHUNKS = 1024, STARTS_PER_TICK = 2, MAX_LOADING = 8;
-    private static final long GRACE_NANOS = 10_000_000_000L, PREPARE_NANOS = 20_000_000_000L;
+    private static final long GRACE_NANOS = 10_000_000_000L, PREPARE_NANOS = 20_000_000_000L, IDLE_RETRY_NANOS = 1_000_000_000L;
     private record Chunk(ServerLevel level, ChunkPos pos) {
         boolean ready() { return level.areEntitiesLoaded(pos.toLong()) && level.isPositionEntityTicking(pos.getWorldPosition()); }
     }
     /** Which chunks an area covers, and the chunk it loads outward from. */
     private record Bounds(ServerLevel level, int x0, int z0, int x1, int z1, ChunkPos middle) {}
-    /** bounds: the area as retain was given it, so an unchanged one is only refreshed; null for a prepared area. */
-    private record Need(String player, Set<Chunk> chunks, Bounds bounds, long until) {}
+    /**
+     * bounds: the area as retain was given it, so an unchanged one is only refreshed; null for a prepared area. idle: an
+     * idle body's, which any other need takes the room of.
+     */
+    private record Need(String player, Set<Chunk> chunks, Bounds bounds, long until, boolean idle) {}
     private record Preparation(String owner, String player, Set<Chunk> chunks, BooleanSupplier valid,
                                long deadline, CompletableFuture<Void> result) {}
     private final Map<String, Need> needs = new LinkedHashMap<>();
+    /** Idle bodies that found no room, and when they may next try. */
+    private final Map<String, Long> idleRefused = new HashMap<>();
     private final Set<Chunk> tickets = new LinkedHashSet<>();
     private final ArrayList<Preparation> preparations = new ArrayList<>();
 
@@ -63,7 +68,7 @@ public final class RemoteChunks {
         var previous = needs.get(owner);
         // All needs together always fit the limit, each checked as it was added, so the same area still does.
         if (previous != null && bounds.equals(previous.bounds)) {
-            needs.put(owner, new Need(player, previous.chunks, bounds, GameAccess.activeNanos() + GRACE_NANOS));
+            needs.put(owner, new Need(player, previous.chunks, bounds, GameAccess.activeNanos() + GRACE_NANOS, false));
             return;
         }
         retain(owner, player, area(bounds), bounds);
@@ -72,15 +77,37 @@ public final class RemoteChunks {
     private void retain(String owner, String player, Set<Chunk> area, Bounds bounds) {
         if (!fits(owner, player, area)) {
             var previous = needs.get(owner);
-            if (previous != null) needs.put(owner, new Need(previous.player, previous.chunks, previous.bounds, GameAccess.activeNanos() + GRACE_NANOS));
+            if (previous != null) needs.put(owner, new Need(previous.player, previous.chunks, previous.bounds, GameAccess.activeNanos() + GRACE_NANOS, false));
             throw new IllegalStateException("remote_chunk_limit: wait for another area to be released");
         }
-        needs.put(owner, new Need(player, area, bounds, GameAccess.activeNanos() + GRACE_NANOS));
+        needs.put(owner, new Need(player, area, bounds, GameAccess.activeNanos() + GRACE_NANOS, false));
+    }
+
+    /** As retain, for an idle body: its area is held only while there is room, and given up to any other need. */
+    public void retainIdle(String owner, String player, ServerLevel level, BlockPos center, int radius) {
+        long now = GameAccess.activeNanos();
+        var bounds = bounds(level, center, radius);
+        var previous = needs.get(owner);
+        if (previous != null && bounds.equals(previous.bounds)) {
+            needs.put(owner, new Need(player, previous.chunks, bounds, now + GRACE_NANOS, true));
+            return;
+        }
+        // Finding room is the costly part, so a body refused waits before asking again.
+        if (idleRefused.getOrDefault(owner, Long.MIN_VALUE) > now) return;
+        var area = area(bounds);
+        if (total(owner, area) > MAX_CHUNKS) {
+            idleRefused.put(owner, now + IDLE_RETRY_NANOS);
+            return;
+        }
+        idleRefused.remove(owner);
+        needs.put(owner, new Need(player, area, bounds, now + GRACE_NANOS, true));
     }
 
     /** Whether area fits under the limit, after taking room from players over their share when this player is within theirs. */
     private boolean fits(String owner, String player, Set<Chunk> area) {
         if (total(owner, area) <= MAX_CHUNKS) return true;
+        // Idle bodies give their room up first.
+        if (needs.entrySet().removeIf(entry -> entry.getValue().idle && !entry.getKey().equals(owner)) && total(owner, area) <= MAX_CHUNKS) return true;
         var held = new HashMap<String, Set<Chunk>>();
         needs.forEach((id, need) -> { if (!id.equals(owner)) held.computeIfAbsent(need.player, p -> new HashSet<>()).addAll(need.chunks); });
         held.computeIfAbsent(player, p -> new HashSet<>()).addAll(area);
@@ -155,12 +182,13 @@ public final class RemoteChunks {
                 finished.add(() -> request.result.completeExceptionally(new IllegalStateException(failure)));
                 return true;
             }
-            needs.put(request.owner, new Need(request.player, request.chunks, null, now + GRACE_NANOS));
+            needs.put(request.owner, new Need(request.player, request.chunks, null, now + GRACE_NANOS, false));
             if (!request.chunks.stream().allMatch(Chunk::ready)) return false;
             finished.add(() -> request.result.complete(null));
             return true;
         });
         needs.values().removeIf(need -> now >= need.until);
+        idleRefused.values().removeIf(until -> now >= until);
         var wanted = new LinkedHashSet<Chunk>();
         needs.values().forEach(need -> wanted.addAll(need.chunks));
         tickets.removeIf(chunk -> {
@@ -195,6 +223,7 @@ public final class RemoteChunks {
         tickets.forEach(chunk -> chunk.level.getChunkSource().removeRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true));
         tickets.clear();
         needs.clear();
+        idleRefused.clear();
         var waiting = new ArrayList<>(preparations);
         preparations.clear();
         waiting.forEach(request -> request.result.completeExceptionally(new IllegalStateException("world_session_changed")));

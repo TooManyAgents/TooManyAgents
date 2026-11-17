@@ -2,6 +2,7 @@ package toomanyagents;
 
 import com.google.gson.JsonObject;
 import java.util.List;
+import net.minecraft.world.level.GameType;
 
 /** Minecraft settings saved separately from BB execution and conversation settings. */
 public final class BodySettings {
@@ -67,6 +68,9 @@ public final class BodySettings {
 
         /** This mode, lowered to cap. */
         public Mode atMost(Mode cap) { return above(cap) ? cap : this; }
+
+        /** The player game mode this acts as. */
+        public GameType gameType() { return creative ? GameType.CREATIVE : this == ADVENTURE ? GameType.ADVENTURE : GameType.SURVIVAL; }
     }
 
     /**

@@ -193,6 +193,7 @@ public final class TooManyAgents {
         toomanyagents.screens.ScreenTools.stopped();
         toomanyagents.wards.Wards.stopped();
         worldServer.stopped();
+        AgentPresence.stopped();
     }
 
     private static void serverStopping(ServerStoppingEvent event) {
