@@ -241,7 +241,14 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
         }
         requireValue(matches(w.selectedItem, itemType, metadata, nbt), 'UnexpectedClickResult', 'Carried item changed during transfer');
         const slot = destStart === -999 ? -999 : destination(ctx, destStart, destEnd);
-        requireValue(slot != null, 'DestinationFull', 'destination full');
+        if (slot == null) {
+          // A slot that refuses the item, as a furnace's fuel slot refuses what doesn't burn, isn't full.
+          const slots = Array.from({ length: destEnd - destStart }, (_, i) => destStart + i);
+          const name = bot.registry.items[itemType]?.name ?? itemType;
+          requireValue(slots.some(s => slotInfo(ctx, s)?.mayPlaceCarried), 'DestinationRefuses',
+            `${name} can't go there: no slot in [${destStart} - ${destEnd}] takes it, as a furnace's fuel slot takes only what burns`);
+          requireValue(false, 'DestinationFull', 'destination full');
+        }
         const amount = Math.min(w.selectedItem!.count, slot === -999 ? w.selectedItem!.count : capacity(ctx, slot));
         const moved = await placeCursor(ctx, slot, amount <= remaining ? 0 : 1);
         requireValue(moved <= remaining, 'UnexpectedClickResult', 'Native click moved more than the requested count');

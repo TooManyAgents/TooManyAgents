@@ -46,7 +46,7 @@ interface Entity {
   pitch: number;   // radians, as in look
   width: number;
   height: number;
-  eyePosition?: { x: number; y: number; z: number };
+  eyePosition?: Vec3;
   heldItem: Item | null;
   mainHand?: 'left' | 'right';
   passengers: (Entity | undefined)[];   // in seat order; undefined for a rider not in bot.entities

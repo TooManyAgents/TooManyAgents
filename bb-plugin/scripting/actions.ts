@@ -411,8 +411,15 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     need(!activeMovement, 'MovementAlreadyRunning', 'Await or stop the current movement first');
     // Plan from the state earlier controls (such as startFlying) leave behind.
     await drainControls(); ready();
-    const reply = await request('findPath', { position: vector(goal, 'path goal') }) as unknown as
-      { status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number };
+    const position = vector(goal, 'path goal');
+    // A walking path starts from the ground, so a plan asked mid-hop or mid-fall waits up to 2 s to land.
+    const plan = () => request('findPath', { position });
+    const reply = await plan().catch(async error => {
+      if (!String(error?.message).includes('not_on_ground')) throw error;
+      for (let tick = 0; tick < 40 && !bot.entity.onGround && !bot.entity.isInWater && !bot.entity.isInLava; tick++) await bot.waitForTicks(1);
+      ready();
+      return plan();
+    }) as unknown as { status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number };
     const cell = (p: Vec3) => new Vec3(p.x, p.y, p.z);
     return { status: reply.status, path: reply.path.map(cell), end: cell(reply.end), distance: reply.distance };
   };

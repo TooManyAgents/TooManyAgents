@@ -318,6 +318,7 @@ export function createBot(initial: InitialFrame) {
     if (Object.hasOwn(source, 'experienceValue')) entity.count = source.experienceValue;
     if (kind?.name === 'player') entity.username = name;
     entity.position.update(position as Vec3);
+    if (source.eyePosition) entity.eyePosition = new Vec3(source.eyePosition.x, source.eyePosition.y, source.eyePosition.z);
     entity.velocity.update(velocity as Vec3);
     mergeEntityMetadata(entity, metadata);
     if (equipment) {

@@ -66,6 +66,8 @@ final class AgentActions {
     private boolean travelled;
     // Plans loaded by the running script, by id; the build in progress and the cell it is heading for.
     private final Map<String, Schematic> schematics = new HashMap<>();
+    // Plans loaded from block lists, oldest first: the first to go when the script needs room.
+    private final java.util.LinkedHashSet<String> listPlans = new java.util.LinkedHashSet<>();
     private Building.Job buildJob;
     private BlockPos buildTarget;
     // Survival builds reach high cells from a tower of a spare block, as players do: where it stands, how high the
@@ -179,11 +181,11 @@ final class AgentActions {
 
     /**
      * A creature hurting the body stops what its script is doing, as a player stops mining when hit: the action fails
-     * saying so, and the script or its agent deals with it. Not while the script fights for itself, nor again for ten
-     * seconds, so whatever it does about the attack is left alone.
+     * saying so, and the script or its agent deals with it. Not while the script fights for itself or blocks with a
+     * shield, nor again for ten seconds, so whatever it does about the attack is left alone.
      */
     void interruptWhenAttacked(String reflex) {
-        if (!busy() || !mob.isAlive() || reflex.equals("none") || "attack".equals(kind) || fightsItself() || mob.tickCount - interruptedAt < 200) return;
+        if (!busy() || !mob.isAlive() || reflex.equals("none") || "attack".equals(kind) || fightsItself() || mob.isBlocking() || mob.tickCount - interruptedAt < 200) return;
         if (!(mob.getLastHurtByMob() instanceof Mob attacker) || !attacker.isAlive() || mob.tickCount - mob.getLastHurtByMobTimestamp() > 20
             || attacker.getPersistentData().contains("too_many_agents_agent")) return;
         interruptedAt = mob.tickCount;
@@ -212,6 +214,7 @@ final class AgentActions {
         blockEvents.clear();
         if (!idleScript) holdBehavior();
         schematics.clear();
+        listPlans.clear();
         scriptId = id;
         columns = new ScriptColumns();
         ScriptChunkChangeEvent.watched = true;
@@ -293,6 +296,7 @@ final class AgentActions {
         scriptId = null;
         idleScript = pinned = false;
         schematics.clear();
+        listPlans.clear();
         columns = null;
         creativeFlying = false;
         stopElytraFlight();
@@ -1314,18 +1318,26 @@ final class AgentActions {
     static final long PLAN_LIMIT = 256L * 1024 * 1024;
 
     void requireSchematicRoom() {
-        if (schematics.size() >= 8) throw error("too_many_schematics_loaded_8: a script keeps every plan it loads until it ends - each schematic"
-            + " call, and each build of a block list it hasn't built before - and holds 8 at most. Build all the cells as one list in one call,"
-            + " or carry on in a new script");
+        if (schematics.size() >= 8 && listPlans.isEmpty()) throw error("too_many_schematics_loaded_8: a script keeps every schematic it loads"
+            + " until it ends and holds 8 at most (block lists you build make room by dropping the oldest list). Carry on in a new script");
     }
 
     /** Keeps a loaded plan for this script, until it ends: its id and summary. */
-    JsonObject keep(Schematic plan) {
+    JsonObject keep(Schematic plan, boolean list) {
         requireSchematicRoom();
+        String dropped = null;
+        if (schematics.size() >= 8) {
+            dropped = listPlans.iterator().next();
+            listPlans.remove(dropped);
+            schematics.remove(dropped);
+        }
         var id = UUID.randomUUID().toString();
         schematics.put(id, plan);
+        if (list) listPlans.add(id);
         var result = Building.summary(plan);
         result.addProperty("id", id);
+        // The plugin loads a dropped list again when the script next uses it.
+        if (dropped != null) result.addProperty("dropped", dropped);
         return result;
     }
 

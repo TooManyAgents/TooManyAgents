@@ -730,7 +730,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         if (operation === 'awaitAction') return awaitAction(request.id, requestSignal);
         if (operation === 'action') return awaitAction((await startAction(request, requestSignal)).id, requestSignal);
         if (operation === 'stopMovement') {
-          if (request.id != null && !actions.some(action => action.id === request.id && ['walk', 'creative_fly'].includes(String(action.type))))
+          if (request.id != null && !actions.some(action => action.id === request.id && ['walk', 'approach', 'creative_fly'].includes(String(action.type))))
             throw new Error('Movement does not belong to this execution');
           try {
             const result = await call('stopMovement', request.id == null ? {} : { id: request.id }, requestSignal);

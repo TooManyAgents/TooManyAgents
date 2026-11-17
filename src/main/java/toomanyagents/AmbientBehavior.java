@@ -77,6 +77,7 @@ final class AmbientBehavior {
      */
     boolean react(String reflex, AgentHands hands, boolean closeOnly) {
         if (reflex.equals("none") || mob.isPassenger() || mob.isSleeping()) return false;
+        if (stepOutOfFire()) { GameAccess.travelFollowingBody(mob, null); return true; }
         if (--looked <= 0) { looked = 5; threat = threat(); }
         if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return stopReacting(); }
         // A waiting script is left where it is until the creature is on top of it or has hurt it.
@@ -188,6 +189,26 @@ final class AmbientBehavior {
         if (nearest != null) return nearest;
         return mob.getLastHurtByMob() instanceof Mob attacker && attacker.isAlive() && mob.tickCount - mob.getLastHurtByMobTimestamp() < 100
             && attacker.distanceToSqr(mob) < 16 * 16 && !attacker.getPersistentData().contains("too_many_agents_agent") ? attacker : null;
+    }
+
+    /** Standing in fire, it steps out to the nearest ground that isn't burning before anything else, as a player would. */
+    private boolean stepOutOfFire() {
+        if (!mob.level().getBlockStatesIfLoaded(mob.getBoundingBox().deflate(1e-3)).anyMatch(WalkNodeEvaluator::isBurningBlock)) return false;
+        var at = mob.blockPosition();
+        BlockPos out = null;
+        boolean safe = false;
+        for (var cell : BlockPos.betweenClosed(at.offset(-2, -1, -2), at.offset(2, 1, 2))) {
+            var type = WalkNodeEvaluator.getPathTypeStatic(mob, cell);
+            boolean walkable = type == PathType.WALKABLE;
+            if (!walkable && type != PathType.DANGER_FIRE) continue;
+            // Ground clear of fire beats ground beside it, and nearer beats farther.
+            if (out == null || walkable && !safe || walkable == safe && cell.distSqr(at) < out.distSqr(at)) { out = cell.immutable(); safe = walkable; }
+        }
+        if (out == null) return false;
+        var navigation = mob.getNavigation();
+        if (navigation.isDone() || !out.equals(navigation.getTargetPos())) navigation.moveTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 1.0);
+        GameAccess.steer(mob, Gait.SPRINT);
+        return true;
     }
 
     /** Sprints to somewhere farther from the threat, planning again as both move. False when there is nowhere to run. */

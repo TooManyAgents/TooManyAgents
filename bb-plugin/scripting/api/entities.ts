@@ -100,7 +100,7 @@ export interface Entity {
   pitch: number;
   width: number;
   height: number;
-  eyePosition?: { x: number; y: number; z: number };
+  eyePosition?: Vec3;
   heldItem: Item | null;
   mainHand?: 'left' | 'right';
   /** in seat order; undefined for a rider not in bot.entities */

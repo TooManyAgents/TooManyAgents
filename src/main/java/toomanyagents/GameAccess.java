@@ -1696,7 +1696,14 @@ final class GameAccess {
     static int workingRadius(MinecraftServer current) { return AgentRules.workingDistance(current); }
 
     private CompletableFuture<Void> prepareOperation(MinecraftServer current, Body ref, Operation operation, JsonObject args, BooleanSupplier valid) {
-        return prepareBody(current, ref, workingRadius(current), valid).thenCompose(ready -> {
+        CompletableFuture<Void> prepared;
+        try { prepared = prepareBody(current, ref, workingRadius(current), valid); }
+        catch (ScriptRequestRejection dead) {
+            // A script refused because its body died has told its agent, so the turn's next script isn't refused again.
+            if (operation == Operation.SCRIPT && dead.code.equals("character_dead")) unheard.remove(UUID.fromString(ref.entityUuid()));
+            throw dead;
+        }
+        return prepared.thenCompose(ready -> {
             if (!valid.getAsBoolean()) throw error("world_request_cancelled");
             var mob = body(current, ref);
             var level = (ServerLevel) mob.level();
@@ -1903,7 +1910,7 @@ final class GameAccess {
             case "schematic" -> {
                 var plan = controller.plan(args);
                 requirePlanRoom(mob, plan);
-                yield controller.keep(plan);
+                yield controller.keep(plan, args.has("blocks"));
             }
             case "diff" -> controller.diff(args);
             case "schematicFile" -> controller.schematicFile(args);
@@ -2006,7 +2013,7 @@ final class GameAccess {
                 var held = actions(call.body, body);
                 held.requireScript(scriptId);
                 requirePlanRoom(body, plan);
-                return held.keep(plan);
+                return held.keep(plan, false);
             }));
     }
 
@@ -2963,7 +2970,7 @@ final class GameAccess {
         var message = mob.getCombatTracker().getDeathMessage();
         if (rules.getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) level.getServer().getPlayerList().broadcastSystemMessage(message, false);
         String told = "You died: " + message.getString() + " at " + mob.getBlockX() + ", " + mob.getBlockY() + ", " + mob.getBlockZ() + ". "
-            + (keep ? "You kept your inventory" : "You dropped what you carried there");
+            + (keep ? "You kept your inventory" + worn(hands) : "You dropped what you carried there");
         deaths.put(mob.getUUID(), new Death(ownerId(mob), mob.getPersistentData().getString("too_many_agents_agent"),
             mob.getPersistentData().getCompound("too_many_agents_hands").copy(), respawn == null ? null : respawn.newLevel().dimension(),
             respawn == null ? null : respawn.pos(), where, told));
@@ -2975,6 +2982,14 @@ final class GameAccess {
         if (deaths.values().stream().filter(death -> Objects.equals(death.owner(), owner)).count() > AgentLocations.MAX_LOST)
             deaths.entrySet().stream().filter(death -> Objects.equals(death.getValue().owner(), owner)).findFirst()
                 .ifPresent(oldest -> deaths.remove(oldest.getKey()));
+    }
+
+    // What a body kept on, said with its death so an agent that lost track doesn't go looking for more.
+    private static String worn(AgentHands hands) {
+        if (hands == null) return "";
+        var names = new ArrayList<String>();
+        for (var piece : hands.getInventory().armor) if (!piece.isEmpty()) names.add(piece.getHoverName().getString());
+        return names.isEmpty() ? ", and you wear no armor" : ", still wearing " + String.join(", ", names.reversed());
     }
 
     /** Server thread: whether this lost body died as a mortal body, so it respawns. */
