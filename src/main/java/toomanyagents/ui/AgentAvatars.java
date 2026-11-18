@@ -21,7 +21,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * This world's agents as faces on the HUD, a step larger than the panels, up to the game's own GUI scale. The border is the project color:
- * circling while working, dashes crawling round it while the idle script runs. Beside it, "?" when it wants you.
+ * circling while working, breathing while a script of its own runs between turns. Beside it, "?" when it wants you.
  * Hidden while a screen is open, where the sidebar takes over. The agent key shows it even when it's turned off.
  */
 public final class AgentAvatars {
@@ -251,15 +251,14 @@ public final class AgentAvatars {
         return (AgentModels.flag(agent, "idleRunning") || AgentModels.flag(agent, "scriptRunning")) && !activity.equals("working") && !activity.equals("wants_you") ? "scripted" : activity;
     }
 
-    /** A pixel drawn at an offset from a mark's corner. */
-    interface Pixel { void at(int x, int y); }
-
-    /** The idle script's mark, seven pixels square: the face's crawling dashes in miniature. */
-    static void scriptMark(long now, Pixel pixel) {
-        for (int i = 0; i < 24; i++) if (dash(i, now)) { int[] point = perimeter(i, 6); pixel.at(point[0], point[1]); }
-    }
-
+    /** A pixel drawn at an offset from a mark's corner, with its alpha. */
     interface Shade { void at(int x, int y, int alpha); }
+
+    /** The script mark, seven pixels square: the face's breathing border in miniature. */
+    static void scriptMark(long now, Shade pixel) {
+        int alpha = breath(now);
+        for (int i = 0; i < 24; i++) { int[] point = perimeter(i, 6); pixel.at(point[0], point[1], alpha); }
+    }
 
     /** The working mark, the same square: the face's circling border in miniature. */
     static void workingMark(long now, Shade pixel) {
@@ -271,8 +270,8 @@ public final class AgentAvatars {
         }
     }
 
-    /** Whether a border's pixel is lit while an idle script runs: two on, two off, crawling clockwise. */
-    private static boolean dash(int i, long now) { return Math.floorMod(i - (int) (now / 180), 4) < 2; }
+    /** A script's border alpha: a slow breath, never fully dark, so it reads as running on its own rather than loading. */
+    private static int breath(long now) { return (int) Math.round(150 + 105 * Math.sin(now % 2600 / 2600.0 * 2 * Math.PI)); }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
     static void face(GuiGraphics graphics, AgentPortraits portraits, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
@@ -288,10 +287,7 @@ public final class AgentAvatars {
                     graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
                 }
             } else if (activity.equals("scripted")) {
-                for (int i = 0; i < PERIMETER; i++) {
-                    int[] point = perimeter(i, CELL - 1);
-                    graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, (dash(i, now) ? 255 : 64) << 24 | rgb);
-                }
+                outline(graphics, x, y, breath(now) << 24 | rgb);
             } else {
                 outline(graphics, x, y, 0xFF000000 | rgb);
             }

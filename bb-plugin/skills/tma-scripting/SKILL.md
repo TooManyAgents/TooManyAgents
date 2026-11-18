@@ -57,7 +57,7 @@ When you aren't in a turn, two things can move your character: your behavior and
   - Return or throw to wake yourself with the value or error and its last logs: on low health, a full chest, ten minutes passing. Whatever made it return will make it return again after the restart unless it remembers, in a file.
   - Until its first action your behavior still moves you, so a script that only watches runs while you follow; from its first action you stay where the script leaves you.
   - To check on it, pass `look` to `minecraft_run`: it reads beside the idle script without stopping it. Any other script stops it mid-task, and it restarts from the top when your turn ends.
-  - Nothing else watches over your character between turns: a script that should survive trouble checks for it itself. The player who spawned you can turn it off, and you're told. `bb tma agents show --self` shows whether it's running and its latest logs. Example in [events.md](references/events.md).
+  - Nothing else watches over your character between turns: a script that should survive trouble checks for it itself. The player who spawned you can stop it, which turns it off until you set it again; you're told. `bb tma agents show --self` shows whether it's running and its latest logs. Example in [events.md](references/events.md).
 
 ## Core API
 

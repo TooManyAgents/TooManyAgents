@@ -1019,9 +1019,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       file = input.file;
       if (!file.endsWith('.js') || file.length > 200 || file.startsWith('/') || file.includes('..'))
         throw new Error('file is a .js file in your working folder, given by its path within the folder');
-      if (OWN_IDLE.test(file)) throw new Error(`${file} names the code you pass as your idle script; give the file another name, or pass code`);
+      // An idle-<name>.js is code it saved before, set again by name, as after its player turned it off.
       await readIdleScript(bb, threadId, file).catch(error => {
-        throw new Error(`${file} can't be read from your working folder (${describe(error)}). Write it first, or pass code.`);
+        throw new Error(OWN_IDLE.test(file) ? `${file} isn't code you saved as your idle script; give the file another name, or pass code`
+          : `${file} can't be read from your working folder (${describe(error)}). Write it first, or pass code.`);
       });
     }
     await agents.settings(live, agent, { idleScript: file }, true);
@@ -1210,12 +1211,31 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script keeps failing: ${describe(error)}`); }
   }
 
-  /** The player stopped this agent: so ends its script. */
-  function stopped(threadId: string) {
+  /** The player stopped this agent: so ends its script, and between turns turns off its idle script if that has the body. */
+  async function stopped(threadId: string) {
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) {
       run.stopped = 'player';
       run.stop.abort(new Error('Stopped by the player who spawned you'));
     }
+    // A stopped turn leaves the idle script as it is: the player stopped the turn, and its next Stop is for the script.
+    const status = await bb.sdk.threads.get({ threadId }).then(thread => thread.status, () => 'unknown');
+    if (status === 'unknown' || WORKING.includes(status)) return;
+    for (const [key, state] of idleScripts) {
+      if (state.threadId !== threadId || !state.context && !state.opening) continue;
+      state.off = true;
+      state.stopped = 'was stopped by the player';
+      void turnOff(key, state).catch(error => bb.log.warn(`Could not turn off the idle script of ${key}: ${describe(error)}`));
+    }
+  }
+
+  // Clearing the setting tells the agent, as when its player turns it off anywhere else.
+  async function turnOff(key: string, state: IdleScript) {
+    await state.opening;
+    state.context?.close(handover('Stopped by the player'));
+    const live = worlds.connected().find(live => key.startsWith(`${live.worldSessionId}:`));
+    if (!live) return;
+    const agent = await agents.get(live, key.slice(live.worldSessionId.length + 1));
+    if (agent.settings.idleScript === state.file) await agents.settings(live, agent, { idleScript: '' });
   }
 
   // Runs a script to its end and returns its report; the body is free again by then.

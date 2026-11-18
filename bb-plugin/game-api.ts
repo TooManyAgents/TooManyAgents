@@ -43,7 +43,7 @@ export function registerGameApi(
   projects: MinecraftProjects,
   checkVersion: (data: ObjectValue) => void,
   development: Development,
-  stopScript: (threadId: string) => void,
+  stopScript: (threadId: string) => Promise<void>,
 ) {
   const chat = chatAssets(bb);
   const composer = composerSuggestions(bb);
@@ -277,7 +277,7 @@ export function registerGameApi(
       }
       case "agent.stop":
         if (agent && !agent.threadId) return {};
-        stopScript(threadId());
+        await stopScript(threadId());
         return bb.sdk.threads.stop({ threadId: threadId() });
       case "composer.commands":
       case "composer.mentions": {

@@ -53,7 +53,7 @@ public final class AgentChatScreen extends Screen {
     // What couldn't load, shown while nothing newer is.
     private String modelsError = "", historyError = "", earlierError = "";
     private boolean loadingModels, sending, stopping, undoing, archiving, bodyChecked;
-    private long undoArmedAt, archiveArmedAt, idleArmedAt;
+    private long undoArmedAt, archiveArmedAt;
     private long nextModelRequest;
     // The provider whose models are loaded.
     private String catalogProvider = "";
@@ -909,7 +909,8 @@ public final class AgentChatScreen extends Screen {
     // --- the composer's settings
 
     private Composer controls() {
-        var stop = new Composer.Control("X", GLFW.GLFW_KEY_X, "Stop").label(() -> stopping ? "stopping..." : "Stop")
+        // Stop ends the turn, or between turns the script that has the body: a background one, or the idle script, which it turns off.
+        var stop = new Composer.Control("X", GLFW.GLFW_KEY_X, "Stop").label(() -> stopping ? "stopping..." : working() || actionWorking() ? "Stop" : "Stop script")
             .shown(() -> showStop() || stopping).locked(() -> !canStop()).action(this::interrupt);
         // A side chat's composer is only its message, with no settings; its host's S moves typing to it and back.
         if (side != null) {
@@ -982,20 +983,6 @@ public final class AgentChatScreen extends Screen {
             .color(() -> armed(archiveArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
             .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
-        // A world agent's idle script: its file and whether it runs. Clicking twice turns it off; only the agent sets one.
-        result.idle(new Composer.Control("Idle script")
-            .label(() -> armed(idleArmedAt) ? "Click again to turn off"
-                : idleName() + (AgentModels.flag(state, "idleRunning") ? " (running)" : ""))
-            .tip("Idle script, click to turn off")
-            .color(() -> armed(idleArmedAt) ? 0xFFFF6858 : Composer.SOFT)
-            .shown(() -> !draft() && worldAgent() && !idleScript().isBlank()).locked(() -> !availableHere())
-            .action(() -> {
-                if (!confirmable(idleArmedAt)) { if (!armed(idleArmedAt)) idleArmedAt = System.currentTimeMillis(); return; }
-                idleArmedAt = 0;
-                var changes = new JsonObject();
-                changes.addProperty("idleScript", "");
-                saveIdentity(changes);
-            }));
         result.undo(new Composer.Control("Undo")
             .label(() -> undoing ? "Undoing..." : armed(undoArmedAt) ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
             .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
@@ -1044,9 +1031,6 @@ public final class AgentChatScreen extends Screen {
     /** Name, mob and behaviors save to the body right away. */
     private boolean identityEditable() { return draft() ? !sending : activeAgent() && backendAvailable() && !sending; }
 
-    private String idleScript() { return AgentModels.text(AgentModels.settings(state), "idleScript"); }
-    /** The idle script's file name, or "Idle script" for code the agent passed without naming a file, which is saved as idle-<agent>.js. */
-    private String idleName() { return idleScript().matches("idle-[\\w-]+\\.js") ? "Idle script" : idleScript().substring(idleScript().lastIndexOf('/') + 1); }
     private boolean worldAgent() { return draft() ? worldDraft() : state.has("minecraftAccess") && state.get("minecraftAccess").getAsBoolean(); }
 
     private String agentName() { return AgentModels.text(draft() ? creationSettings : state, "name"); }
@@ -1379,7 +1363,7 @@ public final class AgentChatScreen extends Screen {
         return ready;
     }
 
-    private boolean showStop() { return !draft() && !hasDraft() && (working() || actionWorking() || AgentModels.flag(state, "scriptRunning")); }
+    private boolean showStop() { return !draft() && !hasDraft() && (working() || actionWorking() || AgentModels.flag(state, "scriptRunning") || AgentModels.flag(state, "idleRunning")); }
     private boolean canStop() { return availableHere() && backendAvailable() && !sending && !stopping && showStop(); }
 
     private boolean activeAgent() {

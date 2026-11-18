@@ -56,7 +56,7 @@ public final class AgentNameTags {
     private static final int BARS = 4;
     /**
      * speechAt: when a reply or request is from, or 0 when that isn't known. interaction: the id of the approval or
-     * question the speech asks, otherwise empty. scripted: its idle script is running. other: whose it is when it's
+     * question the speech asks, otherwise empty. scripted: a script of its is running between turns. other: whose it is when it's
      * another player's agent, otherwise null.
      */
     public record NameTag(String name, String providerId, String projectColor, String title, String speechKind, String speechText,
@@ -308,7 +308,7 @@ public final class AgentNameTags {
                     quad(mark, plate, 2.5F, 1.5F, 4.5F, 5.5F, 0, WHITE, light);
                     quad(mark, plate, 1.5F, 2.5F, 5.5F, 4.5F, 0, WHITE, light);
                 }
-                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py) -> quad(mark, plate, px, py, px + 1, py + 1, 0, 0xFF000000 | rgb, light));
+                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> quad(mark, plate, px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
                 default -> {}
             }
         }
@@ -348,7 +348,7 @@ public final class AgentNameTags {
 
     /**
      * What a tag's slot shows, as the strip does beside a face: "?" when it wants you, a circling square while
-     * it works, a dot for a reply you haven't read, and crawling dashes while its idle script runs. Another player's
+     * it works, a dot for a reply you haven't read, and a breathing square while a script of its runs. Another player's
      * agent wants and owes you nothing, so it only works or runs its script.
      */
     enum Mark {

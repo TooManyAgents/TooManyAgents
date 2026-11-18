@@ -1333,6 +1333,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private synchronized void closeScopes(String agentId,String reason) {
         // Local diagnostics are independent of BB turn activity, like direct world-tool checks.
         // A turn that finishes or is stopped by the player leaves an idle script running: it isn't the turn's. Anything else ends it.
+        // Between turns the player's stop is for the idle script, which the plugin turns off.
         // A minecraft_run script outlives a turn that finishes, but the player's stop ends it.
         boolean turnEnded=reason.equals("thread_not_active"), idleStays=turnEnded || reason.equals("interrupted");
         var keys=scopes.keySet().stream().filter(key -> agentId==null || agentId.equals(scopeAgents.get(key)))

@@ -236,8 +236,7 @@ final class Composer {
     void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
 
     private Control stop;
-    // Clicked rows under the game mode: a world agent's idle script, which clicking turns off, then archive and its undo.
-    private Control idle = new Control("Idle script").shown(() -> false);
+    // Clicked rows under the game mode: archive and its undo.
     private Control archive = new Control("Archive").shown(() -> false), undo = new Control("Undo").shown(() -> false);
     private static final String ENTER = "\u21B5";
 
@@ -245,7 +244,6 @@ final class Composer {
     void stop(Control control) { stop = control; }
     void undo(Control control) { undo = control; }
     void archive(Control control) { archive = control; }
-    void idle(Control control) { idle = control; }
 
     private Runnable send = () -> {};
 
@@ -708,7 +706,6 @@ final class Composer {
             graphics.drawString(font, Draw.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
-        y = clickedRow(graphics, idle, STOP, false, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
         y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, true, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
         return clickedRow(graphics, undo, UNDO, true, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
     }
@@ -730,7 +727,6 @@ final class Composer {
         return next;
     }
 
-    private static final String[] STOP = {".......", ".#####.", ".#####.", ".#####.", ".#####.", ".#####.", "......."};
     private static final String[] UNDO = {"..#....", ".##....", "######.", ".##...#", "..#...#", "......#", "..####."};
 
     /** A details row's key, hover and click; height is its content's. Returns where the next row starts. */

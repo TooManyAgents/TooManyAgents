@@ -51,7 +51,7 @@ export function changes(before: ObjectValue, after: ObjectValue) {
     ...(changed("name") ? [`Your name was changed to ${after.name}.`] : []),
     ...(changed("mob") ? [`Your character's body is now ${mob(after)} mob. Only how you look and move changed, not who you are or how you talk.`] : []),
     ...(changed("mode") ? [`Your game mode was changed to ${mode(after)}.\n\n${playing(after)}`] : []),
-    ...(before.idleScript && !after.idleScript ? [`The player turned off your idle script ${before.idleScript}. You have none until you set one again.`] : []),
+    ...(before.idleScript && !after.idleScript ? [`The player stopped your idle script ${before.idleScript} and turned it off. It stays off unless you set it again with minecraft_idle (file: ${before.idleScript}).`] : []),
   ];
 }
 
