@@ -37,7 +37,7 @@ interface Item {
   metadata: number;
   components: unknown[];   // what this stack adds to its item's default components
   removedComponents: unknown[];   // default components this stack removes
-  componentMap: Map<string, { type: string; data: unknown }>;   // components by type, e.g. 'damage', 'custom_name', 'enchantments'
+  componentMap: Map<string, { type: string; data: unknown }>;   // components by type, e.g. 'damage', 'custom_name', 'enchantments'; a potion's 'potion_contents' potionId indexes bot.nativeRegistries['minecraft:potion'] (e.g. 'swiftness', 'long_swiftness')
   nbt: unknown;   // null: observed stacks keep their data in components
   repairCost: number;   // extra anvil cost from earlier anvil work
   spawnEggMobName: string;

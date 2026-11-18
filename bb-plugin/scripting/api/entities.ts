@@ -12,7 +12,7 @@ export interface EntitiesAPI {
   fight(entity: Entity, options?: { untilHealth?: number }): Promise<'killed' | 'gone' | 'unreachable' | 'unharmed' | 'hurt'>;
   /** use it like a right-click @core */
   activateEntity(entity: Entity): Promise<void>;
-  /** queued; starts using the held item (raise a shield, draw a bow) until deactivateItem */
+  /** queued; uses the held item as a right-click does: throws it (snowball, splash potion) or starts using it (raise a shield, draw a bow) until deactivateItem */
   activateItem(offhand?: boolean): void;
   /** queued */
   deactivateItem(): void;
@@ -85,8 +85,8 @@ export interface Entity {
   maxAirSupply?: number;
   /** [mainHand, offHand, feet, legs, chest, head] */
   equipment: (Item | null)[];
-  /** by effect id (bot.registry.effects[id].name); duration in ticks, amplifier 0 is level I */
-  effects: Record<number, { id: number; amplifier: number; duration: number }>;
+  /** by effect id; name as in 'speed'; duration in ticks, amplifier 0 is level I */
+  effects: Record<number, { id: number; name: string; amplifier: number; duration: number }>;
   /** a too-many-agents agent's character; owner is the username of the player who spawned it, when known. bot.agents() says more @core */
   agent?: { id: string; name?: string; owner?: string };
   getCustomName(): ChatMessage | null;

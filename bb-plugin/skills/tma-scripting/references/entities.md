@@ -15,7 +15,7 @@ for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.di
 ```ts
 interface Bot {
   // Entities and items in hand
-  activateItem(offhand?: boolean): void;   // queued; starts using the held item (raise a shield, draw a bow) until deactivateItem
+  activateItem(offhand?: boolean): void;   // queued; uses the held item as a right-click does: throws it (snowball, splash potion) or starts using it (raise a shield, draw a bow) until deactivateItem
   deactivateItem(): void;   // queued
   fish(): Promise<void>;   // cast the held rod; resolves once the catch is reeled in
   sleep(bed: Block): Promise<void>;   // only at night or in a thunderstorm
@@ -38,7 +38,7 @@ interface Entity {
   airSupply?: number;   // ticks
   maxAirSupply?: number;   // ticks
   equipment: (Item | null)[];   // [mainHand, offHand, feet, legs, chest, head]
-  effects: Record<number, { id: number; amplifier: number; duration: number }>;   // by effect id (bot.registry.effects[id].name); duration in ticks, amplifier 0 is level I
+  effects: Record<number, { id: number; name: string; amplifier: number; duration: number }>;   // by effect id; name as in 'speed'; duration in ticks, amplifier 0 is level I
   getCustomName(): ChatMessage | null;
   getDroppedItem(): Item | null;   // for dropped item entities
   velocity: Vec3;   // blocks per tick

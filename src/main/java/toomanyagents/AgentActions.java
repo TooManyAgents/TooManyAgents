@@ -494,7 +494,6 @@ final class AgentActions {
         if (hands.mode() == BodySettings.Mode.ADVENTURE && NOT_IN_ADVENTURE.contains(type))
             throw ScriptRequestRejection.beforeStart("adventure_mode_cannot_" + type);
         boolean walking = type.equals("walk") || type.equals("approach") || type.equals("build") || type.equals("pillar");
-        if (type.equals("walk") && creativeFlying) throw ScriptRequestRejection.beforeStart("stop_creative_flight_before_navigation");
         if (type.equals("creative_flying") && (!request.has("state") || !request.get("state").isJsonPrimitive()
             || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_flight_state");
         if (type.equals("creative_fly") || type.equals("creative_flying") && request.get("state").getAsBoolean()) requireCreativeFlight();
@@ -639,6 +638,8 @@ final class AgentActions {
             }
             switch (kind) {
                 case "walk" -> {
+                    // A creative body still flying, as a build leaves it, stops flying and walks from where it lands.
+                    creativeFlying = false;
                     var wanted = target();
                     // A goal must reach the requested tile, not just come within distance of it.
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
@@ -690,7 +691,11 @@ final class AgentActions {
                         var aim = Vec3.atLowerCornerOf(pos).add(cursor != null ? cursor
                             : new Vec3(.5 + face.getStepX() * .5, .5 + face.getStepY() * .5, .5 + face.getStepZ() * .5));
                         // A boat goes where the look meets the block, so look at the surface it will meet.
-                        if (kind.equals("place_entity")) aim = hands.facePoint(pos, face, aim);
+                        if (kind.equals("place_entity")) {
+                            // Without a chosen point, the nearest one in reach and in view: approach brings the block, not the face's middle, into reach.
+                            var seen = cursor == null ? hands.entityAim(pos, face) : null;
+                            aim = seen != null ? seen : hands.facePoint(pos, face, aim);
+                        }
                         if (!ignoreLook()) face(aim);
                         InteractionHand hand = args.has("offhand") && args.get("offhand").getAsBoolean() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
                         InteractionHand swingHand = args.has("swingArm") && text(args, "swingArm").equals("left") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
@@ -699,7 +704,11 @@ final class AgentActions {
                         // A player sneaks to place a block against one that does something when clicked (a bed, a chest).
                         boolean sneak = mob.isShiftKeyDown() || (args.has("secondaryUse") && args.get("secondaryUse").getAsBoolean())
                             || kind.equals("place") && hands.getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem;
+                        // A full bucket clicked on a face pours there: the block ignores it, so the click becomes the bucket's own use, as a player's does.
+                        boolean pour = kind.equals("place") && hands.getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BucketItem bucket
+                            && bucket.content != net.minecraft.world.level.material.Fluids.EMPTY;
                         var result = kind.equals("place_entity") ? hands.placeEntity(pos, face, cursor, hand, swingHand, showHand)
+                            : pour ? hands.useHeld(hand)
                             : hands.useBlock(pos, face, sneak, cursor,
                                 hand, destination, swingHand, showHand);
                         finish("completed", "interaction_finished_check_result", result);
@@ -913,15 +922,20 @@ final class AgentActions {
         mob.fallDistance = 0;
     }
 
-    // A body in creative flight reaches an entity by flying to it.
-    private void flyToEntity(Vec3 wanted) {
+    // A body in creative flight approaches an entity by flying to it.
+    private void flyToEntity(Entity target) {
+        var wanted = target.position();
         if (mob.position().distanceToSqr(wanted) > 64 * 64) throw error("target_outside_navigation_radius_64");
         travelled = true;
-        if (mob.position().distanceTo(wanted) <= 2.0) { finish("completed", "arrived", null); return; }
         // Follow a moving entity by planning again once it has strayed from the planned goal.
         var planned = flightSearch != null ? flightSearch.goal() : flightRoute != null ? flightRoute.get(flightRoute.size() - 1) : null;
         if (planned != null && planned.distanceTo(wanted) > 1.5) { flightSearch = null; flightRoute = null; flightLeg = 0; }
-        if (flyAlong(() -> new FlightRoute(mob, wanted, FlightRoute.CREATIVE, FlightRoute.Arrival.NEAR))) finish("completed", "arrived", null);
+        if (!flyAlong(() -> new FlightRoute(mob, wanted, FlightRoute.CREATIVE, FlightRoute.Arrival.NEAR))) return;
+        if (!hands.canReach(target, 0)) throw error(String.format(java.util.Locale.ROOT,
+            "unreachable: flew as near as there is room, %.1f blocks from %s at %s, still out of reach", mob.position().distanceTo(wanted),
+            target.getName().getString(), at(target.blockPosition())));
+        face(target.getEyePosition());
+        finish("completed", "in_reach", null);
     }
 
     // One tick of flight along the planned legs; true on arriving. Planned again if something moved into the way.
@@ -1207,7 +1221,7 @@ final class AgentActions {
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
-                case BLOCKED -> at(pos) + " is solid";
+                case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos);
             }, pos, path));
         }
@@ -1488,7 +1502,7 @@ final class AgentActions {
             mob.getNavigation().stop();
             face(target.getEyePosition());
             finish("completed", "in_reach", null);
-        } else if (pace != null) flyToEntity(target.position());
+        } else if (pace != null) flyToEntity(target);
         else {
             try { navigate(target.position(), 1); }
             catch (RuntimeException noWalk) {
@@ -1497,7 +1511,7 @@ final class AgentActions {
                 requireCreativeFlight();
                 creativeFlying = true;
                 mob.getNavigation().stop();
-                flyToEntity(target.position());
+                flyToEntity(target);
             }
         }
     }

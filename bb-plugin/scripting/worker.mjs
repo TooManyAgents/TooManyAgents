@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 
@@ -12,6 +13,17 @@ const runtime = quickjs.newRuntime();
 runtime.setMemoryLimit(64 * 1024 * 1024);
 runtime.setMaxStackSize(512 * 1024);
 const vm = runtime.newContext();
+// A script imports only the agent's own files, read for it before it starts: by their path in its working folder,
+// relative to the importing file, and to the folder the script is in for the script itself.
+let modules = {}, scriptDir = '.';
+runtime.setModuleLoader(name => {
+  if (Object.hasOwn(modules, name)) return modules[name];
+  if (name.startsWith('package:')) throw new Error(`There are no packages to import ${name.slice(8)} from: import your own files by a relative path, like './lib.js'`);
+  throw new Error(`Can't import ${name}: it isn't a file in your working folder, or the import doesn't name it as a quoted relative path, like './lib.js'`);
+}, (base, requested) => {
+  if (!/^\.{1,2}\//.test(requested)) return `package:${requested}`;
+  return posix.normalize(posix.join(Object.hasOwn(modules, base) ? posix.dirname(base) : scriptDir, requested));
+});
 // Each slice is measured in this thread's CPU time, so a busy machine doesn't cut
 // a script short. CPU time never exceeds wall time, so the clock is only read
 // once the slice has passed on the wall clock.
@@ -234,7 +246,8 @@ function finishRun(message) {
   const { id } = current;
   current.main?.dispose();
   current = null;
-  parentPort.postMessage({ ...message, run: id, pending: pending.size });
+  // Named, so a script that forgot an await is told which call.
+  parentPort.postMessage({ ...message, run: id, pending: [...pending.values()].map(deferred => deferred.operation) });
   schedulePump();
 }
 
@@ -296,8 +309,10 @@ function schedulePump() {
   setImmediate(pump);
 }
 
-function run({ id, source, args, maxOutputBytes, tailLogs }) {
+function run({ id, source, modules: imports, dir, args, maxOutputBytes, tailLogs }) {
   if (current) throw new Error('A script is already running in this context');
+  modules = imports ?? {};
+  scriptDir = dir ?? '.';
   sourceLines = source.split('\n');
   loadingState = false;
   startSlice(cpuSliceMs);
@@ -316,8 +331,10 @@ ${source}
       return __mcJson.stringify(value) ?? 'null';
     })())(__mcJson.parse(__mcArgs))`, `run-${id}.js`);
   if (result.error) {
-    const message = guestError(result.error);
+    let message = guestError(result.error);
     result.error.dispose();
+    if (message.includes('SyntaxError') && /^\s*import\s*[\w{*'"]/m.test(source))
+      message += `. A script is the body of an async function, so it can't have import declarations: load your own file with const { name } = await import('./file.js')`;
     finishRun({ type: 'failed', message });
     return;
   }
@@ -336,6 +353,7 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
     throw new Error('A look only reads. Your script has control: to act, write a file or change a setting, replace it or wait for it');
   const deferred = vm.newPromise();
   const id = ++nextId;
+  deferred.operation = operation;
   pending.set(id, deferred);
   parentPort.postMessage({ type: 'request', id, operation, payload });
   return deferred.handle;

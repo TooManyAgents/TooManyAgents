@@ -250,7 +250,9 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     need(options.swingArm == null || ['left','right'].includes(options.swingArm), 'InvalidPlacement', 'Invalid swing arm');
     const destination = reference.position.plus(normal), before = verify ? bot.blockAt(destination) : null;
     if (verify) need(before, 'BlockUnavailable', 'Placement destination is outside the loaded snapshot');
-    const result = await perform({ type: entityPlacement ? 'place_entity' : 'place', ...reference, face: faces[index], cursorPos: cursor, forceLook: force,
+    const result = await perform({ type: entityPlacement ? 'place_entity' : 'place', ...reference, face: faces[index],
+      // An entity goes where the mod finds the face in reach and view, unless a point is asked for.
+      ...(entityPlacement && !options.delta ? {} : { cursorPos: cursor }), forceLook: force,
       offhand: !!options.offhand, ...(options.swingArm ? { swingArm: options.swingArm, showHand: options.showHand ?? true } : {}),
       ...(verify ? { expectedDestination: destination } : {}) });
     if (entityPlacement) return result.result?.spawnedEntities ?? [];
@@ -477,6 +479,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   async function chatTo(message: string | number, to: unknown) {
     const id = typeof to === 'string' ? to : (to as { agent?: { id?: unknown } })?.agent?.id ?? (to as { id?: unknown })?.id;
     need(typeof id === 'string' && id.length > 0, 'InvalidChatTarget', 'to is an agent: its id, a bot.agents() entry or an entity with .agent');
+    // Names aren't unique, so a name is refused rather than guessed at.
+    need(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id), 'InvalidChatTarget', `to takes an agent's id, not a name like "${id}": find it in bot.agents()`);
     const text = String(message).replace(/\s+/g, ' ').trim();
     need(text.length > 0, 'InvalidChat', 'Chat message is empty');
     need(text.length <= 256, 'ChatTooLong', `A message to an agent is one chat line of up to 256 characters; this is ${text.length}`);

@@ -12,7 +12,7 @@ import net.minecraft.world.entity.animal.Rabbit;
 final class Gait {
     private Gait() {}
 
-    /** A sprinting player. No body is moved faster. */
+    /** A sprinting player. Only effects and gear move a body faster. */
     static final double SPRINT = 5.6;
 
     // A mob's speed is both how fast it may go and how hard it pushes, so its pace goes with the square of it:
@@ -60,10 +60,20 @@ final class Gait {
     /** The speed that carries this body at a pace, on the ground or through the air. */
     static float speed(Mob mob, double pace) {
         double kept = (mob.onGround() ? GROUND : AIR) * NO_AI;
-        pace = Math.min(pace, SPRINT);
+        pace = Math.min(pace, SPRINT) * boost(mob);
         // A rabbit stops dead between hops, so it needs more speed to hold a pace over them.
         if (mob instanceof Rabbit) pace /= 0.55;
         return (float) Math.sqrt(pace * (1 - kept) / 20);
+    }
+
+    /**
+     * How much effects and gear speed the body up or slow it down (Speed, Slowness, Soul Speed...), as they would a
+     * player. Sprinting's own boost is left out, since a sprint's pace already has it.
+     */
+    private static double boost(Mob mob) {
+        var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed == null || speed.getBaseValue() <= 0) return 1;
+        return speed.getValue() / speed.getBaseValue() / (mob.isSprinting() ? 1.3 : 1);
     }
 
     /**

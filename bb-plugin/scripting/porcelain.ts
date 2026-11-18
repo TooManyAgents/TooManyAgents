@@ -141,8 +141,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     const cell = new Vec3(position.x, position.y, position.z).floored();
     const target = bot.blockAt(cell);
     if (!target) throw failure('BlockUnavailable', `${at(cell)} is not loaded`);
-    // A block state such as 'oak_stairs[facing=north]' is placed exactly, as build places plans.
-    if (typeof matching === 'string' && matching.includes('[')) {
+    // A block state such as 'oak_stairs[facing=north]' is placed exactly, as build places plans; so is what floats on water.
+    if (typeof matching === 'string' && (matching.includes('[') || matching === 'lily_pad' || matching === 'frogspawn')) {
       const result = await bot.build({ schematic: [[0, 0, 0, matching]], origin: cell });
       if (result.stopped !== 'done') {
         const example = result.examples[result.stopped === 'needMaterials' ? 'materials' : result.stopped]?.[0];
@@ -325,7 +325,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     const name = typeof recipe === 'string' ? recipe.replace(/^minecraft:/, '') : recipe?.result?.name;
     let table = craftingTable == null ? null : asBlock(craftingTable);
     const candidates = typeof recipe === 'string' ? bot.recipesAll(name!, null, true) : [recipe].filter(Boolean);
-    if (!candidates.length) throw failure('NoRecipe', `no crafting recipe makes ${name}`);
+    if (!candidates.length) throw failure('NoRecipe', `no listed crafting recipe makes ${name}. Recipes that depend on what goes in (suspicious stew, tipped arrows, fireworks, dyed armor, banner shields, copied maps and books) aren't listed: lay their ingredients in a crafting grid yourself with clickWindow and take the result`);
     // What each recipe still lacks for count crafts.
     const shortfall = (candidate: Recipe) => candidate.delta.filter(d => d.count < 0).map(d => {
       const need = -d.count * count, have = bot.inventory.count(d.id, d.metadata);

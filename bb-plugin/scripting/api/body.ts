@@ -33,7 +33,7 @@ export interface BodyAPI {
   /** the world's spawn; null until observed */
   spawnPoint: Vec3 | null;
   registry: Registry;
-  /** null means unknown, not air @core */
+  /** null means unknown, not air: beyond your working distance (48 blocks by default) or not loaded @core */
   blockAt(position: Vec3, extraInfos?: boolean): Block | null;
   /** positions, nearest first @core */
   findBlocks(options: {

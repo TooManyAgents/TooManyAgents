@@ -220,16 +220,19 @@ export async function openContext({
       });
     },
     // tailLogs: a script with no deadline keeps its latest 1000 lines instead of failing at the output limit.
-    run({ source, args = null, maxOutputBytes = 64 * 1024, tailLogs = false }) {
+    // modules: the agent's own files the script may import, by their path in its working folder; dir: where the script is.
+    run({ source, modules = {}, dir = '.', args = null, maxOutputBytes = 64 * 1024, tailLogs = false }) {
       if (closed) return Promise.reject(closed);
       if (current) return Promise.reject(new Error('A script is already running in this context'));
       if (typeof source !== 'string' || Buffer.byteLength(source) > 256 * 1024)
         return Promise.reject(new Error('Script source must be a string of at most 256 KiB'));
+      if (typeof dir !== 'string' || typeof modules !== 'object' || !modules || Object.values(modules).some(text => typeof text !== 'string'))
+        return Promise.reject(new Error('Invalid script modules'));
       if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 1024 * 1024)
         return Promise.reject(new Error('Invalid maxOutputBytes'));
       return new Promise((resolve, reject) => {
         current = { id: ++runs, resolve, reject, logs: [], tailLogs, requests: 0, completedRequests: 0, started: performance.now() };
-        worker.postMessage({ type: 'run', id: current.id, source, args: JSON.stringify(args), maxOutputBytes, tailLogs });
+        worker.postMessage({ type: 'run', id: current.id, source, modules, dir, args: JSON.stringify(args), maxOutputBytes, tailLogs });
       });
     },
   };

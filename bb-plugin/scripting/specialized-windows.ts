@@ -162,7 +162,10 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
           // Keep caller order; Item.anvil's component/cost prediction is incomplete.
           await putExact(ctx, 0, first); if (second) await putExact(ctx, 1, second);
           await command(ctx, 'anvil_name', { name: name ?? '' });
-          need(window.slots[2], 'AnvilResultUnavailable', 'Native anvil has no result for these inputs/name');
+          need(window.slots[2], 'AnvilResultUnavailable', 'The anvil makes nothing from these items and name: they don\'t combine, or it would cost 40 levels or more (Too Expensive!)');
+          const cost = state.properties?.[0];
+          need(cost == null || bot.game.gameMode === 'creative' || (bot.experience.level ?? 0) >= cost, 'NotEnoughLevels',
+            `This costs ${cost} levels and you have ${bot.experience.level ?? 0}`);
           await take(ctx, 2);
           await clear(ctx, [0, 1]);
         });
@@ -274,6 +277,9 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
       const ready = valid && window.enchantments!.every(option => option.level >= 0);
       const wasReady = state.ready; state.ready = ready;
       if (ready && !wasReady) emitWindow(window, 'ready');
+    } else if (anvilType(window.type)) {
+      // The level cost of what's in the anvil.
+      if (propertyArray(menu, 1)) state.properties = menu.properties.slice(0, 1);
     } else if (merchantType(window.type)) syncTrades(window, menu, state);
   } };
 }

@@ -638,7 +638,9 @@ public final class AgentHands extends FakePlayer {
         if (!held.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
         var animation = held.getUseAnimation();
         InteractionResult result;
-        if (animation == UseAnim.EAT || animation == UseAnim.DRINK || animation == UseAnim.BLOCK) {
+        // Splash and lingering potions keep a drinkable potion's animation but are thrown.
+        boolean thrown = held.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem;
+        if (!thrown && (animation == UseAnim.EAT || animation == UseAnim.DRINK || animation == UseAnim.BLOCK)) {
             if (getCooldowns().isOnCooldown(held.getItem())) return interaction(InteractionResult.PASS);
             var food = held.getFoodProperties(this);
             if (food != null && mortal.getAsBoolean() && !canEat(food.canAlwaysEat())) throw error("not_hungry: only always-edible food can be eaten at full hunger");
@@ -890,7 +892,7 @@ public final class AgentHands extends FakePlayer {
                 // A creeper's own melee does nothing, so its body lands the hit every other mob does.
                 try { damaged = body instanceof net.minecraft.world.entity.monster.Creeper ? plainHit(target) : body.doHurtTarget(target); }
                 finally { save(); }
-                if (damaged) causeFoodExhaustion(0.1F); // As a player's attack does.
+                if (damaged) { causeFoodExhaustion(0.1F); sweep(target); } // As a player's attack does.
                 outcome = damaged ? "hit" : "no_damage";
             } else outcome = "denied";
         }
@@ -901,6 +903,32 @@ public final class AgentHands extends FakePlayer {
         // Ticks until the next swing can land.
         result.addProperty("recharge", Math.max(0, nextMeleeAttackTick - now));
         return result;
+    }
+
+    /**
+     * A sword's sweep, as Player.attack does it: standing on the ground, not sprinting, it also hits the creatures
+     * around the target, with Sweeping Edge adding to the damage.
+     */
+    private void sweep(Entity target) {
+        boolean still = body.walkDist - body.walkDistO < getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        var weapon = getMainHandItem();
+        boolean sweeps = body.onGround() && !body.isSprinting() && still && weapon.canPerformAction(net.neoforged.neoforge.common.ItemAbilities.SWORD_SWEEP);
+        if (!CommonHooks.fireSweepAttack(this, target, sweeps).isSweeping()) return;
+        float damage = 1 + (float) (getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SWEEPING_DAMAGE_RATIO)
+            * body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+        var source = body.damageSources().mobAttack(body);
+        double reach = net.minecraft.util.Mth.square(entityInteractionRange());
+        float yaw = body.getYRot() * (float) (Math.PI / 180);
+        for (var living : level().getEntitiesOfClass(LivingEntity.class, weapon.getSweepHitBox(this, target))) {
+            if (living == body || living == this || living == target || body.isAlliedTo(living) || body.distanceToSqr(living) >= reach
+                || living instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.isMarker()) continue;
+            living.setLastHurtByPlayer(this);
+            living.lastHurtByPlayerTime = 100;
+            living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw));
+            if (living.hurt(source, getEnchantedDamage(living, damage, source))) EnchantmentHelper.doPostAttackEffects(serverLevel(), living, source);
+        }
+        level().playSound(null, body.getX(), body.getY(), body.getZ(), net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP, body.getSoundSource(), 1, 1);
+        sweepAttack();
     }
 
     private boolean plainHit(Entity target) {
@@ -942,6 +970,17 @@ public final class AgentHands extends FakePlayer {
         if (item instanceof BoatItem boat) {
             try { result = interaction(useBoat(boat, hand, pos)); }
             finally { save(); }
+        } else if (item instanceof SpawnEggItem && level().getBlockState(pos).getBlock() instanceof LiquidBlock) {
+            // An egg aimed at water or lava spawns in the source the look meets, as SpawnEggItem.use does for a player.
+            var hit = net.minecraft.world.item.Item.getPlayerPOVHitResult(level(), this, ClipContext.Fluid.SOURCE_ONLY);
+            if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) throw error("placement_target_changed: your look meets "
+                + (hit.getType() == HitResult.Type.BLOCK ? name(level().getBlockState(hit.getBlockPos())) + " at " + at(hit.getBlockPos()) : "nothing in reach")
+                + " first" + (level().getFluidState(pos).isSource() ? "" : "; an egg goes into a source block, not flowing water or lava"));
+            try {
+                var used = gameMode.useItem(this, level(), getItemInHand(hand), hand);
+                if (used.shouldSwing()) body.swing(swingHand);
+                result = interaction(used);
+            } finally { save(); }
         } else result = useBlock(pos, face, true, cursor, hand, null, swingHand, showHand);
         var spawned = new JsonArray();
         for (var entity : serverLevel().getEntities((Entity) null, bounds)) {
@@ -1003,6 +1042,42 @@ public final class AgentHands extends FakePlayer {
         var normal = Vec3.atLowerCornerOf(face.getNormal());
         var hit = shape.isEmpty() ? null : shape.clip(wanted.add(normal), wanted.subtract(normal), pos);
         return hit == null ? wanted : hit.getLocation();
+    }
+
+    /**
+     * Where to aim to place an entity against this face: the point of the face, or of its fluid's surface, nearest the
+     * eyes that is in reach and in view, or null if none is. A pool's rim can hide the near edge of its water.
+     */
+    Vec3 entityAim(BlockPos pos, Direction face) {
+        syncBody();
+        return aimFrom(getEyePosition(), pos, face, blockInteractionRange());
+    }
+
+    private Vec3 aimFrom(Vec3 eye, BlockPos pos, Direction face, double reach) {
+        var state = level().getBlockState(pos);
+        var shape = net.minecraft.world.phys.shapes.Shapes.or(state.getShape(level(), pos), state.getFluidState().getShape(level(), pos));
+        Vec3 best = null;
+        for (var box : shape.toAabbs()) for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) {
+            double u = .1 + .2 * i, v = .1 + .2 * j;
+            double x = net.minecraft.util.Mth.lerp(u, box.minX, box.maxX), y = net.minecraft.util.Mth.lerp(v, box.minY, box.maxY);
+            double z = net.minecraft.util.Mth.lerp(face.getAxis() == Direction.Axis.X ? u : v, box.minZ, box.maxZ);
+            var local = switch (face) {
+                case WEST -> new Vec3(box.minX, y, z);
+                case EAST -> new Vec3(box.maxX, y, z);
+                case DOWN -> new Vec3(x, box.minY, z);
+                case UP -> new Vec3(x, box.maxY, z);
+                case NORTH -> new Vec3(x, y, box.minZ);
+                case SOUTH -> new Vec3(x, y, box.maxZ);
+            };
+            var point = Vec3.atLowerCornerOf(pos).add(local);
+            if (eye.distanceTo(point) > reach || !loadedLine(eye, point)) continue;
+            // The look must meet this block or its fluid first, as the item's own ray will.
+            var hit = level().clip(new ClipContext(eye, point.add(point.subtract(eye).normalize().scale(0.01)),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, body));
+            if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) continue;
+            if (best == null || eye.distanceToSqr(point) < eye.distanceToSqr(best)) best = point;
+        }
+        return best;
     }
 
     JsonObject interact(Entity target) { return interact(target, null); }
@@ -1868,17 +1943,24 @@ public final class AgentHands extends FakePlayer {
     boolean canWork(BlockPos pos, Direction face, double slack) {
         syncBody();
         try { checkBlockAccess(pos); } catch (IllegalStateException denied) { return false; }
-        return canInteractWithBlock(pos, -slack) && inView(getEyePosition(), pos, face);
+        return canInteractWithBlock(pos, -slack) && inView(getEyePosition(), pos, face, blockInteractionRange() - slack);
     }
 
     // Whether eyes at this point would have the block within reach, with the approach's slack, and in view.
     boolean canWorkFrom(Vec3 eye, BlockPos pos, Direction face) {
         double range = blockInteractionRange() - APPROACH_SLACK;
-        return new AABB(pos).distanceToSqr(eye) < range * range && inView(eye, pos, face);
+        return new AABB(pos).distanceToSqr(eye) < range * range && inView(eye, pos, face, range);
     }
 
-    private boolean inView(Vec3 eye, BlockPos pos, Direction face) {
-        return sight(eye, pos, face).hit() != null || face != null && intoFace(eye, pos, face) != null;
+    private boolean inView(Vec3 eye, BlockPos pos, Direction face, double reach) {
+        if (!fluidCell(pos)) return sight(eye, pos, face).hit() != null || face != null && intoFace(eye, pos, face) != null;
+        // Water or lava is met at its surface by a ray that ends at reach (a bucket's, a boat's), so it takes a point
+        // of the surface in view and in reach: seeing the cell beside it, or a far part of it, isn't enough.
+        return aimFrom(eye, pos, face, reach) != null;
+    }
+
+    private boolean fluidCell(BlockPos pos) {
+        return level().getBlockState(pos).getShape(level(), pos).isEmpty() && !level().getFluidState(pos).isEmpty();
     }
 
     // A visible point on the block (on the given face, if any), or else the first block in the way.
@@ -1890,6 +1972,7 @@ public final class AgentHands extends FakePlayer {
         BlockPos blockerPos = null;
         var candidates = face == null ? Direction.values() : new Direction[]{face};
         var shape = level().getBlockState(pos).getShape(level(), pos, net.minecraft.world.phys.shapes.CollisionContext.of(body));
+        if (fluidCell(pos)) shape = level().getFluidState(pos).getShape(level(), pos);
         // An empty cell (where an entity stands, say) is in view when its cube is.
         if (shape.isEmpty() && face == null) shape = net.minecraft.world.phys.shapes.Shapes.block();
         // Aim just inside the real outline: chests, slabs and stairs do not fill their block cube.

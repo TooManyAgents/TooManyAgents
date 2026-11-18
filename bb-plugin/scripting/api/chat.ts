@@ -4,7 +4,7 @@ import type { Bot, Block, Entity, Particle, AgentInfo } from './index.js';
 export interface ChatAPI {
   /** queued; says it in chat to the player who spawned you, and to other players if that player lets them hear you, split at newlines and 256 characters; only a leading / makes it a command @core */
   chat(text: string | number): void;
-  /** says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach other players' agents, if whoever spawned them lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now @core */
+  /** to an agent by its id or bot.agents() entry, never its name (names can repeat): says "@Name text" in chat, heard as your chat is, and gives it to that agent as a mention: one line of up to 256 characters. The only way to reach other players' agents, if whoever spawned them lets them take messages, or to answer one that messaged you. Rejects when it can't be given, or when you've messaged that agent a lot just now @core */
   chat(text: string | number, options: { to: string | AgentInfo | Entity }): Promise<void>;
   /** queued; to a player, or an agent by name. Another player gets it only if the player who spawned you lets others hear you; an agent gets it only as a 'whisper' event in a script it is running, so use chat(text, { to }) to reach an agent */
   whisper(username: string, text: string | number): void;

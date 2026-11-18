@@ -210,17 +210,24 @@ final class Building {
         /** Creative with commands: writes the whole plan at once, like /place, leaving protected and blocked cells. */
         JsonObject writeAll() {
             var written = new ArrayList<BlockPos>();
+            var settle = new ArrayList<BlockPos>();
             for (var entry : List.copyOf(pending.entrySet())) {
                 var pos = entry.getKey();
-                var have = level.getBlockState(pos);
-                if (protectedBlock(have) || protectedBlock(entry.getValue()) || !clearable(have, entry.getValue()) || !level.mayInteract(hands, pos)
-                    || toomanyagents.wards.Wards.locked(level, pos)) continue;
-                level.setBlock(pos, entry.getValue(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                var want = entry.getValue();
+                if (!writable(pos, want)) continue;
+                level.setBlock(pos, want, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 loadData(pos);
                 written.add(pos);
+                settle.add(pos);
+                // A door or bed the plan gives one half of gets its other half too, as a player's placing does.
+                var pair = second(want) ? null : pair(pos, want);
+                if (pair != null && !pending.containsKey(pair) && writable(pair, want)) {
+                    level.setBlock(pair, paired(want), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                    settle.add(pair);
+                }
             }
             // Then let blocks settle against their new neighbours, as structure placement does.
-            for (var pos : written) {
+            for (var pos : settle) {
                 var state = level.getBlockState(pos);
                 var shaped = Block.updateFromNeighbourShapes(state, level, pos);
                 if (shaped != state && !shaped.isAir()) level.setBlock(pos, shaped, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
@@ -229,6 +236,12 @@ final class Building {
             refresh();
             placed += written.size();
             return result(null);
+        }
+
+        private boolean writable(BlockPos pos, BlockState want) {
+            var have = level.getBlockState(pos);
+            return !protectedBlock(have) && !protectedBlock(want) && clearable(have, want) && level.mayInteract(hands, pos)
+                && !toomanyagents.wards.Wards.locked(level, pos);
         }
 
         /** Whether a cell is ready to place now and its eyes are in reach; places it too when asked. Up a tower, any layer goes. */
@@ -314,6 +327,8 @@ final class Building {
             boolean against = false;
             for (var side : Direction.values())
                 if (solid(level.getBlockState(pos.relative(side)))) { against = true; break; }
+            // A lily pad or frogspawn goes onto the water below it, as a player places one.
+            if (want.getBlock().asItem() instanceof net.minecraft.world.item.PlaceOnWaterBlockItem && level.getFluidState(pos.below()).isSource()) against = true;
             if (!against || !want.canSurvive(level, pos)) return "unsupported";
             if (want.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below()))) return "unsupported";
             if (occupant(pos, want, except) != null) return "occupied";

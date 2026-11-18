@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFile, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BbPluginApi, PluginAgentToolResult } from '@get-bb/plugin-sdk';
@@ -66,6 +66,33 @@ const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 async function readWorkingFile(bb: BbPluginApi, threadId: string, path: unknown) {
   const file = await bb.sdk.files.read(await workingFile(bb, threadId, path));
   return Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8');
+}
+
+// What a script imports from the working folder is read before it starts, since the sandbox can't wait on a read.
+// Only an import written as a quoted relative path is found; one whose file isn't there is left for the import to report.
+// Modules are named by their path in the folder, and file is the script's own, which its imports start from.
+const IMPORTS = /\bimport\s*\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)|\b(?:import|export)\b[^'"();]*?\bfrom\s*(['"])(\.{1,2}\/[^'"]+)\3|\bimport\s*(['"])(\.{1,2}\/[^'"]+)\5/g;
+const MODULE_FILES = 100, MODULE_BYTES = 4_000_000;
+type ScriptImports = Awaited<ReturnType<typeof scriptModules>>;
+
+async function scriptModules(bb: BbPluginApi, threadId: string, source: string, file: string) {
+  const dir = posix.dirname(file || './script.js');
+  const modules: Record<string, string> = {}, tried = new Set<string>();
+  let bytes = 0;
+  for (const queue: [string, string][] = [[dir, source]]; queue.length;) {
+    const [from, text] = queue.shift()!;
+    for (const match of text.matchAll(IMPORTS)) {
+      const name = posix.normalize(posix.join(from, match[2] ?? match[4] ?? match[6]));
+      if (tried.has(name) || tried.size >= MODULE_FILES) continue;
+      tried.add(name);
+      let content: string;
+      try { content = (await readWorkingFile(bb, threadId, name)).toString('utf8'); } catch { continue; }
+      if ((bytes += Buffer.byteLength(content)) > MODULE_BYTES) throw new Error(`The files your script imports come to more than ${megabytes(MODULE_BYTES)}`);
+      modules[name] = content;
+      queue.push([posix.dirname(name), content]);
+    }
+  }
+  return { dir, modules };
 }
 
 // Code an agent passes as its idle script is its own: it's kept in its thread's storage, out of the shared working folder.
@@ -909,7 +936,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     // A turn's work comes first, even before its first script.
     if (WORKING.includes((await bb.sdk.threads.get({ threadId: agent.threadId })).status)) return;
     let source: string;
-    try { source = (await readIdleScript(bb, agent.threadId, state.file)).toString('utf8'); }
+    let imports: ScriptImports;
+    try {
+      source = (await readIdleScript(bb, agent.threadId, state.file)).toString('utf8');
+      imports = await scriptModules(bb, agent.threadId, source, OWN_IDLE.test(state.file) ? '' : state.file);
+    }
     catch (error) {
       state.off = true;
       return tellIdleStopped(agent, state, `couldn't be read (${describe(error)})`);
@@ -923,12 +954,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     contexts.set(key, context);
     state.context = context;
     state.started = Date.now();
-    void runIdleScript(agent, key, state, context, source).catch(error => bb.log.warn(`Idle script of ${agent.agentId}: ${describe(error)}`));
+    void runIdleScript(agent, key, state, context, source, imports).catch(error => bb.log.warn(`Idle script of ${agent.agentId}: ${describe(error)}`));
   }
 
-  async function runIdleScript(agent: Agent, key: string, state: IdleScript, context: Context, source: string) {
+  async function runIdleScript(agent: Agent, key: string, state: IdleScript, context: Context, source: string, imports: ScriptImports) {
     let value: unknown, failure: unknown;
-    try { ({ value, logs: state.logs } = await context.runner.run({ source, args: {}, tailLogs: true })); }
+    try { ({ value, logs: state.logs } = await context.runner.run({ source, ...imports, args: {}, tailLogs: true })); }
     catch (error) { failure = error; state.logs = (error as { logs?: string[] }).logs ?? []; }
     const ended = context.signal.aborted, reason = ended ? context.signal.reason : failure;
     context.close(new Error('Idle script ended'));
@@ -1076,6 +1107,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const deadlineMs = Math.round(seconds(input.deadline, 'deadline', 600, 1, 1800) * 1000);
     // Everything awaited comes first: from finding no script running to starting this one, no other call can get in.
     const source = hasCode ? input.code as string : (await readWorkingFile(bb, ctx.threadId, input.file)).toString('utf8');
+    const imports = await scriptModules(bb, ctx.threadId, source, hasFile ? String(input.file) : '');
     const agent = await agents.get(live, agentId);
     const current = runs.get(key);
     if (current && !current.report) {
@@ -1092,7 +1124,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     runs.set(key, run);
     acted.add(ctx.threadId);
     void cutOff(ctx.threadId);
-    run.done = runScript(run, key, live, ctx.threadId, source, input.args ?? {}, deadlineMs).then(report => {
+    run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs).then(report => {
       if (!report.worldGone && !stopping.signal.aborted) void bb.storage.kv.delete(cutKey(ctx.threadId)).catch(() => undefined);
       run.report = report;
       run.context = undefined;
@@ -1186,7 +1218,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   }
 
   // Runs a script to its end and returns its report; the body is free again by then.
-  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, args: unknown, deadlineMs: number): Promise<Report> {
+  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, imports: ScriptImports, args: unknown, deadlineMs: number): Promise<Report> {
     const started = performance.now();
     let context: Context | undefined;
     let result: Awaited<ReturnType<ScriptContext['run']>> | undefined;
@@ -1222,10 +1254,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       const cancel = () => opened.close(run.stop.signal.reason instanceof Error ? run.stop.signal.reason : new Error('Script cancelled'));
       run.stop.signal.addEventListener('abort', cancel, { once: true });
       if (run.stop.signal.aborted) cancel();
-      try { result = await opened.runner.run({ source, args }); }
+      try { result = await opened.runner.run({ source, ...imports, args }); }
       catch (error) { failure = error; }
       finally { run.stop.signal.removeEventListener('abort', cancel); }
-      if (result?.pending) failure = Object.assign(new Error('Script ended with unawaited host operations'), result);
+      if (result?.pending.length) failure = Object.assign(new Error(`Script ended before these calls finished: ${[...new Set(result.pending)].join(', ')}. Await every call that returns a promise`), result);
       opened.close(new Error('Script stopped'));
       release = await opened.released;
     } catch (error) {

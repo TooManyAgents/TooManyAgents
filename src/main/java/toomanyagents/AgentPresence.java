@@ -171,6 +171,15 @@ public final class AgentPresence {
         return count;
     }
 
+    /** Experience orbs drift to a world agent's body when it's nearer than any player, for its hands to take them on touch. */
+    static void orbTargeting(net.neoforged.neoforge.entity.XpOrbTargetingEvent event) {
+        var orb = event.getXpOrb();
+        if (!(orb.level() instanceof ServerLevel level)) return;
+        var player = level.getNearestPlayer(orb, event.getScanDistance());
+        var nearest = nearest(level, player, orb.getX(), orb.getY(), orb.getZ());
+        if (nearest != player && nearest.distanceToSqr(orb) <= event.getScanDistance() * event.getScanDistance()) event.setFollowingPlayer(nearest);
+    }
+
     /** The nearer of this player and the nearest body, a body as its stand-in. */
     @Nullable
     public static Player nearest(ServerLevel level, @Nullable Player player, double x, double y, double z) {

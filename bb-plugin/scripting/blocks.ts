@@ -203,7 +203,10 @@ export function createBlockClass (registry: BlockRegistry) {
   function digTime (block: Pick<PublicBlock, 'material' | 'hardness' | 'canHarvest'>, heldItemType: number | null, creative: boolean, inWater: boolean, notOnGround: boolean, enchantments: { name?: unknown; lvl: number }[] = [], effects: Record<number, { amplifier: number }> = {}) {
       if (creative) return 0
 
-      const materialToolMultipliers = registry.materials[block.material as string]
+      // minecraft-data files a block that needs a better pickaxe (ores, metal blocks, obsidian) under the tier that can't
+      // mine it, with only that tier's tools as multipliers. Every such block is a pickaxe's.
+      const material = String(block.material).startsWith('incorrect_for_') ? 'mineable/pickaxe' : block.material as string
+      const materialToolMultipliers = registry.materials[material]
       const isBestTool = heldItemType && materialToolMultipliers && materialToolMultipliers[heldItemType]
 
       // Compute breaking speed multiplier

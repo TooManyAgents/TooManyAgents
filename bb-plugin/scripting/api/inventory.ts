@@ -61,7 +61,7 @@ export interface Item {
   components: unknown[];
   /** default components this stack removes */
   removedComponents: unknown[];
-  /** components by type, e.g. 'damage', 'custom_name', 'enchantments' */
+  /** components by type, e.g. 'damage', 'custom_name', 'enchantments'; a potion's 'potion_contents' potionId indexes bot.nativeRegistries['minecraft:potion'] (e.g. 'swiftness', 'long_swiftness') */
   componentMap: Map<string, { type: string; data: unknown }>;
   /** null: observed stacks keep their data in components */
   nbt: unknown;

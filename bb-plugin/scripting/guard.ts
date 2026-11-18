@@ -14,6 +14,7 @@ const hints: Record<string, string> = {
   physicsEnabled: 'There is no local physics simulation; use bot.moveTo or setControlState.',
   blockAtEntityCursor: 'Use bot.blockAtCursor(maxDistance, matcher, entity).',
   transfer: 'Use window.withdraw / window.deposit, or bot.moveSlotItem for exact slots.',
+  closeWindow: 'Close the window you opened with await window.close().',
   quit: 'Your connection is managed by the mod.',
   end: 'Your connection is managed by the mod.',
 };

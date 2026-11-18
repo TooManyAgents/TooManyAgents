@@ -2,7 +2,7 @@
 
 Needs creative mode.
 
-- `creative.flyTo` flies at a player's flight speed (about 11 blocks a second across, 7.5 up or down). While flying, `findPath` plans the same route without moving, and `moveTo` rejects: use `flyTo` or `approach`. `stopMoving()` interrupts a flight and keeps hovering. Flight a script started stops when the script ends.
+- `creative.flyTo` flies at a player's flight speed (about 11 blocks a second across, 7.5 up or down). While flying, `findPath` plans the same route without moving, and `moveTo` stops flying and walks from where you land; `approach` keeps flying. `stopMoving()` interrupts a flight and keeps hovering. Flight a script started stops when the script ends.
 - Make items for `setInventorySlot` with `new Item('stone', 64)`.
 - Commands need Creative + commands or Gamemaster. `command(text)` returns the feedback; `chat('/...')` runs one without feedback. To build, `build` a plan rather than running commands; with commands it places the whole plan at once.
 
