@@ -61,7 +61,7 @@ export interface Item {
   components: unknown[];
   /** default components this stack removes */
   removedComponents: unknown[];
-  /** components by type, e.g. 'damage', 'custom_name', 'enchantments'; a potion's 'potion_contents' potionId indexes bot.nativeRegistries['minecraft:potion'] (e.g. 'swiftness', 'long_swiftness') */
+  /** components by type, e.g. 'damage', 'custom_name', 'enchantments'; a potion's 'potion_contents' potionId indexes bot.nativeRegistries['minecraft:potion'] (e.g. 'swiftness', 'long_swiftness'); a shulker box's 'container' contents are the stacks inside, itemId indexing bot.registry.items. A Map, so JSON.stringify shows {}: spread it */
   componentMap: Map<string, { type: string; data: unknown }>;
   /** null: observed stacks keep their data in components */
   nbt: unknown;
@@ -100,6 +100,10 @@ export interface Window {
   hotbarStart: number;
   /** -1 when there is none */
   craftingResultSlot: number;
+  /** what each clickButton index makes, in order: a stonecutter's cuts ({ name: 'stone_slab', count: 2 }) or a loom's patterns ({ name: 'flower' }); empty for other windows */
+  buttons: { name: string; count?: number }[];
+  /** press a menu button as a player clicks it: a stonecutter's cut or a loom's pattern by its index in buttons, then take the result from the output slot; a lectern's 1 previous page, 2 next page, 3 take the book */
+  clickButton(index: number): Promise<void>;
   containerCount(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;
   /** first match in your inventory part; notFull skips full stacks */
   findInventoryItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;

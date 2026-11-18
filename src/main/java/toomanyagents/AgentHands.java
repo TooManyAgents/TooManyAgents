@@ -136,6 +136,22 @@ public final class AgentHands extends FakePlayer {
     // Each body's open hands, which save into it as it is saved (EntitySaveMixin). Server thread only.
     private static final java.util.Map<Mob, AgentHands> open = new java.util.IdentityHashMap<>();
 
+    /**
+     * A zombie villager an agent cured remembers it, as one a player cured does: vanilla looks for the curer among the
+     * level's players, where hands never are.
+     */
+    static void cured(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post event) {
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.monster.ZombieVillager zombie)
+            || !(event.getOutcome() instanceof net.minecraft.world.entity.npc.Villager villager)
+            || !(villager.level() instanceof ServerLevel level)) return;
+        var saved = new CompoundTag();
+        zombie.addAdditionalSaveData(saved);
+        if (!saved.hasUUID("ConversionPlayer")) return;
+        var curer = saved.getUUID("ConversionPlayer");
+        for (var hands : open.values()) if (hands.getUUID().equals(curer))
+            level.onReputationEvent(net.minecraft.world.entity.ai.village.ReputationEventType.ZOMBIE_VILLAGER_CURED, hands, villager);
+    }
+
     Mob visibleBody() { return body; }
     String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
     /** The player whose agent this is, or null for no one (see Stations.owner). */
@@ -551,11 +567,22 @@ public final class AgentHands extends FakePlayer {
 
     boolean canReach(Entity target) { return canReach(target, 0); }
 
+    /** Why the body can't reach this creature or thing to use it: too far, or something solid in the way. */
+    String unreachable(Entity target) {
+        if (!canInteractWithEntity(target, 0)) return String.format(java.util.Locale.ROOT, "target_out_of_reach: %.1f blocks from your eyes, reach is %.1f; approach it first",
+            Math.sqrt(target.getBoundingBox().distanceToSqr(getEyePosition())), entityInteractionRange());
+        var hit = level().clip(new ClipContext(getEyePosition(), target.getBoundingBox().getCenter(), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body));
+        return hit.getType() == HitResult.Type.BLOCK ? "target_obstructed: " + name(level().getBlockState(hit.getBlockPos())) + " at " + at(hit.getBlockPos())
+            + " is between your eyes and it; move to where you can see it" : "target_out_of_reach";
+    }
+
     /** Within a player's reach, less this margin, with nothing solid in the way. */
     boolean canReach(Entity target, double margin) {
         syncBody();
         return target != body && target.isAlive() && target.level() == level()
-            && canInteractWithEntity(target, -margin) && clearLine(target.getBoundingBox().getCenter());
+            && canInteractWithEntity(target, -margin) && clearLine(target.getBoundingBox().getCenter(),
+                // A leash knot sits inside its fence post, which mustn't hide it.
+                target instanceof net.minecraft.world.entity.decoration.BlockAttachedEntity attached ? attached.getPos() : null);
     }
 
     JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse) {
@@ -659,32 +686,34 @@ public final class AgentHands extends FakePlayer {
         if (result.shouldSwing()) body.swing(hand);
         save();
         var response = interaction(result);
-        // A bucket that filled or poured nothing says why, from what the look meets.
+        // A bucket or bottle that filled or poured nothing says why, from what the look meets.
         if (held.getItem() instanceof net.minecraft.world.item.BucketItem bucket && !result.consumesAction()) {
             response.addProperty("status", "failed");
-            response.addProperty("reason", bucketFailure(bucket));
+            response.addProperty("reason", fillFailure(bucket.content == net.minecraft.world.level.material.Fluids.EMPTY, "a bucket", "water or lava source"));
+        } else if (held.is(Items.GLASS_BOTTLE) && !result.consumesAction()) {
+            response.addProperty("status", "failed");
+            response.addProperty("reason", fillFailure(true, "a bottle", "water source"));
         }
         response.addProperty("usingItem", isUsingItem() || body.isUsingItem());
         return response;
     }
 
-    // Why a bucket did nothing. It fills from a water or lava source block, or pours onto a block face, along the look and within reach.
-    private String bucketFailure(net.minecraft.world.item.BucketItem bucket) {
-        boolean empty = bucket.content == net.minecraft.world.level.material.Fluids.EMPTY;
+    // Why a bucket or bottle did nothing. It fills from a source block, or a bucket pours onto a block face, along the look and within reach.
+    private String fillFailure(boolean empty, String item, String sources) {
         var hit = net.minecraft.world.item.Item.getPlayerPOVHitResult(level(), this, empty ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE);
         var fluid = net.minecraft.world.item.Item.getPlayerPOVHitResult(level(), this, ClipContext.Fluid.ANY);
         String reach = String.format(java.util.Locale.ROOT, "%.1f", blockInteractionRange());
         if (empty && fluid.getType() == HitResult.Type.BLOCK && !level().getFluidState(fluid.getBlockPos()).isEmpty()
             && !level().getFluidState(fluid.getBlockPos()).isSource())
             return "the " + name(level().getBlockState(fluid.getBlockPos())) + " your look meets at " + at(fluid.getBlockPos())
-                + " is flowing, and only a source block (level 0) fills a bucket: look at a source within " + reach + " blocks";
+                + " is flowing, and only a source block (level 0) fills " + item + ": look at a source within " + reach + " blocks";
         if (hit.getType() != HitResult.Type.BLOCK) return empty
-            ? "no water or lava source along your look within " + reach + " blocks: look at a source block in reach, then use the bucket"
+            ? "no " + sources + " along your look within " + reach + " blocks: look at a source block in reach, then use " + item
             : "nothing to pour onto along your look within " + reach + " blocks: look at the block face where it should go";
         var pos = hit.getBlockPos();
         if (!level().mayInteract(this, pos)) return "you may not change blocks at " + at(pos);
         return empty
-            ? "your look meets " + name(level().getBlockState(pos)) + " at " + at(pos) + " before any water or lava source: look at the source block itself, with nothing solid in between"
+            ? "your look meets " + name(level().getBlockState(pos)) + " at " + at(pos) + " before any " + sources + ": look at the source block itself, with nothing solid in between"
             : "it can't be poured where your look meets " + name(level().getBlockState(pos)) + " at " + at(pos);
     }
 
@@ -879,7 +908,14 @@ public final class AgentHands extends FakePlayer {
         long now = level().getGameTime();
         boolean damaged = false;
         String outcome = inReach ? "cooldown" : "missed_out_of_reach";
-        if (inReach && now >= nextMeleeAttackTick) {
+        if (inReach && target instanceof net.minecraft.world.entity.decoration.ArmorStand) {
+            // An armor stand counts only a player's own hits, and breaks to two within a quarter second, which a
+            // player can click whatever the weapon's recharge.
+            if (CommonHooks.onPlayerAttackTarget(this, target)) {
+                damaged = target.hurt(damageSources().playerAttack(this), 1);
+                outcome = damaged ? "hit" : "no_damage";
+            } else outcome = "denied";
+        } else if (inReach && now >= nextMeleeAttackTick) {
             // As often as the held item lets a player hit at full strength: a sword every 12.5 ticks, an axe every 20 or more.
             nextMeleeAttackTick = now + Math.max(1, Math.round(getCurrentItemAttackStrengthDelay()));
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
@@ -1085,7 +1121,7 @@ public final class AgentHands extends FakePlayer {
     JsonObject interact(Entity target, Vec3 localHit) {
         syncBody();
         requireIdleHands();
-        if (!canReach(target)) throw error("entity_out_of_reach_or_obstructed");
+        if (!canReach(target)) throw error(unreachable(target));
         var oldMenu = containerMenu;
         var oldOrigin = menuOrigin;
         var oldEntity = menuEntity;
@@ -1093,16 +1129,21 @@ public final class AgentHands extends FakePlayer {
         menuEntity = target;
         InteractionResult result;
         try {
-            if (localHit == null) result = interactOn(target, InteractionHand.MAIN_HAND);
+            // As a player's click: first at a point on the creature (all an armor stand answers to), by default where the
+            // line from the eyes to its middle meets it; then, with no point chosen, the creature as a whole.
+            var box = target.getBoundingBox();
+            Vec3 at;
+            if (localHit == null) at = box.clip(getEyePosition(), box.getCenter()).orElse(box.getCenter()).subtract(target.position());
             else {
                 if (!Double.isFinite(localHit.x) || !Double.isFinite(localHit.y) || !Double.isFinite(localHit.z))
                     throw error("invalid_entity_hit");
                 var hit = target.position().add(localHit);
-                if (!target.getBoundingBox().inflate(0.001).contains(hit) || !clearLine(hit))
-                    throw error("entity_hit_outside_target_or_obstructed");
-                result = CommonHooks.onInteractEntityAt(this, target, localHit, InteractionHand.MAIN_HAND);
-                if (result == null) result = target.interactAt(this, localHit, InteractionHand.MAIN_HAND);
+                if (!box.inflate(0.001).contains(hit) || !clearLine(hit)) throw error("entity_hit_outside_target_or_obstructed");
+                at = localHit;
             }
+            result = CommonHooks.onInteractEntityAt(this, target, at, InteractionHand.MAIN_HAND);
+            if (result == null) result = target.interactAt(this, at, InteractionHand.MAIN_HAND);
+            if (localHit == null && !result.consumesAction()) result = interactOn(target, InteractionHand.MAIN_HAND);
         }
         finally {
             if (containerMenu == oldMenu) { menuOrigin = oldOrigin; menuEntity = oldEntity; }
@@ -1596,6 +1637,14 @@ public final class AgentHands extends FakePlayer {
         var properties = new JsonArray();
         for (int value : menuProperties) properties.add(value);
         result.add("properties", properties);
+        // What each button of a menu whose buttons are choices makes: a stonecutter's cuts, a loom's patterns.
+        var buttons = new JsonArray();
+        if (containerMenu instanceof StonecutterMenu cutter) for (var recipe : cutter.getRecipes()) {
+            var made = recipe.value().getResultItem(registryAccess());
+            buttons.add(JsonState.object("name", BuiltInRegistries.ITEM.getKey(made.getItem()).getPath(), "count", made.getCount()));
+        } else if (containerMenu instanceof net.minecraft.world.inventory.LoomMenu loom) for (var pattern : loom.getSelectablePatterns())
+            buttons.add(JsonState.object("name", pattern.unwrapKey().map(key -> key.location().getPath()).orElse("")));
+        result.add("buttons", buttons);
         result.addProperty("type", menuType());
         result.addProperty("valid", validMenu());
         result.add("carried", item(containerMenu.getCarried()));
@@ -2018,10 +2067,14 @@ public final class AgentHands extends FakePlayer {
         if (toomanyagents.wards.Wards.locked(serverLevel(), pos)) throw error("block_is_warded");
     }
 
-    private boolean clearLine(Vec3 point) {
+    private boolean clearLine(Vec3 point) { return clearLine(point, null); }
+
+    /** Nothing solid between the eyes and this point, but for the block it's in, if named. */
+    private boolean clearLine(Vec3 point, BlockPos within) {
         var from = getEyePosition();
-        return loadedLine(from, point) && level().clip(new ClipContext(from, point,
-            ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body)).getType() == HitResult.Type.MISS;
+        if (!loadedLine(from, point)) return false;
+        var hit = level().clip(new ClipContext(from, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body));
+        return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(within);
     }
 
     private boolean loadedLine(Vec3 from, Vec3 to) {

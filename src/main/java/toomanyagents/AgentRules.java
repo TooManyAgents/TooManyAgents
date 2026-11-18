@@ -69,10 +69,31 @@ public final class AgentRules {
         return location != null && location.agent().equals(agent) && java.util.Objects.equals(location.owner(), AgentHands.owner(entity));
     }
 
-    /** The highest drop an agent's walk being planned for this body takes, or -1 when none is. */
-    public static int walkDrop(Mob mob) {
+    /** Whether an agent's walk is being planned for this body. */
+    public static boolean plansWalk(Mob mob) {
         var planner = AgentActions.planning;
-        return planner != null && planner.mob == mob ? planner.dropAllowance() : -1;
+        return planner != null && planner.mob == mob;
+    }
+
+    /**
+     * What a step costs an agent's walk being planned beyond its length: a drop that hurts costs four blocks of walking for
+     * each point of damage, so the walk climbs down or goes round when that is not far.
+     */
+    public static float dropCost(net.minecraft.world.level.pathfinder.Node from, net.minecraft.world.level.pathfinder.Node to) {
+        var planner = AgentActions.planning;
+        // Most steps down are a block or two, which never hurt.
+        if (planner == null || from.y - to.y <= planner.mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SAFE_FALL_DISTANCE)
+            || to.type == net.minecraft.world.level.pathfinder.PathType.WATER) return 0;
+        var level = planner.mob.level();
+        var landing = to.asBlockPos();
+        // A drop into a ladder, vines or scaffolding catches on it.
+        if (level.getBlockState(landing).is(net.minecraft.tags.BlockTags.CLIMBABLE) && level.getBlockState(landing.below()).is(net.minecraft.tags.BlockTags.CLIMBABLE)) return 0;
+        return 4 * planner.dropDamage(from.y - to.y, level.getBlockState(landing.below()));
+    }
+
+    /** Whether the agent's walk being planned takes a drop of this height onto this block, or into water. */
+    public static boolean takesDrop(int height, net.minecraft.world.level.block.state.BlockState landing, boolean water) {
+        return AgentActions.planning.takesDrop(height, landing, water);
     }
 
     /** For brain mobs: the player they'd hunt, or a nearer agent they can see and attack. */

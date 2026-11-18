@@ -37,7 +37,7 @@ interface Item {
   metadata: number;
   components: unknown[];   // what this stack adds to its item's default components
   removedComponents: unknown[];   // default components this stack removes
-  componentMap: Map<string, { type: string; data: unknown }>;   // components by type, e.g. 'damage', 'custom_name', 'enchantments'; a potion's 'potion_contents' potionId indexes bot.nativeRegistries['minecraft:potion'] (e.g. 'swiftness', 'long_swiftness')
+  componentMap: Map<string, { type: string; data: unknown }>;   // components by type, e.g. 'damage', 'custom_name', 'enchantments'; a potion's 'potion_contents' potionId indexes bot.nativeRegistries['minecraft:potion'] (e.g. 'swiftness', 'long_swiftness'); a shulker box's 'container' contents are the stacks inside, itemId indexing bot.registry.items. A Map, so JSON.stringify shows {}: spread it
   nbt: unknown;   // null: observed stacks keep their data in components
   repairCost: number;   // extra anvil cost from earlier anvil work
   spawnEggMobName: string;
@@ -54,6 +54,8 @@ interface Window {
   inventoryEnd: number;   // exclusive
   hotbarStart: number;
   craftingResultSlot: number;   // -1 when there is none
+  buttons: { name: string; count?: number }[];   // what each clickButton index makes, in order: a stonecutter's cuts ({ name: 'stone_slab', count: 2 }) or a loom's patterns ({ name: 'flower' }); empty for other windows
+  clickButton(index: number): Promise<void>;   // press a menu button as a player clicks it: a stonecutter's cut or a loom's pattern by its index in buttons, then take the result from the output slot; a lectern's 1 previous page, 2 next page, 3 take the book
   containerCount(item: number | string | ((item: Item) => boolean), metadata?: number | null): number;
   findInventoryItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;   // first match in your inventory part; notFull skips full stacks
   findContainerItem(typeOrName: number | string, metadata?: number | null, notFull?: boolean): Item | null;   // first match in the container part; notFull skips full stacks

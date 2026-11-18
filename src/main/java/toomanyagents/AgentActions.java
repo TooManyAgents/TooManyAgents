@@ -671,7 +671,7 @@ final class AgentActions {
                 case "place", "interact", "place_entity" -> {
                     if (args.has("entity")) {
                         Entity entity = entity();
-                        if (!hands.canReach(entity)) throw error("target_out_of_reach");
+                        if (!hands.canReach(entity)) throw error(hands.unreachable(entity));
                         if (!ignoreLook()) face(entity.getEyePosition());
                         Vec3 hit = args.has("entityAt") ? point(args.getAsJsonObject("entityAt")) : null;
                         finish("completed", "interacted", hands.interact(entity, hit));
@@ -882,6 +882,8 @@ final class AgentActions {
                 } else {
                     if (mob.isSleeping()) clearControls();
                     else if (!heldControls.isEmpty()) applyControls();
+                    // Between steps of a walk (a build waiting to land) no key is held, so the body doesn't run or hop on.
+                    else { mob.setJumping(false); mob.setXxa(0); mob.setZza(0); }
                     tickVehicleControls();
                     GameAccess.travelFollowingBody(mob, null);
                 }
@@ -1221,6 +1223,8 @@ final class AgentActions {
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
+                case POWDER_SNOW, DANGER_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
+                    ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos);
             }, pos, path));
@@ -1231,11 +1235,59 @@ final class AgentActions {
         mob.getLookControl().setLookAt(target.x,target.y,target.z,30,30);
         useDoors(path);
         GameAccess.steer(mob, Gait.travel(mob));
+        climb();
         travelled = true;
         GameAccess.travelFollowingBody(mob, null);
         action.addProperty("phase", "approaching");
         action.add("position", Observations.position(mob.position()));
         checkProgress(path);
+    }
+
+    /**
+     * The moves a mob's own controls don't make, as a player makes them. On a ladder, vines or scaffolding the body holds jump
+     * while its next step is above it; going down it lets go and slides, sneaking through scaffolding. It jumps onto honey,
+     * which the pathfinder has it walk into as though it were low, and steers a drop to where it means to land.
+     */
+    private void climb() {
+        var path = mob.getNavigation().getPath();
+        var next = path == null || path.isDone() ? null : path.getNextNodePos();
+        var level = mob.level();
+        var feet = mob.blockPosition();
+        boolean down = next != null && next.getY() < feet.getY() && (level.getBlockState(feet).is(net.minecraft.world.level.block.Blocks.SCAFFOLDING)
+            || next.getX() == feet.getX() && next.getZ() == feet.getZ() && level.getBlockState(feet.below()).is(net.minecraft.world.level.block.Blocks.SCAFFOLDING));
+        if (down != descending) mob.setShiftKeyDown(descending = down);
+        if (next == null) return;
+        // Climbing, a step in its own column is passed once the body is half a block above it.
+        boolean column = next.getX() == feet.getX() && next.getZ() == feet.getZ(), climbing = mob.onClimbable();
+        if (climbing && (next.getY() > mob.getY() || column && !mob.onGround() && mob.getY() < next.getY() + 0.5)) mob.setJumping(true);
+        if (mob.onGround()) {
+            var shape = level.getBlockState(next).getCollisionShape(level, next, net.minecraft.world.phys.shapes.CollisionContext.of(mob));
+            double top = shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y);
+            if (top < 1 && next.getY() + top > mob.getY() + mob.maxUpStep()) mob.setJumping(true);
+            // Stepping off onto a ladder or vines below, it heads straight for it rather than turn in an arc and miss.
+            if (next.getY() < feet.getY() && level.getBlockState(next).is(net.minecraft.tags.BlockTags.CLIMBABLE)) turnTo(next);
+            // A drop it couldn't take onto plain ground counts on what it lands on (slime, hay, water), so it edges off.
+            // Bouncing on slime, it lands back on it until the bounces are small, rather than fall off one.
+            boolean bounces = mob.getBlockStateOn().is(net.minecraft.world.level.block.Blocks.SLIME_BLOCK) && mob.getDeltaMovement().y > 0.1;
+            landing = next.getY() < feet.getY() - 1 ? next : bounces ? feet : null;
+            if (landing != null && feet.getY() - next.getY() > dropAllowance()) mob.setZza(mob.zza * 0.2f);
+            return;
+        }
+        // Off the ground its own controls keep the way it faced when it left the ground. Climbing or falling straight,
+        // or sliding down to where it steps off, it keeps to the middle of its column rather than drift off a ladder's side
+        // or push into a wall, which climbs; on a ladder it otherwise faces its next step, and dropping it steers for where
+        // it means to land.
+        boolean hold = column && (climbing || next.getY() != feet.getY()) || climbing && mob.getY() > next.getY() + 0.5;
+        if (hold || !climbing && landing != null) {
+            if (turnTo(hold ? feet : landing) < 0.1) { mob.setZza(0); mob.setXxa(0); }
+        } else if (climbing) turnTo(next);
+    }
+
+    // Turns the body's walking toward the middle of a cell, and says how far away that is across.
+    private double turnTo(BlockPos cell) {
+        var to = Vec3.atBottomCenterOf(cell).subtract(mob.position());
+        mob.setYRot((float) Math.toDegrees(Math.atan2(to.z, to.x)) - 90);
+        return to.horizontalDistance();
     }
 
     // A walk that gets nowhere in five seconds, standing still, hopping in place or caught in the air, is stuck.
@@ -1753,7 +1805,7 @@ final class AgentActions {
     private boolean standsAt(BlockPos cell) {
         double span = (int) (mob.getBbWidth() + 1), near = Math.max(0.5, mob.getBbWidth() / 2);
         return Math.abs(mob.getX() - cell.getX() - span / 2) < near && Math.abs(mob.getZ() - cell.getZ() - span / 2) < near
-            && Math.abs(mob.getY() - cell.getY()) < 1;
+            && Math.abs(mob.getY() - cell.getY()) < 1 && !(mob.onClimbable() && mob.getY() < cell.getY());
     }
 
     private void resetMovement() {
@@ -1827,7 +1879,10 @@ final class AgentActions {
         for (var cell : BlockPos.betweenClosed(pos.offset(-range, -range - 1, -range), pos.offset(range, range, range))) {
             if (approachRejected.contains(cell)) continue;
             var type = net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell);
-            if (!standable(type) && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
+            // Scaffolding holds the body up, on top of it or inside a tower of it, as its walks count it.
+            boolean scaffolding = type == net.minecraft.world.level.pathfinder.PathType.OPEN
+                && mob.level().getBlockState(cell.below()).is(net.minecraft.world.level.block.Blocks.SCAFFOLDING);
+            if (!standable(type) && !scaffolding && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
             if (works.test(Vec3.atBottomCenterOf(cell))) spots.add(cell.immutable());
         }
         if (spots.isEmpty()) throw error(unreachable("nowhere to stand " + what, pos, null));
@@ -1858,14 +1913,17 @@ final class AgentActions {
         if (!(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation)) return text;
         // What a walk can't get past, which a player's eye on the terrain otherwise has to guess.
         int drop = dropAllowance();
-        return text + String.format(" (a walk steps up at most %d, %s and needs %d blocks of headroom)",
+        return text + String.format(" (a walk steps up at most %d, climbs ladders, vines and scaffolding, %s and needs %d blocks of headroom)",
             net.minecraft.util.Mth.floor(Math.max(1, mob.maxUpStep())),
-            drop >= mob.level().getHeight() ? "drops from any height" : "drops at most " + drop + (hands.mortal.getAsBoolean() ? " at your health" : ""),
+            drop >= mob.level().getHeight() ? "drops from any height" : "drops at most " + drop + (hands.mortal.getAsBoolean() ? " at your health, more onto slime, hay or honey or into water" : ""),
             net.minecraft.util.Mth.ceil(mob.getBbHeight()));
     }
 
     /** The controller planning a walk right now, whose body takes the drops it can afford. */
     static AgentActions planning;
+    // Whether the walk has the body sneaking down through scaffolding, and where a drop it has stepped off lands.
+    private boolean descending;
+    private BlockPos landing;
     private long droppedAt = -1;
     private int drop;
 
@@ -1885,15 +1943,31 @@ final class AgentActions {
         droppedAt = now;
         int most = mob.level().getHeight();
         if (!hands.mortal.getAsBoolean()) return drop = most;
-        float spare = Math.max(0, Math.min(mob.getMaxHealth() / 4, mob.getHealth() - mob.getMaxHealth() / 2));
         int height = 0;
-        while (height < most && fallDamage(height + 1) <= spare) height++;
+        while (height < most && fallDamage(height + 1, 1) <= spare()) height++;
         return drop = height;
     }
 
-    // The damage landing from this height does, as hurting counts it: after Feather Falling, Protection and Resistance. Armor doesn't stop a fall.
-    private float fallDamage(int height) {
-        float damage = ((toomanyagents.mixin.FallDamage) mob).tooManyAgents$fallDamage(height, 1);
+    /** Whether a walk takes this drop: one it affords anywhere, or one whose landing takes the fall (slime, water) or some of it. */
+    boolean takesDrop(int height, BlockState landing, boolean water) {
+        return water || height <= dropAllowance() || dropDamage(height, landing) <= spare();
+    }
+
+    /** The damage a drop does to the body, counting the block it lands on: slime takes all of it, hay and honey most, a bed half. */
+    float dropDamage(int height, BlockState landing) {
+        if (!hands.mortal.getAsBoolean()) return 0;
+        var block = landing.getBlock();
+        float multiplier = block instanceof net.minecraft.world.level.block.SlimeBlock ? 0
+            : block instanceof net.minecraft.world.level.block.HayBlock || block instanceof net.minecraft.world.level.block.HoneyBlock ? 0.2f : 1;
+        return fallDamage(block instanceof net.minecraft.world.level.block.BedBlock ? height * 0.5f : height, multiplier);
+    }
+
+    // The most a fall may cost: a quarter of full health, leaving at least half.
+    private float spare() { return Math.max(0, Math.min(mob.getMaxHealth() / 4, mob.getHealth() - mob.getMaxHealth() / 2)); }
+
+    // The damage a fall does, as hurting counts it: after Feather Falling, Protection and Resistance. Armor doesn't stop a fall.
+    private float fallDamage(float distance, float multiplier) {
+        float damage = ((toomanyagents.mixin.FallDamage) mob).tooManyAgents$fallDamage(distance, multiplier);
         if (damage <= 0) return 0;
         var resistance = mob.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
         if (resistance != null) damage *= Math.max(0, 25 - (resistance.getAmplifier() + 1) * 5) / 25f;
@@ -1907,6 +1981,8 @@ final class AgentActions {
         if ("creative_fly".equals(kind) && !"completed".equals(status)) creativeFlying = false;
         if (suggestions != null) { suggestions.cancel(false); suggestions = null; }
         if ("fish".equals(kind)) hands.cancelFishing();
+        if (descending) mob.setShiftKeyDown(descending = false);
+        landing = null;
         hands.cancelMine();
         hands.show(null);
         stopMotion();

@@ -150,6 +150,7 @@ public final class TooManyAgents {
             if (!event.getEntity().level().isClientSide) game.nativeUseFinished(event);
         });
         NeoForge.EVENT_BUS.addListener(AgentPresence::orbTargeting);
+        NeoForge.EVENT_BUS.addListener(AgentHands::cured);
         NeoForge.EVENT_BUS.addListener(TooManyAgents::entityJoined);
         NeoForge.EVENT_BUS.addListener(TooManyAgents::entityLeft);
         NeoForge.EVENT_BUS.addListener(TooManyAgents::entityChangingDimension);

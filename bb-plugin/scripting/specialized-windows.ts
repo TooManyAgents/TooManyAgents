@@ -17,7 +17,7 @@ export type Offer = {
   priceMultiplier: number; xp: number; rewardExp: boolean;
 };
 export type MerchantMenuData = { offers?: Offer[]; selectedTrade: number };
-type Menu = { properties?: number[]; merchant?: MerchantMenuData };
+type Menu = { properties?: number[]; merchant?: MerchantMenuData; buttons?: Window['buttons'] };
 type IO = {
   queueWindow<T>(window: Window, work: (ctx: Context) => Promise<T>): Promise<T>;
   check(ctx: Context): unknown; send(request: Record<string, unknown>): Promise<unknown>;
@@ -121,6 +121,19 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
   }
   function decorate(window: SpecializedWindow, state: State) {
     const queue = <T>(work: (ctx: Context) => Promise<T>) => queueWindow(window, work);
+    // Any menu's buttons, as a player clicks them: a stonecutter's cut, a loom's pattern, a lectern's page.
+    Object.assign(window, {
+      buttons: [],
+      clickButton: (index: number) => queue(async ctx => {
+        need(Number.isInteger(index) && index >= 0, 'InvalidButton', 'clickButton takes a button index from 0');
+        const choices = /^minecraft:(stonecutter|loom)$/.test(window.type);
+        need(!choices || window.buttons.length, 'InvalidButton', window.type === 'minecraft:loom'
+          ? 'This loom has no patterns until a banner and a dye are in' : 'This stonecutter has no cuts until its input is in');
+        need(!window.buttons.length || index < window.buttons.length, 'InvalidButton',
+          `This ${window.type.replace(/^minecraft:/, '')} has ${window.buttons.length} buttons now, 0 to ${window.buttons.length - 1}: see window.buttons`);
+        await command(ctx, 'menu_button', { button: index });
+      })
+    } satisfies Pick<Window, 'buttons' | 'clickButton'>);
     if (furnaceType(window.type)) {
       Object.assign(window, {
         inputItem: () => window.slots[0], takeInput: () => queue(ctx => take(ctx, 0)),
@@ -260,6 +273,7 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
   return { methods, syncWindow(window: SpecializedWindow, menu: Menu) {
     let state = windows.get(window);
     if (!state) { state = { ready: false }; windows.set(window, state); decorate(window, state); }
+    if (Array.isArray(menu.buttons)) window.buttons = menu.buttons;
     if (furnaceType(window.type)) {
       if (!propertyArray(menu, 4)) return;
       const values = menu.properties.slice(0, 4);

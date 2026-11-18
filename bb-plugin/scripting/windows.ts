@@ -38,6 +38,8 @@ export function createWindowFactory () {
     declare close: WindowAPI['close'];
     declare deposit: WindowAPI['deposit'];
     declare withdraw: WindowAPI['withdraw'];
+    declare buttons: WindowAPI['buttons'];
+    declare clickButton: WindowAPI['clickButton'];
     #listeners = new WeakMap<Function, (...args: unknown[]) => void>();
     #listen(method: 'on' | 'once' | 'off', event: string, listener: Function) {
       if (typeof listener !== 'function') throw new TypeError('Listener must be a function');

@@ -325,7 +325,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     const name = typeof recipe === 'string' ? recipe.replace(/^minecraft:/, '') : recipe?.result?.name;
     let table = craftingTable == null ? null : asBlock(craftingTable);
     const candidates = typeof recipe === 'string' ? bot.recipesAll(name!, null, true) : [recipe].filter(Boolean);
-    if (!candidates.length) throw failure('NoRecipe', `no listed crafting recipe makes ${name}. Recipes that depend on what goes in (suspicious stew, tipped arrows, fireworks, dyed armor, banner shields, copied maps and books) aren't listed: lay their ingredients in a crafting grid yourself with clickWindow and take the result`);
+    if (!candidates.length) throw failure('NoRecipe', `no listed crafting recipe makes ${name}. Recipes that depend on what goes in (suspicious stew, tipped arrows, fireworks, dyed armor and shulker boxes, banner shields, copied maps and books) aren't listed: lay their ingredients in a crafting grid yourself with clickWindow and take the result`);
     // What each recipe still lacks for count crafts.
     const shortfall = (candidate: Recipe) => candidate.delta.filter(d => d.count < 0).map(d => {
       const need = -d.count * count, have = bot.inventory.count(d.id, d.metadata);

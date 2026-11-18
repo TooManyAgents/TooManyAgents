@@ -24,6 +24,7 @@ export type Menu = {
   carried: { maxStackSize: number };
   properties?: number[];
   merchant?: MerchantMenuData;
+  buttons?: Window['buttons'];
 };
 export type Context = { window: Window; id: number; generation: number; clicks: number };
 export type Transfer = {
@@ -340,7 +341,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
   const equip: Bot['equip'] = (input, destination = 'hand') => queueWindow(current(), async (ctx, ticket) => {
     let item: Stack | null | undefined = typeof input === 'number' || typeof input === 'string' ? bot.inventory.findInventoryItem(typeof input === 'string' ? input.replace(/^minecraft:/, '') : input) : input;
     destination ??= 'hand';
-    requireValue(item && typeof item === 'object', 'InvalidItem', typeof input === 'object' ? `equip needs an inventory Item, got ${item}` : `no ${input} in the inventory to equip`);
+    requireValue(item && typeof item === 'object', 'InvalidItem', input == null ? `equip needs an Item or an item name, got ${input}: did a find match nothing?` : typeof input === 'object' ? `equip needs an inventory Item, got ${item}` : `no ${input} in the inventory to equip`);
     equipmentSlot(destination); // Validate before moving a cursor or closing a menu.
     const playerItem = bot.inventory.slots[item.slot as number] === item;
     if (playerItem && destination !== 'hand' && item.slot === equipmentSlot(destination)) return;
