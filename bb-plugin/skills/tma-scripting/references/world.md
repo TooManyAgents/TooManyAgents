@@ -28,7 +28,7 @@ interface Bot {
   registry: Registry;
   blockAtCursor(maxDistance?: number, matcher?: (block: Block) => boolean, entity?: Entity): Block | null;   // first block (or first matching one) along entity's line of sight, default yours; maxDistance default 256; throws if the ray meets an unloaded cell first
   canSeeBlock(block: Block): boolean;   // clear line from your eyes to the block's center
-  waitForChunksToLoad(): Promise<void>;
+  waitForChunksToLoad(): Promise<void>;   // resolves once every chunk in your working distance has arrived; after you travel far they take a few ticks, and until then blockAt is null there and findBlocks misses some
   settings: { mainHand: 'left' | 'right' };
   setSettings(options: { mainHand: 'left' | 'right' }): void;   // queued
   fireworkRocketDuration: number;   // ticks of firework boost left while gliding

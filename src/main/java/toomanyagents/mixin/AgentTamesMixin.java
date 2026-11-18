@@ -1,5 +1,7 @@
 package toomanyagents.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,4 +14,11 @@ import toomanyagents.AgentHands;
 abstract class AgentTamesMixin {
     @ModifyVariable(method = "tame", at = @At("HEAD"), argsOnly = true)
     private Player tameForPlayer(Player tamer) { return AgentHands.tamer(tamer); }
+
+    /** A player's agents handle that player's pets as the player does: sit and stand them, dye a collar, fit armour. */
+    @ModifyReturnValue(method = "isOwnedBy", at = @At("RETURN"))
+    private boolean orOwnersAgent(boolean owned, LivingEntity entity) {
+        return owned || entity instanceof AgentHands hands && hands.owner() != null
+            && hands.owner().equals(((TamableAnimal) (Object) this).getOwnerUUID());
+    }
 }

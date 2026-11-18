@@ -105,6 +105,11 @@ public final class AgentRules {
         return agent;
     }
 
+    /** Whether this is an agent that hostile mobs go for, by the world's rule. */
+    public static boolean hunted(LivingEntity entity) {
+        return entity.level() instanceof ServerLevel level && level.getGameRules().getBoolean(HOSTILES_HUNT) && isAgent(entity);
+    }
+
     /** Whether an entity is any player's agent. */
     public static boolean agentBody(net.minecraft.world.entity.Entity entity) {
         return entity instanceof LivingEntity living && isAgent(living);

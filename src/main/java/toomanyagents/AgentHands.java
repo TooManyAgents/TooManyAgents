@@ -152,6 +152,9 @@ public final class AgentHands extends FakePlayer {
             level.onReputationEvent(net.minecraft.world.entity.ai.village.ReputationEventType.ZOMBIE_VILLAGER_CURED, hands, villager);
     }
 
+    /** A body's open hands, or null when it has none or isn't an agent's body. */
+    public static AgentHands of(Entity body) { return open.get(body); }
+
     Mob visibleBody() { return body; }
     String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
     /** The player whose agent this is, or null for no one (see Stations.owner). */
@@ -297,6 +300,14 @@ public final class AgentHands extends FakePlayer {
         return body == null ? super.getVehicle() : body.getVehicle();
     }
 
+    // What it throws or shoots starts with the motion of the body, or of what the body rides, and spares them until it
+    // has left them, as a player's does: thrown down from a fall, it would otherwise be overtaken and land on its thrower.
+    @Override public Entity getRootVehicle() { return body == null ? super.getRootVehicle() : body.getRootVehicle(); }
+    @Override public Vec3 getKnownMovement() {
+        if (body == null) return super.getKnownMovement();
+        return (body.getVehicle() != null ? body.getVehicle() : body).getKnownMovement();
+    }
+
     @Override public Entity getControlledVehicle() {
         if (body == null) return super.getControlledVehicle();
         Entity vehicle = body.getControlledVehicle();
@@ -311,6 +322,59 @@ public final class AgentHands extends FakePlayer {
                 return null;
         }
         return vehicle;
+    }
+
+    // Effects are the body's. What vanilla asks of the player's, it asks of them: Haste and Mining Fatigue as it mines.
+    @Override public boolean hasEffect(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        return body == null ? super.hasEffect(effect) : body.hasEffect(effect);
+    }
+    @Override public net.minecraft.world.effect.MobEffectInstance getEffect(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        return body == null ? super.getEffect(effect) : body.getEffect(effect);
+    }
+
+    // Whatever names the player behind a deed names the agent: a death message, a signed book's author.
+    @Override public Component getName() { return body == null ? super.getName() : body.getName(); }
+    @Override public Component getDisplayName() { return body == null ? super.getDisplayName() : body.getDisplayName(); }
+
+    /** Armour a dispenser puts on the body goes on the hands, which dress the body. */
+    public void dispensed(EquipmentSlot slot, ItemStack armour) {
+        setItemSlot(slot, armour);
+        save();
+    }
+
+    // The body is what's in water, which a Riptide trident asks of its player.
+    @Override public boolean isInWater() { return body == null ? super.isInWater() : body.isInWater(); }
+
+    // What an item does to its player's place and motion, it does to the body: Riptide's launch, an ender pearl's landing.
+    @Override public void push(double x, double y, double z) { body.push(x, y, z); }
+    @Override public void move(net.minecraft.world.entity.MoverType type, Vec3 by) { body.move(type, by); }
+    @Override public void resetFallDistance() {
+        super.resetFallDistance();
+        if (body != null) body.resetFallDistance();
+    }
+    @Override public Entity changeDimension(net.minecraft.world.level.portal.DimensionTransition to) {
+        if (to.newLevel() == body.level()) {
+            body.stopRiding();
+            body.teleportTo(to.pos().x, to.pos().y, to.pos().z);
+        }
+        return this;
+    }
+
+    private float spinDamage;
+    /** A Riptide launch spins the body, which hits the first creature it touches (AgentSpinAttackMixin). */
+    @Override public void startAutoSpinAttack(int ticks, float damage, ItemStack trident) {
+        spinDamage = damage;
+        body.autoSpinAttackTicks = ticks;
+        body.setLivingEntityFlag(4, true);
+    }
+
+    /** The spinning body's hit, as Player.attack makes a spinning player's. */
+    public void spinHit(LivingEntity target) {
+        if (!CommonHooks.onPlayerAttackTarget(this, target)) return;
+        target.setLastHurtByPlayer(this);
+        target.lastHurtByPlayerTime = 100;
+        var source = body.damageSources().mobAttack(body);
+        if (target.hurt(source, getEnchantedDamage(target, spinDamage, source))) EnchantmentHelper.doPostAttackEffects(serverLevel(), target, source);
     }
 
     @Override public boolean isEyeInFluid(TagKey<Fluid> fluid) {
@@ -415,6 +479,7 @@ public final class AgentHands extends FakePlayer {
     JsonObject beginMine(BlockPos pos, Direction face) {
         syncBody();
         cancelMine();
+        requireNotUsingItem();
         var hit = checkedHit(pos, face);
         var state = serverLevel().getBlockState(pos);
         if (state.isAir()) throw error("mine_target_is_air");
@@ -436,6 +501,8 @@ public final class AgentHands extends FakePlayer {
             EnchantmentHelper.onHitBlock(serverLevel(), getMainHandItem(), this, this, EquipmentSlot.MAINHAND,
                 hit.getLocation(), state, slot -> onEquippedItemBroken(slot, EquipmentSlot.MAINHAND));
             if (!event.getUseBlock().isFalse()) state.attack(level(), pos, this);
+            // The hit itself can change the block, as it lights redstone ore: that is the block being mined.
+            miningState = serverLevel().getBlockState(pos);
         }
         body.swing(InteractionHand.MAIN_HAND);
         if (isCreative()) return finishMine();
@@ -663,12 +730,13 @@ public final class AgentHands extends FakePlayer {
         var held = getItemInHand(hand);
         if (held.isEmpty()) throw error("hand_is_empty");
         if (!held.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
+        if (getCooldowns().isOnCooldown(held.getItem())) throw error("item_on_cooldown: your " + name(held) + " can't be used again yet"
+            + (held.getItem() instanceof net.minecraft.world.item.ShieldItem ? ": an axe's hit disables a shield for 5 seconds" : "") + "; wait and use it again");
         var animation = held.getUseAnimation();
         InteractionResult result;
         // Splash and lingering potions keep a drinkable potion's animation but are thrown.
         boolean thrown = held.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem;
         if (!thrown && (animation == UseAnim.EAT || animation == UseAnim.DRINK || animation == UseAnim.BLOCK)) {
-            if (getCooldowns().isOnCooldown(held.getItem())) return interaction(InteractionResult.PASS);
             var food = held.getFoodProperties(this);
             if (food != null && mortal.getAsBoolean() && !canEat(food.canAlwaysEat())) throw error("not_hungry: only always-edible food can be eaten at full hunger");
             var denied = CommonHooks.onItemRightClick(this, hand);
@@ -693,6 +761,9 @@ public final class AgentHands extends FakePlayer {
         } else if (held.is(Items.GLASS_BOTTLE) && !result.consumesAction()) {
             response.addProperty("status", "failed");
             response.addProperty("reason", fillFailure(true, "a bottle", "water source"));
+        } else if (result == InteractionResult.FAIL && EnchantmentHelper.getTridentSpinAttackStrength(held, this) > 0) {
+            response.addProperty("status", "failed");
+            response.addProperty("reason", "a Riptide trident can't be thrown: it launches you instead, and only while you're in water or rain");
         }
         response.addProperty("usingItem", isUsingItem() || body.isUsingItem());
         return response;
@@ -718,7 +789,6 @@ public final class AgentHands extends FakePlayer {
     }
 
     private InteractionResult boostWithFirework(ItemStack rocketItem, InteractionHand hand) {
-        if (getCooldowns().isOnCooldown(rocketItem.getItem())) return InteractionResult.PASS;
         var denied = CommonHooks.onItemRightClick(this, hand);
         if (denied != null) return denied;
         var rocket = new net.minecraft.world.entity.projectile.FireworkRocketEntity(level(), rocketItem, body);
@@ -733,7 +803,6 @@ public final class AgentHands extends FakePlayer {
     }
 
     private InteractionResult castFishingRod(ItemStack rod, InteractionHand hand) {
-        if (getCooldowns().isOnCooldown(rod.getItem())) return InteractionResult.PASS;
         var denied = CommonHooks.onItemRightClick(this, hand);
         if (denied != null) return denied;
         int lure = (int) (EnchantmentHelper.getFishingTimeReduction(serverLevel(), rod, this) * 20);
@@ -1157,8 +1226,11 @@ public final class AgentHands extends FakePlayer {
 
     @Override
     public boolean startRiding(Entity vehicle, boolean force) {
-        // FakePlayer refuses riding; the native interaction mounts our visible body.
-        return body != null && body.startRiding(vehicle, force);
+        // FakePlayer refuses riding; the native interaction mounts our visible body. At once after it got off or was
+        // thrown, as a player can: other mobs wait three seconds.
+        if (body == null) return false;
+        body.boardingCooldown = 0;
+        return body.startRiding(vehicle, force);
     }
 
     @Override
@@ -1307,6 +1379,11 @@ public final class AgentHands extends FakePlayer {
             int before = item.getItem().getCount();
             item.playerTouch(this);
             collected |= item.isRemoved() || item.getItem().getCount() < before;
+        }
+        // Arrows and tridents stuck in the ground, and a Loyalty trident come back to its thrower.
+        if (containerMenu.getCarried().isEmpty()) for (var arrow : serverLevel().getEntitiesOfClass(net.minecraft.world.entity.projectile.AbstractArrow.class, bounds)) {
+            arrow.playerTouch(this);
+            collected |= arrow.isRemoved();
         }
         // The visible Mob has no player XP pickup. Native touch owns the delay,
         // Mending, experience events and orb consumption for its hands.
@@ -2084,7 +2161,12 @@ public final class AgentHands extends FakePlayer {
 
     private void requireIdleHands() {
         if (miningPos != null) throw error("hands_busy_mining");
-        if (isUsingItem() || body.isUsingItem()) throw error("hands_busy_using_item");
+        requireNotUsingItem();
+    }
+
+    private void requireNotUsingItem() {
+        if (isUsingItem() || body.isUsingItem()) throw error("hands_busy_using_item: you're still using your "
+            + name(body.isUsingItem() ? body.getUseItem() : getUseItem()) + "; release or stop it first with bot.deactivateItem()");
     }
 
     private void requireThread() {
@@ -2135,6 +2217,8 @@ public final class AgentHands extends FakePlayer {
                 return (entity == body ? "you are" : entity.getName().getString() + " is") + " standing" + at;
         return "Minecraft refused the placement" + at;
     }
+
+    private static String name(ItemStack stack) { return BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath(); }
 
     private static String name(net.minecraft.world.level.block.state.BlockState state) {
         return BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();

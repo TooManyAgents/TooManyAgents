@@ -40,6 +40,8 @@ type View = {
   blocks: number[];
   blockEntities: BlockEntity[];
   light: { x: number; y: number; z: number; sky: string | number; block: string | number }[];
+  /** loaded chunks in range still to come, a few each frame */
+  more?: boolean;
 };
 
 // The chunks around the body, as Java sends them: each chunk once when it comes into
@@ -50,6 +52,10 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
   const local = (p: Vec3) => new Vec3(Math.floor(p.x) & 15, Math.floor(p.y), Math.floor(p.z) & 15);
   const columns = new Map<string, Column>();
   const loadWaiters = new Set<() => void>();
+  let more = false;
+  const arrivalWaiters = new Set<() => void>();
+  // Once every loaded chunk in range has arrived: a script starts with the 3x3 around the body, and the rest over the next ticks.
+  const arrived = () => more ? new Promise<void>(resolve => { arrivalWaiters.add(resolve); }) : Promise.resolve();
   const columnAt = (p: Vec3) => columns.get(key(Math.floor(p.x / 16), Math.floor(p.z / 16)));
   const methods = { waitForChunksToLoad: async () => {
     // The chunks the agent's render distance covers; those not loaded in the world may never arrive.
@@ -151,6 +157,8 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
       column.setLightLayer('blockLight', index, entry.block);
     }
     for (const check of [...loadWaiters]) check();
+    more = !!view.more;
+    if (!more) { for (const resolve of arrivalWaiters) resolve(); arrivalWaiters.clear(); }
     return { changes, blockEntities };
   }
   function bounds() {
@@ -159,5 +167,5 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
     return { min: new Vec3(Math.min(...coordinates.map(p => p[0])) * 16, minY, Math.min(...coordinates.map(p => p[1])) * 16),
       max: new Vec3((Math.max(...coordinates.map(p => p[0])) + 1) * 16, minY + worldHeight, (Math.max(...coordinates.map(p => p[1])) + 1) * 16) };
   }
-  return { getBlock, stateId, sectionStates, update, bounds, methods };
+  return { getBlock, stateId, sectionStates, update, bounds, arrived, methods };
 }

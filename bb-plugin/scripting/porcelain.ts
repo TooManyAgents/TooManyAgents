@@ -22,8 +22,12 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   function itemMatcher(matching: ItemMatch | undefined) {
     if (matching == null) return () => true;
     if (typeof matching === 'function') return matching;
-    const wanted = (Array.isArray(matching) ? matching : [matching])
-      .map(value => typeof value === 'string' ? bot.registry.itemsByName[value.replace(/^minecraft:/, '')]?.id : value);
+    const wanted = (Array.isArray(matching) ? matching : [matching]).map(value => {
+      if (typeof value !== 'string') return value;
+      const item = bot.registry.itemsByName[value.replace(/^minecraft:/, '')];
+      if (!item) throw failure('InvalidMatching', `There's no item named ${value}`);
+      return item.id;
+    });
     if (wanted.some(id => !Number.isInteger(id))) throw failure('InvalidMatching', 'matching takes item names, item ids, an array of them, or a function of Item');
     return (item: Item) => wanted.includes(item.type);
   }

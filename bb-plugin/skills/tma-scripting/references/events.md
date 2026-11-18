@@ -56,6 +56,7 @@ interface Bot {
   on(event: 'entitySpawn' | 'entityGone' | 'entityMoved' | 'entityDead' | 'entityEat' | 'entityEatingGrass' | 'entitySwingArm'
     | 'entityCriticalEffect' | 'entityMagicCriticalEffect' | 'entityShakingOffWater' | 'entityTaming' | 'entityTamed',
     listener: (entity: Entity) => void): Bot;
+  on(event: 'entityTotemUsed', listener: (entity: Entity) => void): Bot;   // a totem of undying just saved it from dying; bot.entity when it's you
   on(event: 'entityHurt', listener: (victim: Entity, attacker?: Entity) => void): Bot;
   on(event: 'playerCollect', listener: (collector: Entity, collected: Entity) => void): Bot;
   on(event: 'soundEffectHeard', listener: (name: string, position: Vec3, volume: number, pitch: number) => void): Bot;

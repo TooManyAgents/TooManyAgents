@@ -82,7 +82,11 @@ final class AmbientBehavior {
         if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return stopReacting(); }
         // A waiting script is left where it is until the creature is on top of it or has hurt it.
         if (closeOnly && !reacting && threat.distanceToSqr(mob) > 6 * 6 && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return false;
-        if (!reacting) { reacting = true; from = mob.blockPosition(); hurt = mob.getHealth(); foe = threat.getName().getString().toLowerCase(java.util.Locale.ROOT); fled = fought = armed = false; }
+        if (!reacting) {
+            reacting = true;
+            // A chase that breaks off and starts again is still the one its report is waiting on.
+            if (calmSince < 0) { from = mob.blockPosition(); hurt = mob.getHealth(); foe = threat.getName().getString().toLowerCase(java.util.Locale.ROOT); fled = fought = armed = false; }
+        }
         // The behavior starts over once the threat is gone.
         lastTick = -2;
         boolean flees = reflex.equals("flee") || mob.getHealth() < mob.getMaxHealth() / 3;
@@ -106,18 +110,29 @@ final class AmbientBehavior {
     private BlockPos from;
     private float hurt;
     private String foe;
-    /** What the reflex just did, for the body's agent to be told once: it would otherwise find itself elsewhere, or hurt, with no idea why. */
-    String report;
+    // The tick the reflex last let go, while what it did waits to be told; -1 with nothing to tell.
+    private int calmSince = -1;
     private boolean stopReacting() {
         if (!reacting) return false;
         reacting = false;
         mob.getNavigation().stop();
         GameAccess.stopFollowingMotion(mob);
+        calmSince = mob.tickCount;
+        return false;
+    }
+
+    /**
+     * What the reflex did, for the body's agent to be told once: it would otherwise find itself elsewhere, or hurt, with
+     * no idea why. Told once the creature has left it alone for two seconds, so a long chase is one report however
+     * often it broke off.
+     */
+    String takeReport() {
+        if (calmSince < 0 || reacting || mob.tickCount - calmSince < 40) return null;
+        calmSince = -1;
         var at = mob.blockPosition();
-        report = String.format("Your reflex acted: a %s came after you, and your character %s. It was at %d,%d,%d and is now at %d,%d,%d, health %.0f of %.0f (was %.0f).",
+        return String.format("Your reflex acted: a %s came after you, and your character %s. Your character was at %d,%d,%d and is now at %d,%d,%d, health %.0f of %.0f (was %.0f).",
             foe, fled && fought ? "ran, then fought back" : fought ? "fought it" : "ran from it",
             from.getX(), from.getY(), from.getZ(), at.getX(), at.getY(), at.getZ(), mob.getHealth(), mob.getMaxHealth(), hurt);
-        return false;
     }
 
     /** Takes the hardest-hitting thing it carries in hand, as digging takes the best tool. */

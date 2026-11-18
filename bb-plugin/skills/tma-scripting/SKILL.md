@@ -112,7 +112,7 @@ interface Bot {
   findPath(goal: Vec3): Promise<{ status: 'success' | 'partial' | 'noPath'; path: Vec3[]; end: Vec3; distance: number }>;   // plan with your mob's own pathfinder without moving; end is where the path stops, distance how far that is from goal
   approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;   // go until the block (that face, kept clear of you) is within reach and in view, or chase an entity until it's close enough to hit or use; flyers fly, creative takes off if it can't walk there
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;   // jump and place underfoot; resolves with the new position
-  collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;   // walk onto dropped items, nearest first, until count match; leaves what you threw or dropped yourself, unless passed it
+  collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;   // walk onto dropped items, nearest first, until count match; leaves what you threw or dropped yourself, unless passed it. Arrows and tridents stuck in the ground aren't dropped items: walk onto one (moveTo its position) to take it back
   stopMoving(): Promise<void>;   // stops script movement and controls; keeps creative flight
   lookAt(point: Vec3, force?: boolean): Promise<void>;
 

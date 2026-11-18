@@ -78,11 +78,6 @@ export function createItemClass (registry: ItemRegistry) {
           if (variation) this.displayName = variation.displayName
         }
 
-        // Can't initialize fields if the item was sent by the server
-        if (!sentByServer) {
-          // The 'itemEnum.maxDurability' checks to see if this item can lose durability
-          if (this.maxDurability && !this.durabilityUsed) this.durabilityUsed = 0
-        }
       } else {
         this.name = 'unknown'
         this.displayName = 'unknown'

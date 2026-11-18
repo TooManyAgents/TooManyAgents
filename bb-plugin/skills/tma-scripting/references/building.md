@@ -15,7 +15,7 @@ interface Bot {
   placeEntity(referenceBlock: Block, faceVector: Vec3): Promise<Entity>;   // places the held boat, raft, minecart (against a rail), item frame, painting, spawn egg, armor stand or end crystal
   updateSign(block: Block, text: string, back?: boolean): void;   // queued; needs the sign editor, which placing the sign or activating it opens for 60 s and one update; ≤4 lines of 45 chars
   digTime(block: Block): number;   // ms estimate, Infinity if unbreakable; native mining decides
-  stopDigging(): void;   // cancels the active dig, which rejects with DiggingAborted
+  stopDigging(): void;   // cancels the active dig, which rejects with DiggingAborted; a dig stopped a tick after it starts (await bot.waitForTicks(1)) hits the block without breaking it, which plays a note block
   targetDigBlock: Block | null;
 }
 

@@ -611,5 +611,5 @@ export function createBot(initial: InitialFrame) {
     },
   } as ScriptGlobals['fs'];
   const globals: ScriptGlobals = { bot: guardBot(published), Vec3, Item, ChatMessage, MessageBuilder: ChatMessage.MessageBuilder, fs };
-  return { ...globals, update, drainControls, cadence };
+  return { ...globals, update, drainControls, cadence, arrived: columns.arrived };
 }

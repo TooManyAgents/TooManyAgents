@@ -793,9 +793,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       runner = await openContext({
         initial,
         library,
-        bootstrap: `const { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls, cadence } = MinecraftBot.createBot(JSON.parse(__mcInitial));
+        bootstrap: `const { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls, cadence, arrived } = MinecraftBot.createBot(JSON.parse(__mcInitial));
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
           function __mcCadence() { return __mcJson.stringify(cadence()); }
+          const __mcStart = arrived;
           const __mcFinish = async () => { await drainControls?.(); };`,
         workerUrl: pathToFileURL(join(rootDir, 'scripting/worker.mjs')),
         pause, onRequest, onCadence,

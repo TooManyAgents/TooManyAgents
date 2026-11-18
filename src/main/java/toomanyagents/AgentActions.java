@@ -181,11 +181,11 @@ final class AgentActions {
 
     /**
      * A creature hurting the body stops what its script is doing, as a player stops mining when hit: the action fails
-     * saying so, and the script or its agent deals with it. Not while the script fights for itself or blocks with a
-     * shield, nor again for ten seconds, so whatever it does about the attack is left alone.
+     * saying so, and the script or its agent deals with it. Not while the script fights for itself, looses a drawn bow or
+     * blocks with a shield, nor again for ten seconds, so whatever it does about the attack is left alone.
      */
     void interruptWhenAttacked(String reflex) {
-        if (!busy() || !mob.isAlive() || reflex.equals("none") || "attack".equals(kind) || fightsItself() || mob.isBlocking() || mob.tickCount - interruptedAt < 200) return;
+        if (!busy() || !mob.isAlive() || reflex.equals("none") || "attack".equals(kind) || "release".equals(kind) || fightsItself() || mob.isBlocking() || mob.tickCount - interruptedAt < 200) return;
         if (!(mob.getLastHurtByMob() instanceof Mob attacker) || !attacker.isAlive() || mob.tickCount - mob.getLastHurtByMobTimestamp() > 20
             || attacker.getPersistentData().contains("too_many_agents_agent")) return;
         interruptedAt = mob.tickCount;
@@ -927,7 +927,7 @@ final class AgentActions {
     // A body in creative flight approaches an entity by flying to it.
     private void flyToEntity(Entity target) {
         var wanted = target.position();
-        if (mob.position().distanceToSqr(wanted) > 64 * 64) throw error("target_outside_navigation_radius_64");
+        if (mob.position().distanceToSqr(wanted) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks; go there in steps");
         travelled = true;
         // Follow a moving entity by planning again once it has strayed from the planned goal.
         var planned = flightSearch != null ? flightSearch.goal() : flightRoute != null ? flightRoute.get(flightRoute.size() - 1) : null;
@@ -1112,7 +1112,8 @@ final class AgentActions {
         var velocity = mob.getDeltaMovement();
         GameAccess.stopFollowingMotion(mob);
         // Preserve native gliding momentum while a script controls the body.
-        if (scripted() && (mob.isFallFlying() || "elytra_fly".equals(kind) && !mob.onGround()))
+        // And what the item it is using just did to it: a Riptide trident's launch.
+        if (scripted() && (mob.isFallFlying() || "elytra_fly".equals(kind) && !mob.onGround()) || busy() && ("use".equals(kind) || "release".equals(kind)))
             mob.setDeltaMovement(velocity);
     }
 
@@ -1190,7 +1191,7 @@ final class AgentActions {
     // Accuracy 1 is for a chase: a creature can stand where the body can't.
     private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks; go there in steps");
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
@@ -1607,9 +1608,10 @@ final class AgentActions {
         if (!tower.isEmpty()) { digTower(); return; }
         // Then gather the tower's blocks where they fell, before moving on.
         if (towerSettle > 0) { towerSettle--; hands.pickup(2); return; }
-        // Land before planning the next move; paths start from the ground.
-        if (survival && !settled()) return;
         if (buildTarget == null) {
+            // Land before planning the next move; paths start from the ground. A walk under way keeps steering through its
+            // jumps, or one up out of a hole would rise and fall back in.
+            if (survival && !settled()) return;
             buildTarget = buildJob.next(mob.blockPosition());
             if (buildTarget == null) { finish("completed", "built", buildJob.result(null)); return; }
             resetMovement();
@@ -1784,10 +1786,11 @@ final class AgentActions {
         }
         if (approachCell == null) approachCell = standingSpot(cell, works, "with " + at(cell) + " in reach");
         if (standsAt(approachCell) && mob.onGround()) {
-            // Paths end short of the spot's middle; step the rest when the body still overlaps cells it must fill.
+            // Paths end short of the spot's middle; step the rest when from here the body still overlaps cells it must
+            // fill, or the cell is in reach only from the middle.
             double span = (int) (mob.getBbWidth() + 1);
             var left = new Vec3(approachCell.getX() + span / 2 - mob.getX(), 0, approachCell.getZ() + span / 2 - mob.getZ());
-            if (left.length() < 0.01 || !buildJob.inTheWay(mob.getBoundingBox())) return true;
+            if (left.length() < 0.01 || works.test(mob.position())) return true;
             mob.getNavigation().stop();
             var before = mob.position();
             mob.move(net.minecraft.world.entity.MoverType.SELF, left.length() > 0.1 ? left.normalize().scale(0.1) : left);

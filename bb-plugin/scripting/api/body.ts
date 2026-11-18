@@ -48,6 +48,7 @@ export interface BodyAPI {
   blockAtCursor(maxDistance?: number, matcher?: (block: Block) => boolean, entity?: Entity): Block | null;
   /** clear line from your eyes to the block's center */
   canSeeBlock(block: Block): boolean;
+  /** resolves once every chunk in your working distance has arrived; after you travel far they take a few ticks, and until then blockAt is null there and findBlocks misses some */
   waitForChunksToLoad(): Promise<void>;
   /** @core */
   waitForTicks(ticks: number): Promise<void>;

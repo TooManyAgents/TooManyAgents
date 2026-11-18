@@ -33,7 +33,7 @@ export interface InventoryAPI {
   tossStack(item: Item): Promise<void>;
   /** opens any block's menu, not only storage; doesn't walk */
   openBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;
-  /** doesn't walk */
+  /** doesn't walk; sneak first for a tamed horse, donkey or llama's inventory: an unsneaked click mounts it */
   openEntity(entity: Entity): Promise<Window>;
 }
 

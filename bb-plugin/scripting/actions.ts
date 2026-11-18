@@ -100,7 +100,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     need(axes.every(axis => Number.isSafeInteger(position[axis])), 'InvalidBlock', 'Block position must be integral');
     const current = bot.blockAt(position);
     need(current, 'BlockUnavailable', `${position} is outside the chunks around you that you can see now; go closer`);
-    need(Number.isInteger(block.stateId) && current.stateId === block.stateId, 'BlockChanged', 'The observed block has changed');
+    // The same block in another state is still the block that was meant: a lever clicked twice, a door opened since.
+    need(current.type === block.type, 'BlockChanged', `The ${block.name} you read at ${position} is ${current.name} now; read it again with bot.blockAt`);
     return { position, expectedStateId: current.stateId };
   }
   function eyes() {
@@ -194,7 +195,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
           await tool.equipForBlock(block);
           ready();
         }
-        observed(block);
+        target = observed(block);
         targetOwner = active; bot.targetDigBlock = block;
         const started = await native('startAction', { type: 'mine', ...target, forceLook: force });
         if (typeof started?.id !== 'string' || !started.id) {
@@ -317,7 +318,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     control({ type: 'vehicle_control', left: Math.max(-1, Math.min(1, left)), forward: Math.max(-1, Math.min(1, forward)) });
   };
   const dismount: Bot['dismount'] = () => {
-    if (!bot.vehicle) { emit('error', new Error('dismount: not mounted')); return; }
+    if (!bot.vehicle) return;
     control({ type: 'dismount' });
   };
   const activateItem: Bot['activateItem'] = (offhand = false) => { control({ type: 'use', offhand: !!offhand }); };
@@ -402,6 +403,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   const approach: Bot['approach'] = (target, faceVector) => {
     let extra;
     try {
+      need(target != null, 'BlockUnavailable', NO_BLOCK);
       if (target && 'uuid' in target) return moveTo(null, 'approach', { entity: entityId(target) });
       extra = faceVector == null ? {} : { face: faces[faceIndex(faceVector)] };
     } catch (error) { return Promise.reject(error); }

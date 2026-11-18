@@ -1,6 +1,6 @@
 # Entities, combat and items in hand
 
-- A queued call the game refuses (`attack`, `activateItem`, `mount`, …) throws from your next `bot` call, `waitForTicks` included; `dismount()` while not riding only emits an `error` event.
+- A queued call the game refuses (`attack`, `activateItem`, `mount`, …) throws from your next `bot` call, `waitForTicks` included; `dismount()` while not riding does nothing.
 - `fight` draws your best sword or axe, else fights with what you hold. `'unreachable'` means three failed approaches in a row, `'unharmed'` ten landed swings that did nothing. Then it's your call whether to eat, run or go on:
 
 ```js
@@ -9,7 +9,9 @@ for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.di
 }
 ```
 - **Buckets** fill and pour along your look, within reach, as a player's right-click does; `approach` doesn't aim it. An empty bucket fills from a water or lava source block (`getProperties().level === 0`; flowing water can't be picked up), so look at a point of the source you can see, such as the middle of its surface: `await bot.lookAt(source.position.offset(0.5, 0.85, 0.5)); bot.activateItem()`. Its centre is often hidden by the rim of the hole it lies in. A full bucket pours into the cell in front of the block face you look at. A refused use says what your look met.
-- What you tame belongs to the player who spawned you: it follows, sits for and defends them, not you.
+- What you tame belongs to the player who spawned you: it follows and defends them, not you. You can handle their pets as they do: sit or stand one with `activateEntity`, dye its collar, fit a wolf's armour.
+- An untamed horse, donkey or mule is tamed by riding it: `mount` it again each time it throws you until it keeps you on. It steers only once tamed and saddled.
+- An entity's state beyond position and health is in `metadata`: the values the game syncs, by index, `null` where still the default. An animal is a baby when `metadata[16]` is true. A wolf, cat or parrot's `metadata[17]` has 4 set when tame and 1 when sitting, with its owner's UUID at 18; a horse's `metadata[17]` has 2 set when tame and 4 when saddled. Love mode and exact age aren't synced: a player sees only the hearts.
 
 <!-- api -->
 ```ts

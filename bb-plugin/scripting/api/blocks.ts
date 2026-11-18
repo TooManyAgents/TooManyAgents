@@ -22,7 +22,7 @@ export interface BlocksAPI {
   updateSign(block: Block, text: string, back?: boolean): void;
   /** ms estimate, Infinity if unbreakable; native mining decides */
   digTime(block: Block): number;
-  /** cancels the active dig, which rejects with DiggingAborted */
+  /** cancels the active dig, which rejects with DiggingAborted; a dig stopped a tick after it starts (await bot.waitForTicks(1)) hits the block without breaking it, which plays a note block */
   stopDigging(): void;
   targetDigBlock: Block | null;
   /** Use the held item against a face and return the target cell. */

@@ -159,12 +159,12 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
   }
   async function placeCursor(ctx: Context, slot: number, button = 0) {
     const before = ctx.window.selectedItem, count = before?.count ?? 0;
-    const destCount = slot === -999 ? 0 : ctx.window.slots[slot]?.count ?? 0;
     await click(ctx, slot, button);
     const after = ctx.window.selectedItem, moved = count - (after?.count ?? 0);
     requireValue(moved > 0 && moved <= count && (!after || sameStack(before, after)), 'NoProgress', 'Native click did not move the carried items');
-    if (slot !== -999) requireValue(sameStack(before, ctx.window.slots[slot]) &&
-      ctx.window.slots[slot]!.count - destCount === moved, 'UnexpectedClickResult', 'Native destination changed unexpectedly');
+    // The slot may hold less than went in, nothing, or more: a hopper draws from a chest or fills it between ticks.
+    const placed = slot === -999 ? null : ctx.window.slots[slot];
+    requireValue(!placed || sameStack(before, placed), 'UnexpectedClickResult', 'Native destination changed unexpectedly');
     return moved;
   }
   async function storeCursor(ctx: Context, start: number, end: number, preferred: number | null = null, excluded: number[] = [], preferFirst = false) {
@@ -237,7 +237,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
           for (let slot = sourceStart; slot < sourceEnd; slot++) if (matches(w.slots[slot], itemType, metadata, nbt)) {
             sourceSlot = slot; break;
           }
-          requireValue(sourceSlot != null, 'InsufficientItems', `Can't find item ${itemType} in slots [${sourceStart} - ${sourceEnd}]`);
+          requireValue(sourceSlot != null, 'InsufficientItems', `There's no ${bot.registry.items[itemType]?.name ?? itemType} left in ${sourceStart >= w.inventoryStart ? 'your inventory' : 'the container'}`);
           await pickup(ctx, sourceSlot);
         }
         requireValue(matches(w.selectedItem, itemType, metadata, nbt), 'UnexpectedClickResult', 'Carried item changed during transfer');

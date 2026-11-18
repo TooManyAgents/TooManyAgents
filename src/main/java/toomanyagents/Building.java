@@ -216,7 +216,6 @@ final class Building {
                 var want = entry.getValue();
                 if (!writable(pos, want)) continue;
                 level.setBlock(pos, want, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-                loadData(pos);
                 written.add(pos);
                 settle.add(pos);
                 // A door or bed the plan gives one half of gets its other half too, as a player's placing does.
@@ -232,6 +231,10 @@ final class Building {
                 var shaped = Block.updateFromNeighbourShapes(state, level, pos);
                 if (shaped != state && !shaped.isAir()) level.setBlock(pos, shaped, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 level.blockUpdated(pos, shaped.getBlock());
+                // Before the plan's own data for the block, which a hand-placed command block's defaults would replace.
+                // A plan's wither skulls stay a statue, as /place leaves them.
+                if (!(shaped.getBlock() instanceof net.minecraft.world.level.block.WitherSkullBlock)) placedByHand(pos);
+                loadData(pos);
             }
             refresh();
             placed += written.size();
@@ -348,8 +351,10 @@ final class Building {
             if (!have.isAir()) level.levelEvent(2001, pos, Block.getId(have));   // break particles and sound
             if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); placed++; return; }
             var pair = pair(pos, want);
-            if (pair == null) set(level, hands, pos, Block.updateFromNeighbourShapes(want, level, pos), creative);
-            else {
+            if (pair == null) {
+                set(level, hands, pos, Block.updateFromNeighbourShapes(want, level, pos), creative);
+                placedByHand(pos);
+            } else {
                 set(level, hands, pos, want, creative);
                 // Only this block's own other half goes in with it; anything else the plan wants there waits its turn.
                 var planned = pending.get(pair);
@@ -375,6 +380,15 @@ final class Building {
             copy.putInt("x", pos.getX()); copy.putInt("y", pos.getY()); copy.putInt("z", pos.getZ());
             entity.loadWithComponents(copy, level.registryAccess());
             entity.setChanged();
+        }
+
+        /**
+         * What a block does on being placed by hand: a repeater or comparator reads its input, a tripwire hook finds its
+         * pair, a piston extends. Not doors, beds and tall plants, which put their other half in, as the plan does.
+         */
+        private void placedByHand(BlockPos pos) {
+            var state = level.getBlockState(pos);
+            if (pair(pos, state) == null) state.getBlock().setPlacedBy(level, pos, state, hands, new ItemStack(state.getBlock()));
         }
 
         // Where the other half of a two-block state goes, or null for single blocks.

@@ -1346,7 +1346,7 @@ final class GameAccess {
         var ready = prepareBody(parent, expectedSession, callerScope, expiresAt, target == null ? 16 : 0);
         if (target != null) ready = ready.thenCompose(loaded -> schedule(expectedSession, expiresAt, current -> {
             var anchor = body(current, parent);
-            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64");
+            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks; go there in steps");
             return RemoteChunks.get(current).prepare((ServerLevel) anchor.level(), target, 16, ownerKey(actor),
                 () -> live(current, expectedSession, expiresAt, callerScope));
         }).thenCompose(Function.identity()));
@@ -1535,9 +1535,14 @@ final class GameAccess {
         else event.setCanceled(true);
     }
 
-    /** Without hunting, mobs leave agents alone unless an agent angered them. */
+    /**
+     * Without hunting, mobs leave agents alone unless an agent angered them. What goes for the player behind a deed, as
+     * the bees of a robbed hive do and whatever its arrow hit, goes for the agent's body: its hands are that player, and
+     * aren't in the world to be found. Nothing looks for hands, so that is always an agent's own doing.
+     */
     void changeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
         var target = event.getNewAboutToBeSetTarget();
+        if (target instanceof AgentHands hands) { event.setNewAboutToBeSetTarget(hands.body()); return; }
         if (target == null || !AgentRules.isAgent(target)
             || !(target.level() instanceof ServerLevel level) || level.getGameRules().getBoolean(AgentRules.HOSTILES_HUNT)
             || event.getEntity().getLastHurtByMob() == target || angryAt(event.getEntity(), target)) return;
@@ -1717,7 +1722,8 @@ final class GameAccess {
                 boolean flight = "creative_fly".equals(JsonState.text(action, "type"));
                 int radius = flight ? FlightRoute.RANGE : 64;
                 if (mob.position().distanceToSqr(target) > radius * radius)
-                    throw ScriptRequestRejection.beforeStart("target_outside_" + (flight ? "flight" : "navigation") + "_radius_" + radius);
+                    throw ScriptRequestRejection.beforeStart("target_outside_" + (flight ? "flight" : "navigation") + "_radius_" + radius
+                        + ": a " + (flight ? "flight" : "walk") + " goes at most " + radius + " blocks; go there in steps");
                 var point = BlockPos.containing(target);
                 var from = mob.blockPosition();
                 var min = new BlockPos(Math.min(from.getX(), point.getX()) - 2, Math.min(from.getY(), point.getY()), Math.min(from.getZ(), point.getZ()) - 2);
@@ -2224,9 +2230,8 @@ final class GameAccess {
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
                         if (controller.scripted()) controller.ambient.stopEating(controller.hands);
-                        if (controller.ambient.report != null) {
-                            var done = controller.ambient.report;
-                            controller.ambient.report = null;
+                        var done = controller.ambient.takeReport();
+                        if (done != null) {
                             var whose = ownerId(mob) == null ? null : owner(ownerId(mob));
                             if (whose != null) whose.told.accept(agent, null, done);
                         }
@@ -2412,6 +2417,7 @@ final class GameAccess {
     static void travelFollowingBody(Mob mob, BodyBox box) {
         if (mob.isPassenger() || mob.isSleeping()) return; // Native riding/sleep owns its position.
         var before = mob.position();
+        var swept = mob.getBoundingBox();
         // NoAI disables physics as well as goals. Enable only travel(), never a mob/brain AI tick.
         mob.setNoAi(false);
         try {
@@ -2427,6 +2433,8 @@ final class GameAccess {
         } finally {
             mob.setNoAi(true);
         }
+        // A Riptide spin hits what the body passes through. Its own tick checks only where it stood, since it moves here.
+        if (mob.isAutoSpinAttack()) mob.checkAutoSpinAttack(swept, mob.getBoundingBox());
         if (box != null && outside(box, mob.position()) > outside(box, before) + 0.001) {
             mob.setPos(before);
             mob.setDeltaMovement(0, mob.getDeltaMovement().y, 0);
@@ -2915,6 +2923,7 @@ final class GameAccess {
             case 7 -> "entityTamed";
             case 8 -> "entityShakingOffWater";
             case 10 -> "entityEatingGrass";
+            case 35 -> "entityTotemUsed";
             default -> null;
         };
         // Damage/death and wake already have native or observed-state sources.

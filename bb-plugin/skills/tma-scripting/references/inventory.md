@@ -21,7 +21,7 @@ interface Bot {
   setQuickBarSlot(slot: number): void;   // 0-8
   tossStack(item: Item): Promise<void>;   // drops this exact stack and closes any open menu
   openBlock(block: Block, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;   // opens any block's menu, not only storage; doesn't walk
-  openEntity(entity: Entity): Promise<Window>;   // doesn't walk
+  openEntity(entity: Entity): Promise<Window>;   // doesn't walk; sneak first for a tamed horse, donkey or llama's inventory: an unsneaked click mounts it
 }
 
 interface Item {

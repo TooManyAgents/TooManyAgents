@@ -20,8 +20,9 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Where Minecraft looks for players near something, a world agent's body counts as one: for spawning, despawning and
- * random ticks, trial spawners and vaults, patrols, phantoms, raids and the dragon. GameAccess reports the bodies each
- * tick; the next tick's checks see them. Where Minecraft needs a player object, it gets the body's stand-in.
+ * random ticks, trial spawners and vaults, patrols, phantoms, raids, the dragon and animals that follow held food.
+ * GameAccess reports the bodies each tick; the next tick's checks see them. Where Minecraft needs a player object, it
+ * gets the body's stand-in.
  */
 public final class AgentPresence {
     /**
@@ -77,6 +78,10 @@ public final class AgentPresence {
         if (standIn == null) standIn = new StandIn(body);
         standIns.put(body, standIn);
         standIn.setPos(body.getX(), body.getY(), body.getZ());
+        // What the body holds, for the animals that follow held food.
+        var holding = standIn.getInventory();
+        holding.items.set(holding.selected, body.getMainHandItem());
+        holding.offhand.set(0, body.getOffhandItem());
         var mode = state.mode().gameType();
         if (standIn.gameMode.getGameModeForPlayer() != mode) standIn.gameMode.changeGameModeForPlayer(mode);
         standIn.mortal = state.mode().mortal;

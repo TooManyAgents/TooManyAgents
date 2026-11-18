@@ -10,7 +10,7 @@ export interface MovementAPI {
   approach(target: Block | Vec3 | Entity, faceVector?: Vec3): Promise<void>;
   /** jump and place underfoot; resolves with the new position @core */
   pillarUp(height?: number, options?: { matching?: ItemMatch }): Promise<Vec3>;
-  /** walk onto dropped items, nearest first, until count match; leaves what you threw or dropped yourself, unless passed it @core */
+  /** walk onto dropped items, nearest first, until count match; leaves what you threw or dropped yourself, unless passed it. Arrows and tridents stuck in the ground aren't dropped items: walk onto one (moveTo its position) to take it back @core */
   collect(options?: { matching?: ItemMatch; maxDistance?: number; count?: number; point?: Vec3 } | Entity | Entity[]): Promise<Gathered>;
   /** stops script movement and controls; keeps creative flight @core */
   stopMoving(): Promise<void>;

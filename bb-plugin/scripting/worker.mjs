@@ -19,7 +19,7 @@ let modules = {}, scriptDir = '.';
 runtime.setModuleLoader(name => {
   if (Object.hasOwn(modules, name)) return modules[name];
   if (name.startsWith('package:')) throw new Error(`There are no packages to import ${name.slice(8)} from: import your own files by a relative path, like './lib.js'`);
-  throw new Error(`Can't import ${name}: it isn't a file in your working folder, or the import doesn't name it as a quoted relative path, like './lib.js'`);
+  throw new Error(`Can't import ${name}: it isn't a file in your working folder (files are read before the script starts, so one this script wrote can be imported only from your next script), or the import doesn't name it as a quoted relative path, like './lib.js'`);
 }, (base, requested) => {
   if (!/^\.{1,2}\//.test(requested)) return `package:${requested}`;
   return posix.normalize(posix.join(Object.hasOwn(modules, base) ? posix.dirname(base) : scriptDir, requested));
@@ -321,10 +321,11 @@ function run({ id, source, modules: imports, dir, args, maxOutputBytes, tailLogs
   argsHandle.dispose();
   // Set before the script starts, so what it logs before its first await is kept.
   current = { id, main: null, outputBytes: 0, maxOutputBytes, tailLogs };
-  // __mcJson and __mcFinish are constants, so the script cannot replace them.
+  // __mcJson, __mcStart and __mcFinish are constants, so the script cannot replace them.
+  // The script starts once the blocks around the body have all arrived, so its first blockAt and findBlocks see them.
   // The returned promise contains a JSON string, never a host object or handle.
   const result = vm.evalCode(`((args) => (async () => {
-      const value = await (async () => {
+      await __mcStart(); const value = await (async () => {
 ${source}
 })();
       await __mcFinish();

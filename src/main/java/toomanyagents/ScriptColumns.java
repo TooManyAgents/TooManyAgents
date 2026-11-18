@@ -116,7 +116,7 @@ final class ScriptColumns {
         sent.clear(); sent.addAll(keep);
         return JsonState.object("columns", columns, "removed", removed, "blocks", changes, "blockEntities", entities,
             "light", lights, "minY", level.getMinBuildHeight(), "worldHeight", level.getHeight(),
-            "dimension", level.dimension().location().toString(), "radius", radius);
+            "dimension", level.dimension().location().toString(), "radius", radius, "more", more);
     }
 
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, GroundSight sight) {
