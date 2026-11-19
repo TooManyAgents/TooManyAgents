@@ -6,6 +6,7 @@ import { changes } from "./notices.js";
 import {
   ApiError,
   describe,
+  notFound,
   object,
   type Agent,
   type Args,
@@ -352,24 +353,29 @@ export function minecraftAgents(
   }
 
   // BB's events keep each conversation current, so the game's five-second sync rereads every one only on its sixth pass
-  // and whenever the game attaches anew, to catch what the events missed.
-  const passes = new Map<string, { attachment: string; count: number }>();
+  // and whenever the game attaches anew, to catch what the events missed. A conversation this BB doesn't have is
+  // synced once per attachment: the world keeps its binding, since another BB may have it.
+  const passes = new Map<string, { attachment: string; count: number; missing: Set<string> }>();
 
   async function sync(live: Session) {
     const rows = await projects.list(live);
     const attachment = `${live.worldSessionId}:${live.connectionId}`;
     const previous = passes.get(live.worldId);
-    const count = previous?.attachment === attachment ? previous.count + 1 : 0;
-    passes.set(live.worldId, { attachment, count });
-    if (count % 6) return { projects: rows };
-    const bodies = (await worlds.agents(live)).filter((agent) => agent.threadId);
+    const pass = previous?.attachment === attachment
+      ? { ...previous, count: previous.count + 1 }
+      : { attachment, count: 0, missing: new Set<string>() };
+    passes.set(live.worldId, pass);
+    if (pass.count % 6) return { projects: rows };
+    const bodies = (await worlds.agents(live)).filter((agent) => agent.threadId && !pass.missing.has(agent.threadId));
     await Promise.all(bodies.map(async (agent) => {
       try {
         const identity = await worlds.adopt(agent.threadId).catch((error) => {
-          bb.log.warn(`Could not move conversation ${agent.threadId}: ${describe(error)}`);
+          // Ownership below tells a missing conversation apart.
+          if (!notFound(error)) bb.log.warn(`Could not move conversation ${agent.threadId}: ${describe(error)}`);
           return undefined;
         });
         const ownership = await worlds.ownership(live, agent, identity);
+        if (ownership === "missing") pass.missing.add(agent.threadId);
         if (ownership !== "foreign") await threads.sync(live, agent.agentId, agent.threadId);
       } catch (error) {
         // One unavailable conversation must not disconnect the entire world's healthy agents.
