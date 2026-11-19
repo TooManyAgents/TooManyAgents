@@ -535,8 +535,8 @@ public final class InventoryAgentSidebar extends Screen {
         }
         footerIcon(g, SORT, Math.round(x), y, alpha, mouseX, mouseY,
             "Sorted by " + (TooManyAgentsClientSettings.get().sortByStatus() ? "status" : "project"), this::toggleSort);
-        footerIcon(g, BUG, w - 13, y, alpha, mouseX, mouseY, "Report an issue", () -> net.minecraft.Util.getPlatform().openUri(
-            java.net.URI.create("https://github.com/else-am/too-many-agents/issues")));
+        footerIcon(g, BUG, w - 13, y, alpha, mouseX, mouseY, "Report an issue",
+            () -> net.minecraft.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("issues")));
     }
 
     private void footerIcon(GuiGraphics g, String[] icon, int x, int y, float alpha, int mouseX, int mouseY, String tooltip, Runnable action) {

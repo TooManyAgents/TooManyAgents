@@ -198,9 +198,11 @@ tasks.named('processResources', ProcessResources) {
     from(layout.buildDirectory.file('bb-plugin.zip')) { into 'too_many_agents' }
     from(layout.buildDirectory.dir('generated/files-view'))
     inputs.property 'version', project.version
+    inputs.property 'repository', repository
+    inputs.property 'neoforge', neoForge.version
     from('surface') { into 'too_many_agents/surface' }
     from('LICENSE')
-    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
+    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version, repository: repository, neoforge: neoForge.version }
     // Local agent state can appear in any directory; keep it out of the JAR.
     exclude '**/.claude', '**/.claude/**'
 }
