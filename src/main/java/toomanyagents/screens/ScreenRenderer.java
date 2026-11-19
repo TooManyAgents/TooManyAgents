@@ -84,9 +84,11 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
 
         String status = status(view);
         if (status != null) {
-            // Scales with the screen, narrowed to fit its width.
-            double size = Math.min(Math.clamp(h * 0.05, 0.08, 0.2), w * 0.8 * 9 / Minecraft.getInstance().font.width(status));
-            double y = h / 2 - size / 2;
+            // Scales with the screen, narrowed so its widest line fits.
+            var lines = status.split("\n");
+            int widest = java.util.Arrays.stream(lines).mapToInt(Minecraft.getInstance().font::width).max().orElse(1);
+            double size = Math.min(Math.clamp(h * 0.05, 0.08, 0.2), w * 0.8 * 9 / widest);
+            double y = h / 2 - size * (1.4 * lines.length - 0.4) / 2;
             if (view.url.isBlank()) {
                 // Below the blank page's buttons, kept inside the page.
                 var lower = view.blankBounds(ScreenView.BlankAction.ADDRESS);
@@ -94,7 +96,10 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
                 size = Math.min(size, Math.max(0, h - below - gap * 2));
                 y = below + gap;
             }
-            text(pose, buffers, status, w / 2, y, size, STATUS, true, -0.002);
+            for (var line : lines) {
+                text(pose, buffers, line, w / 2, y, size, STATUS, true, -0.002);
+                y += size * 1.4;
+            }
         }
         // Another player's screen is only a switched-off panel here, unless they share it.
         if (view.url.isBlank() && view.owned) blankButtons(pose, buffers, view);
@@ -141,6 +146,9 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         // Another player's link shows only its address while it doesn't load here.
         if (!view.owned && (ScreenLink.status(view) != null || view.browser == null)) return ScreenLink.status(view);
         if (view.crashed) return "The page crashed. Click to reload.";
+        if (Chromium.phase() == Chromium.Phase.WAITING) return Chromium.download() == Chromium.Download.UPDATE
+            ? "Too Many Agents needs a 150 MB browser update.\nClick to download it."
+            : "Pages need a 150 MB browser download.\nClick to download it.";
         if (Chromium.phase() != Chromium.Phase.READY) return Chromium.progress();
         if (view.browser == null && !ScreenViews.canOpen()) return ScreenViews.FULL;
         if (!view.painted()) return "Loading…";

@@ -46,7 +46,8 @@ import org.lwjgl.system.linux.DynamicLinkLoader;
 import org.slf4j.Logger;
 
 /**
- * The one embedded Chromium shared by every screen. It is installed and started on first use, off the render thread.
+ * The one embedded Chromium shared by every screen, started on first use off the render thread. It is downloaded only
+ * once the player agrees, both the first time and when a new version of the mod needs a newer one.
  * macOS loads its native library on the main thread before asynchronous startup, which needs the main event loop.
  */
 final class Chromium {
@@ -56,8 +57,12 @@ final class Chromium {
     private static final boolean MANAGED = !System.getProperty("too_many_agents.devClient", "").isBlank();
     static final int FPS = 60;
 
-    enum Phase { OFF, STARTING, READY, FAILED, STOPPED }
+    /** WAITING: starting needs a download the player hasn't agreed to yet. */
+    enum Phase { OFF, WAITING, STARTING, READY, FAILED, STOPPED }
+    /** What starting would download: nothing, the browser, or the newer one this version of the mod needs. */
+    enum Download { NONE, INSTALL, UPDATE }
     private static volatile Phase phase = Phase.OFF;
+    private static volatile boolean agreed;
     private static volatile String progress = "Starting browser";
     private static volatile CefApp app;
     private static volatile CefClient client;
@@ -142,16 +147,39 @@ final class Chromium {
 
     static void start() {
         if (!advance(Phase.OFF, Phase.STARTING)) return;
+        if (!agreed && download() != Download.NONE) {
+            advance(Phase.STARTING, Phase.WAITING);
+            return;
+        }
         var thread = new Thread(Chromium::startNow, "too-many-agents-chromium");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /** The player's yes to downloading the browser, which then starts. */
+    static void agree() {
+        agreed = true;
+        advance(Phase.WAITING, Phase.OFF);
+        start();
+    }
+
+    private static Path installDir() { return HOME.resolve(MANAGED ? "cef-152.0.6" : "cef"); }
+
+    /** Read from the install itself, as jcefmaven decides whether to download. */
+    static Download download() {
+        try {
+            if (me.friwi.jcefmaven.impl.step.check.CefInstallationChecker.checkInstallation(installDir().toFile())) return Download.NONE;
+        } catch (me.friwi.jcefmaven.UnsupportedPlatformException unsupported) {
+            return Download.NONE; // Starting reports it.
+        }
+        return java.nio.file.Files.exists(installDir().resolve("build_meta.json")) ? Download.UPDATE : Download.INSTALL;
     }
 
     private static void startNow() {
         try {
             var contextReady = new java.util.concurrent.CompletableFuture<Void>();
             var builder = new CefAppBuilder();
-            Path installDir = HOME.resolve(MANAGED ? "cef-152.0.6" : "cef");
+            Path installDir = installDir();
             builder.setInstallDir(installDir.toFile());
             builder.setProgressHandler((state, percent) -> progress = switch (state) {
                 case DOWNLOADING -> percent >= 0 ? "Installing browser " + Math.round(percent) + "%" : "Installing browser";

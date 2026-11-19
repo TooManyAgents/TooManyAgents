@@ -84,6 +84,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         settings(all, ModSettings.Section.DISPLAY);
 
         tab(SCREENS, new ItemStack(toomanyagents.screens.Screens.ITEM.get()));
+        browser();
         settings(all, ModSettings.Section.SCREENS);
 
         tab(CONTROLS, new ItemStack(Items.COMPARATOR));
@@ -273,6 +274,14 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             note("This replaces plugin version " + bb.pluginVersion() + " with " + BbSetup.version() + ".");
         row("", "", buttons(setup.development() ? "Reload plugin" : "Install plugin", () -> { confirmInstall = false; setup.install(); rebuildForm(); },
             "Cancel", () -> { confirmInstall = false; rebuildForm(); }, enabled));
+    }
+
+    /** Screens show pages in a browser downloaded, about 150 MB, only when the player says so. */
+    private void browser() {
+        var browser = toomanyagents.screens.Screens.browser();
+        String about = "Screens show pages in a browser of about 150 MB, downloaded only when you choose to.";
+        if (browser.download() == null) row("Browser", about, value(browser.state()));
+        else row("Browser", about, button(browser.download(), () -> { toomanyagents.screens.Screens.downloadBrowser(); rebuildForm(); }, true));
     }
 
     private void versions() {

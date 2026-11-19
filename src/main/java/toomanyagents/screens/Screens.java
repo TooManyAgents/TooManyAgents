@@ -40,6 +40,22 @@ public final class Screens {
 
     private Screens() {}
 
+    /** What the settings show for the browser screens use, and the button that downloads it when one is needed. */
+    public record Browser(String state, String download) {}
+
+    public static Browser browser() {
+        if (Chromium.phase() == Chromium.Phase.STARTING) return new Browser(Chromium.progress(), null);
+        if (Chromium.phase() == Chromium.Phase.READY) return new Browser("Running", null);
+        if (Chromium.phase() == Chromium.Phase.FAILED) return new Browser("Could not start", null);
+        return switch (Chromium.download()) {
+            case NONE -> new Browser("Downloaded", null);
+            case INSTALL -> new Browser("Not downloaded", "Download");
+            case UPDATE -> new Browser("Needs an update", "Download update");
+        };
+    }
+
+    public static void downloadBrowser() { Chromium.agree(); }
+
     public static void register(IEventBus modBus) {
         ITEMS.register(modBus);
         ENTITIES.register(modBus);
