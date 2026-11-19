@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  # The BB whose CLI bundles the plugin into the JAR.
+  # The BB that bundles the plugin into the JAR and that the test client runs against.
   BB_VERSION: 0.50.1
 
 jobs:
@@ -69,9 +69,73 @@ jobs:
           path: build/libs/too-many-agents-*.jar
           if-no-files-found: error
 
+  # Starts BB and a test client on a virtual display, like tools/dev locally, and fails unless
+  # the client reaches the development world with BB set up.
+  client:
+    runs-on: ubuntu-latest
+    env:
+      BB_DATA_DIR: ${{ github.workspace }}/run/bb
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: bb-plugin/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .gradle-user/caches
+            .gradle-user/wrapper
+          key: gradle-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Start BB
+        run: |
+          npm install --global bb-app@${{ env.BB_VERSION }}
+          bb-app > "$RUNNER_TEMP/bb-app.log" 2>&1 &
+          for i in $(seq 1 30); do bb status --json > /dev/null 2>&1 && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/bb-app.log"; exit 1
+
+      - name: Start a virtual display
+        run: |
+          sudo apt-get install -y -qq xvfb > /dev/null
+          Xvfb :99 -screen 0 1708x960x24 &
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
+
+      - name: Start a test client
+        run: |
+          tools/dev start ci
+          tools/dev status ci --json | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("ready") else "The client never became ready.")'
+
+      - name: Open the agent list
+        run: |
+          tools/game --client ci ui list > /dev/null
+          sleep 2
+          cp "$(tools/game --client ci ui screenshot | python3 -c 'import json, sys; print(json.load(sys.stdin)["path"])')" run/screen.png
+          tools/dev stop ci
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p logs
+          cp -r run/dev/clients/ci logs/dev 2>/dev/null || true
+          cp -r run/clients/ci/crash-reports logs/ 2>/dev/null || true
+          cp -r "$BB_DATA_DIR/logs" logs/bb 2>/dev/null || true
+          cp "$RUNNER_TEMP/bb-app.log" run/screen.png logs/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: client-boot
+          path: logs
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, client]
     runs-on: ubuntu-latest
     permissions:
       contents: write
