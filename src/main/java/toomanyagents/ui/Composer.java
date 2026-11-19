@@ -905,8 +905,8 @@ final class Composer {
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 200);
-        // Over the details' own text, a list needs a darker ground to read.
-        if (drop.isPresent()) graphics.fill(x0, y0, x1, y1, 0xFF101010);
+        // A list covers text, the transcript's or the details', so it needs a solid ground to read.
+        graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         int y = y0 + 3;
         if (header) {
