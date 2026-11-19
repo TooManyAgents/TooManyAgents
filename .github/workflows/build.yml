@@ -103,6 +103,7 @@ jobs:
 
       - name: Start a virtual display
         run: |
+          sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb > /dev/null
           Xvfb :99 -screen 0 1708x960x24 &
           echo DISPLAY=:99 >> "$GITHUB_ENV"

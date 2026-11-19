@@ -375,8 +375,9 @@ export function minecraftAgents(
           return undefined;
         });
         const ownership = await worlds.ownership(live, agent, identity);
-        if (ownership === "missing") pass.missing.add(agent.threadId);
         if (ownership !== "foreign") await threads.sync(live, agent.agentId, agent.threadId);
+        // Once the game has been told it's unavailable.
+        if (ownership === "missing") pass.missing.add(agent.threadId);
       } catch (error) {
         // One unavailable conversation must not disconnect the entire world's healthy agents.
         bb.log.warn(`Could not sync conversation ${agent.threadId}: ${describe(error)}`);

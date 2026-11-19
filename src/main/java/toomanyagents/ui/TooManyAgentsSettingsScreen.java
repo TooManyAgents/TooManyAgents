@@ -40,6 +40,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private final TooManyAgentsClientSettings settings = TooManyAgentsClientSettings.get();
     private final BbSetup setup = BbSetup.get();
     private BbSetup.View bb = setup.view();
+    private toomanyagents.screens.Screens.Browser browser;
     private String bbPath = BbSetup.locationLabel(bb.cli());
     private long bbPathApplyAt;
     private boolean confirmInstall;
@@ -278,7 +279,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     /** Screens show pages in a browser downloaded, about 150 MB, only when the player says so. */
     private void browser() {
-        var browser = toomanyagents.screens.Screens.browser();
+        browser = toomanyagents.screens.Screens.browser();
         String about = "Screens show pages in a browser of about 150 MB, downloaded only when you choose to.";
         if (browser.download() == null) row("Browser", about, value(browser.state()));
         else row("Browser", about, button(browser.download(), () -> { toomanyagents.screens.Screens.downloadBrowser(); rebuildForm(); }, true));
@@ -321,6 +322,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     @Override public void tick() {
         super.tick();
         if (bbPathApplyAt != 0 && System.currentTimeMillis() >= bbPathApplyAt && !setup.view().busy()) useBbPath();
+        // The browser row follows its download.
+        if (browser != null && !toomanyagents.screens.Screens.browser().equals(browser)) rebuildForm();
         var latest = setup.view();
         if (!latest.equals(bb)) {
             boolean unchanged = bbPath.equals(BbSetup.locationLabel(bb.cli()));

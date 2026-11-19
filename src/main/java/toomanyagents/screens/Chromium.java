@@ -63,6 +63,7 @@ final class Chromium {
     enum Download { NONE, INSTALL, UPDATE }
     private static volatile Phase phase = Phase.OFF;
     private static volatile boolean agreed;
+    private static volatile Download download;
     private static volatile String progress = "Starting browser";
     private static volatile CefApp app;
     private static volatile CefClient client;
@@ -165,14 +166,23 @@ final class Chromium {
 
     private static Path installDir() { return HOME.resolve(MANAGED ? "cef-152.0.6" : "cef"); }
 
-    /** Read from the install itself, as jcefmaven decides whether to download. */
+    /** Read once from the install itself, as jcefmaven decides whether to download, and nothing once it has installed. */
     static Download download() {
+        var known = download;
+        if (known == null) download = known = check();
+        return known;
+    }
+
+    private static Download check() {
+        var dir = installDir();
         try {
-            if (me.friwi.jcefmaven.impl.step.check.CefInstallationChecker.checkInstallation(installDir().toFile())) return Download.NONE;
+            if (me.friwi.jcefmaven.impl.step.check.CefInstallationChecker.checkInstallation(dir.toFile())) return Download.NONE;
         } catch (me.friwi.jcefmaven.UnsupportedPlatformException unsupported) {
             return Download.NONE; // Starting reports it.
         }
-        return java.nio.file.Files.exists(installDir().resolve("build_meta.json")) ? Download.UPDATE : Download.INSTALL;
+        // jcefmaven writes install.lock last, so without it an earlier install never finished.
+        return java.nio.file.Files.exists(dir.resolve("build_meta.json")) && java.nio.file.Files.exists(dir.resolve("install.lock"))
+            ? Download.UPDATE : Download.INSTALL;
     }
 
     private static void startNow() {
@@ -230,6 +240,7 @@ final class Chromium {
                     builder.install();
                 }
             } else builder.install();
+            download = Download.NONE;
             builder.setSkipInstallation(true);
             if (System.getProperty("os.name", "").startsWith("Mac")) {
                 // JCEF's +load installs a mouse listener before its C++ globals are constructed. Loading on the
