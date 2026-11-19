@@ -22,6 +22,19 @@ final class ChatTimeline {
         var upserts = new java.util.HashMap<String, JsonElement>();
         for (var row : AgentModels.array(delta, "upsertRows"))
             upserts.put(AgentModels.text(row.getAsJsonObject(), "id"), row);
+        // A changed row comes as edits to its previous version, which then replaces it like an upsert.
+        var patches = AgentModels.array(delta, "patchRows");
+        if (!patches.isEmpty()) {
+            var byId = new java.util.HashMap<String, JsonObject>();
+            for (var row : oldRows) byId.put(AgentModels.text(row.getAsJsonObject(), "id"), row.getAsJsonObject());
+            for (var element : patches) {
+                var patch = element.getAsJsonObject();
+                var row = byId.get(AgentModels.text(patch, "id"));
+                var edited = row == null ? null : patched(row, patch.getAsJsonArray("ops"));
+                if (edited == null) return null;
+                upserts.put(AgentModels.text(patch, "id"), edited);
+            }
+        }
         var rows = new JsonArray();
         int applied = 0;
         if (!delta.has("rowOrder")) {
@@ -69,6 +82,55 @@ final class ChatTimeline {
         result.add("tag", response.get("tag"));
         result.add("maxSeq", response.get("maxSeq"));
         return result;
+    }
+
+    /** BB's row edits in order: set a value, append to a string, or delete a key, each at a path of keys and indexes. */
+    private static JsonObject patched(JsonObject row, JsonArray ops) {
+        var copy = row.deepCopy();
+        for (var element : ops) {
+            var op = element.getAsJsonArray();
+            var path = op.get(1).getAsJsonArray();
+            JsonElement parent = copy;
+            for (int i = 0; i < path.size() - 1 && parent != null; i++) parent = child(parent, path.get(i));
+            if (parent == null) return null;
+            var key = path.get(path.size() - 1);
+            switch (op.get(0).getAsString()) {
+                case "set" -> { if (!put(parent, key, op.get(2))) return null; }
+                case "append" -> {
+                    var text = child(parent, key);
+                    if (text == null || !text.isJsonPrimitive() || !text.getAsJsonPrimitive().isString()) return null;
+                    put(parent, key, new com.google.gson.JsonPrimitive(text.getAsString() + op.get(2).getAsString()));
+                }
+                case "delete" -> {
+                    if (!(parent instanceof JsonObject object)) return null;
+                    object.remove(key.getAsString());
+                }
+                default -> { return null; }
+            }
+        }
+        return copy;
+    }
+
+    private static JsonElement child(JsonElement parent, JsonElement key) {
+        if (parent instanceof JsonObject object && key.getAsJsonPrimitive().isString()) return object.get(key.getAsString());
+        if (parent instanceof JsonArray array && key.getAsJsonPrimitive().isNumber() && key.getAsInt() < array.size()) return array.get(key.getAsInt());
+        return null;
+    }
+
+    /** Sets a key, or an array index up to one past the end. */
+    private static boolean put(JsonElement parent, JsonElement key, JsonElement value) {
+        if (parent instanceof JsonObject object && key.getAsJsonPrimitive().isString()) {
+            object.add(key.getAsString(), value);
+            return true;
+        }
+        if (parent instanceof JsonArray array && key.getAsJsonPrimitive().isNumber()) {
+            int index = key.getAsInt();
+            if (index < array.size()) array.set(index, value);
+            else if (index == array.size()) array.add(value);
+            else return false;
+            return true;
+        }
+        return false;
     }
 
     private ChatTimeline() {}
