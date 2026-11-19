@@ -1,5 +1,6 @@
 package toomanyagents.screens;
 
+import toomanyagents.ui.HudHint;
 import java.awt.Cursor;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
@@ -9,8 +10,6 @@ import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
@@ -19,8 +18,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
@@ -60,6 +58,9 @@ public final class ScreenInput {
     private static final Set<Integer> consumedKeys = new HashSet<>();
 
     private static ScreenView typing;
+    /** When the crosshair left the screen being typed on, or 0 while it's on it. */
+    private static long awaySince;
+    private static final long AWAY_NANOS = 250_000_000L;
     /** The bar field being edited (name or address), or null when keys go to the page. */
     private static ScreenView.Part field;
     private static boolean fieldSelected;
@@ -74,13 +75,12 @@ public final class ScreenInput {
 
     private ScreenInput() {}
 
-    static void register(IEventBus modBus) {
+    static void register() {
         NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Pre event) -> frame(event.getPartialTick().getGameTimeDeltaPartialTick(true)));
         NeoForge.EVENT_BUS.addListener(ScreenInput::mouseButton);
         NeoForge.EVENT_BUS.addListener(ScreenInput::wheel);
         NeoForge.EVENT_BUS.addListener(ScreenInput::crosshair);
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAboveAll(
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen_typing"), (graphics, tick) -> hint(graphics)));
+        NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Post event) -> hint());
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
             var mc = Minecraft.getInstance();
             if (opened != null && !(mc.screen instanceof ScreenGui gui && gui.view == opened)) closed(opened);
@@ -184,6 +184,18 @@ public final class ScreenInput {
             return;
         }
         hover();
+        lookAway(eye, look);
+    }
+
+    /** Looking away from the screen being typed on stops typing, as Esc does, once it's clearly not a nudge past the edge. */
+    private static void lookAway(Vec3 eye, Vec3 look) {
+        if (typing == null || typing.screen == null || Minecraft.getInstance().screen != null) {
+            awaySince = 0;
+            return;
+        }
+        if (typing.screen.getBoundingBox().clip(eye, eye.add(look.scale(REACH))).isPresent()) awaySince = 0;
+        else if (awaySince == 0) awaySince = System.nanoTime();
+        else if (System.nanoTime() - awaySince > AWAY_NANOS) stopTyping(field == null && typing.picker == null);
     }
 
     private static void hover() {
@@ -305,9 +317,11 @@ public final class ScreenInput {
             pressed = view;
             pressedPen = true;
             pressedButtons.add(button);
+            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) ScreenTips.learn(ScreenTips.Tip.ERASE);
             ScreenDrawing.press(view, button == GLFW.GLFW_MOUSE_BUTTON_RIGHT, aim.x, aim.y);
             return;
         }
+        if (part == null) ScreenTips.learn(ScreenTips.Tip.USE);
         if (part == null && view.picker != null) {
             if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !pressedButtons.isEmpty()) { consumedButtons.add(button); return; }
             if (typing != null && typing != view) stopTyping(false);
@@ -386,6 +400,7 @@ public final class ScreenInput {
     }
 
     private static void open(ScreenView view) {
+        ScreenTips.learn(ScreenTips.Tip.OPEN);
         stopTyping(false);
         opened = typing = view;
         field = null;
@@ -505,6 +520,8 @@ public final class ScreenInput {
 
     /** Called from the keyboard handler before Minecraft sees a key. True when the key went to a screen. */
     public static boolean keyPress(int key, int scancode, int action, int mods) {
+        if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS && typing != null && opened == null && Minecraft.getInstance().screen == null)
+            ScreenTips.learn(ScreenTips.Tip.STOP_TYPING);
         if (consumedKeys.contains(key)) {
             if (action == GLFW.GLFW_RELEASE) {
                 consumedKeys.remove(key);
@@ -675,9 +692,9 @@ public final class ScreenInput {
                 var part = field;
                 String text = fieldText.toString();
                 stopTyping(false);
-                // The server checks that the name is nonblank and unique.
+                // A blank name keeps the old one. The server checks that the name is unique.
                 if (part == ScreenView.Part.NAME) {
-                    view.rename(text.strip());
+                    if (!text.isBlank()) view.rename(text.strip());
                     return;
                 }
                 String target = target(text);
@@ -735,26 +752,20 @@ public final class ScreenInput {
         return view.cursor;
     }
 
-    private static void hint(GuiGraphics graphics) {
+    private static void hint() {
         if (Minecraft.getInstance().screen != null) return;
-        String text = "Typing - Esc to stop";
-        if (typing == null) {
-            if (aim == null) return;
-            var part = aim.view.part(aim.x, aim.y);
-            text = part != null ? ScreenBezel.hint(aim.view, part)
-                : ScreenDrawing.on(aim.view) ? "Drawing - right-click to erase"
-                : aim.view.awake() && aim.view.onPage(aim.x, aim.y) ? "Sneak + right-click to open" : null;
-            if (text == null) return;
+        if (typing != null) {
+            ScreenTips.show(ScreenTips.Tip.STOP_TYPING);
+            return;
         }
-        var font = Minecraft.getInstance().font;
-        int width = font.width(text);
-        var pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(graphics.guiWidth() / 2f, graphics.guiHeight() - 52, 0);
-        int x = -width / 2;
-        graphics.fill(x - 5, -4, x + width + 5, 12, 0xB0101114);
-        graphics.drawString(font, text, x, 0, 0xFFE8E8E8, false);
-        pose.popPose();
+        if (aim == null) return;
+        var part = aim.view.part(aim.x, aim.y);
+        if (part != null) {
+            String text = ScreenBezel.hint(aim.view, part);
+            if (text != null) HudHint.add(HudHint.INTERACTION, text);
+        } else if (ScreenDrawing.on(aim.view)) ScreenTips.show(ScreenTips.Tip.ERASE);
+        else if (aim.view.awake() && aim.view.onPage(aim.x, aim.y))
+            ScreenTips.show(ScreenTips.Tip.BREAK, ScreenTips.Tip.OPEN, ScreenTips.Tip.USE);
     }
 
     // AWT event details.

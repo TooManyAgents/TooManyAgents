@@ -48,7 +48,8 @@ public final class SummoningRod extends Item {
             ByteBufCodecs.STRING_UTF8, Settings::providerId, ByteBufCodecs.STRING_UTF8, Settings::projectRef,
             ByteBufCodecs.STRING_UTF8, Settings::projectId, ByteBufCodecs.STRING_UTF8, Settings::color, Settings::new);
 
-        public boolean hasProject() { return !projectRef.isEmpty(); }
+        /** Dipped in a project its holder's BB has. Otherwise the rod looks and casts like a plain one, but keeps its reference. */
+        public boolean hasProject() { return !projectId.isEmpty(); }
         public Settings withProvider(String providerId) { return new Settings(providerId, projectRef, projectId, color); }
     }
 
@@ -87,7 +88,7 @@ public final class SummoningRod extends Item {
 
     /**
      * Dipping into a project block takes its project, or clears the rod's when the block has none. Another player's
-     * block does nothing: its project is in their BB.
+     * block only says whose it is: its project is in their BB.
      */
     @Override public InteractionResult useOn(UseOnContext context) {
         var level = context.getLevel();
@@ -95,7 +96,11 @@ public final class SummoningRod extends Item {
         // Only the host knows whose the block is, so the client just waits for it: no swing or sound of its own.
         if (!(level instanceof ServerLevel server)) return InteractionResult.CONSUME;
         var holder = Stations.actor(context.getPlayer());
-        if (!Stations.owns(holder, block.owner())) return InteractionResult.FAIL;
+        if (!Stations.owns(holder, block.owner())) {
+            if (context.getPlayer() instanceof ServerPlayer player && !Stations.machine(player) && !(player instanceof toomanyagents.AgentHands))
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(Stations.refusal(server.getServer(), holder, block.owner(), "project block", "")), true);
+            return InteractionResult.FAIL;
+        }
         var stack = context.getItemInHand();
         var settings = settings(stack);
         var index = StationIndex.get(server.getServer());
@@ -121,7 +126,7 @@ public final class SummoningRod extends Item {
         super.inventoryTick(stack, level, entity, slot, selected);
         if (!(level instanceof ServerLevel server) || entity.tickCount % 20 != 0) return;
         var settings = settings(stack);
-        if (!settings.hasProject()) return;
+        if (settings.projectRef().isEmpty()) return;
         // Its project is the one the reference names in its holder's BB.
         var index = StationIndex.get(server.getServer());
         var holder = Stations.actor(entity);

@@ -72,7 +72,8 @@ public final class BbSetup {
     public View view() { return view; }
     public String selectedInstance() { return selected; }
     public synchronized Connection connection() {
-        if (installing || connection == null || !connection.instanceId().equals(selected)) throw new IllegalStateException(view.message() + " Open Mod settings.");
+        if (installing || connection == null || !connection.instanceId().equals(selected)) throw new IllegalStateException(view.action() == Action.WAIT
+            ? "BB isn't ready yet. Try again in a moment." : "Minecraft isn't connected to BB yet. Open Mod settings.");
         return connection;
     }
     public synchronized boolean isCurrent(String instanceId) { return !installing && connection != null && selected.equals(instanceId) && connection.instanceId().equals(instanceId); }

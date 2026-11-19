@@ -35,16 +35,16 @@ public final class UnownedBodiesPrompt {
         // Only ever this player's own agents: other players' bodies are never offered.
         String message = (count == 1 ? "1 of your agents" : count + " of your agents") + " in "
             + (Players.guest() ? Players.hostsWorld() : "this world") + (count == 1 ? " has" : " have")
-            + " no records on this computer - maybe you played them from another computer. They stay frozen until you"
-            + " remove them, and removing them destroys what they carry.";
+            + " no records on this computer. They stay frozen until removed, and removing them destroys what they carry.";
         client.setScreen(new Prompt(remove -> {
             client.setScreen(null);
             if (!remove) return;
             var request = new JsonObject();
             request.addProperty("operation", "world-remove-unowned");
             current.projectCommand(request).whenComplete((done, error) -> client.execute(() -> {
-                if (error != null && client.player != null)
-                    client.player.displayClientMessage(Component.literal(Errors.sentence(error)), false);
+                if (error == null) return;
+                com.mojang.logging.LogUtils.getLogger().warn("Could not remove agents without records", error);
+                if (client.player != null) client.player.displayClientMessage(Component.literal("Could not remove those agents."), true);
             }));
         }, Component.literal("Agents without records"),
             Component.literal(message),

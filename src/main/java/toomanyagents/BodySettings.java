@@ -90,7 +90,7 @@ public final class BodySettings {
 
     /** Why a game mode is greyed out: it's above the player's own, which is the most it may be, so cap is theirs. */
     public static String aboveOwnMode(Mode cap) {
-        return "Higher than your own game mode" + (cap == null ? "" : " (" + cap.label + ")") + " - operators can choose any";
+        return "Higher than your own game mode" + (cap == null ? "" : " (" + cap.label + ")") + ". Operators can choose any.";
     }
 
     /** The modes a picker offers: those above cap greyed out, but Gamemaster, the host's alone, only to whoever may choose it. */

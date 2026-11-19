@@ -157,7 +157,8 @@ final class Voice {
         transcribing = to;
         // Encoded off the game thread, since minutes of speech are megabytes.
         var heard = clip.thenCompose(pcm -> {
-            if (pcm.length < MIN_BYTES) return CompletableFuture.completedFuture("");
+            // Too short to be speech: a tap of the key, which says nothing.
+            if (pcm.length < MIN_BYTES) return CompletableFuture.completedFuture((String) null);
             var names = String.join(", ", agents.worldAgents().asList().stream().map(a -> a.getAsJsonObject().get("name").getAsString()).toList());
             return agents.transcribe(wav(pcm), names);
         });
@@ -165,8 +166,9 @@ final class Voice {
         delivered = delivered.thenCompose(unused -> heard).handle((text, failure) -> {
             Minecraft.getInstance().execute(() -> {
                 if (transcribing == to) transcribing = null;
-                if (failure != null) AgentMentions.error("Voice input failed: " + toomanyagents.ui.Errors.sentence(failure));
-                else if (text.isBlank()) return;
+                if (failure != null) AgentMentions.error(toomanyagents.ui.Errors.sentence(failure));
+                else if (text == null) return;
+                else if (text.isBlank()) AgentMentions.error("Could not make out any words.");
                 else if (to.agent == null) spawn(agents, to.placement, text.trim());
                 else {
                     replies.spokeTo(to.agent);
@@ -258,7 +260,7 @@ final class Voice {
                 if (!stopped && testClip != null) clip();
                 else if (!stopped) listen();
             } catch (Exception failure) {
-                Minecraft.getInstance().execute(() -> AgentMentions.error("No microphone is available: " + failure.getMessage()));
+                Minecraft.getInstance().execute(() -> AgentMentions.error("No microphone is available."));
             } finally {
                 synchronized (pcm) { done.complete(pcm.toByteArray()); }
             }

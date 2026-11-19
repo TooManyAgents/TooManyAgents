@@ -20,6 +20,7 @@ import org.cef.misc.IntRef;
 import org.cef.misc.StringRef;
 import org.cef.network.CefRequest;
 import org.cef.network.CefResponse;
+import toomanyagents.ui.Errors;
 
 /**
  * An HTML file shown as a page at tma://page/ABSOLUTE/PATH, or ?machine=NAME for one on BB's other machines. It is
@@ -66,18 +67,18 @@ final class HtmlPages {
     /** Turns a granted files view of an HTML file into its page, granted only the file's folder. */
     static FilePages.Opened page(FilePages.Opened files) throws IOException {
         String open = FilePages.query(URI.create(files.url())).getOrDefault("open", "");
-        if (!open.matches("(?i).+\\.html?")) throw new IOException("Only .html and .htm files can be shown as pages.");
-        if (hidden(open)) throw new IOException("Hidden files can't be shown as pages.");
+        if (!open.matches("(?i).+\\.html?")) throw new Errors.Told("Not an HTML file.");
+        if (hidden(open)) throw new Errors.Told("Hidden files can't be shown.");
         String fragment = URI.create(files.url()).getRawFragment();
         fragment = fragment == null ? "" : "#" + fragment;
         var remote = files.remote();
         if (remote != null) {
             Path file = Path.of(remote.path()).resolve(open);
             var folder = new RemoteFiles.Root(remote.hostId(), remote.machine(), file.getParent().toString());
-            return new FilePages.Opened(null, url(file, remote.machine()) + fragment, files.notice(), folder);
+            return new FilePages.Opened(null, url(file, remote.machine()) + fragment, folder);
         }
         Path file = Path.of(files.root().path()).resolve(open);
-        return new FilePages.Opened(ConfinedFiles.grantExact(file.getParent()), url(file) + fragment, files.notice());
+        return new FilePages.Opened(ConfinedFiles.grantExact(file.getParent()), url(file) + fragment);
     }
 
     /** Remembers a file the page loaded, keeping only the last few. */

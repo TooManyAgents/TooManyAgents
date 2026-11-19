@@ -47,8 +47,8 @@ final class Composer {
         final String letter, title;
         final int key;
         Supplier<String> label = () -> "";
-        // Shown on hover, for a control whose label doesn't say what a click does.
-        String tip = "";
+        // Shown on hover, also while locked, such as why it is.
+        Supplier<String> tip = () -> "";
         Supplier<List<Option>> options = List::of;
         Consumer<String> choose = value -> {};
         BooleanSupplier shown = () -> true, locked = () -> false, on;
@@ -62,7 +62,7 @@ final class Composer {
         Control(String title) { this("", GLFW.GLFW_KEY_UNKNOWN, title); }
         boolean keyed() { return !letter.isEmpty(); }
         Control label(Supplier<String> value) { label = value; return this; }
-        Control tip(String value) { tip = value; return this; }
+        Control tip(Supplier<String> value) { tip = value; return this; }
         Control options(Supplier<List<Option>> value, Consumer<String> chosen) { options = value; choose = chosen; return this; }
         Control shown(BooleanSupplier value) { shown = value; return this; }
         Control locked(BooleanSupplier value) { locked = value; return this; }
@@ -642,8 +642,8 @@ final class Composer {
             // Hovering a control names its keys, which work while this composer has the keyboard.
             if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
                 .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
-            hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
-                .ifPresent(hit -> graphics.renderTooltip(font, Component.literal(hit.control().tip), mouseX, mouseY));
+            hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.get().isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
+                .ifPresent(hit -> graphics.renderTooltip(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
             return;
         }
         // Anything the host draws later can't fall through the open panel.
@@ -729,6 +729,11 @@ final class Composer {
 
     private static final String[] UNDO = {"..#....", ".##....", "######.", ".##...#", "..#...#", "......#", "..####."};
 
+    /** A locked control with a tip still shows it on hover, though a click does nothing. */
+    private void tipOnly(Control control, int x0, int y0, int x1, int y1) {
+        if (control.shown.getAsBoolean() && !control.tip.get().isEmpty()) hits.add(new Hit(x0, y0, x1, y1, () -> {}, control));
+    }
+
     /** A details row's key, hover and click; height is its content's. Returns where the next row starts. */
     private int detailRow(GuiGraphics graphics, Control control, int height, int x, int y, int x1, boolean active,
                           int clipTop, int clipBottom, int mouseX, int mouseY) {
@@ -737,7 +742,7 @@ final class Composer {
         if (editable && y0 >= clipTop && y1 <= clipBottom) {
             if (active || within(mouseX, mouseY, x - 4, y0, x1 + 4, y1)) graphics.fill(x - 4, y0, x1 + 4, y1, active ? 0x18FFFFFF : 0x0CFFFFFF);
             hits.add(new Hit(x - 4, y0, x1 + 4, y1, () -> press(control), control));
-        }
+        } else if (y0 >= clipTop && y1 <= clipBottom) tipOnly(control, x - 4, y0, x1 + 4, y1);
         if (keysShown() && editable && control.keyed()) KeyBadge.draw(graphics, control.letter, x, y + (Math.min(height, 12) - KeyBadge.ROW) / 2);
         return y1 + 4;
     }
@@ -750,7 +755,7 @@ final class Composer {
         if (usable(mob)) {
             if (open == mob || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
             hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(mob), mob));
-        }
+        } else tipOnly(mob, x - 2, y - 1, x + w + 2, y + 10);
         int at = x;
         if (usable(mob)) at += badge(graphics, "B", at, y - 1) + key;
         PORTRAITS.render(graphics, mob.markValue.get(), at, y - 1, 10);
@@ -758,7 +763,7 @@ final class Composer {
         // N: the name, edited in place.
         String shownName = editingName ? nameDraft : nameValue.get();
         w = KeyBadge.width("N") + key + Math.max(font.width(shownName), editingName ? 30 : 0);
-        if (within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10) && !editingName) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
+        if (within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10) && !editingName && usable(name)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
         hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(name), name));
         at = x;
         at += badge(graphics, "N", at, y - 1) + key;
@@ -849,7 +854,7 @@ final class Composer {
         if (usable) {
             if (open == control || within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + ROW)) graphics.fill(x - 3, y - 2, x1 + 3, y + ROW, 0x70000000);
             hits.add(new Hit(x - 3, y - 2, x1 + 3, y + ROW, () -> press(control), control));
-        }
+        } else tipOnly(control, x - 3, y - 2, x1 + 3, y + ROW);
         int at = x;
         if (badged(control)) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
         int color = control.color.getAsInt();

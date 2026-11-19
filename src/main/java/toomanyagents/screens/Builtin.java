@@ -90,8 +90,7 @@ final class Builtin {
                 if (failure != null) {
                     status = 403;
                     var error = new com.google.gson.JsonObject();
-                    var cause = failure instanceof java.util.concurrent.CompletionException ? failure.getCause() : failure;
-                    error.addProperty("error", cause.getMessage() == null ? "Files request failed." : cause.getMessage());
+                    error.addProperty("error", FilePages.reason(failure, "Could not load this."));
                     value = error.toString();
                 }
                 bytes = value.getBytes(StandardCharsets.UTF_8);
@@ -166,7 +165,7 @@ final class Builtin {
             }
             if (data == null) {
                 status = 404;
-                data = "Not found".getBytes(StandardCharsets.UTF_8);
+                data = "Not found.".getBytes(StandardCharsets.UTF_8);
                 type.set("text/plain");
             }
             return true;

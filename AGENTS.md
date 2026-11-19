@@ -3,7 +3,7 @@
 - Start from the player's experience and one working end-to-end slice. One Gradle module, one mod JAR, ordinary Java; a new interface, layer, library or module needs a concrete simplification to justify it.
 - Build with `tools/build` (Java 21). When a Minecraft API is uncertain, read its locally generated sources.
 - Code is the source of truth. Don't write feature inventories, implementation summaries or milestone reports unless asked.
-- Use single hyphens for separators and list markers in Minecraft UI text, never middle dots or bullets.
+- Write Minecraft UI hints and errors as plain sentences, such as "Showing areas, press Esc to hide": no " - " separators, semicolons or decorative glyphs. Where a list or label needs a separator, use a single hyphen, never middle dots or bullets.
 
 ## Verifying changes
 

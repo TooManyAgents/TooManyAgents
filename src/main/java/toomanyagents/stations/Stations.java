@@ -148,9 +148,10 @@ public final class Stations {
         return placed < most ? null : limitReached(most, most == 1 ? "station" : "stations", "agentStationsPerPlayer");
     }
 
-    /** "At most 64 stations per player (gamerule agentStationsPerPlayer).", short enough for the action bar. */
+    /** "This world allows 64 stations per player.", short enough for the action bar. The rule is logged. */
     public static String limitReached(int most, String things, String rule) {
-        return "At most " + most + " " + things + " per player (gamerule " + rule + ").";
+        com.mojang.logging.LogUtils.getLogger().info("Refused: at most {} {} per player (gamerule {})", most, things, rule);
+        return "This world allows " + most + " " + things + " per player.";
     }
 
     // The player whose own client runs this game, and so hosts any world it opens. Never set on a dedicated server.
@@ -180,14 +181,15 @@ public final class Stations {
 
     /**
      * Configuring something owner placed, here a station, project block or screen, named name or blank: null when player
-     * placed it, else why not, "desk is beta's station - only beta can change it.". Only its placer configures it, since
+     * placed it, else why not, "Desk is beta's station.". Only its placer configures it, since
      * its project lives in their BB.
      */
     public static String refusal(MinecraftServer server, UUID player, UUID owner, String thing, String name) {
         if (owns(player, owner)) return null;
         String who = ownerName(server, owner);
-        String whose = name.isBlank() ? "This " + thing + " is " + who + "'s" : name + " is " + who + "'s " + thing;
-        return whose + (owner == null ? " - break it and place your own." : " - only " + who + " can change it.");
+        String what = name.isBlank() ? "This " + thing : name;
+        if (owner == null) return what + " has no owner. Break it and place your own.";
+        return name.isBlank() ? what + " is " + who + "'s." : what + " is " + who + "'s " + thing + ".";
     }
 
     /** Configuring the station or project block at pos: only its placer, as above. Null for any other block, a ward too. */

@@ -254,7 +254,7 @@ final class AgentRequest {
             sending = false;
             // Kept, answered, until the agent's view drops it, so neither view starts it over meanwhile.
             if (failure == null) { sent = true; this.resolution = resolution; }
-            else error = Errors.sentence(failure);
+            else error = Errors.couldNot("answer", failure);
             changed.run();
         }));
     }

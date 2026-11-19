@@ -76,7 +76,9 @@ public final class WardScreen extends Screen {
     /** Saves any change, then goes next; a failed save says so above the hotbar. */
     private void save(Runnable next) {
         if (busy) return;
-        if (size == ward.size() && up == ward.up() && down == ward.down() && active == ward.active()) { next.run(); return; }
+        // A ward broken while this was open has nothing left to save.
+        boolean gone = !(minecraft.level != null && minecraft.level.getBlockState(ward.pos()).getBlock() instanceof toomanyagents.wards.WardBlock);
+        if (gone || size == ward.size() && up == ward.up() && down == ward.down() && active == ward.active()) { next.run(); return; }
         busy = true;
         rebuildWidgets();
         var fields = new JsonObject();
@@ -92,7 +94,8 @@ public final class WardScreen extends Screen {
         request.add("fields", fields);
         access.blockAction(request).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             var client = Minecraft.getInstance();
-            if (error != null && client.player != null) client.player.displayClientMessage(Component.literal("Ward not saved: " + Errors.sentence(error)), true);
+            if (error != null) com.mojang.logging.LogUtils.getLogger().warn("Could not save a ward", error);
+            if (error != null && client.player != null) client.player.displayClientMessage(Component.literal("Could not save the ward."), true);
             if (client.screen == this) next.run();
         }));
     }

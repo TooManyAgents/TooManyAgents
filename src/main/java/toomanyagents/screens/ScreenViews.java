@@ -8,7 +8,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -24,11 +23,12 @@ public final class ScreenViews {
     static final double LIVE_DISTANCE = 32;
     /** A record change that hasn't reached the server by then is dropped. */
     private static final long EXPIRY_NANOS = 2_000_000_000L;
+    static final int MAX_BROWSERS = 8;
+    static final String FULL = "All screen browsers are in use.";
 
     private static final Map<UUID, ScreenView> views = new HashMap<>();
     /** The world the views are of: the integrated server when hosting, else the joined world's id. */
     private static Object viewsWorld;
-    static final int MAX_BROWSERS = 8;
     private static long lastPagePoll;
 
     private ScreenViews() {}
@@ -36,7 +36,7 @@ public final class ScreenViews {
     public static void register(IEventBus modBus) {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Screens.ENTITY.get(), ScreenRenderer::new));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
-        ScreenInput.register(modBus);
+        ScreenInput.register();
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> ScreenMining.tick());
         // After ScreenInput's own frame step, so pickers draw with this frame's pointer.
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) -> views.values().forEach(ScreenView::renderPicker));
@@ -166,7 +166,7 @@ public final class ScreenViews {
         // The file picker is drawn natively, so the browser limit doesn't apply to it.
         boolean picker = FilePages.picker(entry.screen().url()) || (view != null && view.picker != null);
         if ((view == null || view.browser == null) && !picker && !canOpen())
-            throw new ScreenTools.ScreenError("resource_limit", "All screen browsers are in use. Release a screen before opening another.");
+            throw new ScreenTools.ScreenError("resource_limit", FULL);
         if (view == null) { view = new ScreenView(entry); views.put(entry.entity(), view); }
         view.entry = entry;
         view.owned = true;
@@ -220,16 +220,19 @@ public final class ScreenViews {
             try {
                 ScreenIndex.get(server).edit(server, id, editor, change);
             } catch (ScreenTools.ScreenError error) {
+                // A screen removed meanwhile closes its view with it.
+                if (error.code.equals("not_found")) return;
                 var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(error.getMessage())), false);
+                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(error.getMessage())), true);
             }
         });
     }
 
     private static void tell(Throwable failure) {
         while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) failure = failure.getCause();
+        if (failure instanceof ScreenTools.ScreenError error && error.code.equals("not_found")) return;
         var player = Minecraft.getInstance().player;
-        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(failure.getMessage())), false);
+        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(failure.getMessage())), true);
     }
 
     /** Breaks a screen the player finished mining. The server checks the player can still reach it and may break it, and only once. */

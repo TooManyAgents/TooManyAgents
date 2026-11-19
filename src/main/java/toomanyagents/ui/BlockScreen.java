@@ -56,6 +56,11 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     /** A station's width, above and below as being set; they save when the screen closes or shows the area. */
     private int[] area;
     private AreaRow areaRow;
+    private boolean hasRow;
+    /** A refusal of something done here, pinned as a tooltip under the control it came from for a few seconds. */
+    private String problem = "";
+    private int problemX, problemY;
+    private long problemUntil;
 
     /** Asks the server to open the block's container; the screen appears when it does. A project block has no station id. */
     public static void open(AgentUiAccess access, BlockPos pos, String dimension, String stationId) {
@@ -67,8 +72,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             String owner = block.station() && AgentModels.text(row, "id").equals(stationId) ? Players.owner(row) : null;
             if (owner == null) continue;
             // As the host says it.
-            client.player.displayClientMessage(Component.literal(AgentModels.text(row, "name") + " is " + owner + "'s station - "
-                + (Players.ownerless(row) ? "break it and place your own." : "only " + owner + " can change it.")), true);
+            String name = AgentModels.text(row, "name");
+            client.player.displayClientMessage(Component.literal(Players.ownerless(row)
+                ? name + " has no owner. Break it and place your own." : name + " is " + owner + "'s station."), true);
             return;
         }
         opening = block;
@@ -100,7 +106,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         String previous = projectId, previousMachine = machine();
         boolean missing = projectMissing, wasConnected = connected;
         readProject();
-        if (!projectId.equals(previous) || projectMissing != missing || connected != wasConnected || !machine().equals(previousMachine)) {
+        // A just-placed station's row may arrive after its screen opens; its settings and area wait for it.
+        if (!projectId.equals(previous) || projectMissing != missing || connected != wasConnected || !machine().equals(previousMachine)
+            || hasRow != (stationRow().size() > 0)) {
             choosing = false;
             rebuildWidgets();
         }
@@ -121,7 +129,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     /** Saves the typed name; a blank or taken one goes back to the station's. */
     private void rename() {
-        if (name == null) return;
+        if (name == null || !stillThere()) return;
         String typed = name.getValue().strip(), current = stationName();
         if (typed.equals(current)) return;
         if (typed.isEmpty()) { name.setValue(current); return; }
@@ -129,22 +137,37 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var field = name;
         action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             if (error == null) return;
-            var client = Minecraft.getInstance();
-            if (client.player != null) client.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
-            if (client.screen == this) field.setValue(stationName());
+            if (minecraft.screen == this) field.setValue(stationName());
+            say(Errors.sentence(error), field.getX(), field.getY() + field.getHeight());
         }));
     }
-    /** Saves a changed area; a refusal says why above the hotbar. */
+    /** Saves a changed area as the screen closes; a refusal shows above the hotbar. */
     private void saveArea() {
         var row = stationRow();
-        if (area == null || row.size() == 0) return;
+        if (area == null || row.size() == 0 || !stillThere()) return;
         int radius = (area[0] - 1) / 2;
         if (radius == number(row, "radius") && area[1] == number(row, "up") && area[2] == number(row, "down")) return;
         var fields = new JsonObject(); fields.addProperty("radius", radius); fields.addProperty("up", area[1]); fields.addProperty("down", area[2]);
         action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
+            if (error == null) return;
+            com.mojang.logging.LogUtils.getLogger().warn("Could not save a station's area", error);
             var player = Minecraft.getInstance().player;
-            if (error != null && player != null) player.displayClientMessage(Component.literal("Area not saved: " + Errors.sentence(error)), true);
+            if (player != null) player.displayClientMessage(Component.literal("Could not save the area."), true);
         }));
+    }
+    /** Whether this screen's block is still in the world. One broken or replaced while open has nothing left to save. */
+    private boolean stillThere() {
+        var entity = block == null || minecraft == null || minecraft.level == null ? null : minecraft.level.getBlockEntity(block.pos());
+        return station() ? entity instanceof StationBlockEntity s && s.station().id().equals(block.stationId()) : entity instanceof ProjectBlockEntity;
+    }
+    /** Shows text under a control for a few seconds, or above the hotbar once this screen has closed. */
+    private void say(String text, int x, int y) {
+        if (minecraft.screen != this) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(text), true);
+            return;
+        }
+        problem = text; problemX = x; problemY = y;
+        problemUntil = net.minecraft.Util.getMillis() + 4000;
     }
     private static int number(JsonObject row, String key) { return row.has(key) ? row.get(key).getAsInt() : 0; }
     @Override public void removed() {
@@ -183,7 +206,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private boolean machineOffline() { return !machines.isEmpty() && !AgentModels.flag(stationMachine(), "connected"); }
     /** "Checkout" with one machine, else "Local checkout" or "cachybon worktree", as the chat shows it. */
     private String whereLabel() {
-        if (projectId.isBlank() || projectMissing) return "Choose a project first";
+        if (projectId.isBlank() || projectMissing) return "No project";
         if (machines.isEmpty()) return "…";
         String kind = worktree() ? "worktree" : personal() ? "workspace" : "checkout";
         if (machines.size() == 1) return kind.substring(0, 1).toUpperCase() + kind.substring(1);
@@ -214,7 +237,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         return choices;
     }
     private Choice current() {
-        if (!connected) return new Choice("", "BB not connected", "");
+        if (!connected) return new Choice("", "Not connected to BB", "");
         if (projectMissing) return new Choice("", "Project unavailable", "");
         for (var choice : choices()) if (choice.id().equals(projectId)) return choice;
         return new Choice(projectId, projectId.isBlank() ? "Unassigned" : "Unknown project", "");
@@ -260,6 +283,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             var typed = name;
             name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")));
             name.setMaxLength(32);
+            name.setFilter(text -> text.codePoints().noneMatch(Station::unprintable));
             name.setValue(typed != null ? typed.getValue() : stationName());
             name.setFocused(typed != null && typed.isFocused());
             name.setEditable(block != null);
@@ -303,9 +327,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             .bounds(leftPos + 7, y, half, 20).build());
         show.active = ready;
         var settings = addRenderableWidget(Button.builder(Component.literal("Settings…"), b -> settings()).bounds(right, y, half, 20).build());
-        settings.active = ready && (station() || !personal() && choices().stream().anyMatch(c -> !c.id().isBlank() && c.id().equals(projectId)));
+        settings.active = ready && (station() ? stationRow().size() > 0 : !personal() && choices().stream().anyMatch(c -> !c.id().isBlank() && c.id().equals(projectId)));
         areaRow = null;
         var row = stationRow();
+        hasRow = row.size() > 0;
         if (station() && row.size() > 0) {
             if (area == null) area = new int[] {number(row, "radius") * 2 + 1, number(row, "up"), number(row, "down")};
             areaRow = new AreaRow(leftPos + 7, y + 23,
@@ -368,8 +393,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var fields = new JsonObject(); fields.addProperty("projectId", id);
         action(block, "save", fields).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             var player = Minecraft.getInstance().player;
-            if (error != null && player != null) player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
-            then.run();
+            // Reopening would hide the reason under the screen.
+            if (error == null) then.run();
+            else if (player != null) player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
         }));
     }
     private void open(boolean machine) {
@@ -392,9 +418,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (reset) for (String key : new String[]{"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"}) fields.addProperty(key, "");
         action(block, "save", fields).whenComplete((result, error) -> minecraft.execute(() -> {
             busy = false;
-            if (error != null) minecraft.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
-            else if (reset) minecraft.player.displayClientMessage(Component.literal("Its provider isn't set up on " + AgentModels.text(row, "name") + " - this station now uses BB's default"), true);
+            String said = error != null ? Errors.sentence(error) : reset ? "That provider isn't on " + AgentModels.text(row, "name") + ", so BB's default is used." : "";
             if (minecraft.screen == this) rebuildWidgets();
+            if (!said.isEmpty()) say(said, leftPos + 9 + (inner() - 2) / 2, projectY() + 20);
         }));
     }
     private void choose(String id) {
@@ -409,8 +435,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                 projectId = AgentModels.text(result, "projectId");
                 projectMissing = result.has("projectMissing") && result.get("projectMissing").getAsBoolean();
             }
-            else minecraft.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
             if (minecraft.screen == this) rebuildWidgets();
+            if (error != null) say(Errors.sentence(error), leftPos + 7, projectY() + 20);
         }));
     }
 
@@ -430,7 +456,11 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     @Override public void render(GuiGraphics g, int x, int y, float delta) {
         super.render(g, x, y, delta);
-        if (choosing) dropdown(g, x, y); else renderTooltip(g, x, y);
+        if (choosing) dropdown(g, x, y);
+        else {
+            if (net.minecraft.Util.getMillis() < problemUntil) g.renderTooltip(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
+            renderTooltip(g, x, y);
+        }
     }
     @Override protected void renderTooltip(GuiGraphics g, int x, int y) {
         var input = menu.getSlot(0);

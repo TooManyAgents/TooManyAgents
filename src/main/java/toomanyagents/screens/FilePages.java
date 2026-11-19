@@ -1,6 +1,7 @@
 package toomanyagents.screens;
 
 import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -10,9 +11,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
+import toomanyagents.ui.Errors;
 
 /** Bounded background file work. URLs describe a page; only a native grant authorizes its data. */
 final class FilePages {
+    private static final org.slf4j.Logger LOG = LogUtils.getLogger();
     /** Short shared work. Threads are added as needed, so a call stuck in the filesystem holds only its own. */
     private static final ThreadPoolExecutor WORK = new ThreadPoolExecutor(0, 16, 30, TimeUnit.SECONDS,
         new SynchronousQueue<>(), task -> { var thread = new Thread(task, "screen-files"); thread.setDaemon(true); return thread; });
@@ -38,11 +41,26 @@ final class FilePages {
         }
     }
     /** A local grant has a root; a grant on another machine has a remote root instead. */
-    record Opened(ConfinedFiles.Root root, String url, String notice, RemoteFiles.Root remote) {
-        Opened(ConfinedFiles.Root root, String url, String notice) { this(root, url, notice, null); }
+    record Opened(ConfinedFiles.Root root, String url, RemoteFiles.Root remote) {
+        Opened(ConfinedFiles.Root root, String url) { this(root, url, null); }
     }
 
     private FilePages() {}
+
+    /** What the player reads about a failed file or terminal request. Anything unexpected is logged and read as fallback. */
+    static String reason(Throwable failure, String fallback) {
+        var cause = Errors.cause(failure);
+        if (cause instanceof ConfinedFiles.OutsideRoot) return "Outside this folder.";
+        if (cause instanceof java.nio.file.NotDirectoryException) return "Not a folder.";
+        if (cause instanceof TimeoutException) return "Timed out.";
+        if (cause instanceof ConfinedGitObjects.ObjectLimit) return "Too large to show.";
+        if (cause instanceof CancellationException || cause instanceof java.io.InterruptedIOException) return fallback;
+        // Other limits' messages are Git details, not sentences.
+        String reason = cause instanceof ConfinedGitObjects.Limit ? "" : Errors.reasonOr(cause, "");
+        if (!reason.isEmpty()) return reason;
+        LOG.warn("{}", fallback, failure);
+        return fallback;
+    }
 
     static <T> CompletableFuture<T> submit(Callable<T> work) { return submit(WORK, work); }
 
@@ -58,7 +76,7 @@ final class FilePages {
             executor.remove(task);
         });
         try { executor.execute(task); }
-        catch (RejectedExecutionException failure) { result.completeExceptionally(new IOException("Files are busy. Try again shortly.")); }
+        catch (RejectedExecutionException failure) { result.completeExceptionally(new Errors.Told("Files are busy.")); }
         return result;
     }
 
@@ -114,7 +132,6 @@ final class FilePages {
         if (environment != null) query.remove("pick");
         ConfinedFiles.Root root;
         String selected = query.getOrDefault("open", "");
-        String notice = "";
         try { root = environment == null ? ConfinedFiles.grant(wanted) : folder(environment, wanted); }
         catch (IOException notFolder) {
             if (wanted.getParent() == null) throw notFolder;
@@ -129,15 +146,16 @@ final class FilePages {
                     root = environment == null || top.startsWith(environment.path()) ? ConfinedFiles.grantExact(top) : environment;
                 }
             } catch (IOException unavailable) {
-                notice = "Git unavailable - showing the file's folder. " + unavailable.getMessage();
+                LOG.info("Git is unavailable for {}", root.path(), unavailable);
             }
             selected = ConfinedFiles.info(root, file.path()).relative();
             query.remove("pick");
         }
         if (!selected.isEmpty()) {
             Path relative = Path.of(selected).normalize();
-            if (relative.isAbsolute() || relative.startsWith("..")) throw new IOException("Selection is outside the viewed folder.");
-            try { selected = ConfinedFiles.info(root, relative.toString()).relative(); }
+            // A selection outside the folder is dropped, and the folder opens without it.
+            if (relative.isAbsolute() || relative.startsWith("..")) selected = "";
+            else try { selected = ConfinedFiles.info(root, relative.toString()).relative(); }
             catch (java.nio.file.NoSuchFileException deleted) {
                 selected = java.io.File.separatorChar == '\\' ? relative.toString().replace('\\', '/') : relative.toString();
             }
@@ -151,13 +169,13 @@ final class FilePages {
         for (String key : new String[] {"mode", "base"}) if (query.containsKey(key)) params.add(key + "=" + encode(query.get(key)));
         if (!params.isEmpty()) normalized += "?" + String.join("&", params);
         if (URI.create(url).getRawFragment() != null) normalized += "#" + URI.create(url).getRawFragment();
-        return new Opened(root, normalized, notice);
+        return new Opened(root, normalized);
     }
 
     /** A folder inside the environment, pinned at the real path it resolves to there. */
     private static ConfinedFiles.Root folder(ConfinedFiles.Root environment, Path path) throws IOException {
         var info = ConfinedFiles.info(environment, path.toString());
-        if (info.kind() != ConfinedFiles.Kind.DIRECTORY) throw new java.nio.file.FileSystemException(path.toString(), null, "not a folder");
+        if (info.kind() != ConfinedFiles.Kind.DIRECTORY) throw new java.nio.file.NotDirectoryException(path.toString());
         return ConfinedFiles.grantExact(Path.of(info.path()));
     }
 
@@ -206,12 +224,12 @@ final class FilePages {
             return result;
         }
         if (access.root() == null)
-            return CompletableFuture.failedFuture(new IOException("This view has no file access. Use the path button or address bar to open a folder yourself."));
+            return CompletableFuture.failedFuture(new Errors.Told("No folder access."));
         var session = sessions.computeIfAbsent(access, ignored -> new Session(access.root()));
         var pending = requests.computeIfAbsent(access, ignored -> ConcurrentHashMap.newKeySet());
         var result = submit(session.lane, () -> {
             if (!current(view, access)) throw new IOException("The page changed.");
-            JsonObject value = session.data.data(URI.create(url), access.notice());
+            JsonObject value = session.data.data(URI.create(url));
             if (URI.create(url).getPath().equals("/_api/state")) {
                 value.addProperty("document", access.document());
                 value.addProperty("human", access.provenance() == ScreenView.Provenance.HUMAN);

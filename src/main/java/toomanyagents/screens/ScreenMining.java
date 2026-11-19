@@ -36,6 +36,7 @@ final class ScreenMining {
         progress += player.getAbilities().instabuild ? 1 : ScreenEntity.MINED_LIKE.getDestroyProgress(player, mc.level, screen.getPos());
         if (progress >= 1) {
             ScreenViews.mined(screen);
+            ScreenTips.learn(ScreenTips.Tip.BREAK);
             target = null;
             progress = 0;
         }

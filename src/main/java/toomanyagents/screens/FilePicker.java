@@ -9,7 +9,6 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import com.google.gson.JsonObject;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -18,7 +17,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.TimeoutException;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -46,7 +44,7 @@ final class FilePicker {
     private static final int MAX_FIELD = 4096;
     private static final long REFRESH_NANOS = 2_000_000_000L, REMOTE_REFRESH_NANOS = 3_000_000_000L, TYPE_AHEAD_NANOS = 1_000_000_000L;
     private static final String PARENT_LABEL = "Parent", HIDDEN_LABEL = "Show hidden files", OPEN_LABEL = "Open this folder",
-        TERMINAL_LABEL = "Open terminal", LOCAL_LABEL = "This computer", GONE = "This folder no longer exists.";
+        TERMINAL_LABEL = "Open terminal", LOCAL_LABEL = "This computer", GONE = "This folder no longer exists.", NO_MATCH = "No matching names.";
     /** Sizes in the picker's own units, each scale() pixels of the page. Text is the font's 9 units tall. */
     private static final int BAR = 15, ROW = 12, MAX_WIDTH = 360, TRACK = 5;
     private static final int HOVER = 0xFF1C1C1C, CHOSEN = 0xFF2E2E2E, BUTTON_HOVER = 0xFF333333, FILE = 0xFF9A9A9A;
@@ -188,12 +186,12 @@ final class FilePicker {
             loading = refreshing = false;
             listedAt = System.nanoTime();
             if (failure != null) {
-                error = message(failure);
-                // A failed refresh keeps the names already shown, unless the folder is gone.
-                if (!keep || error.equals(GONE)) {
-                    all = List.of();
-                    truncated = false;
-                }
+                String reason = message(failure);
+                // A failed refresh quietly keeps the names already shown, unless the folder is gone.
+                if (keep && !reason.equals(GONE)) return;
+                error = reason;
+                all = List.of();
+                truncated = false;
             } else {
                 error = "";
                 all = result.rows();
@@ -462,12 +460,13 @@ final class FilePicker {
         boolean local = machine.get("local").getAsBoolean();
         String name = machine.get("name").getAsString();
         if (local) { view.choose(Builtin.files(Path.of(System.getProperty("user.home"))) + "?pick"); return; }
-        if (!machine.get("connected").getAsBoolean()) { notice = name + " is offline."; return; }
-        notice = "Opening " + name;
+        // The menu already shows an offline machine dimmed.
+        if (!machine.get("connected").getAsBoolean()) return;
+        notice = "Opening " + name + "…";
         String id = machine.get("id").getAsString();
         FilePages.submit(() -> RemoteFiles.home(id)).whenComplete((home, failure) -> onRender(() -> {
             if (closed) return;
-            if (failure != null) { notice = message(failure); return; }
+            if (failure != null) { notice = FilePages.reason(failure, ScreenView.OPEN_FAILED); return; }
             notice = "";
             view.choose(RemoteFiles.address(name, home) + "&pick");
         }));
@@ -513,7 +512,7 @@ final class FilePicker {
         long id = ++completions;
         boolean includeHidden = hidden || prefix.startsWith(".");
         if (completing != null) completing.cancel(true);
-        notice = "Completing names";
+        notice = "Completing names…";
         var far = remote;
         var task = FilePages.submit(() -> far != null
             ? new Listing(RemoteFiles.list(new RemoteFiles.Root(far.hostId(), far.machine(), directory.toString()), ""), false)
@@ -521,7 +520,8 @@ final class FilePicker {
         completing = task;
         task.whenComplete((result, failure) -> onRender(() -> {
             if (id != completions || closed) return;
-            if (failure != null) { notice = message(failure); return; }
+            // A folder that can't be listed has nothing to complete.
+            if (failure != null) { notice = NO_MATCH; return; }
             String shared = null;
             Row only = null;
             int count = 0;
@@ -531,20 +531,17 @@ final class FilePicker {
                 if (count++ == 0) { shared = row.name(); only = row; }
                 else while (!row.name().startsWith(shared)) shared = shared.substring(0, shared.length() - 1);
             }
-            if (count == 0) { notice = "No matching names"; return; }
+            if (count == 0) { notice = NO_MATCH; return; }
             // A case-insensitive match with differing case may share no spelling; keep the typed name then.
             String name = shared.isEmpty() ? prefix : shared;
             setField(head + name + (count == 1 && only.directory() ? separator() : ""));
-            notice = count > 1 ? count + " matching names" : result.truncated() ? "Completion is incomplete - type more of the name" : "";
+            notice = count > 1 ? count + " matching names." : result.truncated() ? "Type more of the name." : "";
         }));
     }
 
     private static String message(Throwable failure) {
         var cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
-        if (cause instanceof NoSuchFileException) return GONE;
-        if (cause instanceof AccessDeniedException) return "Permission denied.";
-        if (cause instanceof TimeoutException) return "Listing this folder timed out.";
-        return cause.getMessage() == null ? "Could not read this folder." : cause.getMessage();
+        return cause instanceof NoSuchFileException ? GONE : FilePages.reason(cause, "Could not read this folder.");
     }
 
     // Layout, in the picker's units.
@@ -862,7 +859,7 @@ final class FilePicker {
                 }
                 width = actionBox(l, row, Action.FILES).x() - box.x() - 6;
             }
-            if (font.width(name) > width) name = font.plainSubstrByWidth(name, width - font.width("...")) + "...";
+            if (font.width(name) > width) name = font.plainSubstrByWidth(name, width - font.width("…")) + "…";
             int color = entry.directory() ? ScreenRenderer.TEXT : entry.link() ? ScreenRenderer.DIM : FILE;
             g.drawString(font, name, box.x() + 3, box.y() + 2, color, false);
         }
@@ -870,13 +867,13 @@ final class FilePicker {
             var thumb = thumb(l);
             g.fill(thumb.x() + 2, thumb.y(), thumb.x() + thumb.width(), thumb.y() + thumb.height(), grabbed >= 0 ? ScreenRenderer.STATUS : ScreenRenderer.DIM);
         }
-        String empty = loading ? "Loading" : !error.isEmpty() ? "" : all.isEmpty() ? "This folder is empty" : shown.isEmpty() ? "Only hidden files here" : "";
+        String empty = loading ? "Loading…" : !error.isEmpty() ? "" : all.isEmpty() ? "This folder is empty" : shown.isEmpty() ? "Only hidden files here" : "";
         if (!menu && !empty.isEmpty() && l.rows > 0) g.drawString(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM, false);
 
         String status = !look.fileError().isEmpty() ? look.fileError() : !error.isEmpty() ? error : notice;
         int statusColor = !look.fileError().isEmpty() || !error.isEmpty() ? ScreenRenderer.WARN : ScreenRenderer.STATUS;
         if (status.isEmpty() && truncated) {
-            status = "Showing the first " + String.format("%,d", MAX_NAMES) + " names - type a path to reach others";
+            status = "Showing the first " + String.format("%,d", MAX_NAMES) + " names. Type a path to reach others.";
             statusColor = ScreenRenderer.DIM;
         }
         g.drawString(font, font.plainSubstrByWidth(status, l.status.width()), l.status.x(), l.status.y() + 2, statusColor, false);

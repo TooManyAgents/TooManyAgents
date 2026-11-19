@@ -31,10 +31,12 @@ public final class FileRepository {
                            boolean partial, List<String> notices) {}
     /** Null bytes mean a deleted, binary, large or unsupported file. No object ID is accepted by this API. */
     public record Content(String path, byte[] bytes, long size, String notice) {}
-    public record Refs(List<String> names, boolean partial, List<String> notices) {}
+    public record Refs(List<String> names, boolean partial) {}
     private record TreeEntry(ObjectId id, int mode) {}
     private record Base(ObjectId commit, String label, String notice) {}
 
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    private static final Set<String> NOTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final ConfinedFiles.Root scope;
     private final ConfinedFiles.Root git;
     private final ConfinedFiles.Root common;
@@ -115,7 +117,7 @@ public final class FileRepository {
     }
 
     private Config config(Budget budget) throws IOException {
-        var user = userConfig(ConfinedFiles.grant(Path.of(System.getProperty("user.home"))), budget, new LinkedHashSet<>(), watches);
+        var user = userConfig(ConfinedFiles.grant(Path.of(System.getProperty("user.home"))), budget, watches);
         var defaults = new Config();
         // Only these data-only settings can affect comparisons. User helpers/includes never reach JGit.
         for (String key : List.of("autocrlf", "eol", "filemode")) {
@@ -150,26 +152,28 @@ public final class FileRepository {
         Config config = config(budget);
         var changes = new ArrayList<Change>();
         var tracked = new TreeSet<String>();
-        var notices = new LinkedHashSet<String>();
+        // Only the base's note is the player's. Limits are kept for the log.
+        var limits = new LinkedHashSet<String>();
+        String shown = null;
         boolean partial = false;
         String label = requestedBase == null || requestedBase.isBlank() ? "branch" : requestedBase;
         try (var objects = new ConfinedGitObjects(common, budget); var reader = objects.reader()) {
             Base base = base(label, config, reader, budget);
             label = base.label();
-            if (base.notice() != null) notices.add(base.notice());
+            shown = base.notice();
             Map<String, TreeEntry> before = tree(reader, base.commit(), budget);
             tracked.addAll(before.keySet());
             ObjectId head = resolveRef("HEAD", budget);
             // Uncommitted comparisons already read HEAD above.
             if (!Objects.equals(head, base.commit())) tracked.addAll(tree(reader, head, budget).keySet());
-            IndexState index = readIndex(tracked, budget, notices);
+            IndexState index = readIndex(tracked, budget);
             if (!index.complete()) partial = true;
-            var policy = new Policy(config, budget, notices, reader, index.blobs());
+            var policy = new Policy(config, budget, reader, index.blobs());
             var indexCrlf = new HashMap<ObjectId, Boolean>();
             Set<String> current = new TreeSet<>();
             Set<String> links = new HashSet<>();
             try { scan("", current, links, tracked, policy, new HashSet<>(), budget); }
-            catch (Limit limit) { partial = true; notices.add(limit.getMessage()); }
+            catch (Limit limit) { partial = true; limits.add(limit.getMessage()); }
             // Tracked files must still be examined in ignored folders, and missing tracked paths are deletions.
             var paths = new TreeSet<>(current);
             paths.addAll(tracked);
@@ -212,7 +216,7 @@ public final class FileRepository {
                         if (crlf) attributes.put("text", new Attribute("text", Attribute.State.UNSET));
                     }
                     String filter = value(attributes.get("filter"));
-                    String notice = filter == null ? null : "Unfiltered content - executable Git filters are disabled";
+                    String notice = filter == null ? null : "Shown without Git filters";
                     var actual = workingHash(path, attributes, config, budget, "lfs".equals(filter));
                     boolean modeChanged = old.mode() == FileMode.SYMLINK.getBits()
                         || (config.getBoolean("core", null, "filemode", !com.sun.jna.Platform.isWindows())
@@ -220,26 +224,27 @@ public final class FileRepository {
                     if ("lfs".equals(filter)) {
                         byte[] pointer = objectBytes(reader, old.id(), 4096);
                         if (pointer != null && lfsMatches(pointer, actual.sha256(), actual.size()) && !modeChanged) continue;
-                        notice = "LFS content is local only - no download or filter is run";
+                        notice = "Local LFS content";
                     }
                     if (modeChanged) {
                         String modeNotice = old.mode() == FileMode.SYMLINK.getBits() ? "File type changed" : "Executable bit changed";
-                        notice = notice == null ? modeNotice : notice + " - " + modeNotice;
+                        notice = notice == null ? modeNotice : notice + ", " + modeNotice.toLowerCase(Locale.ROOT);
                     }
                     if (modeChanged || !actual.id().equals(old.id())) changes.add(new Change(path, "modified", notice));
                 } catch (NoSuchFileException missing) {
                     if (old != null) changes.add(new Change(path, "deleted", null));
                 } catch (Limit limit) {
                     partial = true;
-                    changes.add(new Change(path, "unknown", limit.getMessage()));
-                    notices.add(limit.getMessage());
+                    changes.add(new Change(path, "unknown", "Not compared"));
+                    limits.add(limit.getMessage());
                 } catch (ConfinedFiles.OutsideRoot denied) {
                     partial = true;
-                    changes.add(new Change(path, "unknown", "Link points outside the viewed folder"));
+                    changes.add(new Change(path, "unknown", "Links outside this folder"));
                 }
             }
-        } catch (Limit limit) { partial = true; notices.add(limit.getMessage()); }
-        return new Snapshot(label, List.copyOf(changes), List.copyOf(tracked), partial, List.copyOf(notices));
+        } catch (Limit limit) { partial = true; limits.add(limit.getMessage()); }
+        if (!limits.isEmpty()) LOG.info("Comparing {} with {}: {}", scope.path(), label, limits);
+        return new Snapshot(label, List.copyOf(changes), List.copyOf(tracked), partial, shown == null ? List.of() : List.of(shown));
     }
 
     /** Reads current content with the same display cap as the ordinary viewer. */
@@ -253,12 +258,11 @@ public final class FileRepository {
         var content = ConfinedFiles.read(scope, path);
         var budget = new Budget();
         Config config = config(budget);
-        var notices = new LinkedHashSet<String>();
         try (var objects = new ConfinedGitObjects(common, budget); var reader = objects.reader()) {
-            IndexState index = readIndex(new HashSet<>(), budget, notices);
-            var policy = new Policy(config, budget, notices, reader, index.blobs());
+            IndexState index = readIndex(new HashSet<>(), budget);
+            var policy = new Policy(config, budget, reader, index.blobs());
             String filter = value(policy.attributes(path).get("filter"));
-            String notice = filter == null ? null : "Unfiltered content - executable Git filters are disabled";
+            String notice = filter == null ? null : "Shown without Git filters";
             if (content.bytes() == null) return new Content(path, null, content.info().size(), "File exceeds 2 MB");
             return display(path, content.bytes(), content.info().size(), notice);
         }
@@ -287,7 +291,7 @@ public final class FileRepository {
                         Content local = localLfsContent(path, lfs, bytes, budget);
                         if (local != null) return local;
                     }
-                    return display(path, bytes, loader.getSize(), lfs == null ? null : "LFS pointer - content is not downloaded");
+                    return display(path, bytes, loader.getSize(), lfs == null ? null : "LFS pointer, not downloaded");
                 }
             }
         } catch (ConfinedGitObjects.ObjectLimit large) {
@@ -299,41 +303,37 @@ public final class FileRepository {
         var budget = new Budget();
         config(budget);
         var names = new TreeSet<String>();
-        var notices = new ArrayList<String>();
         boolean partial = false;
         try {
             collectRefs("refs", names, budget);
             for (String name : packedRefs(budget).keySet()) names.add(name);
-        } catch (Limit limit) { partial = true; notices.add(limit.getMessage()); }
-        return new Refs(List.copyOf(names), partial, List.copyOf(notices));
+        } catch (Limit limit) { partial = true; }
+        return new Refs(List.copyOf(names), partial);
     }
 
     public boolean ignored(String path, boolean directory) throws IOException {
         path = checkedPath(path);
         var budget = new Budget();
-        return new Policy(config(budget), budget, new LinkedHashSet<>()).ignored(path, directory);
+        return new Policy(config(budget), budget).ignored(path, directory);
     }
 
     /** One tree scan reuses its parsed ignore rules instead of reopening Git metadata for every entry. */
     public TreeRules treeRules() throws IOException {
         var budget = new Budget();
-        var notices = new LinkedHashSet<String>();
         var tracked = new TreeSet<String>();
-        var index = readIndex(tracked, budget, notices);
-        return new TreeRules(List.copyOf(tracked), new Policy(config(budget), budget, notices), !index.complete(), notices);
+        var index = readIndex(tracked, budget);
+        return new TreeRules(List.copyOf(tracked), new Policy(config(budget), budget), !index.complete());
     }
 
     public final class TreeRules {
         private final List<String> tracked;
         private final Policy policy;
         private final boolean partial;
-        private final Set<String> notices;
-        private TreeRules(List<String> tracked, Policy policy, boolean partial, Set<String> notices) {
-            this.tracked = tracked; this.policy = policy; this.partial = partial; this.notices = notices;
+        private TreeRules(List<String> tracked, Policy policy, boolean partial) {
+            this.tracked = tracked; this.policy = policy; this.partial = partial;
         }
         public List<String> trackedPaths() { return tracked; }
         public boolean partial() { return partial; }
-        public List<String> notices() { return List.copyOf(notices); }
         public void beginPage() { policy.budget = new Budget(); }
         public boolean ignored(String path, boolean directory) throws IOException { return policy.ignored(checkedPath(path), directory); }
     }
@@ -361,14 +361,14 @@ public final class FileRepository {
         ObjectId head = resolveRef("HEAD", budget);
         if (name.equalsIgnoreCase("uncommitted")) return new Base(head, "uncommitted", null);
         if (!name.equalsIgnoreCase("branch")) return new Base(explicitCommit(name, reader, budget), name, null);
-        if (head == null) return new Base(null, "uncommitted", "Unborn branch - comparing with an empty tree");
+        if (head == null) return new Base(null, "uncommitted", "No commits yet.");
         String headText = text(ConfinedGitObjects.read(git, "HEAD", 4096, budget)).trim();
         String branch = headText.startsWith("ref: refs/heads/") ? headText.substring(16) : null;
         String remote = branch == null ? null : config.getString("branch", branch, "remote");
         ObjectId upstream = null;
         if (remote != null && !remote.equals(".") && validRemote(remote)) upstream = resolveRef("refs/remotes/" + remote + "/HEAD", budget);
         if (upstream == null) upstream = resolveRef("refs/remotes/origin/HEAD", budget);
-        if (upstream == null) return new Base(head, "uncommitted", "No local default branch - showing Uncommitted");
+        if (upstream == null) return new Base(head, "uncommitted", "No default branch to compare with.");
         try (var walk = new RevWalk(reader)) {
             walk.setRevFilter(RevFilter.MERGE_BASE);
             walk.markStart(walk.parseCommit(head));
@@ -378,9 +378,9 @@ public final class FileRepository {
             budget.step();
             if (merge != null) return new Base(merge.copy(), "branch", null);
         } catch (org.eclipse.jgit.errors.MissingObjectException missing) {
-            return new Base(head, "uncommitted", "Default branch history is unavailable - showing Uncommitted");
+            return new Base(head, "uncommitted", "The default branch history is missing.");
         }
-        return new Base(head, "uncommitted", "No merge base - showing Uncommitted");
+        return new Base(head, "uncommitted", "No shared history with the default branch.");
     }
 
     private ObjectId explicitCommit(String expression, ObjectReader reader, Budget budget) throws IOException {
@@ -482,7 +482,7 @@ public final class FileRepository {
 
     private record IndexState(Map<String, ObjectId> blobs, boolean complete) {}
 
-    private IndexState readIndex(Set<String> tracked, Budget budget, Set<String> notices) throws IOException {
+    private IndexState readIndex(Set<String> tracked, Budget budget) throws IOException {
         byte[] bytes = optional(git, "index", ConfinedGitObjects.MAX_OBJECT_BYTES, budget);
         if (bytes == null) return new IndexState(Map.of(), true);
         var blobs = new HashMap<String, ObjectId>();
@@ -504,7 +504,7 @@ public final class FileRepository {
             return new IndexState(Map.copyOf(blobs), true);
         } catch (InterruptedIOException | Limit cancelled) { throw cancelled; }
         catch (IOException | RuntimeException unsupported) {
-            notices.add("Index unavailable - comparing confined working files; ignored staged additions may be missing");
+            note("The Git index of " + repositoryRoot + " is unavailable, so ignored staged additions may be missing.");
             return new IndexState(Map.of(), false);
         } finally { Files.deleteIfExists(copy); Files.deleteIfExists(folder); }
     }
@@ -569,7 +569,6 @@ public final class FileRepository {
         private final Map<String, ObjectId> indexed;
         private Budget budget;
         private int ignoreBytes;
-        private final Set<String> notices;
         private final Map<String, IgnoreNode> ignores = new HashMap<>();
         private final Map<String, AttributesNode> attributes = new HashMap<>();
         private final Map<String, List<Attribute>> macros = new HashMap<>();
@@ -579,11 +578,11 @@ public final class FileRepository {
         private record AncestorRules(String prefix, IgnoreNode ignore, AttributesNode attributes) {}
         private final List<AncestorRules> ancestors = new ArrayList<>();
         private final AttributesNode infoAttributes;
-        Policy(Config config, Budget budget, Set<String> notices) throws IOException {
-            this(config, budget, notices, null, Map.of());
+        Policy(Config config, Budget budget) throws IOException {
+            this(config, budget, null, Map.of());
         }
-        Policy(Config config, Budget budget, Set<String> notices, ObjectReader reader, Map<String, ObjectId> indexed) throws IOException {
-            this.reader = reader; this.indexed = indexed; this.budget = budget; this.notices = notices;
+        Policy(Config config, Budget budget, ObjectReader reader, Map<String, ObjectId> indexed) throws IOException {
+            this.reader = reader; this.indexed = indexed; this.budget = budget;
             exclude = new IgnoreNode();
             byte[] bytes = optional(common, "info/exclude", ConfinedFiles.MAX_BYTES, budget);
             if (bytes != null) exclude.parse(new ByteArrayInputStream(bytes));
@@ -591,9 +590,9 @@ public final class FileRepository {
             bytes = optional(common, "info/attributes", ConfinedFiles.MAX_BYTES, budget);
             if (bytes != null) infoAttributes.parse(new ByteArrayInputStream(bytes));
             if (config.getString("core", null, "excludesFile") != null)
-                notices.add("Repository-configured external ignore files are not loaded");
+                note("Repository-configured external ignore files are not loaded.");
             if (config.getString("core", null, "attributesFile") != null)
-                notices.add("External Git attribute files are not loaded");
+                note("External Git attribute files are not loaded.");
             loadUserRules();
             if (!prefix.isEmpty()) {
                 Path directory = Path.of(repositoryRoot);
@@ -630,8 +629,8 @@ public final class FileRepository {
         /** Only user-owned config selects a global file. Repository config can never select a home-directory read. */
         private void loadUserRules() throws IOException {
             ConfinedFiles.Root home = ConfinedFiles.grant(Path.of(System.getProperty("user.home")));
-            Config user = userConfig(home, budget, notices, watches);
-            String directory = userGitDirectory(home, notices);
+            Config user = userConfig(home, budget, watches);
+            String directory = userGitDirectory(home);
             String excludes = user.getString("core", null, "excludesFile");
             byte[] bytes = excludes != null ? userFile(home, excludes)
                 : directory == null ? null : userFile(home, directory + "/ignore");
@@ -645,12 +644,12 @@ public final class FileRepository {
             String relative = name.startsWith("~/") ? name.substring(2) : name;
             Path target = homeTarget(home, relative);
             if (!target.startsWith(Path.of(home.path()))) {
-                notices.add("User Git rule file outside the home directory is not loaded");
+                note("A user Git rule file outside the home directory is not loaded.");
                 return null;
             }
             try { return userRuleBytes(home, target.toString(), budget, watches); }
             catch (ConfinedFiles.OutsideRoot outside) {
-                notices.add("User Git rule file outside the home directory is not loaded");
+                note("A user Git rule file outside the home directory is not loaded.");
                 return null;
             }
         }
@@ -757,9 +756,9 @@ public final class FileRepository {
         }
     }
 
-    private static Config userConfig(ConfinedFiles.Root home, Budget budget, Set<String> notices, java.util.function.Consumer<FileWatchInput> watches) throws IOException {
+    private static Config userConfig(ConfinedFiles.Root home, Budget budget, java.util.function.Consumer<FileWatchInput> watches) throws IOException {
         Config user = new Config();
-        String directory = userGitDirectory(home, notices);
+        String directory = userGitDirectory(home);
         var names = new ArrayList<String>();
         if (directory != null) names.add(directory + "/config");
         names.add(".gitconfig");
@@ -767,7 +766,7 @@ public final class FileRepository {
             byte[] bytes;
             try { bytes = userRuleBytes(home, name, budget, watches); }
             catch (ConfinedFiles.OutsideRoot outside) {
-                notices.add("User Git configuration outside the home directory is not loaded");
+                note("User Git configuration outside the home directory is not loaded.");
                 continue;
             }
             if (bytes == null) continue;
@@ -777,19 +776,24 @@ public final class FileRepository {
             user = next;
         }
         if (user.getSections().contains("include") || user.getSections().contains("includeIf"))
-            notices.add("Settings from extra Git config files are not loaded - ignore rules and line-ending handling may differ from Git");
+            note("Settings from included Git config files are not loaded, so ignore rules and line endings may differ from Git.");
         return user;
     }
 
-    private static String userGitDirectory(ConfinedFiles.Root home, Set<String> notices) {
+    private static String userGitDirectory(ConfinedFiles.Root home) {
         String xdg = System.getenv("XDG_CONFIG_HOME");
         if (xdg == null || xdg.isBlank()) return ".config/git";
         Path target = homeTarget(home, xdg);
         if (!target.startsWith(Path.of(home.path()))) {
-            notices.add("XDG Git configuration outside the home directory is not loaded");
+            note("XDG Git configuration outside the home directory is not loaded.");
             return null;
         }
         return target.resolve("git").toString();
+    }
+
+    /** Git rules the files view leaves out, logged once each: they stay the same from one request to the next. */
+    private static void note(String message) {
+        if (NOTED.add(message)) LOG.info("Files view: {}", message);
     }
 
     private static Path homeTarget(ConfinedFiles.Root home, String name) {

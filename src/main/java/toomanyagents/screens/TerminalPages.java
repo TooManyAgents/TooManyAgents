@@ -9,9 +9,12 @@ import net.minecraft.client.Minecraft;
 import org.cef.browser.CefFrame;
 import org.cef.browser.ScreenBrowser;
 import org.cef.callback.CefQueryCallback;
+import toomanyagents.ui.Errors;
 
 /** A terminal page can reach only the BB session granted to its current native browser. */
 final class TerminalPages {
+    static final String FAILED = "Could not open a terminal.";
+
     private TerminalPages() {}
 
     static boolean location(String value) {
@@ -46,7 +49,7 @@ final class TerminalPages {
 
     static CompletableFuture<JsonObject> call(String op, JsonObject args, String owner) {
         var request = ScreenCalls.terminalRpc.call(op, args, owner);
-        return request == null ? CompletableFuture.failedFuture(new IllegalStateException("Minecraft is not connected to BB yet.")) : request;
+        return request == null ? CompletableFuture.failedFuture(new Errors.Told(Errors.NOT_CONNECTED)) : request;
     }
 
     /** A shell in a folder on this computer, or on the machine hostId names. */
@@ -101,7 +104,7 @@ final class TerminalPages {
         });
     }
 
-    static String message(Throwable failure) {
+    private static String message(Throwable failure) {
         while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) failure = failure.getCause();
         return failure.getMessage() == null ? "Could not reach the terminal." : failure.getMessage();
     }

@@ -1,5 +1,6 @@
 package toomanyagents.screens;
 
+import toomanyagents.ui.SurveyMode;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderStateShard;
@@ -26,7 +26,6 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
@@ -35,18 +34,14 @@ import org.lwjgl.glfw.GLFW;
 /**
  * Placing a screen takes two right-clicks. The first uses the item on a block face like a painting, so a usable block
  * takes the click unless you sneak, and sets one corner; a preview then follows your aim along
- * that plane, up to 16x16, marking cells that can't hold a screen. The second places it. Switching items or Esc cancels.
+ * that plane, up to 16x16, red where it can't go, with the blocked cells marked. The second places it,
+ * or gives up when something is in the way. Switching items or Esc cancels.
  * Render thread only, apart from the placement itself, which runs on the server: the integrated one, or the host's.
  */
 final class ScreenPlacement {
     private static final int VALID = 0xE8E8E8, INVALID = 0xE0705A;
     /** A placement that hasn't started on the server by then is dropped. */
     private static final long EXPIRY_NANOS = 2_000_000_000L;
-    private static final RenderType FACES = RenderType.create("too_many_agents_screen_preview", DefaultVertexFormat.POSITION_COLOR,
-        VertexFormat.Mode.QUADS, 1536, false, true, RenderType.CompositeState.builder()
-            .setShaderState(RenderStateShard.POSITION_COLOR_SHADER).setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-            .setLayeringState(RenderStateShard.VIEW_OFFSET_Z_LAYERING).setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .setCullState(RenderStateShard.NO_CULL).createCompositeState(false));
     private static final RenderType LINES = RenderType.create("too_many_agents_screen_preview_lines", DefaultVertexFormat.POSITION_COLOR_NORMAL,
         VertexFormat.Mode.LINES, 256, false, false, RenderType.CompositeState.builder().setShaderState(RenderStateShard.RENDERTYPE_LINES_SHADER)
             .setLineState(new RenderStateShard.LineStateShard(OptionalDouble.empty()))
@@ -71,7 +66,6 @@ final class ScreenPlacement {
         NeoForge.EVENT_BUS.addListener(ScreenPlacement::use);
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
         NeoForge.EVENT_BUS.addListener(ScreenPlacement::render);
-        NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Post event) -> hint(event.getGuiGraphics()));
     }
 
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {
@@ -80,7 +74,12 @@ final class ScreenPlacement {
         if (corner == null || !(mc.player.getMainHandItem().is(Screens.ITEM.get()))) return;
         event.setCanceled(true);
         event.setSwingHand(false);
-        if (!released || !invalid.isEmpty()) return;
+        if (!released) return;
+        // A blocked placement can't go ahead, so clicking again gives it up, as Esc does.
+        if (!invalid.isEmpty()) {
+            cancel();
+            return;
+        }
         event.setSwingHand(true);
         confirm();
     }
@@ -200,42 +199,24 @@ final class ScreenPlacement {
         pose.mulPose(event.getModelViewMatrix());
         pose.translate(-camera.x, -camera.y, -camera.z);
         var buffers = mc.renderBuffers().bufferSource();
-        var right = rightVector();
-        Vec3 out = Vec3.atLowerCornerOf(corner.facing.getNormal());
-        var faces = buffers.getBuffer(FACES);
-        var matrix = pose.last().pose();
-        for (var cell : cells()) {
-            // Each cell's face on the surface, inset a little so the grid reads.
-            Vec3 center = Vec3.atCenterOf(cell).add(out.scale(-0.5 + 0.01));
-            quad(faces, matrix, center, right, Vec3.atLowerCornerOf(corner.up.getNormal()), 0.47, invalid.contains(cell) ? INVALID : VALID, invalid.contains(cell) ? 0.45F : 0.22F);
-        }
-        buffers.endBatch(FACES);
         var slab = ScreenEntity.bounds(bottomLeft(), corner.facing, corner.up, width(), height()).inflate(0.004);
         int color = invalid.isEmpty() ? VALID : INVALID;
+        var faces = buffers.getBuffer(SurveyMode.FACES);
+        SurveyMode.faces(pose, faces, slab, color);
+        // Blocked cells show stronger on the surface, edge to edge.
+        var matrix = pose.last().pose();
+        Vec3 right = rightVector(), up = Vec3.atLowerCornerOf(corner.up.getNormal()), out = Vec3.atLowerCornerOf(corner.facing.getNormal());
+        for (var cell : invalid) quad(faces, matrix, Vec3.atCenterOf(cell).add(out.scale(-0.5 + 0.01)), right, up, INVALID, 0.35F);
+        buffers.endBatch(SurveyMode.FACES);
         LevelRenderer.renderLineBox(pose, buffers.getBuffer(LINES), slab, (color >> 16 & 255) / 255F, (color >> 8 & 255) / 255F, (color & 255) / 255F, 0.9F);
         buffers.endBatch(LINES);
     }
 
-    private static void quad(VertexConsumer out, Matrix4f m, Vec3 center, Vec3 right, Vec3 up, double half, int rgb, float alpha) {
+    private static void quad(VertexConsumer out, Matrix4f m, Vec3 center, Vec3 right, Vec3 up, int rgb, float alpha) {
         int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255, a = (int) (alpha * 255);
-        Vec3[] corners = {center.add(right.scale(-half)).add(up.scale(-half)), center.add(right.scale(half)).add(up.scale(-half)),
-            center.add(right.scale(half)).add(up.scale(half)), center.add(right.scale(-half)).add(up.scale(half))};
+        Vec3 across = right.scale(0.5), rise = up.scale(0.5);
+        Vec3[] corners = {center.subtract(across).subtract(rise), center.add(across).subtract(rise), center.add(across).add(rise), center.subtract(across).add(rise)};
         for (var c : corners) out.addVertex(m, (float) c.x, (float) c.y, (float) c.z).setColor(r, g, b, a);
-    }
-
-    private static void hint(GuiGraphics graphics) {
-        var mc = Minecraft.getInstance();
-        if (corner == null || mc.screen != null || mc.options.hideGui) return;
-        String text = width() + " × " + height() + (invalid.isEmpty() ? ": right-click to place" : ": something is in the way") + ", Esc to cancel";
-        float scale = mc.getWindow().getGuiScale() >= 3 ? 0.5f : 1f;
-        var pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(graphics.guiWidth() / 2f, graphics.guiHeight() - 52, 0);
-        pose.scale(scale, scale, 1);
-        int x = -mc.font.width(text) / 2;
-        graphics.fill(x - 5, -4, x + mc.font.width(text) + 5, 12, 0xB0101114);
-        graphics.drawString(mc.font, text, x, 0, 0xFFE8E8E8, false);
-        pose.popPose();
     }
 
     /** Status for development checks. */

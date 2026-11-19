@@ -23,6 +23,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
+import toomanyagents.ui.Errors;
 
 /**
  * Every placed station, including unloaded chunks, so listing, names and occupancy work anywhere. Occupancy can change
@@ -251,13 +252,13 @@ public final class StationIndex extends SavedData {
     public Entry claim(MinecraftServer server, String idOrName, UUID owner, String agentId, String projectId) {
         var entry = find(idOrName);
         if (entry == null) throw new IllegalArgumentException("Unknown station: " + idOrName + ".");
-        if (entry.station.projectId().isEmpty()) throw new IllegalArgumentException("Station " + entry.station.name() + " has no project yet.");
+        if (entry.station.projectId().isEmpty()) throw new IllegalArgumentException(entry.station.name() + " has no project.");
         if (!entry.station.projectId().equals(projectId))
-            throw new IllegalArgumentException("Station " + entry.station.name() + " belongs to another project.");
+            throw new IllegalArgumentException(entry.station.name() + " belongs to another project.");
         var level = level(server, entry);
         if (level == null || !level.isLoaded(entry.pos) || !(level.getBlockEntity(entry.pos) instanceof StationBlockEntity block)
             || !block.station().id().equals(entry.station.id()))
-            throw new IllegalArgumentException("Station " + entry.station.name() + " is in an unloaded area. Go near it first.");
+            throw new IllegalArgumentException(entry.station.name() + " isn't loaded. Go near it first.");
         return setOccupant(server, entry.station.id(), agentId);
     }
 
@@ -288,9 +289,9 @@ public final class StationIndex extends SavedData {
     /** Blank, or a project from the player's connected BB. Never a world project. Bindings only change while BB is connected. */
     String requireProject(UUID player, String projectId) {
         var catalog = catalog(player);
-        if (catalog.instanceId().isEmpty()) throw new IllegalArgumentException("BB is not connected, so the project can't be changed.");
+        if (catalog.instanceId().isEmpty()) throw new IllegalArgumentException(Errors.NOT_CONNECTED);
         if (projectId.isEmpty() || catalog.colors().containsKey(projectId)) return projectId;
-        throw new IllegalArgumentException("Choose one of BB's projects. A world's own project can't be used here.");
+        throw new IllegalArgumentException("BB doesn't have that project.");
     }
 
     /** A project's color in the owner's BB. */
@@ -302,7 +303,7 @@ public final class StationIndex extends SavedData {
     String attach(UUID player, String projectId) {
         if (requireProject(player, projectId).isEmpty()) return "";
         return catalog(player).refs().entrySet().stream().filter(ref -> ref.getValue().equals(projectId)).map(Map.Entry::getKey)
-            .findFirst().orElseThrow(() -> new IllegalArgumentException("BB is not connected, so the project can't be changed."));
+            .findFirst().orElseThrow(() -> new IllegalArgumentException(Errors.NOT_CONNECTED));
     }
 
     private Station resolve(Station station, UUID owner) { return station.withProject(project(owner, station.projectRef())); }
@@ -375,7 +376,7 @@ public final class StationIndex extends SavedData {
     /** A valid name no other station uses, ignoring capitalization. */
     String requireName(String name, String id) {
         name = Station.validName(name);
-        if (nameTaken(name, id)) throw new IllegalArgumentException("That station name is already in use. Choose another name.");
+        if (nameTaken(name, id)) throw new IllegalArgumentException("Another station has that name.");
         return name;
     }
 

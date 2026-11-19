@@ -79,7 +79,7 @@ final class ChatImages implements AutoCloseable {
             pending--;
             if (generation != requestedGeneration) return;
             target.loading = false;
-            if (failure != null) { target.error = Errors.sentence(failure); trim(target); return; }
+            if (failure != null) { target.error = reason(failure); trim(target); return; }
             try {
                 var nativeImage = new NativeImage(pixels.width(), pixels.height(), false);
                 try {
@@ -95,7 +95,10 @@ final class ChatImages implements AutoCloseable {
                     liveTextures++;liveBytes+=(long)target.width*target.height*4;
                 } catch (Throwable error) { nativeImage.close(); throw error; }
                 trim(target);
-            } catch (Exception error) { target.error = "Could not upload image: " + Errors.sentence(error); }
+            } catch (Exception error) {
+                // Out of texture memory, say: the slot stays empty.
+                com.mojang.logging.LogUtils.getLogger().warn("Could not upload a chat image", error);
+            }
         }));
         return image;
     }
@@ -153,28 +156,36 @@ final class ChatImages implements AutoCloseable {
         graphics.blit(image.texture, x, y, size, size, 0, 0, image.width, image.height, image.width, image.height);
     }
 
+    /** An image this can't draw, with the reason the player reads. */
+    /** Why an image isn't shown: its own reason, or the plugin's, or BB's, which say what failed. */
+    private static String reason(Throwable failure) {
+        if (!(Errors.cause(failure) instanceof Errors.Told)) com.mojang.logging.LogUtils.getLogger().warn("Could not load a chat image", failure);
+        return Errors.reasonOr(failure, "Could not load image.");
+    }
+
     private static Pixels decode(JsonObject result) {
         try {
             String encoded = AgentModels.text(result, "base64");
-            if (encoded.length() > 7 * 1024 * 1024) throw new IllegalArgumentException("Image exceeds 5 MB.");
+            if (encoded.length() > 7 * 1024 * 1024) throw new Errors.Told("Image too large (5 MB max).");
             byte[] bytes = Base64.getDecoder().decode(encoded);
-            if (bytes.length == 0 || bytes.length > 5 * 1024 * 1024) throw new IllegalArgumentException("Image exceeds 5 MB or is empty.");
+            if (bytes.length == 0) throw new Errors.Told("Image is empty.");
+            if (bytes.length > 5 * 1024 * 1024) throw new Errors.Told("Image too large (5 MB max).");
             try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
                 boolean webp = bytes.length > 12 && bytes[0]=='R' && bytes[1]=='I' && bytes[8]=='W' && bytes[9]=='E';
                 javax.imageio.ImageReader reader;
                 if (webp) reader = new com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi().createReaderInstance();
                 else {
                     var readers = ImageIO.getImageReaders(input);
-                    if (!readers.hasNext()) throw new IllegalArgumentException("Invalid or unsupported image.");
+                    if (!readers.hasNext()) throw new Errors.Told("Unsupported image format.");
                     reader = readers.next();
                 }
                 try {
                     if(!java.util.Set.of("png","jpeg","jpg","gif","webp").contains(reader.getFormatName().toLowerCase(java.util.Locale.ROOT)))
-                        throw new IllegalArgumentException("Use PNG, JPEG, GIF, or WebP images.");
+                        throw new Errors.Told("Unsupported image format.");
                     reader.setInput(input, true, true);
                     int width = reader.getWidth(0), height = reader.getHeight(0);
                     if (width < 1 || height < 1 || width > 4096 || height > 4096 || (long)width * height > 4_000_000)
-                        throw new IllegalArgumentException("Image exceeds 4096 pixels per side or 4 megapixels.");
+                        throw new Errors.Told("Image too large to show.");
                     var buffered = reader.read(0); // Animated images display their first frame.
                     int[] pixels = buffered.getRGB(0,0,width,height,null,0,width);
                     for (int i = 0; i < pixels.length; i++) {
@@ -185,6 +196,10 @@ final class ChatImages implements AutoCloseable {
                     return new Pixels(width,height,pixels,result.has("density") ? result.get("density").getAsInt() : 1);
                 } finally { reader.dispose(); }
             }
-        } catch (Exception failure) { throw new java.util.concurrent.CompletionException(failure); }
+        } catch (Errors.Told refused) { throw new java.util.concurrent.CompletionException(refused); }
+        catch (Exception failure) {
+            com.mojang.logging.LogUtils.getLogger().warn("Could not decode a chat image", failure);
+            throw new java.util.concurrent.CompletionException(new Errors.Told("Unsupported image format."));
+        }
     }
 }

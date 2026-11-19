@@ -147,7 +147,7 @@ public final class GuestScreens {
         request.addProperty("screen", id);
         request.addProperty("name", name);
         return GuestLink.request("screen.rename", request, RENAME_MILLIS).handle((reply, failure) -> {
-            if (failure != null) throw new ScreenTools.ScreenError("unavailable", toomanyagents.ui.Players.hostsWorld(true) + " didn't answer, so the screen keeps its name.");
+            if (failure != null) throw new ScreenTools.ScreenError("unavailable", "Could not rename: " + toomanyagents.ui.Players.hostsWorld() + " didn't answer.");
             if (reply instanceof JsonObject answer && answer.get("error") instanceof JsonObject error) throw ScreenTools.failure(error);
             return null;
         });

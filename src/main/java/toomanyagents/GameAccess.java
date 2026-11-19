@@ -662,7 +662,7 @@ final class GameAccess {
             var level=viewer.serverLevel();
             if (!level.dimension().location().toString().equals(JsonState.text(request,"dimension"))
                 || !level.isLoaded(pos) || viewer.distanceToSqr(Vec3.atCenterOf(pos))>64)
-                throw error("Move within eight blocks of the block.");
+                throw error("That block is too far away.");
             String refusal = toomanyagents.stations.Stations.refusal(level, pos, viewer.getUUID());
             if (refusal != null) throw error(refusal);
             if (level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
@@ -689,7 +689,7 @@ final class GameAccess {
                     && viewer.distanceToSqr(Vec3.atCenterOf(pos))<=64;
                 viewer.openMenu(new net.minecraft.world.MenuProvider() {
                     @Override public Component getDisplayName() {
-                        return Component.literal(station==null?"Project":station.station().name().isBlank()?"Station":station.station().name());
+                        return Component.literal(station==null?"Project Block":station.station().name().isBlank()?"Station":station.station().name());
                     }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
@@ -711,7 +711,7 @@ final class GameAccess {
     CompletableFuture<JsonObject> configureStation(UUID actor, String idOrName, JsonObject fields, String expectedSession, long expiresAt) {
         return schedule(expectedSession, expiresAt, true, current -> {
             var entry = StationIndex.get(current).find(idOrName);
-            if (entry == null) throw error("Unknown station: " + idOrName + ". Run bb tma stations for the list.");
+            if (entry == null) throw error("No station is called " + idOrName + ".");
             String refused = toomanyagents.stations.Stations.refusal(current, actor, entry.owner(), "station", entry.station().name());
             if (refused != null) throw error(refused);
             var level = StationIndex.level(current, entry);
@@ -719,7 +719,7 @@ final class GameAccess {
             String id = entry.station().id();
             if (level.isLoaded(entry.pos())) return CompletableFuture.completedFuture(id);
             // Load the station's block so its own record changes, as when the player saves it. Loading needs ticks.
-            if (paused.getAsBoolean()) throw error("That station is in an unloaded area, which can't load while the game is paused. Unpause it and try again.");
+            if (paused.getAsBoolean()) throw error("That station can't load while the game is paused.");
             return RemoteChunks.get(current).prepare(level, entry.pos(), 0, ownerKey(actor), () -> live(current, expectedSession, expiresAt, null))
                 .thenApply(loaded -> id);
         }).thenCompose(ready -> ready).thenCompose(id -> schedule(expectedSession, expiresAt, true, current -> {
@@ -793,12 +793,12 @@ final class GameAccess {
             requireInReach(current, ref, viewer, name);
             var mob = body(current, ref);
             var controller = actions.get(ref);
-            if (controller == null || controller.mob != mob) throw error(name + " is still loading. Try again in a moment.");
+            if (controller == null || controller.mob != mob) throw error(name + " is still loading.");
             BooleanSupplier valid = () -> expectedSession.equals(worldSession.get())
                 && actions.get(ref) == controller && mob.isAlive() && !mob.isRemoved()
                 && !mob.getPersistentData().getBoolean("too_many_agents_removing")
                 && viewer.isAlive() && viewer.level() == mob.level() && viewer.distanceToSqr(mob) <= 64;
-            if (!valid.getAsBoolean()) throw error("Move within eight blocks of the agent to exchange items.");
+            if (!valid.getAsBoolean()) throw error("Get within 8 blocks of " + name + ".");
             viewer.openMenu(new net.minecraft.world.MenuProvider() {
                     @Override public Component getDisplayName() { return mob.getName(); }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
@@ -835,7 +835,7 @@ final class GameAccess {
         else if (location != null) throw error(name + " is in another dimension.");
         else return;
         double distance = Math.sqrt(viewer.distanceToSqr(at.getX() + 0.5, viewer.getY(), at.getZ() + 0.5));
-        if (distance > 8) throw error(name + " is about " + Math.round(distance) + " blocks away. Move within eight blocks to exchange items.");
+        if (distance > 8) throw error("Get within 8 blocks of " + name + ".");
     }
 
     CompletableFuture<JsonObject> inventory(Body ref, String expectedSession) {
@@ -1379,10 +1379,10 @@ final class GameAccess {
         var callerScope = own(turn);
         return schedule(expectedSession, expiresAt, current -> {
             var entry = StationIndex.get(current).find(stationId);
-            if (entry == null) throw error("Unknown station: " + stationId);
+            if (entry == null) throw error("That station no longer exists.");
             String refusal = toomanyagents.stations.Stations.refusal(current, actor, entry.owner(), "station", entry.station().name());
             if (refusal != null) throw error(refusal);
-            if (!entry.station().projectId().equals(projectId)) throw error("Station belongs to another project.");
+            if (!entry.station().projectId().equals(projectId)) throw error("That station belongs to another project.");
             var level = StationIndex.level(current, entry);
             if (level == null) throw error("That station's dimension no longer exists.");
             return RemoteChunks.get(current).prepare(level, entry.pos(), 16, ownerKey(actor), () -> live(current, expectedSession, expiresAt, callerScope));
@@ -1641,7 +1641,7 @@ final class GameAccess {
             requireRoom(current, actor);
             var player = player(current, actor);
             if (!player.level().dimension().location().toString().equals(ref.dimension()))
-                throw error("Return to the agent's original dimension to restore it.");
+                throw error("Go to the agent's dimension to restore it.");
             var mob = createBody(player.serverLevel(), player, null, string(saved,"name",80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
             // A body that died and couldn't respawn keeps what its death left it.
@@ -2258,8 +2258,7 @@ final class GameAccess {
                     mob.setDeltaMovement(Vec3.ZERO);
                     LOG.warn("Movement stopped for agent body {}", mob.getStringUUID(), failure);
                     var player = ownerId == null ? null : current.getPlayerList().getPlayer(ownerId);
-                    if (player != null) player.sendSystemMessage(Component.literal("Movement stopped for "
-                        + mob.getName().getString() + ": its movement controller failed. See the game log."));
+                    if (player != null) player.sendSystemMessage(Component.literal(mob.getName().getString() + " stopped moving after an error."));
                 } finally {
                     ticking = null;
                     tickingState = null;

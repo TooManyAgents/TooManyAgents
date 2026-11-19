@@ -2,7 +2,6 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -32,7 +31,6 @@ public final class AgentLocator {
     private final Supplier<? extends AgentUiAccess> access;
     private final AgentAvatars avatars;
     private final AgentNameTags tags;
-    private final BooleanSupplier surveying;
 
     private String target;
     private long startedMs;
@@ -43,11 +41,10 @@ public final class AgentLocator {
     private float faceX = -1, faceY = -1;
     private boolean inView;
 
-    public AgentLocator(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentNameTags tags, BooleanSupplier surveying) {
+    public AgentLocator(IEventBus modBus, Supplier<? extends AgentUiAccess> access, AgentAvatars avatars, AgentNameTags tags) {
         this.access = access;
         this.avatars = avatars;
         this.tags = tags;
-        this.surveying = surveying;
         instance = this;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
             ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> render(graphics)));
@@ -136,7 +133,7 @@ public final class AgentLocator {
         faceX = faceY = -1;
         if (target == null || access.get() == null || client.options.hideGui || client.player == null || !AgentAvatars.visibleOver(client.screen)) return;
         if (clip != null) face(graphics);
-        hint(graphics);
+        hint();
     }
 
     private void face(GuiGraphics graphics) {
@@ -170,18 +167,8 @@ public final class AgentLocator {
         faceY = y;
     }
 
-    /** Like Show station areas' hint, above it when both are on. */
-    private void hint(GuiGraphics graphics) {
-        var font = Minecraft.getInstance().font;
-        String name = AgentModels.text(agent, "name"), lead = "Locating ";
-        String rest = elsewhere() + "  Esc - Stop";
-        int width = font.width(lead + name + rest), x = (graphics.guiWidth() - width) / 2;
-        int y = graphics.guiHeight() - 78 - (surveying.getAsBoolean() ? 20 : 0);
-        graphics.fill(x - 6, y - 4, x + width + 6, y + 12, 0xD0101010);
-        graphics.fill(x - 6, y + 12, x + width + 6, y + 13, 0xFFFFFFFF);
-        graphics.drawString(font, lead, x, y, 0xD8D8D8, false);
-        graphics.drawString(font, name, x + font.width(lead), y, 0xFFFFFF, false);
-        graphics.drawString(font, rest, x + font.width(lead + name), y, 0xD8D8D8, false);
+    private void hint() {
+        HudHint.add(HudHint.LOCATING, "Locating " + AgentModels.text(agent, "name") + elsewhere() + ", press Esc to stop");
     }
 
     /** " in the Nether" while the agent is in another dimension. */

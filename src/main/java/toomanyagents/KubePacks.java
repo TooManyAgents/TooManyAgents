@@ -554,7 +554,7 @@ public final class KubePacks {
                     "Your pack " + name + "'s KubeJS scripts failed as the game started, so the game left them out:\n" + failures
                         + (restored ? "\nIts last startup scripts that started cleanly are back in their place." : "")
                         + "\nThe world's pack still has your version: fix it and apply the pack again.",
-                    "Pack " + name + " - a KubeJS script failed as the game started, so the game left it out. The agent that made it has been told."));
+                    "Pack " + name + "'s KubeJS script failed, so it was left out. Its agent was told."));
                 entry.addProperty("told", true);
             }
             if (!told.isEmpty()) save(record);
@@ -655,9 +655,8 @@ public final class KubePacks {
             if (!restartNeeded) return;
             asked = true;
             event.setNewScreen(new AlertScreen(() -> Minecraft.getInstance().stop(), Component.literal("Restart the game once more"),
-                Component.literal("An agent's KubeJS startup script failed as the game started, so this time the game is missing blocks or items"
-                    + " that an earlier version of it added. Opening a world now would lose them. The earlier version is back in place:"
-                    + " quit and start the game again, and everything is there."), Component.translatable("menu.quit"), false));
+                Component.literal("An agent's KubeJS startup script failed, so blocks or items it added are missing. Opening a world now"
+                    + " would lose them. The earlier script is back in place, so quit and start the game again."), Component.translatable("menu.quit"), false));
         }
     }
 

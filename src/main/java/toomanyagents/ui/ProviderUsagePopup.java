@@ -19,7 +19,7 @@ final class ProviderUsagePopup {
     private final Map<String, JsonObject> reports = new HashMap<>();
     private final Map<String, Long> requestedAt = new HashMap<>();
     private final java.util.Set<String> fetching = new java.util.HashSet<>();
-    private JsonArray machines = new JsonArray();
+    private JsonArray machines = new JsonArray(), catalog = new JsonArray();
     private long machinesAt;
     // The machine shown, this computer when blank, and where each machine's tab was drawn.
     private String host = "";
@@ -60,6 +60,9 @@ final class ProviderUsagePopup {
             machinesAt = now;
             access.machines().whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
                 if (failure == null) machines = AgentModels.array(value, "machines");
+            }));
+            access.catalog().whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
+                if (failure == null) catalog = AgentModels.array(value, "providers");
             }));
         }
         JsonObject machine = machine();
@@ -117,14 +120,14 @@ final class ProviderUsagePopup {
         g.fill(x + 4, rowY, x1 - 4, rowY + 1, 0x20FFFFFF);
         rowY += 3;
         if (offline) {
-            g.drawString(font, "Disconnected - " + AgentModels.lastSeen(machine), left, rowY + 2, DIM, false);
+            g.drawString(font, machine.has("lastSeenAt") && machine.get("lastSeenAt").isJsonPrimitive() ? "Disconnected, " + AgentModels.lastSeen(machine) : "Disconnected", left, rowY + 2, DIM, false);
         } else if (providers().isEmpty()) {
-            g.drawString(font, fetching.contains(host) ? "Loading..." : "Usage unavailable", left, rowY + 2, DIM, false);
+            g.drawString(font, fetching.contains(host) ? "Loading…" : "Usage unavailable", left, rowY + 2, DIM, false);
         } else for (var entry : providers()) {
             JsonObject provider = entry.getValue().getAsJsonObject();
             String id = entry.getKey();
             ProviderIcon.render(g, id, left, rowY + 2);
-            g.drawString(font, id, left + 13, rowY + 2, WHITE, false);
+            g.drawString(font, providerName(id), left + 13, rowY + 2, WHITE, false);
             rowY += ROW;
             int at = left + 13;
             var windows = AgentModels.array(provider, "windows");
@@ -167,6 +170,12 @@ final class ProviderUsagePopup {
         if (report == null) return List.of();
         var ready = AgentModels.array(machine(), "providers");
         return report.entrySet().stream().filter(entry -> machines.isEmpty() || ready.contains(new com.google.gson.JsonPrimitive(entry.getKey()))).toList();
+    }
+
+    private String providerName(String id) {
+        for (var item : catalog)
+            if (AgentModels.text(item.getAsJsonObject(), "id").equals(id)) return AgentModels.text(item.getAsJsonObject(), "displayName");
+        return id;
     }
 
     private static String tabName(JsonObject machine) { return AgentModels.flag(machine, "local") ? "Local" : AgentModels.text(machine, "name"); }

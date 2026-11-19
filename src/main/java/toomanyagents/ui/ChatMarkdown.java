@@ -150,8 +150,8 @@ final class ChatMarkdown {
     private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile(" {0,3}>");
 
     private void blocks(Node parent, int inset, int depth) {
-        // Keep adversarial nesting from exhausting the client stack.
-        if (depth > 32) { paragraph(Component.literal("[Nesting limit reached]"), inset); return; }
+        // Keep adversarial nesting from exhausting the client stack: anything deeper isn't drawn.
+        if (depth > 32) return;
         for (Node node = parent.getFirstChild(); node != null; node = node.getNext()) block(node, inset, depth);
     }
 
@@ -415,7 +415,7 @@ final class ChatMarkdown {
 
     private MutableComponent inlines(Node parent, Style style, int depth) {
         var result = Component.empty();
-        if (depth > 64) return result.append("[Nesting limit reached]");
+        if (depth > 64) return result;
         for (Node node = parent.getFirstChild(); node != null; node = node.getNext()) {
             if (node instanceof Text text) result.append(Component.literal(text.getLiteral()).withStyle(style));
             else if (node instanceof Code code) result.append(Component.literal(code.getLiteral()).withStyle(ChatFont.code(style).withColor(0xE89A95)));

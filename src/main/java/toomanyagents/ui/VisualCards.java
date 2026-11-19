@@ -29,7 +29,8 @@ final class VisualCards {
     private final Consumer<String> note, fail;
     private List<ScreenChoices.Choice> choices = List.of();
     private long fetchedAt;
-    private boolean fetching, fetched;
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    private boolean fetching, fetched, listFailed;
     /** Where each visualization was last shown, by its source. */
     private final Map<String, ScreenChoices.Choice> shown = new HashMap<>();
     private record Hit(ChatMarkdown.Panel panel, int x0, int y0, int x1, int y1) {
@@ -57,6 +58,9 @@ final class VisualCards {
             fetched = true;
             fetchedAt = System.currentTimeMillis();
             if (failure == null) choices = list;
+            // The open list says so; it is asked again in a moment.
+            else if (!listFailed) LOG.warn("Could not list nearby screens", failure);
+            listFailed = failure != null;
         }));
     }
 
@@ -98,7 +102,7 @@ final class VisualCards {
         graphics.drawString(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);
         int listY = y + 3 + Composer.ROW;
         if (rows.isEmpty())
-            graphics.drawString(font, fetched ? "You have no screens nearby" :"Finding screens…", x + 6, listY + 2, Composer.DIM, false);
+            graphics.drawString(font, !fetched ? "Finding screens…" : listFailed ? "Could not find screens." : "You have no screens nearby", x + 6, listY + 2, Composer.DIM, false);
         var last = shown.get(menu.panel.source);
         for (int i = 0; i < rows.size(); i++) {
             var choice = rows.get(i);
@@ -149,18 +153,27 @@ final class VisualCards {
         CompletableFuture<Path> file;
         if (panel.visual.equals("fence")) {
             try { file = CompletableFuture.completedFuture(ScreenChoices.save(panel.source)); }
-            catch (java.io.IOException failure) { file = CompletableFuture.failedFuture(failure); }
+            catch (java.io.IOException failure) {
+                LOG.warn("Could not save a visualization", failure);
+                file = CompletableFuture.failedFuture(new Errors.Told("Could not save the visualization."));
+            }
         } else file = pages.resolve(panel.source).thenApply(json -> {
             var path = Path.of(AgentModels.text(json, "path"));
-            if (!java.nio.file.Files.isRegularFile(path)) throw new IllegalStateException(path.getFileName() + " wasn't found.");
+            if (!java.nio.file.Files.isRegularFile(path)) throw new java.util.concurrent.CompletionException(new Errors.Told("The visualization's file is missing."));
             return path;
         });
         note.accept("Showing on " + choice.name() + "…");
         file.thenCompose(path -> ScreenChoices.show(choice.id(), path)).whenComplete((ignored, failure) -> Minecraft.getInstance().execute(() -> {
-            if (failure != null) { fail.accept("Could not show the visualization: " + Errors.sentence(failure)); return; }
+            // Each reason says what failed: the screen, the page, or BB.
+            if (failure != null) { fail.accept(reason(failure)); return; }
             shown.put(panel.source, choice);
             note.accept("Showing on " + choice.name());
             refresh();
         }));
+    }
+
+    private static String reason(Throwable failure) {
+        if (!(Errors.cause(failure) instanceof Errors.Told)) LOG.warn("Could not show a visualization", failure);
+        return Errors.reasonOr(failure, "Could not show the visualization.");
     }
 }

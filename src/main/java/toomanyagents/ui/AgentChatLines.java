@@ -86,7 +86,7 @@ public final class AgentChatLines {
 
     /** An agent stopped with an error. Client thread. */
     public static void stopped(Who who, String error) {
-        add(who.color(), from(who).append(Component.literal(" " + (error.isBlank() ? "Stopped with an error." : error)).withStyle(ChatFormatting.RED)));
+        add(who.color(), from(who).append(Component.literal(" " + (error.isBlank() ? "Stopped with an error." : Errors.sentence(error))).withStyle(ChatFormatting.RED)));
     }
 
     /** Quiets the lines whose request was answered or whose reply was read, wherever that was done. */
@@ -146,7 +146,7 @@ public final class AgentChatLines {
         return AgentRequest.of(interaction, (asked, resolution) -> AgentInteractions.respond(access, agentId, asked, resolution)
             .whenComplete((unused, failure) -> {
                 if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.getChat().addMessage(
-                    Component.literal("Couldn't answer " + name + ": " + Errors.sentence(failure)).withStyle(ChatFormatting.GRAY)));
+                    Component.literal("Could not answer " + name + ": " + Errors.sentence(failure)).withStyle(ChatFormatting.GRAY)));
             }), () -> {});
     }
 

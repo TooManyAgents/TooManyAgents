@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import me.friwi.jcefmaven.CefAppBuilder;
-import me.friwi.jcefmaven.EnumProgress;
 import me.friwi.jcefmaven.MavenCefAppHandlerAdapter;
 import net.minecraft.client.Minecraft;
 import org.cef.CefApp;
@@ -229,7 +228,7 @@ final class Chromium {
             if (!advance(Phase.STARTING, Phase.READY)) return;
             LOG.info("Chromium {} ready in {} ms", app.getVersion(), (System.nanoTime() - started) / 1_000_000);
         } catch (Throwable e) {
-            progress = "Browser failed to start";
+            progress = "Could not start the browser.";
             advance(Phase.STARTING, Phase.FAILED);
             LOG.error("Could not start Chromium for screens", e);
         }

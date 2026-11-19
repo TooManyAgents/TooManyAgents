@@ -371,7 +371,7 @@ final class AgentMentions {
             if (mine.size() == 1) found = mine;
         }
         if (found.size() != 1)
-            return refused(found.isEmpty() ? "No matching agent in this world. Use Tab to choose one." : "That name matches several agents. Use Tab to choose one.");
+            return refused(found.isEmpty() ? "No agent here is called " + address.name + "." : "Several agents are called " + address.name + ". Use Tab to choose one.");
         String body = message.substring(address.end).trim();
         if (body.isBlank()) return refused("Add a message after the agent mention.");
         return checked(found.getFirst(), body);
@@ -385,28 +385,22 @@ final class AgentMentions {
         if (other == null) return new Resolved(candidate, body, null);
         // As the world takes it: one line of plain text.
         body = body.replaceAll("[\\p{Cntrl}\\s]+", " ").replace("§", "").strip();
-        String problem = !other.takesMessages() ? refusal(candidate)
-            : body.length() > OTHERS_LIMIT ? "Messages to other players' agents can be up to " + OTHERS_LIMIT + " characters; this one has " + body.length() + "."
+        String problem = !other.takesMessages() ? refusal(other, candidate.name)
+            : body.length() > OTHERS_LIMIT ? "Other players' agents take at most " + OTHERS_LIMIT + " characters."
             : null;
         return new Resolved(candidate, body, problem);
     }
 
-    /** Why another player's agent won't answer you, and who can change that. */
-    private static String refusal(Candidate candidate) {
-        var other = candidate.other;
-        if (Boolean.FALSE.equals(other.hearsYou()))
-            return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
-        return candidate.name + (Boolean.TRUE.equals(other.hearsYou()) ? " hears other players but doesn't answer them" : " doesn't answer other players")
-            + " - " + other.who() + " can allow it in Too Many Agents settings.";
+    /** Why another player's agent won't answer you. */
+    private static String refusal(Other other, String name) {
+        if (Boolean.FALSE.equals(other.hearsYou())) return other.who(true) + "'s agents don't hear other players.";
+        return name + " doesn't answer other players.";
     }
 
     /** Why the host turned a message away, from what its owner lets you now, which may differ from when you sent it. */
     private static String refused(AgentService current, Candidate candidate) {
         var tag = current.others().get(UUID.fromString(candidate.id()));
-        var other = tag == null ? candidate.other : Other.of(tag);
-        if (Boolean.FALSE.equals(other.hearsYou()))
-            return other.who(true) + "'s agents don't hear other players in this world - " + other.who() + " can change it in Too Many Agents settings.";
-        return candidate.name + " doesn't answer other players - " + other.who() + " can allow it in Too Many Agents settings.";
+        return refusal(tag == null ? candidate.other : Other.of(tag), candidate.name);
     }
 
     /** Spoken words for an agent, said in chat as its mention. */

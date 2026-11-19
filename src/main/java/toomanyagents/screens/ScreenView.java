@@ -29,9 +29,11 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
+import toomanyagents.ui.Errors;
 
 /** One screen on the client: its browser and the textures its frames land in. Render thread only. */
 final class ScreenView implements ScreenBrowser.View {
+    static final String OPEN_FAILED = "Could not open this location.";
     private static int nextId;
 
     /** The entity this view draws; replaced when the same screen is tracked again. */
@@ -95,15 +97,15 @@ final class ScreenView implements ScreenBrowser.View {
      * for; the authorized root joins it with the files view. Null on the web and for every browser but the current one.
      */
     enum Provenance { HUMAN, AGENT }
-    record Grant(ConfinedFiles.Root root, Provenance provenance, String notice, String owner, String terminal, RemoteFiles.Root remote) {
-        Grant(ConfinedFiles.Root root, Provenance provenance, String notice, String owner, String terminal) { this(root, provenance, notice, owner, terminal, null); }
+    record Grant(ConfinedFiles.Root root, Provenance provenance, String owner, String terminal, RemoteFiles.Root remote) {
+        Grant(ConfinedFiles.Root root, Provenance provenance, String owner, String terminal) { this(root, provenance, owner, terminal, null); }
         boolean files() { return root != null || remote != null; }
     }
     private static final java.util.concurrent.atomic.AtomicLong nextDocument = new java.util.concurrent.atomic.AtomicLong();
-    record Access(ScreenBrowser browser, long generation, ConfinedFiles.Root root, Provenance provenance, String notice, String owner, String terminal,
+    record Access(ScreenBrowser browser, long generation, ConfinedFiles.Root root, Provenance provenance, String owner, String terminal,
                   RemoteFiles.Root remote, long document) {
-        Access(ScreenBrowser browser, long generation, ConfinedFiles.Root root, Provenance provenance, String notice, String owner, String terminal, RemoteFiles.Root remote) {
-            this(browser, generation, root, provenance, notice, owner, terminal, remote, nextDocument.incrementAndGet());
+        Access(ScreenBrowser browser, long generation, ConfinedFiles.Root root, Provenance provenance, String owner, String terminal, RemoteFiles.Root remote) {
+            this(browser, generation, root, provenance, owner, terminal, remote, nextDocument.incrementAndGet());
         }
     }
     private Grant fileGrant;
@@ -411,7 +413,7 @@ final class ScreenView implements ScreenBrowser.View {
             if (browser != null && !browser.builtin) browser.getMainFrame().executeJavaScript(target.substring(11), "", 0);
             return;
         }
-        if (Screen.place(target) == Screen.Place.NOWHERE) return;
+        if (Screen.place(target) == Screen.Place.NOWHERE) { fileError = "Screens can't open this address."; return; }
         leavePicker();
         cancelGrant();
         fileGrant = null;
@@ -436,7 +438,7 @@ final class ScreenView implements ScreenBrowser.View {
         request.whenComplete((folder, failure) -> onRender(() -> {
             if (granting != request) return;
             granting = null;
-            if (failure != null) { fileError = TerminalPages.message(failure); return; }
+            if (failure != null) { fileError = FilePages.reason(failure, action == BlankAction.TERMINAL ? TerminalPages.FAILED : OPEN_FAILED); return; }
             if (action == BlankAction.TERMINAL) terminal(folder.path(), folder.hostId());
             else if (folder.hostId().isEmpty()) openFiles(Builtin.files(folder.path()) + "?pick", true);
             else openFiles(RemoteFiles.address(folder.machine(), folder.path().toString()) + "&pick", true);
@@ -542,22 +544,22 @@ final class ScreenView implements ScreenBrowser.View {
         String files = page ? HtmlPages.files(target) : target;
         // Like a terminal, a location on another machine waits for BB before it is granted.
         if (owner.isEmpty() && !RemoteFiles.machine(files).isEmpty() && !ScreenCalls.bbConnected.getAsBoolean()) {
-            if (takeover) fileError = "Minecraft is not connected to BB yet.";
-            return CompletableFuture.failedFuture(new IllegalStateException("Minecraft is not connected to BB yet."));
+            if (takeover) fileError = Errors.NOT_CONNECTED;
+            return CompletableFuture.failedFuture(new Errors.Told(Errors.NOT_CONNECTED));
         }
         var agent = owner.isEmpty() ? null : ScreenCalls.agentFiles(owner, environment -> files);
         if (!owner.isEmpty() && agent == null) return CompletableFuture.failedFuture(new IllegalStateException("This view's owner is unavailable."));
         var request = (agent == null ? FilePages.submit(() -> FilePages.grant(files)) : agent.thenApply(opened -> {
             String granted = opened.remote() != null ? opened.remote().path() : opened.root().path();
             if (!page && !granted.equals(FilePages.path(target).toString()))
-                throw new java.util.concurrent.CompletionException(new java.io.IOException("This view's folder has moved. Reopen it."));
+                throw new java.util.concurrent.CompletionException(new Errors.Told("This folder has moved."));
             return opened;
         })).thenApply(opened -> {
             if (!page) return opened;
             try {
                 var shown = HtmlPages.page(opened);
                 if (!owner.isEmpty() && !shown.url().split("#", 2)[0].equals(target.split("#", 2)[0]))
-                    throw new java.io.IOException("This page has moved. Reopen it.");
+                    throw new Errors.Told("This page has moved.");
                 return shown;
             } catch (java.io.IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
         });
@@ -570,12 +572,11 @@ final class ScreenView implements ScreenBrowser.View {
             if (granting != request) { shown.completeExceptionally(new IllegalStateException("Another location replaced it.")); return; }
             granting = null;
             if (failure != null) {
-                var cause = failure instanceof java.util.concurrent.CompletionException ? failure.getCause() : failure;
-                fileError = cause.getMessage() == null ? "Could not open this location." : cause.getMessage();
+                fileError = FilePages.reason(failure, OPEN_FAILED);
                 shown.completeExceptionally(new IllegalStateException(fileError));
                 return;
             }
-            showGranted(opened.url(), new Grant(opened.root(), owner.isEmpty() ? Provenance.HUMAN : Provenance.AGENT, opened.notice(), owner, "", opened.remote()), takeover);
+            showGranted(opened.url(), new Grant(opened.root(), owner.isEmpty() ? Provenance.HUMAN : Provenance.AGENT, owner, "", opened.remote()), takeover);
             shown.complete(null);
         }));
         return shown;
@@ -603,16 +604,16 @@ final class ScreenView implements ScreenBrowser.View {
 
     void terminal(java.nio.file.Path folder, String hostId) {
         if (granting != null) return;
-        if (!ScreenViews.canOpen()) { fileError = "All screen browsers are in use."; return; }
+        if (!ScreenViews.canOpen()) { fileError = ScreenViews.FULL; return; }
         fileError = "";
         var request = TerminalPages.create(folder, hostId);
         granting = request;
         request.whenComplete((session, failure) -> onRender(() -> {
             if (granting != request) return;
             granting = null;
-            if (failure != null) { fileError = TerminalPages.message(failure); return; }
+            if (failure != null) { fileError = FilePages.reason(failure, TerminalPages.FAILED); return; }
             String id = session.get("id").getAsString();
-            showGranted(TerminalPages.url(id), new Grant(null, Provenance.HUMAN, "", "", id), true);
+            showGranted(TerminalPages.url(id), new Grant(null, Provenance.HUMAN, "", id), true);
         }));
     }
 
@@ -620,7 +621,7 @@ final class ScreenView implements ScreenBrowser.View {
     private void openTerminal(String target, boolean takeover, String owner) {
         var request = TerminalPages.authorize(target, owner);
         if (request == null) {
-            if (takeover) fileError = "Minecraft is not connected to BB yet.";
+            if (takeover) fileError = Errors.NOT_CONNECTED;
             return;
         }
         cancelGrant();
@@ -632,9 +633,9 @@ final class ScreenView implements ScreenBrowser.View {
             granting = null;
             // A saved terminal that has ended, or that BB no longer has, leaves the screen at its start menu.
             if (!takeover && (failure != null || session.has("status") && "exited".equals(session.get("status").getAsString()))) { powerOff(); return; }
-            if (failure != null) { fileError = TerminalPages.message(failure); return; }
+            if (failure != null) { fileError = FilePages.reason(failure, TerminalPages.FAILED); return; }
             String id = session.get("id").getAsString();
-            showGranted(TerminalPages.url(id), new Grant(null, owner.isEmpty() ? Provenance.HUMAN : Provenance.AGENT, "", owner, id), takeover);
+            showGranted(TerminalPages.url(id), new Grant(null, owner.isEmpty() ? Provenance.HUMAN : Provenance.AGENT, owner, id), takeover);
         }));
     }
 
@@ -674,7 +675,7 @@ final class ScreenView implements ScreenBrowser.View {
 
     private void authorize() {
         setAccess(browser != null && browser.builtin ? new Access(browser, generation,
-            fileGrant == null ? null : fileGrant.root(), fileGrant == null ? Provenance.AGENT : fileGrant.provenance(), fileGrant == null ? "" : fileGrant.notice(), fileGrant == null ? entry.screen().openedBy() : fileGrant.owner(), fileGrant == null ? "" : fileGrant.terminal(),
+            fileGrant == null ? null : fileGrant.root(), fileGrant == null ? Provenance.AGENT : fileGrant.provenance(), fileGrant == null ? entry.screen().openedBy() : fileGrant.owner(), fileGrant == null ? "" : fileGrant.terminal(),
             fileGrant == null ? null : fileGrant.remote()) : null);
     }
 
@@ -696,7 +697,7 @@ final class ScreenView implements ScreenBrowser.View {
             previous = access;
             if (source != browser || previous == null || previous.browser() != source || previous.generation() != generation) return;
             // A document boundary keeps the pinned permission, but has its own cancellation identity.
-            access = new Access(source, generation, previous.root(), previous.provenance(), previous.notice(), previous.owner(), previous.terminal(), previous.remote());
+            access = new Access(source, generation, previous.root(), previous.provenance(), previous.owner(), previous.terminal(), previous.remote());
         }
         FilePages.cancel(previous);
     }
@@ -718,7 +719,7 @@ final class ScreenView implements ScreenBrowser.View {
     private void leave(LinkedList<Entry> stack, boolean back) {
         var old = browser;
         String oldTitle = title;
-        var oldGrant = access == null ? null : new Grant(access.root(), access.provenance(), access.notice(), access.owner(), access.terminal(), access.remote());
+        var oldGrant = access == null ? null : new Grant(access.root(), access.provenance(), access.owner(), access.terminal(), access.remote());
         ScreenInput.closing(this);
         failCommands("The page moved to another browser before DevTools answered. The outcome is unknown; check the page before acting again.");
         setAccess(null);
@@ -887,7 +888,7 @@ final class ScreenView implements ScreenBrowser.View {
         agentInput();
         leavePicker();
         cancelGrant();
-        fileGrant = new Grant(files == null ? null : files.root(), Provenance.AGENT, files == null ? "" : files.notice(), owner,
+        fileGrant = new Grant(files == null ? null : files.root(), Provenance.AGENT, owner,
             TerminalPages.location(target) ? TerminalPages.id(target) : "", files == null ? null : files.remote());
         grantAttempt = target;
         fileError = "";

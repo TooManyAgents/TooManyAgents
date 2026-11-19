@@ -1,7 +1,7 @@
 import { open } from "node:fs/promises";
 import { basename, extname, isAbsolute, posix, win32 } from "node:path";
 import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
-import { ApiError, object, type Json, type ObjectValue } from "./protocol.js";
+import { ApiError, describe, object, type Json, type ObjectValue } from "./protocol.js";
 
 const OPEN_IMAGE = "Open this path with your image-viewing tool (Codex: view_image; Claude Code: Read) to see it.";
 
@@ -94,15 +94,16 @@ export function imageUploads(bb: BbPluginApi) {
           ".webp": "image/webp",
         } as Record<string, string>
       )[extname(item.path).toLowerCase()];
-      if (!mimeType) throw new ApiError("invalid_image", "Use a PNG, JPEG, GIF, or WebP image");
-      const file = await open(item.path, "r");
+      if (!mimeType) throw new ApiError("invalid_image", "Unsupported image format.");
+      const file = await open(item.path, "r").catch((error) => {
+        bb.log.warn(`Could not open attached image ${item.path}: ${describe(error)}`);
+        throw new ApiError("invalid_image", "An attached image is missing.");
+      });
       try {
         const info = await file.stat();
-        if (!info.isFile() || info.size < 1 || info.size > 5 * 1024 * 1024)
-          throw new ApiError(
-            "invalid_image",
-            "Images must be regular files between 1 byte and 5 MB",
-          );
+        if (!info.isFile()) throw new ApiError("invalid_image", "Unsupported image format.");
+        if (info.size < 1) throw new ApiError("invalid_image", "Image is empty.");
+        if (info.size > 5 * 1024 * 1024) throw new ApiError("invalid_image", "Image too large (5 MB max).");
         const uploaded = await bb.sdk.projects.attachments.upload({
           projectId,
           filename: basename(item.path),

@@ -822,7 +822,7 @@ final class ChatTimeline {
     private static String changePath(JsonObject change) {
         String path = fileName(text(change, "path")), moved = text(change, "movePath");
         if (moved.isEmpty()) return path;
-        return fileAction(change).equals("edited") ? fileName(moved) : path + " -> " + fileName(moved);
+        return fileAction(change).equals("edited") ? fileName(moved) : path + " → " + fileName(moved);
     }
 
     private static String pastTense(String action) {

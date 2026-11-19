@@ -88,10 +88,10 @@ public final class AgentNameTags {
         public static final Other UNKNOWN = new Other("", "", true, null);
         /** Whose another player's agent's tag says it is. */
         public static Other of(NameTag tag) { return tag.other() == null ? UNKNOWN : tag.other(); }
-        /** "beta", or "its player" when the host didn't say. */
+        /** "beta", or "another player" when the host didn't say. */
         public String who() { return who(false); }
-        /** who(), or "Its player" when it starts a sentence. */
-        public String who(boolean startsSentence) { return !ownerName.isBlank() ? ownerName : startsSentence ? "Its player" : "its player"; }
+        /** who(), capitalized when it starts a sentence. */
+        public String who(boolean startsSentence) { return !ownerName.isBlank() ? ownerName : startsSentence ? "Another player" : "another player"; }
     }
     private final Supplier<Map<UUID, NameTag>> nameTags;
     private Map<UUID, NameTag> agents = Map.of();

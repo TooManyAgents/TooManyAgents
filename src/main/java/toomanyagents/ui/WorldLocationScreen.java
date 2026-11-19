@@ -31,7 +31,7 @@ public final class WorldLocationScreen extends SettingsFormScreen {
         if(needed(access)&&Players.guest()) note(hostChooses());
         else if(needed(access)) {
             boolean unreadable=world.has("locationUnreadable")&&world.get("locationUnreadable").getAsBoolean();
-            note(unreadable ? "The local location record is unreadable. Restore it and reopen this world to reconnect the original, or open a separate copy."
+            note(unreadable ? "This world's location record can't be read. Open it as a separate copy, or restore the record and reopen it."
                 : "Is this the original world in a new location, or a separate copy?");
             row("Original save","",button("Moved original",()->resolve("move"),!busy&&!unreadable));
             row("Copied save","",button("Separate copy",()->resolve("copy"),!busy));

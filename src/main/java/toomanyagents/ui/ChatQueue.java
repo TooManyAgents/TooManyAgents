@@ -105,7 +105,7 @@ final class ChatQueue {
         this.budget = budget;
         if (editing != null && index(id(editing)) < 0) {
             // BB sent it, or it was removed elsewhere, before the edit was saved.
-            fail.accept(saving ? "" : "The message was sent before your edit was saved");
+            fail.accept(saving ? "" : "Sent before your edit was saved.");
             closeEditor(false);
         }
         this.width = width;
@@ -180,10 +180,10 @@ final class ChatQueue {
             if (editable) right = action(graphics, PEN, "", false, right, y0, y1, mouseX, mouseY, () -> edit(message));
             if (canSteer) right = action(graphics, null, "Steer", true, right, y0, y1, mouseX, mouseY, () -> steer.accept(id(message)));
         } else {
-            String note = busy ? "Deleting…" : !AgentModels.text(message, "failureReason").isBlank() ? "Failed" : hidden > 0 ? "+" + hidden : "";
+            String note = busy ? "Deleting…" : !AgentModels.text(message, "failureReason").isBlank() ? "Not sent" : hidden > 0 ? "+" + hidden : "";
             if (!note.isEmpty()) {
                 right -= font.width(note) + 3;
-                graphics.drawString(font, note, right, textY, note.equals("Failed") ? Composer.ERROR : Composer.DIM, false);
+                graphics.drawString(font, note, right, textY, note.equals("Not sent") ? Composer.ERROR : Composer.DIM, false);
                 right -= 4;
             }
         }
@@ -275,7 +275,7 @@ final class ChatQueue {
             }
             if (failure != null) {
                 // Already on its way to the agent; nothing left to edit.
-                fail.accept(Errors.sentence(failure));
+                fail.accept(Errors.couldNot("edit the message", failure));
                 closeEditor(false);
                 relayout.run();
                 return;
@@ -326,8 +326,7 @@ final class ChatQueue {
                 if (editing == null || !id(editing).equals(id)) return;
                 saving = false;
                 if (failure != null) {
-                    String message = Errors.sentence(failure);
-                    error = message.contains("changed since editing") ? "Changed elsewhere - Esc and edit it again" : message;
+                    error = Errors.sentence(failure).contains("changed since editing") ? "Changed elsewhere. Reopen it to edit." : Errors.couldNot("save", failure);
                     return;
                 }
                 if (reply != null && reply.has("id")) saved.put(id, reply);
@@ -397,7 +396,7 @@ final class ChatQueue {
         deleting = id;
         store.cancel(id).whenComplete((unused, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
             deleting = "";
-            if (failure != null) fail.accept(Errors.sentence(failure));
+            if (failure != null) fail.accept(Errors.couldNot("delete the message", failure));
         }));
     }
 

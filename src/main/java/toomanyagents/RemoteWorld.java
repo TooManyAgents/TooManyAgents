@@ -254,13 +254,15 @@ final class RemoteWorld implements World {
     /** The host's failure as GameAccess would have raised it. */
     private static RuntimeException failure(Throwable failure) {
         while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
-        if (failure instanceof TimeoutException) return new IllegalStateException(Players.hostsWorld(true) + " didn't answer in time; the outcome is unknown.");
+        if (failure instanceof TimeoutException) return new IllegalStateException(Players.hostsWorld(true) + " didn't answer, so that may not have happened.");
         if (!(failure instanceof Link.Failure link)) return failure instanceof RuntimeException runtime ? runtime : new IllegalStateException(failure);
         return switch (link.kind) {
             case "spawn_rejected" -> new GameAccess.SpawnRejected();
             case "script_rejected" -> ScriptRequestRejection.of(link.code, link.getMessage());
-            case "disconnected" -> new IllegalStateException("The connection to " + Players.hostsWorld() + " closed; the outcome is unknown.");
-            case "not_sent" -> new IllegalStateException("Not sent to " + Players.hostsWorld() + ": " + link.getMessage() + ". Nothing was done.");
+            case "disconnected" -> new IllegalStateException("The link to " + Players.hostsWorld() + " closed, so that may not have happened.");
+            // Nothing reached the host, so nothing was done there.
+            case "not_sent" -> new IllegalStateException(Players.hostsWorld(true) + " isn't connected.");
+            case "too_large" -> new IllegalStateException("That's too big to send to " + Players.hostsWorld() + ".");
             default -> new IllegalStateException(link.getMessage());
         };
     }

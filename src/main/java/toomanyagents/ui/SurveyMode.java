@@ -34,13 +34,14 @@ import toomanyagents.wards.Wards;
 
 /** Shows every station's and ward's area as an outline, with its name. View only; nothing is ever edited here. */
 public final class SurveyMode {
-    static final int ACCENT = 0xFFFFFF;
     private static final int WARD = 0xEEDDAD;
+    private static final float FILL = 0.16F;
     private static SurveyMode instance;
     // Lines and faces draw straight to the main target so they also show under Fabulous graphics.
     private static final RenderType LINES = lines("too_many_agents_survey_lines", RenderStateShard.LEQUAL_DEPTH_TEST);
     private static final RenderType GHOST_LINES = lines("too_many_agents_survey_ghost_lines", RenderStateShard.NO_DEPTH_TEST);
-    private static final RenderType FACES = RenderType.create("too_many_agents_survey_faces", DefaultVertexFormat.POSITION_COLOR,
+    /** Translucent faces, as area boxes fill. */
+    public static final RenderType FACES = RenderType.create("too_many_agents_survey_faces", DefaultVertexFormat.POSITION_COLOR,
         VertexFormat.Mode.QUADS, 1536, false, true, RenderType.CompositeState.builder()
             .setShaderState(RenderStateShard.POSITION_COLOR_SHADER).setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
             .setLayeringState(RenderStateShard.VIEW_OFFSET_Z_LAYERING).setWriteMaskState(RenderStateShard.COLOR_WRITE)
@@ -154,10 +155,10 @@ public final class SurveyMode {
         var shown = visible();
         var wards = wards();
 
-        // Occupied stations get a soft fill; free ones stay as outlines.
+        // Every area's sides get a translucent fill in its own color, under the same outlines.
         var faces = buffers.getBuffer(FACES);
-        for (var box : shown)
-            if (!AgentModels.text(box.row(), "agentId").isBlank()) faces(pose, faces, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.10F);
+        for (var box : shown) faces(pose, faces, box.area().inflate(0.004).move(camera.reverse()), box.color());
+        for (var ward : wards) faces(pose, faces, area(ward).inflate(0.004).move(camera.reverse()), WARD);
         buffers.endBatch(FACES);
 
         var lines = buffers.getBuffer(LINES);
@@ -226,9 +227,10 @@ public final class SurveyMode {
         LevelRenderer.renderLineBox(pose, lines, box, (rgb >> 16 & 255) / 255F, (rgb >> 8 & 255) / 255F, (rgb & 255) / 255F, alpha);
     }
 
-    private static void faces(PoseStack pose, VertexConsumer out, AABB b, int rgb, float alpha) {
+    /** Fills a box's six faces, as area boxes are drawn. */
+    public static void faces(PoseStack pose, VertexConsumer out, AABB b, int rgb) {
         var m = pose.last().pose();
-        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, bl = rgb & 255, a = (int) (alpha * 255);
+        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, bl = rgb & 255, a = (int) (FILL * 255);
         float x0 = (float) b.minX, y0 = (float) b.minY, z0 = (float) b.minZ, x1 = (float) b.maxX, y1 = (float) b.maxY, z1 = (float) b.maxZ;
         float[][] quads = {
             {x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1}, {x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0},
@@ -256,14 +258,7 @@ public final class SurveyMode {
     private void renderHud(RenderGuiEvent.Post event) {
         var client = Minecraft.getInstance();
         if (client.screen != null || client.options.hideGui || !on) return;
-        var g = event.getGuiGraphics();
-        var font = client.font;
-        String mark = "◇ Areas", hint = "Esc - Hide areas";
-        int gap = 8, width = font.width(mark) + gap + font.width(hint), x = (g.guiWidth() - width) / 2, y = g.guiHeight() - 78;
-        g.fill(x - 6, y - 4, x + width + 6, y + 12, 0xD0101010);
-        g.fill(x - 6, y + 12, x + width + 6, y + 13, 0xFF000000 | ACCENT);
-        g.drawString(font, mark, x, y, ACCENT, false);
-        g.drawString(font, hint, x + font.width(mark) + gap, y, 0xD8D8D8, false);
+        HudHint.add(HudHint.AREAS, "Showing areas, press Esc to hide");
     }
 
     /** Survey state for local UI diagnostics. */

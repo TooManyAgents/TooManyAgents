@@ -37,6 +37,7 @@ import toomanyagents.screens.ScreenTools.Listed;
 import toomanyagents.screens.ScreenTools.Listing;
 import toomanyagents.screens.ScreenTools.Resolved;
 import toomanyagents.screens.ScreenTools.ScreenError;
+import toomanyagents.ui.Errors;
 
 /**
  * The agents' screen calls, carried out on the client of the screen's owner, where its page lives, once the server has
@@ -349,7 +350,7 @@ public final class ScreenCalls {
 
     private static CompletableFuture<FilePages.Opened> terminalAccess(String target, String owner, Set<CompletableFuture<?>> waiters) {
         var granted = TerminalPages.authorize(target, owner);
-        if (granted == null) throw new ScreenError("unavailable", "Minecraft isn't connected to BB yet.");
+        if (granted == null) throw new ScreenError("unavailable", Errors.NOT_CONNECTED);
         var checked = granted.handle((session, failure) -> {
             if (failure != null) throw new ScreenError("no_access", reason(failure));
             return session;
@@ -360,7 +361,7 @@ public final class ScreenCalls {
     private static CompletableFuture<FilePages.Opened> files(String thread, Function<Path, String> address, Set<CompletableFuture<?>> waiters) {
         if (address == null) return CompletableFuture.completedFuture(null);
         var granted = agentFiles(thread, address);
-        if (granted == null) throw new ScreenError("unavailable", "Minecraft isn't connected to BB yet.");
+        if (granted == null) throw new ScreenError("unavailable", Errors.NOT_CONNECTED);
         return wait(waiters, granted, OPEN_SECONDS, "Opening the files didn't finish in " + OPEN_SECONDS + "s.");
     }
 
@@ -397,7 +398,7 @@ public final class ScreenCalls {
     public interface TerminalRpc {
         CompletableFuture<JsonObject> call(String op, JsonObject args, String owner);
     }
-    static volatile TerminalRpc terminalRpc = (op, args, owner) -> CompletableFuture.failedFuture(new IllegalStateException("BB is not connected."));
+    static volatile TerminalRpc terminalRpc = (op, args, owner) -> CompletableFuture.failedFuture(new Errors.Told(Errors.NOT_CONNECTED));
     /** Whether BB is connected, so other machines' screens can be restored. */
     static volatile BooleanSupplier bbConnected = () -> false;
     public static void terminals(TerminalRpc rpc, BooleanSupplier connected) { terminalRpc = rpc; bbConnected = connected; }

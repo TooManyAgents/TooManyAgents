@@ -12,6 +12,7 @@ import toomanyagents.ui.AgentNameTags.NameTag;
 import static toomanyagents.JsonState.*;
 import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
+import toomanyagents.ui.Errors;
 
 /** Minecraft owns agents and bodies; BB owns conversations, providers, projects and queues. */
 final class AgentService implements AgentUiAccess, AutoCloseable {
@@ -197,7 +198,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private synchronized void returned(Agent agent,GameAccess.Respawn given,String kind) {
         agent.body=given.body();
         if(given.notice().isBlank()) return;
-        AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" character, so "+agent.name+" is back as a new one beside you - its ender chest, experience and health start over.");
+        AgentReplies.line("This world no longer kept "+agent.name+"'s "+kind+" character, so "+agent.name+" is back as a new one beside you. Its ender chest, experience and health start over.");
         notice(agent.id,given.notice());
     }
 
@@ -363,14 +364,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         String attachment=connectionId;
         request.addProperty("connectionId",attachment);
         return bb.call(request).thenApply(reply -> {
-            synchronized(this) { if(!attachment.equals(connectionId)) throw new CompletionException(new IllegalStateException("BB reconnected while the request was running. Its outcome is unknown; inspect it before retrying.")); }
+            synchronized(this) { if(!attachment.equals(connectionId)) throw new CompletionException(new IllegalStateException(Errors.BB_RESTARTED)); }
             return reply;
         });
     }
     private synchronized CompletableFuture<JsonElement> agentRpc(String op,String id,JsonObject arguments) {
         return guarded(() -> {
             var agent=require(id);
-            if(!ownsConnection(agent)) return failed("This agent is disconnected. Select its BB to reconnect.");
+            if(!ownsConnection(agent)) return failed("This agent's BB isn't connected.");
             var request=arguments.deepCopy(); request.addProperty("agentId",id); request.addProperty("bbInstanceId",agent.bbInstanceId);
             return rpc(op,request);
         });
@@ -459,7 +460,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private synchronized Agent require(String id) {
         if(!currentSession(loadedSession)) throw new IllegalStateException("world_session_changed");
-        var agent=agents.get(id); if(agent==null) throw new IllegalArgumentException("Unknown agent: "+id); return agent;
+        var agent=agents.get(id); if(agent==null) throw new IllegalArgumentException("That agent no longer exists."); return agent;
     }
     private boolean currentSession(String session) { return session!=null && session.equals(loadedSession) && session.equals(worldSession.get()); }
     private boolean currentAgent(Agent agent,String session) { return currentSession(session) && agents.get(agent.id)==agent; }
@@ -704,7 +705,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 if(worldProject(project)) throw new IllegalArgumentException("This world's project has no removable project settings.");
                 // Its bodies block removal, archived ones too, since restoring brings them back. Its stations stay, blank.
                 var bodies=agents.values().stream().filter(a -> !a.removed() && a.projectId.equals(project)).map(a -> a.name).toList();
-                if(!bodies.isEmpty()) throw new IllegalStateException("Cannot remove project. First remove its agents ("+String.join(", ",bodies)+").");
+                if(!bodies.isEmpty()) throw new IllegalStateException("Remove its agents first: "+String.join(", ",bodies)+".");
                 removal=request.deepCopy(); removal.addProperty("op","project.remove");
                 removal.addProperty("worldId",loadedWorldId); removal.addProperty("worldSessionId",loadedSession);
             }
@@ -1077,7 +1078,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     @Override public CompletableFuture<JsonObject> terminalFolder(String terminalId) {
         var result = terminal("terminal.describe", object("terminalId", terminalId), "");
-        return result == null ? failed("BB is not connected.") : result;
+        return result == null ? failed(Errors.NOT_CONNECTED) : result;
     }
     /** Terminal transport is called only by the native screen adapter; agent access is a read-only lookup. */
     synchronized boolean bbConnected() { return connected; }

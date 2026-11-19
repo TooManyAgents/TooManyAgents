@@ -78,8 +78,7 @@ public final class RodPicker {
         var project = project(rod.projectId());
         // A rod without a project summons world agents, shown in the world project's white.
         if (!rod.hasProject()) lines.add(Component.literal("This world").withColor(ProjectColor.rgb("white")));
-        else if (project == null) lines.add(Component.literal("Unknown project").withStyle(ChatFormatting.DARK_GRAY));
-        else lines.add(Component.literal(AgentModels.text(project, "name")).withColor(ProjectColor.rgb(rod.color())));
+        else if (project != null) lines.add(Component.literal(AgentModels.text(project, "name")).withColor(ProjectColor.rgb(rod.color())));
     }
 
     private JsonObject project(String projectId) {

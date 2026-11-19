@@ -29,8 +29,8 @@ public final class ScreenServer {
         if (facing.getAxis() == up.getAxis() || width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE) return;
         if (LocalState.world(server) == null) {
             player.displayClientMessage(Component.literal(Stations.isHost(server, playerId)
-                ? "Choose whether this world was moved or copied before placing screens."
-                : Stations.hostName(server) + " has to choose how to open this world first."), false);
+                ? "Choose whether this world was moved or copied first."
+                : Stations.hostName(server) + " hasn't opened this world yet."), true);
             return;
         }
         var stack = player.getMainHandItem();

@@ -144,9 +144,14 @@ public final class SpawnGhost {
         return draft != null ? draft : waiting;
     }
 
+    /** The ghost is gone or already becoming its agent. */
+    static final class Taken extends IllegalStateException {
+        Taken() { super("This ghost is gone or already becoming its agent."); }
+    }
+
     /** Spawns this ghost's agent from its composer. If that fails the ghost waits again, so the composer can try once more. */
     static CompletableFuture<String> spawnFromComposer(long placement, Supplier<CompletableFuture<String>> spawn) {
-        if (!claim(placement)) return CompletableFuture.failedFuture(new IllegalStateException("This ghost is gone or already becoming its agent."));
+        if (!claim(placement)) return CompletableFuture.failedFuture(new Taken());
         return spawn.get().whenComplete((id, failure) -> {
             if (failure != null) Minecraft.getInstance().execute(() -> { if (placement == placements) becoming = null; });
         });

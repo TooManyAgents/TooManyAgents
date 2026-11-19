@@ -449,12 +449,12 @@ final class WorldServer {
         if (current == null || session.get() == null) return failed("This world is closing.");
         if (isHost(from)) return failed("The host reaches its world directly.");
         var guest = guests.get(uuid);
-        if (guest == null || from.hasDisconnected()) return failed("Not joined to this world yet.");
-        if (!guest.take(cost(op, args))) return failed("Too many requests from you at once. Wait a moment and try again.");
+        if (guest == null || from.hasDisconnected()) return failed("You haven't joined this world yet.");
+        if (!guest.take(cost(op, args))) return failed("Too many requests. Try again in a moment.");
         if (op.equals("hello")) return CompletableFuture.completedFuture(hello(uuid, guest, game.isPaused()));
         if (guest.inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
             guest.inFlight.decrementAndGet();
-            return failed("Too many requests at once.");
+            return failed("Too many requests. Try again in a moment.");
         }
         CompletableFuture<JsonElement> result;
         try { result = answer(from, guest, current, op, args); }

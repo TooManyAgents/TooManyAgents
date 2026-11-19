@@ -299,8 +299,8 @@ public final class PackGuard {
                     "Your pack " + name + ", as it was in the world's datapacks folder, stopped the world opening, so the game "
                         + (off ? "turned the pack off" : "put back the pack's last version that opened") + " and opened the world:\n"
                         + String.join("\n", lines) + "\nFix it and apply the pack again.",
-                    "Pack " + name + " - it stopped the world opening, so " + (off ? "it was turned off." : "its last version that opened is back.")
-                        + (agent.isBlank() ? "" : " The agent that made it has been told.")));
+                    "Pack " + name + " stopped the world opening, so " + (off ? "it was turned off." : "its last working version is back.")
+                        + (agent.isBlank() ? "" : " Its agent was told.")));
             }
             if (!told.isEmpty()) JsonState.write(recordFile(world), record);
         } catch (IOException | RuntimeException failure) {

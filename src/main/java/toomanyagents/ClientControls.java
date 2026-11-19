@@ -85,6 +85,7 @@ public final class ClientControls {
         NeoForge.EVENT_BUS.addListener(this::stationTooltip);
         NeoForge.EVENT_BUS.addListener(DevelopmentClient::pauseMenu);
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id, chatKey);
+        toomanyagents.ui.HudHint.register();
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         toomanyagents.ui.LateOverlays.register();
         var nameTags = new toomanyagents.ui.AgentNameTags(() -> {
@@ -103,7 +104,7 @@ public final class ClientControls {
         new toomanyagents.ui.RodPicker(modBus, () -> service.get());
         toomanyagents.ui.RodModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
-        new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, nameTags, survey::on);
+        new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, nameTags);
         new Voice(modBus, service, mentions, new AgentReplies(service));
         new toomanyagents.ui.AgentKey(modBus, () -> service.get(), avatars, id -> openChatOnTick = id);
         new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
@@ -180,7 +181,7 @@ public final class ClientControls {
         // A host on another version, or a world without the mod, has no channel for this client's agents.
         if (client.level != null && !client.hasSingleplayerServer() && !GuestLink.connected())
             return (client.getCurrentServer() != null && !client.getCurrentServer().isLan() ? "This server" : "This world")
-                + " doesn't run Too Many Agents, or runs a different version - your agents can't join it.";
+                + " doesn't run this version of Too Many Agents.";
         return "Connecting to " + toomanyagents.ui.Players.hostsWorld() + "…";
     }
 
@@ -233,7 +234,7 @@ public final class ClientControls {
                 openInventory();
             } else if (client.player != null) {
                 String waiting = unavailable();
-                client.player.displayClientMessage(Component.literal(waiting != null ? waiting : "Agents need a world running Too Many Agents."), false);
+                client.player.displayClientMessage(Component.literal(waiting != null ? waiting : "Agents aren't ready yet."), false);
             }
         }
     }
@@ -249,8 +250,10 @@ public final class ClientControls {
         if (!event.getLevel().isClientSide || !toomanyagents.stations.Stations.opensScreen(event)) return;
         event.setCancellationResult(InteractionResult.SUCCESS);event.setCanceled(true);
         var client=Minecraft.getInstance();
-        if(event.getHand()==InteractionHand.MAIN_HAND && event.getEntity()==client.player
-            && TooManyAgentsClient.inWorld() && service.get()!=null) openBlock(event.getPos());
+        if(event.getHand()!=InteractionHand.MAIN_HAND || event.getEntity()!=client.player) return;
+        String waiting=unavailable();
+        if(waiting!=null) client.player.displayClientMessage(Component.literal(waiting), true);
+        else if(service.get()!=null) openBlock(event.getPos());
     }
 
     private void openBlock(net.minecraft.core.BlockPos pos) {

@@ -591,23 +591,21 @@ public final class InventoryAgentSidebar extends Screen {
 
     private void markUnread(String id) {
         access.markUnread(id).whenComplete((unused, failure) -> minecraft.execute(() -> {
-            if (failure != null) toast("Could not mark unread", failure);
+            // The row shows whether it worked, so a failure needs no message.
+            if (failure != null) com.mojang.logging.LogUtils.getLogger().warn("Could not mark {} unread", id, failure);
         }));
     }
 
     private void archive(String id) {
         archivePending = "";
         access.archiveConversation(id, true).whenComplete((unused, failure) -> minecraft.execute(() -> {
-            if (failure != null) toast("Could not archive", failure);
+            // The sidebar has no line of its own and the action bar is behind it.
+            if (failure != null) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft.getToasts(),
+                net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+                Component.literal(Errors.couldNot("archive", failure)), null);
             // The open chat closes with its agent; ClientControls clears the selection.
             else if (id.equals(selected)) AgentChatScreen.archived = id;
         }));
-    }
-
-    private void toast(String title, Throwable failure) {
-        net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft.getToasts(),
-            net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-            Component.literal(title), Component.literal(Errors.sentence(failure)));
     }
 
     /** 1-9 open the faces the strip numbers. Returns whether it acted. */

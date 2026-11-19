@@ -166,7 +166,7 @@ public record Station(String id, String name, String projectId, String projectRe
     static String validName(String name) {
         name = name.strip();
         if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || name.codePoints().anyMatch(Station::unprintable))
-            throw new IllegalArgumentException("A station name needs 1 to " + MAX_NAME + " characters, with no control or formatting characters.");
+            throw new IllegalArgumentException("Station names are 1 to " + MAX_NAME + " plain characters.");
         return name;
     }
 

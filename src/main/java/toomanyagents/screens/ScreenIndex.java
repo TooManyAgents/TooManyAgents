@@ -173,7 +173,7 @@ final class ScreenIndex extends SavedData {
      * the server's own; it's kept only if the URL changes.
      */
     void edit(MinecraftServer server, String id, String editor, java.util.function.UnaryOperator<Screen> change) {
-        if (contentFile == null) throw new ScreenTools.ScreenError("unavailable", "Choose whether this world was moved or copied before changing its screens.");
+        if (contentFile == null) throw new ScreenTools.ScreenError("unavailable", "Choose whether this world was moved or copied first.");
         var entry = entries.get(id);
         if (entry == null) throw new ScreenTools.ScreenError("not_found", "The screen was removed.");
         var record = entry.screen.edited(editor, change, viewEdits);
@@ -222,7 +222,7 @@ final class ScreenIndex extends SavedData {
 
     String requireName(String name, String id) {
         name = validName(name);
-        if (nameTaken(name, id)) throw new ScreenTools.ScreenError("invalid_request", "That screen name is already in use. Choose another name.");
+        if (nameTaken(name, id)) throw new ScreenTools.ScreenError("invalid_request", "That name is taken.");
         return name;
     }
 

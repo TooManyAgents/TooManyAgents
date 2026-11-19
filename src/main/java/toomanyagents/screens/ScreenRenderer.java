@@ -140,10 +140,10 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         if (view.url.isBlank()) return null;
         // Another player's link shows only its address while it doesn't load here.
         if (!view.owned && (ScreenLink.status(view) != null || view.browser == null)) return ScreenLink.status(view);
-        if (view.crashed) return "Page crashed, click to reload";
-        if (Chromium.phase() == Chromium.Phase.FAILED) return "The browser failed to start";
+        if (view.crashed) return "The page crashed. Click to reload.";
         if (Chromium.phase() != Chromium.Phase.READY) return Chromium.progress();
-        if (!view.painted()) return "Loading";
+        if (view.browser == null && !ScreenViews.canOpen()) return ScreenViews.FULL;
+        if (!view.painted()) return "Loading…";
         return null;
     }
 

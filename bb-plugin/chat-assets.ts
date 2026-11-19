@@ -5,9 +5,13 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { ApiError, describe } from './protocol.js';
 
 const LIMIT = 5 * 1024 * 1024;
 type Asset = {base64:string; mimeType:string; density?:number};
+
+/** A failure the player reads as it is, in place of the asset or above the chat. */
+const shown = (message: string) => new ApiError('chat_asset', message);
 
 export function chatAssets(bb: BbPluginApi) {
   const workers = new Set<Worker>();
@@ -15,20 +19,30 @@ export function chatAssets(bb: BbPluginApi) {
   let cacheBytes = 0;
   bb.onDispose(async () => { cache.clear(); await Promise.all([...workers].map(worker => worker.terminate())); });
 
+  /** Any failure that isn't shown goes to the log, and the player reads otherwise. */
+  async function guard<T>(work: Promise<T>, otherwise: string): Promise<T> {
+    try { return await work; }
+    catch (error) {
+      if (error instanceof ApiError) throw error;
+      bb.log.warn(`${otherwise} ${describe(error)}`);
+      throw shown(otherwise);
+    }
+  }
+
   /** Renders for the game's screen pixels per chat unit. */
   async function diagram(source: string, pixels: number): Promise<Asset> {
-    if (source.length > 20000) throw new Error('Diagram exceeds 20,000 characters.');
+    if (source.length > 20000) throw shown('Diagram too large to render.');
     pixels = Number.isInteger(pixels) ? Math.min(Math.max(pixels, 1), 8) : 2;
     const key = pixels + '\n' + source;
     const cached = cache.get(key);
     if (cached) { cache.delete(key); cache.set(key, cached); return cached; }
-    if (workers.size >= 2) throw new Error('Diagram renderer is busy. Click Retry shortly.');
+    if (workers.size >= 2) throw shown('Diagram renderer busy. Click to retry.');
     return new Promise((accept, reject) => {
       const worker = new Worker(new URL('./dist/diagram/worker.mjs', import.meta.url), {
         workerData:{source, pixels}, resourceLimits:{maxOldGenerationSizeMb:128,stackSizeMb:4},
       });
       workers.add(worker);
-      const timeout = setTimeout(() => { reject(new Error('Diagram rendering exceeded 5 seconds.')); void worker.terminate(); }, 5000);
+      const timeout = setTimeout(() => { reject(shown('Diagram took too long to render.')); void worker.terminate(); }, 5000);
       worker.once('message', (result: Asset & {error?:string}) => {
         if (result.error) reject(new Error(result.error));
         else {
@@ -51,7 +65,7 @@ export function chatAssets(bb: BbPluginApi) {
       return pack(response.bytes, response.mimeType);
     }
     source = decodeURIComponent(source);
-    if (!isAbsolutePath(source) && /^[a-z][\w+.-]*:/i.test(source)) throw new Error('Only HTTP(S), workspace files and BB attachments can be displayed.');
+    if (!isAbsolutePath(source) && /^[a-z][\w+.-]*:/i.test(source)) throw shown('Unsupported image link.');
     const thread = await bb.sdk.threads.get({threadId});
     // BB attachment paths are opaque. Let BB validate ownership before trying workspace paths.
     try {
@@ -70,7 +84,7 @@ export function chatAssets(bb: BbPluginApi) {
       if (relative === null) {
         // Like BB's own chat, show image files from anywhere on the agent's computer, such as its temp folder.
         const mimeType = mimeFor(absolute);
-        if (!mimeType) throw new Error('Use PNG, JPEG, GIF, or WebP images.');
+        if (!mimeType) throw shown('Unsupported image format.');
         const file = await bb.sdk.files.read({hostId:environment?.hostId ?? storage.hostId, path:absolute, signal:AbortSignal.timeout(8000)});
         return pack(Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8'), mimeType);
       }
@@ -86,7 +100,7 @@ export function chatAssets(bb: BbPluginApi) {
     if (target.startsWith('@thread:')) return bb.sdk.threads.open({threadId:target.slice(8),file:null});
     const match = /^(.*?)(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)?$/.exec(target)!;
     const path = decodeURIComponent(match[1]!);
-    if (!path || (!isAbsolutePath(path) && /^[a-z][\w+.-]*:/i.test(path))) throw new Error('Unsupported link target.');
+    if (!path || (!isAbsolutePath(path) && /^[a-z][\w+.-]*:/i.test(path))) throw shown('Unsupported link.');
     const storage = await bb.sdk.threads.storageLocation({threadId});
     const relative = relativeInside(storage.storageRootPath, path);
     const inStorage = relative !== null;
@@ -95,12 +109,12 @@ export function chatAssets(bb: BbPluginApi) {
       const thread = await bb.sdk.threads.get({threadId});
       const environment = thread.environmentId ? await bb.sdk.environments.get({environmentId:thread.environmentId}) : null;
       const workspaceRelative = environment?.path ? relativeInside(environment.path, path) : null;
-      if (workspaceRelative === null) throw new Error('File is outside this thread\'s workspace and storage.');
+      if (workspaceRelative === null) throw shown('That file is outside the agent\'s workspace.');
       filePath = workspaceRelative;
     }
     const opened = await bb.sdk.threads.open({threadId,file:{path:filePath,
       source:inStorage?'thread-storage':'workspace',lineNumber:match[2] || match[3] ? Math.max(1,Number(match[2] || match[3])) : null}});
-    if (!opened.delivered) throw new Error('Open a BB window to view this file.');
+    if (!opened.delivered) throw shown('No BB window is open.');
     return opened;
   }
 
@@ -112,8 +126,8 @@ export function chatAssets(bb: BbPluginApi) {
     const match = /^(workspace|thread-storage):(.+)$/.exec(source);
     const file = match?.[2]?.trim().replace(/\\/g, '/') ?? '';
     if (!match || isAbsolutePath(file) || /^[a-z]:/i.test(file) || file.split('/').includes('..'))
-      throw new Error('Visualization files must be relative to the workspace or thread storage.');
-    if (!/\.html?$/i.test(file)) throw new Error('Only HTML visualizations can be shown on screens.');
+      throw new Error(`Visualization source ${source} isn't a relative workspace or thread-storage file.`);
+    if (!/\.html?$/i.test(file)) throw shown('Screens only show HTML pages.');
     const { primaryHostId } = await bb.sdk.system.config();
     let root: string | null = null, hostId: string | null = null;
     if (match[1] === 'thread-storage') {
@@ -124,17 +138,23 @@ export function chatAssets(bb: BbPluginApi) {
       const environment = thread.environmentId ? await bb.sdk.environments.get({environmentId:thread.environmentId}) : null;
       root = environment?.path ?? null; hostId = environment?.hostId ?? null;
     }
-    if (!root || !isAbsolutePath(root)) throw new Error('This thread has no local folder for that file.');
-    if (hostId !== primaryHostId) throw new Error('Screens can only show files on the computer running Minecraft.');
+    if (!root || !isAbsolutePath(root)) throw new Error(`Thread ${threadId} has no local folder for ${source}.`);
+    if (hostId !== primaryHostId) throw shown('Screens only show files on this computer.');
     return {path: pathStyle(root).join(root, file)};
   }
 
-  return {diagram, image, open, page};
+  return {
+    diagram: (source: string, pixels: number) => guard(diagram(source, pixels), 'Could not render diagram.'),
+    image: (threadId: string, source: string) => guard(image(threadId, source), 'Could not load image.'),
+    open: (threadId: string, target: string) => guard(open(threadId, target), 'Could not open link.'),
+    page: (threadId: string, source: string) => guard(page(threadId, source), 'Could not find that visualization.'),
+  };
 }
 
 function pack(bytes: Uint8Array, mimeType: string): Asset {
-  if (bytes.length === 0 || bytes.length > LIMIT) throw new Error('Images must be between 1 byte and 5 MB.');
-  if (!/^image\/(png|jpeg|gif|webp)(?:;|$)/i.test(mimeType)) throw new Error('Use PNG, JPEG, GIF, or WebP images.');
+  if (bytes.length === 0) throw shown('Image is empty.');
+  if (bytes.length > LIMIT) throw shown('Image too large (5 MB max).');
+  if (!/^image\/(png|jpeg|gif|webp)(?:;|$)/i.test(mimeType)) throw shown('Unsupported image format.');
   return {base64:Buffer.from(bytes).toString('base64'),mimeType};
 }
 
@@ -147,11 +167,11 @@ async function remote(source: string): Promise<{bytes:Uint8Array;mimeType:string
   let url = new URL(source);
   const signal = AbortSignal.timeout(10000);
   for (let redirect = 0; redirect < 4; redirect++) {
-    if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw new Error('Unsupported image URL.');
+    if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw shown('Unsupported image link.');
     const host = url.hostname.replace(/^\[|\]$/g,'');
     const addresses = isIP(host) ? [{address:host}] : await lookup(host,{all:true});
     if (!addresses.length || addresses.some(({address}) => privateAddress(address)))
-      throw new Error('Remote images cannot access local or private network addresses.');
+      throw shown('Local network images aren\'t shown.');
     // Connect to the checked address, preserving Host and TLS identity; do not resolve it again.
     const response = await new Promise<{bytes:Uint8Array;mimeType:string;location?:string}>((accept,reject) => {
       const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)({
@@ -162,13 +182,14 @@ async function remote(source: string): Promise<{bytes:Uint8Array;mimeType:string
         if (incoming.statusCode! >= 300 && incoming.statusCode! < 400 && incoming.headers.location) {
           incoming.destroy(); accept({bytes:new Uint8Array(),mimeType:'',location:incoming.headers.location}); return;
         }
-        if (incoming.statusCode! < 200 || incoming.statusCode! >= 300 || Number(incoming.headers['content-length'] ?? 0) > LIMIT) {
-          incoming.destroy(); reject(new Error(`Image request failed or exceeds 5 MB (${incoming.statusCode}).`)); return;
+        if (incoming.statusCode! < 200 || incoming.statusCode! >= 300) {
+          incoming.destroy(); reject(new Error(`Image request for ${url} answered ${incoming.statusCode}.`)); return;
         }
+        if (Number(incoming.headers['content-length'] ?? 0) > LIMIT) { incoming.destroy(); reject(shown('Image too large (5 MB max).')); return; }
         const chunks:Buffer[] = []; let size = 0;
         incoming.on('data',(chunk:Buffer) => {
           size += chunk.length;
-          if (size > LIMIT) { incoming.destroy(); reject(new Error('Image exceeds 5 MB.')); }
+          if (size > LIMIT) { incoming.destroy(); reject(shown('Image too large (5 MB max).')); }
           else chunks.push(chunk);
         });
         incoming.on('error',reject);
@@ -179,7 +200,7 @@ async function remote(source: string): Promise<{bytes:Uint8Array;mimeType:string
     if (response.location) { url = new URL(response.location,url); continue; }
     return response;
   }
-  throw new Error('Too many image redirects.');
+  throw new Error(`Image request for ${source} redirected too many times.`);
 }
 
 function privateAddress(address: string): boolean {

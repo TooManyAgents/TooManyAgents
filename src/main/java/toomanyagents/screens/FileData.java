@@ -5,13 +5,16 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.*;
 import java.util.*;
+import toomanyagents.ui.Errors;
 
 /** Data and short-lived cursors for one native folder grant. Used only on its view's own thread (see FilePages). */
 final class FileData implements AutoCloseable {
     private static final Gson JSON = new Gson();
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    /** A paged listing whose cursor was dropped. */
+    static final String EXPIRED = "This list expired. Refresh the page.";
     private final ConfinedFiles.Root root;
     private final Map<String, Cursor> cursors = new LinkedHashMap<>();
-    private final Set<String> notices = new LinkedHashSet<>();
     private final Map<String, FileWatchInput> watchInputs = new LinkedHashMap<>();
     private final LinkedHashSet<String> recentFileInputs = new LinkedHashSet<>();
     private boolean watchInputsLimited;
@@ -37,8 +40,6 @@ final class FileData implements AutoCloseable {
         if (git || rules) {
             repository = null; discovered = false;
             watchInputs.values().removeIf(input -> input.kind() == FileWatchInput.Kind.GIT || input.kind() == FileWatchInput.Kind.RULES);
-            notices.clear();
-            if (watchInputsLimited) notices.add("Live updates are limited - refresh to check other paths.");
         }
     }
 
@@ -55,7 +56,6 @@ final class FileData implements AutoCloseable {
         if (watchInputs.containsKey(key)) return;
         if (watchInputs.size() >= 512) {
             watchInputsLimited = true;
-            notices.add("Live updates are limited - refresh to check other paths.");
             if (!recentFile) return;
             // Recent previews take precedence over old scan coverage. Prefer to retain Git dependencies.
             String victim = null;
@@ -99,16 +99,15 @@ final class FileData implements AutoCloseable {
             parent = parent.getParent();
         }
         watchInputsLimited = true;
-        notices.add("Live updates are limited - refresh to check other paths.");
     }
 
-    JsonObject data(URI uri, String grantNotice) throws IOException {
+    JsonObject data(URI uri) throws IOException {
         if (closed) throw new IOException("The page changed.");
         expire();
         if (!discovered) {
             discovered = true;
             try { repository = FileRepository.discover(root, this::watch); }
-            catch (IOException failure) { notices.add("Git unavailable - " + failure.getMessage()); }
+            catch (IOException failure) { LOG.info("Git is unavailable for {}", root.path(), failure); }
         }
         var params = FilePages.query(uri);
         String path = params.getOrDefault("path", "");
@@ -120,8 +119,8 @@ final class FileData implements AutoCloseable {
         result.addProperty("root", root.path());
         if (operation.equals("/_api/state")) {
             result.addProperty("home", System.getProperty("user.home"));
-            result.addProperty("notice", grantNotice); result.addProperty("git", repository != null);
-            result.add("notices", JSON.toJsonTree(notices)); return result;
+            result.addProperty("git", repository != null);
+            return result;
         }
         if (operation.equals("/_api/tree")) {
             String query = params.getOrDefault("query", "");
@@ -131,7 +130,7 @@ final class FileData implements AutoCloseable {
                 var page = scan.next();
                 result.add("paths", JSON.toJsonTree(page.paths())); result.add("directories", JSON.toJsonTree(page.directories()));
                 result.add("ignored", JSON.toJsonTree(page.ignored())); result.addProperty("partial", page.partial());
-                var all = new ArrayList<>(notices); all.addAll(page.notices()); result.add("notices", JSON.toJsonTree(all));
+                result.add("notices", JSON.toJsonTree(page.notices()));
                 result.addProperty("git", repository != null);
                 if (page.done()) scan.close(); else result.addProperty("cursor", keep(operation, query, scan));
                 return result;
@@ -142,7 +141,7 @@ final class FileData implements AutoCloseable {
             if (listing == null) {
                 FileRepository.TreeRules rules = null;
                 try { rules = repository == null ? null : repository.treeRules(); }
-                catch (IOException unavailable) { notices.add("Git ignore rules unavailable - " + unavailable.getMessage()); }
+                catch (IOException unavailable) { LOG.info("Git ignore rules are unavailable for {}", root.path(), unavailable); }
                 listing = new Listing(ConfinedFiles.directory(root, path), rules);
             }
             try {
@@ -159,14 +158,13 @@ final class FileData implements AutoCloseable {
                     var kind = entry.kind();
                     if (kind == ConfinedFiles.Kind.LINK) {
                         try { kind = ConfinedFiles.info(root, child).kind(); }
-                        catch (IOException unavailable) { item.addProperty("notice", "Link unavailable or outside the granted folder."); }
+                        catch (IOException unavailable) { /* A broken link lists as a link. */ }
                     }
                     item.addProperty("kind", kind.name().toLowerCase(Locale.ROOT));
                     item.addProperty("hidden", entry.name().startsWith("."));
                     item.addProperty("ignored", entry.name().equals(".git") || (listing.rules() != null && listing.rules().ignored(child, kind == ConfinedFiles.Kind.DIRECTORY)));
                     entries.add(item);
                 }
-                result.add("notices", JSON.toJsonTree(notices));
                 result.addProperty("path", path); result.add("entries", entries); result.addProperty("truncated", !batch.done());
                 if (batch.done()) listing.close(); else result.addProperty("cursor", keep(operation, path, listing));
                 return result;
@@ -209,9 +207,9 @@ final class FileData implements AutoCloseable {
     private AutoCloseable take(Map<String,String> params, String operation, String argument) throws IOException {
         String token = params.get("cursor"); if (token == null || token.isEmpty()) return null;
         var cursor = cursors.remove(token);
-        if (cursor == null) throw new IOException("This scan expired. Refresh to continue.");
+        if (cursor == null) throw new Errors.Told(EXPIRED);
         if (!cursor.operation().equals(operation) || !cursor.argument().equals(argument)) {
-            closeQuietly(cursor.value()); throw new IOException("This cursor belongs to another request.");
+            closeQuietly(cursor.value()); throw new Errors.Told(EXPIRED);
         }
         return cursor.value();
     }

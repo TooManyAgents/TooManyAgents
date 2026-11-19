@@ -249,10 +249,7 @@ public final class RodCasting {
         var plan = plans.get(key(rod));
         castAt = player.level().getGameTime();
         castArm = arm(player, player.getUsedItemHand());
-        // A rod dipped in a project this player's BB doesn't have casts nothing.
-        boolean unknown = rod.hasProject() && rod.projectId().isBlank();
-        if (unknown && player.getTicksUsingItem() >= WIND) player.displayClientMessage(Component.literal("This rod's project isn't in your BB - dip it in one of your project blocks"), true);
-        if (player.getTicksUsingItem() < WIND || unknown) {
+        if (player.getTicksUsingItem() < WIND) {
             // Not wound up: the rod just comes down.
             cast = new Cast(plan, -1, color(rod), lift(player, 0), false, false);
             return;
@@ -309,7 +306,7 @@ public final class RodCasting {
         long now = player.level().getGameTime();
         if (AgentModels.text(agent, "activity").equals("working")) {
             armed = null;
-            player.displayClientMessage(Component.literal(name + " is working"), true);
+            player.displayClientMessage(Component.literal("Stop " + name + " before archiving it."), true);
             client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS.value(), 0.6F, 0.6F));
         } else if (!armed(body)) {
             armed = body;
@@ -324,7 +321,9 @@ public final class RodCasting {
             player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.8F, 0.8F, false);
             player.displayClientMessage(Component.literal("Archived " + name), true);
             agents.get().archiveConversation(id, true).whenComplete((unused, error) -> {
-                if (error != null) client.execute(() -> player.displayClientMessage(Component.literal("Could not archive: " + Errors.sentence(error)), true));
+                if (error == null) return;
+                com.mojang.logging.LogUtils.getLogger().warn("Could not archive {}", id, error);
+                client.execute(() -> player.displayClientMessage(Component.literal("Could not archive " + name + "."), true));
             });
         }
     }

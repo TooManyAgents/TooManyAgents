@@ -172,7 +172,7 @@ final class ScreenShare {
         // Only a private screen can have nowhere to go.
         if (next == mode) return RELAY_OFF;
         String does = next == Mode.LINK ? "share link" : next == Mode.LIVE ? "share live" : "turn off sharing";
-        return mode == Mode.PRIVATE ? "Click to " + does : "Sharing " + (mode == Mode.LINK ? "link" : "live") + " - click to " + does;
+        return mode == Mode.PRIVATE ? "Click to " + does : "Sharing " + (mode == Mode.LINK ? "link" : "live") + ", click to " + does;
     }
 
     /** The host says the level it relays live screens at. Once it stops, the player's live screens go private. */

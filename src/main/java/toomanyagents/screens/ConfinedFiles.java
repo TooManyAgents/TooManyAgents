@@ -25,6 +25,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -92,7 +93,7 @@ public final class ConfinedFiles {
         var os = os();
         try (var handle = os.open(folder.toAbsolutePath().toString())) {
             var real = handle.realPath();
-            if (handle.kind() != Kind.DIRECTORY) throw new FileSystemException(folder.toString(), null, "not a folder");
+            if (handle.kind() != Kind.DIRECTORY) throw new NotDirectoryException(folder.toString());
             return new Root(real);
         }
     }
@@ -102,7 +103,7 @@ public final class ConfinedFiles {
         String expected = folder.toAbsolutePath().normalize().toString();
         try (var handle = os().open(expected)) {
             if (!expected.equals(handle.realPath())) throw new OutsideRoot(expected);
-            if (handle.kind() != Kind.DIRECTORY) throw new FileSystemException(expected, null, "not a folder");
+            if (handle.kind() != Kind.DIRECTORY) throw new NotDirectoryException(expected);
             if (!expected.equals(handle.realPath())) throw new OutsideRoot(expected);
             return new Root(expected);
         }
@@ -214,7 +215,7 @@ public final class ConfinedFiles {
         if (maxEntries < 1 || maxEntries > MAX_ENTRIES) throw new IllegalArgumentException("maxEntries " + maxEntries);
         try (var handle = openInside(root, path)) {
             var info = info(root, path, handle);
-            if (info.kind() != Kind.DIRECTORY) throw new FileSystemException(path, null, "not a folder");
+            if (info.kind() != Kind.DIRECTORY) throw new NotDirectoryException(path);
             var entries = handle.list(maxEntries + 1);
             for (int i = 0; i < entries.size(); i++) {
                 var entry = entries.get(i);
@@ -234,7 +235,7 @@ public final class ConfinedFiles {
         Handle handle = openInside(root, path);
         try {
             var found = info(root, path, handle);
-            if (found.kind() != Kind.DIRECTORY) throw new FileSystemException(path, null, "not a folder");
+            if (found.kind() != Kind.DIRECTORY) throw new NotDirectoryException(path);
             return new Directory(root, path, handle, handle.entries());
         } catch (Throwable failure) { handle.close(); throw failure; }
     }

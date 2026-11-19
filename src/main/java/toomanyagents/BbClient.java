@@ -5,9 +5,12 @@ import java.net.http.*;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.*;
+import toomanyagents.ui.Errors;
 
 /** The plugin is the only agent backend. Requests with unknown outcomes are never retried. */
 final class BbClient implements AutoCloseable {
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    private static final String NOT_ANSWERING = "BB isn't answering.";
     private static final Set<String> QUICK = Set.of("backend.status","hello");
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
 
@@ -15,27 +18,41 @@ final class BbClient implements AutoCloseable {
         try {
             var connection=BbSetup.get().connection();
             String expected=JsonState.text(request,"bbInstanceId");
-            if(!expected.isBlank() && !expected.equals(connection.instanceId())) throw new IllegalStateException("The selected BB changed. Reconnect before trying again.");
+            if(!expected.isBlank() && !expected.equals(connection.instanceId())) return CompletableFuture.failedFuture(new IllegalStateException("A different BB is selected now. Try again."));
             request = request.deepCopy();
             request.addProperty("modVersion", BbSetup.version());
             request.addProperty("bbInstanceId",connection.instanceId());
             if(!connection.developmentFingerprint().isBlank()) request.addProperty("developmentFingerprint",connection.developmentFingerprint());
+            String op=JsonState.text(request,"op");
             var message=HttpRequest.newBuilder(connection.address().resolve("/api/v1/plugins/"+connection.pluginId()+"/http/v1/rpc"))
-                .timeout(Duration.ofSeconds(QUICK.contains(JsonState.text(request,"op"))?5:110)).header("Content-Type","application/json")
+                .timeout(Duration.ofSeconds(QUICK.contains(op)?5:110)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(request.toString())).build();
-            return http.sendAsync(message,HttpResponse.BodyHandlers.ofString()).thenApply(reply -> {
-                if(!BbSetup.get().isCurrent(connection.instanceId())) throw new CompletionException(new IllegalStateException("BB changed while the request was running. Its outcome is unknown; inspect it before retrying."));
+            return http.sendAsync(message,HttpResponse.BodyHandlers.ofString()).handle((reply, failure) -> {
+                if(failure!=null) {
+                    // Refused, timed out or dropped: one sentence for all, the cause in the log.
+                    LOG.warn("BB request {} failed", op, failure);
+                    throw new CompletionException(new IllegalStateException(NOT_ANSWERING));
+                }
+                if(!BbSetup.get().isCurrent(connection.instanceId())) throw new CompletionException(new IllegalStateException(Errors.BB_RESTARTED));
                 JsonObject body;
                 try { body=JsonParser.parseString(reply.body()).getAsJsonObject(); }
-                catch(RuntimeException malformed) { throw new CompletionException(new IllegalStateException("BB returned an unreadable response (HTTP "+reply.statusCode()+"). The outcome is unknown; inspect its state before retrying.")); }
+                catch(RuntimeException malformed) {
+                    LOG.warn("BB answered HTTP {} with an unreadable body", reply.statusCode());
+                    throw new CompletionException(new IllegalStateException("BB's answer was unreadable, so that may not have happened."));
+                }
                 if(!JsonState.flag(body,"ok")) {
                     String detail=JsonState.text(JsonState.obj(body,"error"),"message");
-                    throw new CompletionException(new IllegalStateException(detail.isBlank()?"BB request failed (HTTP "+reply.statusCode()+"). Inspect its state before retrying.":detail));
+                    if(detail.isBlank()) LOG.warn("BB answered HTTP {} without a message", reply.statusCode());
+                    throw new CompletionException(new IllegalStateException(detail.isBlank()?"BB could not do that.":detail));
                 }
                 return body.has("result")?body.get("result"):JsonNull.INSTANCE;
             });
+        } catch(IllegalStateException notConnected) {
+            // BbSetup says what's wrong in a sentence.
+            return CompletableFuture.failedFuture(notConnected);
         } catch(Exception failure) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Could not find BB: " + failure.getMessage(), failure));
+            LOG.warn("Could not reach BB", failure);
+            return CompletableFuture.failedFuture(new IllegalStateException(NOT_ANSWERING));
         }
     }
 

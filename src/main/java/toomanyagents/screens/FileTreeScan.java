@@ -4,10 +4,17 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.file.Path;
 import java.util.*;
+import toomanyagents.ui.Errors;
 
 /** A page retains one checked directory handle; queued folders contain no open resources. */
 final class FileTreeScan implements AutoCloseable {
     record Page(List<String> paths, List<String> directories, List<String> ignored, boolean partial, List<String> notices, boolean done) {}
+    static final String UNREADABLE = "Some files could not be read.", TOO_MANY = "Too many files to list.";
+    private static final int MAX_RESULTS = 100_000;
+    /** macOS folders where open() can wait on a privacy prompt or a cloud provider. Scans list them but don't enter. */
+    private static final Set<Path> UNSCANNED = !System.getProperty("os.name").startsWith("Mac") ? Set.of()
+        : Set.of("Library", "Library/Containers", "Library/Group Containers", "Library/CloudStorage", "Library/Mobile Documents").stream()
+            .map(Path.of(System.getProperty("user.home"))::resolve).collect(java.util.stream.Collectors.toSet());
     private final ConfinedFiles.Root root;
     private final FileRepository.TreeRules rules;
     private final String query;
@@ -22,11 +29,6 @@ final class FileTreeScan implements AutoCloseable {
     private boolean firstBatch;
     private boolean closed, partial, resultLimit;
     private int emitted;
-    private static final int MAX_RESULTS = 100_000;
-    /** macOS folders where open() can wait on a privacy prompt or a cloud provider. Scans list them but don't enter. */
-    private static final Set<Path> UNSCANNED = !System.getProperty("os.name").startsWith("Mac") ? Set.of()
-        : Set.of("Library", "Library/Containers", "Library/Group Containers", "Library/CloudStorage", "Library/Mobile Documents").stream()
-            .map(Path.of(System.getProperty("user.home"))::resolve).collect(java.util.stream.Collectors.toSet());
 
     FileTreeScan(ConfinedFiles.Root root, FileRepository repository, String query) throws IOException {
         this(root, repository, query, ignored -> {});
@@ -39,14 +41,14 @@ final class FileTreeScan implements AutoCloseable {
         this.query = query.toLowerCase(Locale.ROOT);
         FileRepository.TreeRules prepared = null;
         try { prepared = repository == null ? null : repository.treeRules(); }
-        catch (IOException unavailable) { incomplete("Git tree rules unavailable - showing all accessible files. " + unavailable.getMessage()); }
+        catch (IOException unavailable) { com.mojang.logging.LogUtils.getLogger().info("Git tree rules are unavailable for {}", root.path(), unavailable); }
         rules = prepared;
         tracked = rules == null ? Collections.emptyIterator() : rules.trackedPaths().iterator();
         folders.add("");
     }
 
     synchronized Page next() throws IOException {
-        if (closed) throw new IOException("This tree scan has expired. Refresh the tree.");
+        if (closed) throw new Errors.Told(FileData.EXPIRED);
         if (rules != null) rules.beginPage();
         var files = new LinkedHashSet<String>();
         var directories = new LinkedHashSet<String>();
@@ -61,7 +63,7 @@ final class FileTreeScan implements AutoCloseable {
                 try { isDirectory = ConfinedFiles.info(root, path).kind() == ConfinedFiles.Kind.DIRECTORY; }
                 catch (InterruptedIOException cancelled) { throw cancelled; }
                 catch (java.nio.file.NoSuchFileException missing) { /* Keep missing tracked files visible. */ }
-                catch (IOException unavailable) { incomplete("Some tracked paths are unavailable or outside the granted folder."); }
+                catch (IOException unavailable) { incomplete(UNREADABLE); }
                 trackedDirectories.put(path, isDirectory);
                 if (matches(path) && include(path, isDirectory, files, directories)) {
                     for (int slash = path.lastIndexOf('/'); slash > 0; slash = path.lastIndexOf('/', slash - 1))
@@ -75,14 +77,14 @@ final class FileTreeScan implements AutoCloseable {
                 try {
                     directory = ConfinedFiles.directory(root, folder);
                     firstBatch = true;
-                } catch (IOException unavailable) { incomplete("Some folders are unavailable or outside the granted folder."); continue; }
+                } catch (IOException unavailable) { incomplete(UNREADABLE); continue; }
             }
             var batch = directory.next(Math.min(128, 1000 - work));
             if (firstBatch) {
                 firstBatch = false;
                 if (!visited.add(batch.info().path())) { directory.close(); directory = null; continue; }
                 loaded.accept(batch.info());
-                if (visited.size() > 50_000) { incomplete("Tree folder limit reached. Open folders individually to continue."); directory.close(); directory = null; folders.clear(); break; }
+                if (visited.size() > 50_000) { incomplete(TOO_MANY); directory.close(); directory = null; folders.clear(); break; }
             }
             for (var entry : batch.entries()) {
                 work++;
@@ -90,24 +92,24 @@ final class FileTreeScan implements AutoCloseable {
                 var kind = entry.kind();
                 if (kind == ConfinedFiles.Kind.LINK) {
                     try { kind = ConfinedFiles.info(root, path).kind(); }
-                    catch (IOException unavailable) { incomplete("Some links are unavailable or outside the granted folder."); }
+                    catch (IOException unavailable) { incomplete(UNREADABLE); }
                 }
                 boolean isDirectory = kind == ConfinedFiles.Kind.DIRECTORY;
                 Boolean trackedKind = trackedDirectories.get(path);
                 if (trackedKind != null && trackedKind != isDirectory) {
-                    incomplete("Some paths have conflicting file and folder types. Open their parent folder to inspect.");
+                    incomplete(UNREADABLE);
                     continue;
                 }
                 boolean excluded = entry.name().equals(".git") || isDirectory && UNSCANNED.contains(Path.of(root.path(), path));
                 try { excluded = excluded || (rules != null && rules.ignored(path, isDirectory)); }
-                catch (IOException unavailable) { incomplete("Some ignore rules could not be read."); }
+                catch (IOException unavailable) { /* Shown as not ignored. */ }
                 if (matches(path)) {
                     if (!include(path, isDirectory, files, directories)) break;
                     if (excluded) ignored.add(path);
                 }
                 if (isDirectory && !excluded) {
                     if (folders.size() >= 10_000 || path.split("/").length >= 128)
-                        incomplete("Tree traversal limit reached. Open folders individually to continue.");
+                        incomplete(TOO_MANY);
                     else folders.addLast(path);
                 }
             }
@@ -115,7 +117,7 @@ final class FileTreeScan implements AutoCloseable {
         }
         emitted += files.size() + directories.size();
         boolean done = resultLimit || (!tracked.hasNext() && directory == null && folders.isEmpty());
-        if (rules != null) { notices.addAll(rules.notices()); partial |= rules.partial(); }
+        if (rules != null) partial |= rules.partial();
         return new Page(List.copyOf(files), List.copyOf(directories), List.copyOf(ignored), partial || !done, List.copyOf(notices), done);
     }
 
@@ -127,7 +129,7 @@ final class FileTreeScan implements AutoCloseable {
             if (!directories.contains(path.substring(0, slash))) additions++;
         if ((long) emitted + files.size() + directories.size() + additions > MAX_RESULTS) {
             resultLimit = true;
-            incomplete("Tree result limit reached. Narrow the search or open folders individually to continue.");
+            incomplete(TOO_MANY);
             return false;
         }
         (directory ? directories : files).add(path);

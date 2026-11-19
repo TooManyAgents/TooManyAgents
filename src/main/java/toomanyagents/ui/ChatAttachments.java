@@ -40,8 +40,8 @@ final class ChatAttachments {
     }
 
     static String copyImage(Path source) throws IOException {
-        if (!isImage(source)) throw new IOException("Use a PNG, JPEG, GIF, or WebP image.");
-        if (Files.size(source) > MAX_BYTES) throw new IOException("Images must be 5 MB or smaller.");
+        if (!isImage(source)) throw new Errors.Told("Unsupported image format.");
+        if (Files.size(source) > MAX_BYTES) throw new Errors.Told("Image too large (5 MB max).");
         String name = source.getFileName().toString();
         Path copy = temporaryImage(name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT));
         try {
@@ -49,6 +49,14 @@ final class ChatAttachments {
             validate(copy);
             return copy.toString();
         } catch (IOException failure) { Files.deleteIfExists(copy); throw failure; }
+    }
+
+    /** Why attaching failed, as the player reads it: a refusal's reason, else otherwise, with the failure in the log. */
+    static String reason(Throwable failure, String otherwise) {
+        var cause = Errors.cause(failure);
+        if (cause instanceof Errors.Told) return cause.getMessage();
+        com.mojang.logging.LogUtils.getLogger().warn("Could not attach an image", failure);
+        return otherwise;
     }
 
     static void removeCopies(List<String> copies) {
@@ -66,7 +74,8 @@ final class ChatAttachments {
 
     private static void validate(Path path) throws IOException {
         long size = Files.size(path);
-        if (size == 0 || size > MAX_BYTES) throw new IOException("Images must be between 1 byte and 5 MB.");
+        if (size == 0) throw new Errors.Told("Image is empty.");
+        if (size > MAX_BYTES) throw new Errors.Told("Image too large (5 MB max).");
         byte[] header;
         try (var stream = Files.newInputStream(path)) { header = stream.readNBytes(12); }
         boolean png = header.length >= 8 && header[0] == (byte)137 && header[1] == 80 && header[2] == 78 && header[3] == 71;
@@ -77,7 +86,7 @@ final class ChatAttachments {
         String name = path.toString();
         if (!(name.endsWith(".png") && png || (name.endsWith(".jpg") || name.endsWith(".jpeg")) && jpeg
                 || name.endsWith(".gif") && gif || name.endsWith(".webp") && webp))
-            throw new IOException("The file does not contain a supported image matching its extension.");
+            throw new Errors.Told("Unsupported image format.");
     }
 
     /** What the macOS clipboard holds besides text: copied files (Finder) or image data (Preview, browsers). */
@@ -129,9 +138,9 @@ final class ChatAttachments {
             if (!process.waitFor(5, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
                 process.waitFor();
-                throw new IOException("Clipboard read timed out. Try dropping the file instead.");
+                throw new Errors.Told("Could not read the clipboard.");
             }
-            if (process.exitValue() != 0) throw new IOException("Could not read the clipboard. Try dropping the file instead.");
+            if (process.exitValue() != 0) throw new Errors.Told("Could not read the clipboard.");
             String result = Files.readString(output).strip();
             if (result.equals("image")) {
                 validate(image);

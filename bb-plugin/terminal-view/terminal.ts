@@ -14,7 +14,6 @@ type Session = {
 type Output = {
   chunks: { seq: number; dataBase64: string }[];
   nextSeq: number;
-  truncated: boolean;
   status: Session["status"];
   exitCode: number | null;
 };
@@ -129,14 +128,14 @@ function showSession() {
   if (!session || session.status === "running") return setStatus("");
   if (session.status === "starting") return setStatus("Starting");
   if (session.status === "exited")
-    return setStatus(session.exitCode == null ? "Closed" : `Closed - exit ${session.exitCode}`);
+    return setStatus(session.exitCode == null ? "Closed" : `Exited with code ${session.exitCode}`);
   setStatus("Disconnected");
 }
 const failed = (error: unknown) => {
   const { code, message } = error as Failure;
   clearTimeout(noticeTimer);
   noticeTimer = undefined;
-  setStatus(code === 401 || /unauthori[sz]ed|access/i.test(message ?? "") ? "Waiting for terminal access" : message || "Terminal unavailable");
+  setStatus(code === 401 || /unauthori[sz]ed|access/i.test(message ?? "") ? "Waiting for terminal access" : "Disconnected");
 };
 const live = () => session?.status === "running" || session?.status === "starting";
 const updateSession = (next: Session) => {
@@ -219,7 +218,7 @@ let queuedBytes = 0;
 const send = (data: Uint8Array) => {
   if (stopped || (writingOutput && (!userEvent || userEvent.eventPhase === Event.NONE)) || !live() || performance.now() - lastUserInput > USER_INPUT_WINDOW) return;
   if (queuedBytes + data.length > INPUT_LIMIT) {
-    notice("Input too large - paste at most 64 KiB at a time");
+    notice("Could not paste: over 64 KiB.");
     return;
   }
   queuedBytes += data.length;
@@ -243,7 +242,7 @@ async function flushInput() {
         // An input whose outcome is unknown is never resent.
         inputQueue = [];
         queuedBytes = 0;
-        if (!stopped) notice("Input delivery uncertain - remaining input discarded");
+        if (!stopped) notice("Some typing may have been lost.");
         break;
       }
     }
@@ -296,9 +295,6 @@ const reportEditing = (editing: boolean) => {
 const writeOutput = (output: Output) =>
   new Promise<void>((resolve) => {
     const chunks = output.chunks.filter((chunk) => nextSeq === undefined || chunk.seq >= nextSeq);
-    if (nextSeq !== undefined && (output.truncated || (chunks.length && chunks[0].seq > nextSeq)))
-      notice("Some output was skipped");
-    else if (nextSeq === undefined && output.truncated) notice("Showing recent output");
     nextSeq = Math.max(nextSeq ?? 0, output.nextSeq);
     if (!chunks.length) return resolve();
     const parts = chunks.map((chunk) => bytes(chunk.dataBase64));
@@ -335,9 +331,10 @@ async function poll() {
       await sleep(document.hidden || !live() ? HIDDEN_POLL : ACTIVE_POLL);
     } catch (error) {
       if (stopped) return;
-      // Reads re-authorize through state; the output position is kept.
+      // Reads re-authorize through state; the output position is kept. A blip that retries at once isn't shown.
       authorized = false;
-      failed(error);
+      console.warn("Terminal poll failed", error);
+      if (retry >= 1000) failed(error);
       await sleep(retry);
       retry = Math.min(retry * 2, MAX_RETRY);
     }

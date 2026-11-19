@@ -54,7 +54,7 @@ public final class GuestLink {
         return connection != null && connection.hasChannel(Link.Part.TYPE);
     }
 
-    /** Fails with kind "not_sent" when nothing reached the host, so nothing ran there. */
+    /** Fails with kind "not_sent", or "too_large" for a message bigger than the host takes, when nothing reached the host. */
     public static CompletableFuture<JsonElement> request(String op, JsonObject args, long timeoutMillis) {
         if (!connected()) return CompletableFuture.failedFuture(new Link.Failure("not_sent", "not connected"));
         long id = ids.incrementAndGet();
@@ -95,10 +95,10 @@ public final class GuestLink {
         listener = events;
     }
 
-    /** Throws a "not_sent" Failure for a message larger than the host takes, which it would drop unanswered. */
+    /** Throws a "too_large" Failure for a message larger than the host takes, which it would drop unanswered. */
     private static void toServer(JsonObject message) {
         byte[] bytes = Link.bytes(message);
-        if (bytes.length > Link.MAX_TO_SERVER) throw new Link.Failure("not_sent", "the message is %.1f MiB, more than the %d MiB the host takes"
+        if (bytes.length > Link.MAX_TO_SERVER) throw new Link.Failure("too_large", "the message is %.1f MiB, more than the %d MiB the host takes"
             .formatted(bytes.length / (double) (1 << 20), Link.MAX_TO_SERVER >> 20));
         Link.split(bytes, Link.TO_SERVER_PART, PacketDistributor::sendToServer);
     }

@@ -8,6 +8,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import net.minecraft.client.Minecraft;
 import org.cef.callback.CefQueryCallback;
+import toomanyagents.ui.Errors;
 
 /**
  * Files views of folders on BB's other machines. The grant pins a machine and a folder, as a local grant pins a folder;
@@ -41,8 +42,11 @@ final class RemoteFiles {
     private static JsonObject call(String op, JsonObject args) throws IOException {
         try { return TerminalPages.call(op, args, "").get(15, TimeUnit.SECONDS); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new java.io.InterruptedIOException(); }
-        catch (TimeoutException slow) { throw new IOException("The other machine didn't answer in time."); }
-        catch (ExecutionException failure) { throw new IOException(TerminalPages.message(failure)); }
+        catch (TimeoutException slow) { throw new Errors.Told("Timed out."); }
+        catch (ExecutionException failure) {
+            var cause = Errors.cause(failure);
+            throw cause instanceof IOException io ? io : new IOException(cause.getMessage(), cause);
+        }
     }
 
     private static JsonObject args(Root root, String path) {
@@ -70,7 +74,7 @@ final class RemoteFiles {
             var item = row.getAsJsonObject();
             if (text(item, "name").equals(machine) || text(item, "id").equals(machine)) return item;
         }
-        throw new IOException("BB has no machine named " + machine + ".");
+        throw new Errors.Told("No machine named " + machine + ".");
     }
 
     /**
@@ -95,7 +99,7 @@ final class RemoteFiles {
         if (!open.isEmpty()) params.add("open=" + FilePages.encode(checked(open)));
         for (String key : new String[] {"mode", "base"}) if (query.containsKey(key)) params.add(key + "=" + FilePages.encode(query.get(key)));
         String url = Builtin.files(Path.of(root.path())) + "?" + String.join("&", params) + (fragment == null ? "" : "#" + fragment);
-        return new FilePages.Opened(null, url, "", root);
+        return new FilePages.Opened(null, url, root);
     }
 
     /** A machine's home folder. */
@@ -109,9 +113,17 @@ final class RemoteFiles {
     static FilePages.Opened grant(String url) throws IOException {
         var uri = URI.create(url);
         var machine = named(machine(url));
-        if (flag(machine, "local")) throw new IOException("Use this computer's own address, without ?machine.");
+        // This computer's own address, typed with a machine, opens here.
+        if (flag(machine, "local")) {
+            var query = FilePages.query(uri);
+            query.remove("machine");
+            var params = new ArrayList<String>();
+            query.forEach((key, value) -> params.add(value.isEmpty() ? FilePages.encode(key) : FilePages.encode(key) + "=" + FilePages.encode(value)));
+            String local = Builtin.files(FilePages.path(url)) + (params.isEmpty() ? "" : "?" + String.join("&", params));
+            return FilePages.grant(uri.getRawFragment() == null ? local : local + "#" + uri.getRawFragment());
+        }
         if (!flag(machine, "connected"))
-            throw new IOException(text(machine, "name") + " is offline.");
+            throw new Errors.Told(text(machine, "name") + " is offline.");
         return grant(text(machine, "id"), FilePages.path(url).toString(), FilePages.query(uri), uri.getRawFragment(), null);
     }
 
@@ -143,9 +155,7 @@ final class RemoteFiles {
         switch (operation) {
             case "/_api/state" -> {
                 result.addProperty("home", "");
-                result.addProperty("notice", access.notice());
                 result.addProperty("git", git(root));
-                result.add("notices", new JsonArray());
             }
             case "/_api/tree" -> {
                 String query = checked(params.getOrDefault("query", ""));
@@ -182,7 +192,6 @@ final class RemoteFiles {
                 result.addProperty("path", path);
                 result.add("entries", entries);
                 result.addProperty("truncated", false);
-                result.add("notices", new JsonArray());
             }
             case "/_api/file" -> {
                 var file = call("files.read", args(root, path));
@@ -213,7 +222,6 @@ final class RemoteFiles {
                 result = new JsonObject();
                 result.add("names", new JsonArray());
                 result.addProperty("partial", false);
-                result.add("notices", new JsonArray());
             }
             case "/_api/diff" -> {
                 var args = args(root, path);
@@ -246,7 +254,6 @@ final class RemoteFiles {
     private static JsonElement side(JsonElement value) {
         if (value == null || !value.isJsonObject()) return JsonNull.INSTANCE;
         var side = value.getAsJsonObject().deepCopy();
-        side.addProperty("notice", "");
         if (!side.has("tooLarge")) side.addProperty("tooLarge", false);
         return side;
     }
@@ -274,7 +281,6 @@ final class RemoteFiles {
             change.addProperty("revision", ++revision);
             for (String key : new String[] {"content", "structure", "git", "reconcile"}) change.addProperty(key, true);
             change.addProperty("rules", false);
-            change.addProperty("limited", false);
             change.add("paths", new JsonArray());
             try { callback.success(change.toString()); } catch (RuntimeException closed) { /* The page left. */ }
         }), POLL_SECONDS, TimeUnit.SECONDS);

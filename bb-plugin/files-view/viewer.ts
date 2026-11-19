@@ -12,8 +12,6 @@ type State = {
   document?: number;
   root: string;
   git?: boolean;
-  notice?: string;
-  notices?: string[];
 };
 type Content = {
   base64?: string;
@@ -44,7 +42,6 @@ type Invalidation = {
   git?: boolean;
   rules?: boolean;
   reconcile?: boolean;
-  limited?: boolean;
   paths?: string[];
 };
 type Change = { path: string; kind: string; notice?: string };
@@ -61,7 +58,8 @@ type DiffRow = {
 const MAX_DIFF_REQUESTS = 3;
 const MAX_RENDERED_DIFFS = 12;
 const MAX_TREE_PATHS = 100_000;
-const TREE_LIMIT_NOTICE = "Tree limit reached - narrow the search to continue";
+const TREE_LIMIT_NOTICE = "Too many files to list.";
+const PARTIAL_NOTICE = "Expand folders to see more.";
 const MAX_MARKDOWN_PIXELS = 32_000_000;
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -202,11 +200,12 @@ function mount(element: HTMLElement, state: State) {
     noticeSummary.textContent = `Notes (${all.length})`;
     noticeBody.replaceChildren(...all.map((message) => el("div", "", message)));
   }
-  setNotices("state", [state.notice, ...(state.notices ?? [])]);
+  notices.hidden = true;
   const body = el("div", "fv-body"),
     sidebar = el("aside", "fv-sidebar"),
     search = el("input", "fv-search");
   search.placeholder = "Find a file";
+  search.maxLength = 4096;
   search.setAttribute("aria-label", "Find a file");
   const treeMount = el("div", "fv-tree"),
     treeStatus = el("div", "fv-tree-status");
@@ -234,8 +233,8 @@ function mount(element: HTMLElement, state: State) {
       "/_api/" + name + "?" + new URLSearchParams(params),
       { signal, credentials: "same-origin", cache: "no-store" },
     );
-    const value = await response.json();
-    if (!response.ok) throw new Error(value.error || "Unable to load " + name);
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(value.error || "Could not load this.");
     if (signal.aborted || disposed)
       throw new DOMException("Aborted", "AbortError");
     return value;
@@ -293,7 +292,7 @@ function mount(element: HTMLElement, state: State) {
       content.notice,
     ]
       .filter(Boolean)
-      .join(" - ");
+      .join(", ");
     if (details) host.append(el("div", "fv-size", details));
   }
   function selectLines(path: string, range: SelectedLineRange | null) {
@@ -489,8 +488,7 @@ function mount(element: HTMLElement, state: State) {
             el(
               "span",
               "fv-muted",
-              data.notice ||
-                "Image preview unavailable - safe dimensions required",
+              data.notice || "No preview for this image",
             ),
           );
       } catch (error) {
@@ -577,11 +575,7 @@ function mount(element: HTMLElement, state: State) {
       img.src = blob(data, data.image!.mime);
       content.append(img);
     } else if (imageType(path) && !/\.svg$/i.test(path))
-      placeholder(
-        content,
-        data,
-        "Image preview unavailable - safe dimensions required",
-      );
+      placeholder(content, data, "No preview for this image");
     else {
       let source: string | undefined;
       try {
@@ -969,7 +963,6 @@ function mount(element: HTMLElement, state: State) {
       if (data.git !== undefined) {
         state.git = data.git;
         modes.hidden = !data.git;
-        if (data.git) setNotices("repository", []);
       }
       for (const path of data.paths) {
         if (paths.size + directories.size >= MAX_TREE_PATHS) break;
@@ -1049,7 +1042,7 @@ function mount(element: HTMLElement, state: State) {
           messages.add(
             error instanceof Error
               ? error.message
-              : "Folder refresh unavailable",
+              : "Could not read a folder.",
           );
         }
       }
@@ -1061,9 +1054,9 @@ function mount(element: HTMLElement, state: State) {
       [...ignored].map((path) => ({ path, status: "ignored" })),
       true,
     );
-    if (partial) messages.add("Partial results - expand folders to load more");
+    if (partial) messages.add(PARTIAL_NOTICE);
     if (treeLimitReached) messages.add(TREE_LIMIT_NOTICE);
-    treeStatus.textContent = [...messages].join(" - ");
+    treeStatus.textContent = [...messages].join(" ");
   }
 
   async function loadTree(query = "", signal = scope.signal, cursor = "") {
@@ -1084,7 +1077,6 @@ function mount(element: HTMLElement, state: State) {
     if (data.git !== undefined) {
       state.git = data.git;
       modes.hidden = !data.git;
-      if (data.git) setNotices("repository", []);
     }
     const paths = [
       ...data.paths,
@@ -1125,12 +1117,14 @@ function mount(element: HTMLElement, state: State) {
     }
     restoreTreeState();
     treeStatus.textContent = [
-      treeLimitReached ? TREE_LIMIT_NOTICE : "",
-      data.partial ? "Partial results - expand folders to load more" : "",
-      ...(data.notices ?? []),
+      ...new Set([
+        treeLimitReached ? TREE_LIMIT_NOTICE : "",
+        data.partial ? PARTIAL_NOTICE : "",
+        ...(data.notices ?? []),
+      ]),
     ]
       .filter(Boolean)
-      .join(" - ");
+      .join(" ");
     if (!treeLimitReached && data.cursor && data.cursor !== cursor) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (!signal.aborted && request === treeRequest)
@@ -1239,7 +1233,7 @@ function mount(element: HTMLElement, state: State) {
         ...new Set(
           [row.change.notice, old.notice, next.notice].filter(Boolean),
         ),
-      ].join(" - ");
+      ].join(", ");
       let before: string | undefined;
       let after: string | undefined;
       try {
@@ -1322,7 +1316,7 @@ function mount(element: HTMLElement, state: State) {
         row.content.style.height = "";
         row.content.dataset.settled = "true";
         row.content.textContent =
-          error instanceof Error ? error.message : "Diff unavailable";
+          error instanceof Error ? error.message : "Could not compare this file.";
         row.ready = true;
         row.dirty = false;
       }
@@ -1349,17 +1343,14 @@ function mount(element: HTMLElement, state: State) {
       if (signal.aborted) throw error;
       const current = await api<State>("state", {}, signal);
       if (current.git !== false) throw error;
+      // The missing Changes tab already says Git is unavailable.
       state.git = false;
       urlUpdate({ mode: null }, undefined, true);
-      setNotices("repository", [
-        "Git is unavailable for this folder - showing all files",
-      ]);
       await navigate();
       return;
     }
     state.git = true;
     modes.hidden = false;
-    setNotices("repository", []);
     // Content edits need new diffs, but not a rebuilt sidebar when its rows are unchanged.
     const sameTree =
       preserveScroll &&
@@ -1640,11 +1631,14 @@ function mount(element: HTMLElement, state: State) {
         }
         work = Promise.all(tasks);
       }
-      void work.catch(report).finally(() => {
-        refreshing = false;
-        pumpDirectories();
-        queueRefresh();
-      });
+      // A failed automatic refresh keeps what's shown, and the next change tries again.
+      void work
+        .catch((error) => console.warn("Files refresh failed", error))
+        .finally(() => {
+          refreshing = false;
+          pumpDirectories();
+          queueRefresh();
+        });
     }, Math.max(100, rest));
   }
   const pop = () => {
@@ -1698,14 +1692,6 @@ function mount(element: HTMLElement, state: State) {
   void navigate().catch(report);
   return {
     refresh(change: Invalidation = { reconcile: true }) {
-      setNotices(
-        "watch",
-        change.limited
-          ? [
-              "Live updates have limited coverage - periodic refresh remains active",
-            ]
-          : [],
-      );
       const previous = pendingRefresh;
       const wildcard =
         (previous?.content && !previous.paths?.length) ||

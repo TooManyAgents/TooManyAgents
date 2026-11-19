@@ -245,7 +245,6 @@ final class FileWatches {
                     value.addProperty("git", (dirty & GIT) != 0);
                     value.addProperty("rules", (dirty & RULES) != 0);
                     value.addProperty("reconcile", reconcile);
-                    value.addProperty("limited", sub.limited);
                     var affected = new JsonArray(); paths.forEach(affected::add); value.add("paths", affected);
                     sub.callback = null;
                     sub.rearmUntil = System.nanoTime() + 5_000_000_000L;
