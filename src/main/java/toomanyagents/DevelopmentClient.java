@@ -169,12 +169,6 @@ public final class DevelopmentClient {
         requireRequest(request);
         var mc = Minecraft.getInstance();
         DevelopmentWindow.save();
-        // A guest just leaves; the world it was in is its host's to resume.
-        if (mc.level != null && !mc.hasSingleplayerServer()) {
-            mc.level.disconnect();
-            mc.disconnect();
-            mc.setScreen(new TitleScreen());
-        }
         var server = mc.getSingleplayerServer();
         if (server != null) {
             String name = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
@@ -183,12 +177,20 @@ public final class DevelopmentClient {
             if (mc.screen instanceof AgentChatScreen chat) saved.add("chat", chat.developmentState());
             try { JsonState.write(RESUME, saved); }
             catch (Exception failure) { throw new IllegalStateException("Could not preserve restart state", failure); }
-            mc.level.disconnect();
-            mc.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
-            mc.setScreen(new TitleScreen());
         }
-        // Let the HTTP acknowledgement leave before the JVM closes its bridge.
-        shutdownTicks = 10;
+        // Saving the world can outlast the request, so it's acknowledged first and leaves on the next task.
+        mc.tell(() -> {
+            if (mc.level != null) {
+                // A guest just leaves; the world it was in is its host's to resume.
+                boolean hosted = mc.hasSingleplayerServer();
+                mc.level.disconnect();
+                if (hosted) mc.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
+                else mc.disconnect();
+                mc.setScreen(new TitleScreen());
+            }
+            // Let the HTTP acknowledgement leave before the JVM closes its bridge.
+            shutdownTicks = 10;
+        });
         return JsonState.object("ok", true);
     }
 
