@@ -44,7 +44,7 @@ public final class AgentChatScreen extends Screen {
     private boolean stationPinsChecked;
     private Screen dockParent;
     private Runnable closePanel;
-    private Runnable toggleInventory;
+    private Runnable openInventory;
     private final AgentModels models = new AgentModels();
     private JsonObject state = new JsonObject();
     private String draft = "", transcriptKey = "";
@@ -166,10 +166,17 @@ public final class AgentChatScreen extends Screen {
     private JsonObject transcript = new JsonObject();
     private String transcriptTag = "", transcriptThread = "";
     private int fullTranscriptReads, deltaTranscriptReads, unchangedTranscriptReads, transcriptResets;
+    // A world agent's inventory, read every second while its details show it.
+    private ChatDetails.Carried carried;
+    private boolean carriedLoading;
+    private long nextCarriedRead;
     private final ChatDetails details = new ChatDetails(() -> controls, () -> state, () -> transcript,
         () -> draft() ? creationProjectName : AgentModels.text(state, "projectName"),
         () -> draft() ? projectColor(AgentModels.text(creationSettings, "projectId")) : AgentModels.text(state, "projectColor"),
-        this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout);
+        this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout,
+        () -> hasMinecraftInventory() ? carried : null,
+        () -> inReach() ? "" : "Get within 8 blocks of " + nameOr("the agent") + " to trade items.",
+        () -> { if (openInventory != null) openInventory.run(); });
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject();
     /** Rows older than the live page, oldest first, and the cursor before them; a null cursor means the live page's. */
     private JsonArray earlier = new JsonArray();
@@ -683,11 +690,11 @@ public final class AgentChatScreen extends Screen {
     private BooleanSupplier keyboard = () -> true;
 
     /** The host owns this chat's bounds and input while retaining its draft; keyboard says when keys come here. */
-    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable toggleInventory, BooleanSupplier keyboard) {
+    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable openInventory, BooleanSupplier keyboard) {
         this.keyboard = java.util.Objects.requireNonNull(keyboard);
         this.dockParent = java.util.Objects.requireNonNull(parent);
         this.closePanel = java.util.Objects.requireNonNull(closePanel);
-        this.toggleInventory = java.util.Objects.requireNonNull(toggleInventory);
+        this.openInventory = java.util.Objects.requireNonNull(openInventory);
         return this;
     }
 
@@ -997,10 +1004,6 @@ public final class AgentChatScreen extends Screen {
             .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
-        result.extras(List.of(
-            new Composer.Control("I", GLFW.GLFW_KEY_I, "Inventory").label(() -> inventoryOpen() ? "Inventory ✔" : "Inventory")
-                .shown(() -> docked() && !composerOnly() && hasMinecraftInventory()).action(() -> toggleInventory.run())
-                .locked(() -> !inventoryOpen() && !inReach()).tip(() -> inventoryOpen() || inReach() ? "" : "Get within 8 blocks of " + nameOr("the agent") + ".")));
         result.corner(openChat());
         return identityInline() ? result.inline() : result;
     }
@@ -1107,8 +1110,6 @@ public final class AgentChatScreen extends Screen {
             if (savingIdentity == 0 && !controls.behaviorsOpen) behaviors = null;
         }));
     }
-
-    private boolean inventoryOpen() { return dockParent instanceof AgentInventoryScreen inventory && agentId.equals(inventory.agentId()); }
 
     private List<String> images() {
         if(draftImages==null)draftImages=new ArrayList<>();
@@ -1330,6 +1331,7 @@ public final class AgentChatScreen extends Screen {
         else if (preview == null) {
             state = access.snapshot(agentId);
             checkBody();
+            readInventory();
             if (!executionEdited && !sending) {
                 var execution = AgentModels.execution(state);
                 if (!AgentModels.text(execution,"model").isBlank()) {
@@ -1540,6 +1542,17 @@ public final class AgentChatScreen extends Screen {
                     + (left > 0 ? ", leaving " + blocks(left) + " changed since" : "") + "."), true);
             }
             refreshButtons();
+        }));
+    }
+
+    private void readInventory() {
+        long now = System.currentTimeMillis();
+        if (!hasMinecraftInventory() || composerOnly() || !details.showsInventory() || carriedLoading || now < nextCarriedRead) return;
+        carriedLoading = true;
+        nextCarriedRead = now + 1000;
+        access.inventory(agentId).whenComplete((inventory, failure) -> executeUi(() -> {
+            carriedLoading = false;
+            carried = failure == null ? ChatDetails.Carried.of(inventory) : ChatDetails.Carried.unread(Errors.reasonOr(failure, "Couldn't read the inventory."));
         }));
     }
 

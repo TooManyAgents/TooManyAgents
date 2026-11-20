@@ -184,7 +184,6 @@ final class Composer {
     private final Supplier<Behaviors> behaviors;
     private final Runnable behaviorsChanged;
     private final List<Hit> hits = new ArrayList<>();
-    private final List<Control> extras = new ArrayList<>();
     boolean editingName, behaviorsOpen;
     /** A name just opened for editing is replaced by the first key, like selected text. */
     private boolean skipChar, mouseMoved, freshName;
@@ -232,9 +231,6 @@ final class Composer {
     /** Whether the host shows the details rows; without them or the inline identity their keys do nothing. */
     void detailsShown(BooleanSupplier shown) { detailsShown = shown; }
 
-    /** Actions after the left settings, like the inventory. */
-    void extras(List<Control> controls) { extras.clear(); extras.addAll(controls); }
-
     private Control stop;
     // Clicked rows under the game mode: archive and its undo.
     private Control archive = new Control("Archive").shown(() -> false), undo = new Control("Undo").shown(() -> false);
@@ -253,12 +249,6 @@ final class Composer {
     /** The key that brings typing here from elsewhere, shown in the empty bar while the agent key is held. */
     private Supplier<String> typeKey = () -> null;
     void typeKey(Supplier<String> key) { typeKey = key; }
-
-    private List<Control> leftRow() {
-        var all = new ArrayList<Control>(left);
-        all.addAll(extras);
-        return all;
-    }
 
     /** Keeps the identity on a line above the message instead of in the host's details. */
     Composer inline() { inline = true; return this; }
@@ -299,7 +289,6 @@ final class Composer {
         all.add(name);
         all.add(behavior);
         all.add(mode);
-        all.addAll(extras);
         if (stop != null) all.add(stop);
         return all;
     }
@@ -613,7 +602,7 @@ final class Composer {
         if (inline) identityLine(graphics, x0 + 3, identityY, identityX1, mouseX, mouseY);
 
         // Settings, under the composer: where it works on the left, how it thinks on the right.
-        var left = shown(leftRow());
+        var left = shown(this.left);
         int x = x0 + 2;
         for (int i = 0; i < left.size(); i++) x = chip(graphics, left.get(i), x + lead(left, i), chipsY - extra, mouseX, mouseY);
         var shown = shown(right);
@@ -845,7 +834,7 @@ final class Composer {
     /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
     int settingsExtraHeight(int width) {
         var right = shown(this.right);
-        return rowWidth(shown(leftRow())) + between(right) + rowWidth(right) > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
+        return rowWidth(shown(left)) + between(right) + rowWidth(right) > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
     }
 
     private int chip(GuiGraphics graphics, Control control, int x, int y, int mouseX, int mouseY) {

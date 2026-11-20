@@ -1,28 +1,37 @@
 package toomanyagents.ui;
 
-import net.minecraft.client.gui.screens.Screen;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
+import java.util.concurrent.CompletableFuture;
 import toomanyagents.AgentInventoryMenu;
 
-/** A chest-style transfer view of the full agent inventory and player storage. */
+/** A chest-style transfer view of the full agent inventory and player storage, on its own. */
 public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInventoryMenu> {
     private static final ResourceLocation BACKGROUND = ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
+    // Where the next screen to open goes back to. The world opens the screen, so the request leaves this for it.
+    private static Runnable nextBack;
+    private static CompletableFuture<Void> pending;
+    private final Runnable back;
     private boolean inventoryPositioned;
     private int previousHeight;
-    private Runnable close;
 
     public AgentInventoryScreen(AgentInventoryMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 176;
         imageHeight = AgentInventoryMenu.PLAYER_Y + 96;
+        back = nextBack;
+    }
+
+    /** Asks the world to open an agent's inventory; leaving it runs back, or returns to the world for null. One request at a time. */
+    public static CompletableFuture<Void> open(AgentUiAccess access, String agentId, Runnable back) {
+        if (pending != null && !pending.isDone()) return pending;
+        nextBack = back;
+        return pending = access.openInventory(agentId);
     }
 
     @Override protected void init() {
@@ -36,22 +45,13 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
 
     }
 
-    public String agentId() { return menu.agentId; }
-    void onClose(Runnable close) { this.close = close; }
     @Override public void onClose() {
-        if (close != null) close.run();
-        else super.onClose();
+        if (back == null) { super.onClose(); return; }
+        InventoryAgents.leaveContainer();
+        back.run();
     }
     public int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
     public int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
-
-    /** Returns to next, or to the player inventory when it is null. */
-    public void closeAgentInventory(Screen next) {
-        var player = minecraft.player;
-        if (player == null) return;
-        InventoryAgents.leaveContainer();
-        minecraft.setScreen(next != null ? next : new InventoryScreen(player));
-    }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);

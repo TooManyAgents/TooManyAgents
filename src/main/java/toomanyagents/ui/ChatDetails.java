@@ -13,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -38,6 +39,7 @@ final class ChatDetails {
     private static final String[] CHANGES = {"...#...", "...#...", ".#####.", "...#...", "...#...", ".......", ".#####."};
     private static final String[] TARGET = {".....##", ".....##", ".####..", "#..##..", "#.#.#..", "#...#..", ".###..."};
     private static final String[] TASKS = {".......", "#.#####", ".......", "#.#####", ".......", "#.#####", "......."};
+    private static final String[] CHEST = {"#######", "#.....#", "#.....#", "###.###", "#.....#", "#.....#", "#######"};
     private static final String[] PLAY = {"#......", "##.....", "###....", "####...", "###....", "##.....", "#......"};
     private static final String[] CLOSED = {"#..", "##.", "###", "##.", "#.."}, OPEN = {"#####", ".###.", "..#.."};
     private static final Map<String, Integer> TODO_ORDER = Map.of("in_progress", 0, "pending", 1, "completed", 2);
@@ -52,15 +54,23 @@ final class ChatDetails {
     private final Supplier<String> projectName, projectColor;
     private final BooleanSupplier draft, fullHeight;
     private final Runnable relayout;
+    private final Supplier<Carried> carried;
+    private final Supplier<String> tradeBlocked;
+    private final Runnable openInventory;
+    // The item under the pointer, whose tooltip draws once the column's clipping ends.
+    private ItemStack hovered = ItemStack.EMPTY;
+    private int hoverX, hoverY;
     private final List<Hit> hits = new ArrayList<>();
     // How open the column is, 0 to 1, easing toward the saved setting.
     private float open = collapsed() ? 0 : 1;
     private long frameMs;
     private int scroll, maxScroll, x0 = Integer.MAX_VALUE, screenWidth;
+    // The scrolled rows' visible span: a row scrolled out of it can't be clicked.
+    private int viewTop, viewBottom;
     // Dragging the edge sets the width live and saves it on release.
     private int preferred = TooManyAgentsClientSettings.get().detailsWidth();
     private boolean resizing;
-    private boolean changesOpen, goalOpen = true, tasksOpen = true, backgroundOpen = true;
+    private boolean changesOpen, goalOpen = true, tasksOpen = true, backgroundOpen = true, inventoryOpen = true;
     // A chat too narrow to share opens the column over itself only for a moment, leaving the saved setting alone.
     private boolean peek, narrow;
     // Docked away from the chat, between dockX0 and dockX1 in its coordinates: always open, fixed in place.
@@ -72,9 +82,28 @@ final class ChatDetails {
     /** Draws between x0 and x1, its first row where the details' first row would be, at top. */
     interface Cover { void render(GuiGraphics g, int x0, int x1, int top, int bottom, int mouseX, int mouseY); }
 
-    /** relayout re-fits the chat to the width the column leaves it; fullHeight runs its edge the screen's height. */
+    /** A world agent's inventory as last read: its 36 slots and selected hotbar slot, or why it couldn't be read. */
+    record Carried(List<ItemStack> slots, int selected, String unread) {
+        static Carried of(JsonObject inventory) {
+            var level = Minecraft.getInstance().level;
+            var ops = level == null ? null : level.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
+            var slots = new ArrayList<ItemStack>();
+            for (var item : AgentModels.array(inventory, "slots")) {
+                var stack = ops == null ? ItemStack.EMPTY : ItemStack.OPTIONAL_CODEC.parse(ops, item.getAsJsonObject().get("nativeItemStack")).result().orElse(ItemStack.EMPTY);
+                slots.add(stack);
+            }
+            return new Carried(slots, (int) number(inventory, "selected"), "");
+        }
+        static Carried unread(String why) { return new Carried(List.of(), 0, why); }
+    }
+
+    /**
+     * relayout re-fits the chat to the width the column leaves it; fullHeight runs its edge the screen's height. carried is
+     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank.
+     */
     ChatDetails(Supplier<Composer> composer, Supplier<JsonObject> state, Supplier<JsonObject> transcript,
-                Supplier<String> projectName, Supplier<String> projectColor, BooleanSupplier draft, BooleanSupplier fullHeight, Runnable relayout) {
+                Supplier<String> projectName, Supplier<String> projectColor, BooleanSupplier draft, BooleanSupplier fullHeight, Runnable relayout,
+                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory) {
         this.composer = composer;
         this.state = state;
         this.transcript = transcript;
@@ -83,6 +112,9 @@ final class ChatDetails {
         this.draft = draft;
         this.fullHeight = fullHeight;
         this.relayout = relayout;
+        this.carried = carried;
+        this.tradeBlocked = tradeBlocked;
+        this.openInventory = openInventory;
     }
 
     /** Places the column at x0..x1, outside the chat; returns whether that changed the chat's room. */
@@ -212,12 +244,16 @@ final class ChatDetails {
     /** The column's rows between left and right, scrolled, with rules across to x1. */
     private void content(GuiGraphics g, int left, int right, int x1, int bottom, int mouseX, int mouseY, long now) {
         g.enableScissor(x0 + 1, TOP - 4, x1, bottom);
+        viewTop = TOP - 4;
+        viewBottom = bottom;
         int y = TOP - scroll;
         // Each section ends a line below its last text; the identity rows end a little further, below their hover boxes.
         y = composer.get().details(g, left, y, right, TOP - 4, bottom, mouseX, mouseY) - 3;
         int at = left + KeyBadge.width("W") + 5;
+        hovered = ItemStack.EMPTY;
         var sections = new ArrayList<Section>();
         sections.add(this::environment);
+        sections.add(this::inventory);
         sections.add(this::changes);
         sections.add(this::goal);
         sections.add(this::tasks);
@@ -231,6 +267,7 @@ final class ChatDetails {
             y = end;
         }
         g.disableScissor();
+        if (!hovered.isEmpty()) g.renderTooltip(font, hovered, hoverX, hoverY);
         int height = y + scroll - TOP;
         maxScroll = Math.max(0, height + 8 - (bottom - TOP));
         scroll = Math.clamp(scroll, 0, maxScroll);
@@ -304,6 +341,51 @@ final class ChatDetails {
         Draw.pattern(g, icon, x, y, 1, PAST);
         text(g, Draw.ellipsis(value, x1 - at), at, y, SOFT);
         return y + ROW;
+    }
+
+    /**
+     * A world agent's inventory, laid out as the player's own: three rows of storage, then the hotbar with its selected
+     * slot lit. Clicking it opens the inventory to trade items, when the agent is near enough.
+     */
+    private int inventory(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+        var carried = this.carried.get();
+        if (carried == null) return y;
+        y = header(g, CHEST, "Inventory", List.of(), inventoryOpen, () -> inventoryOpen = !inventoryOpen, x, y, x1, at, mouseX, mouseY);
+        if (!inventoryOpen) return y;
+        y += 4;
+        if (!carried.unread().isBlank()) { text(g, Draw.ellipsis(carried.unread(), x1 - x), x, y, PAST); return y + LINE; }
+        String blocked = tradeBlocked.get();
+        int cell = Math.min(18, (x1 - x) / 9), gridHeight = cell * 4 + 3;
+        boolean over = blocked.isBlank() && Composer.within(mouseX, mouseY, x, y, x + cell * 9, y + gridHeight);
+        if (blocked.isBlank()) rowHit(x, y, x + cell * 9, y + gridHeight, openInventory);
+        for (int i = 0; i < Math.min(36, carried.slots().size()); i++) {
+            // Storage first, then the hotbar a little below it.
+            int row = i < 9 ? 3 : i / 9 - 1, column = i % 9;
+            int cx = x + column * cell, cy = y + row * cell + (i < 9 ? 3 : 0);
+            boolean selected = i == carried.selected();
+            g.fill(cx, cy, cx + cell - 1, cy + cell - 1, selected ? 0x30FFFFFF : over ? 0x1CFFFFFF : 0x12FFFFFF);
+            if (selected) g.renderOutline(cx - 1, cy - 1, cell + 1, cell + 1, 0x80FFFFFF);
+            var stack = carried.slots().get(i);
+            if (stack.isEmpty()) continue;
+            float scale = (cell - 1) / 17F;
+            g.pose().pushPose();
+            g.pose().translate(cx, cy, 0);
+            g.pose().scale(scale, scale, 1);
+            g.renderItem(stack, 0, 0);
+            g.renderItemDecorations(font, stack, 0, 0);
+            g.pose().popPose();
+            if (Composer.within(mouseX, mouseY, cx, cy, cx + cell - 1, cy + cell - 1) && mouseY >= viewTop && mouseY < viewBottom) { hovered = stack; hoverX = mouseX; hoverY = mouseY; }
+        }
+        y += gridHeight + 5;
+        if (blocked.isBlank()) {
+            boolean link = Composer.within(mouseX, mouseY, x, y - 2, x + font.width("Open inventory"), y + 10);
+            rowHit(x, y - 2, x + font.width("Open inventory"), y + 10, openInventory);
+            text(g, "Open inventory", x, y, link || over ? WHITE : SOFT);
+            return y + LINE;
+        }
+        var lines = font.split(Component.literal(blocked), x1 - x);
+        for (var line : lines) { g.drawString(font, line, x, y, PAST, false); y += LINE; }
+        return y;
     }
 
     /** Uncommitted changes, closed until asked: the totals, then each file. */
@@ -407,7 +489,7 @@ final class ChatDetails {
                        int x, int y, int x1, int at, int mouseX, int mouseY) {
         boolean over = Composer.within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + 10);
         if (over) g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
-        hits.add(new Hit(x - 3, y - 2, x1 + 3, y + 10, toggle));
+        rowHit(x - 3, y - 2, x1 + 3, y + 10, toggle);
         int ink = over ? BRIGHT : TEXT;
         Draw.pattern(g, icon, x, y, 1, ink);
         if (open) Draw.pattern(g, OPEN, x1 - 5, y + 2, 1, ink);
@@ -416,6 +498,16 @@ final class ChatDetails {
         text(g, Draw.ellipsis(title, start - 2 - at), at, y, ink);
         return y + LINE;
     }
+
+    /** A click target on a scrolled row, cut to the part of it that shows. */
+    private void rowHit(int x0, int y0, int x1, int y1, Runnable action) {
+        y0 = Math.max(y0, viewTop);
+        y1 = Math.min(y1, viewBottom);
+        if (y0 < y1) hits.add(new Hit(x0, y0, x1, y1, action));
+    }
+
+    /** Whether the inventory section shows, so it's only read while it does. */
+    boolean showsInventory() { return (docked || open > 0) && cover == null && inventoryOpen; }
 
     /** Draws figures right-aligned to right, returning where they start. */
     private int stats(GuiGraphics g, List<Stat> stats, int right, int y) {
@@ -483,6 +575,7 @@ final class ChatDetails {
         result.addProperty("scroll", scroll);
         result.addProperty("changesOpen", changesOpen);
         var sections = new JsonArray();
+        if (carried.get() != null) sections.add("inventory");
         if (!changes().isEmpty()) sections.add("changes");
         if (AgentModels.text(AgentModels.object(transcript.get(), "goal"), "status").equals("active")) sections.add("goal");
         if (!todos().isEmpty()) sections.add("tasks");

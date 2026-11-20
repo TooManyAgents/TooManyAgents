@@ -273,7 +273,7 @@ public final class ClientControls {
         else throw new IllegalArgumentException("No station or project block at that position.");
     }
 
-    // Clicking your own agent's body opens its chat; sneaking, it marks a reply read or opens just the composer.
+    // Clicking your own agent's body opens its chat; sneaking, its inventory, or just the composer for an agent without one.
     // The server refuses what the click would do to a mob (AgentRules.register).
     private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         String agent = event.getLevel().isClientSide ? managed(event.getTarget()) : null;
@@ -484,7 +484,7 @@ public final class ClientControls {
                     case "archive_view" -> client.setScreen(new toomanyagents.ui.ArchiveScreen(agents, toomanyagents.ui.SettingsFormScreen.backTo(null)));
                     case "inventory" -> {
                         if (agentId == null || agentId.isBlank()) throw new IllegalArgumentException("agentId is required");
-                        agents.openInventory(agentId).whenComplete((unused, failure) -> {
+                        AgentInventoryScreen.open(agents, agentId, null).whenComplete((unused, failure) -> {
                             if (failure != null) result.completeExceptionally(failure);
                             else { var opened = new JsonObject(); opened.addProperty("requested", true); result.complete(opened); }
                         });

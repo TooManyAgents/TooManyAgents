@@ -41,9 +41,6 @@ public final class InventoryAgents {
     private InventoryAgentSidebar sidebar;
     private AgentChatScreen chat;
     private String selected;
-    private String inventoryTarget, inventoryPending;
-    // Closing an agent inventory opened from the agent view goes back there, not to the player inventory.
-    private boolean inventoryFromWorkspace;
     private Pane left, right, focus, pressed;
     private boolean hostOpen;
     private long newAgentRequest;
@@ -142,7 +139,7 @@ public final class InventoryAgents {
             chat = drafts.get(draftKey);
             selected = null;
             sidebar.selected(null);
-            chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
+            chat.dock(parent, this::closeChat, this::openInventory, this::chatHasKeyboard);
             right = null;
         }
         if (saved.has("settings") && saved.get("settings").getAsBoolean()) openModSettings();
@@ -177,7 +174,7 @@ public final class InventoryAgents {
     public boolean supports(Screen screen) {
         var client = Minecraft.getInstance();
         return (beside(screen) && !TooManyAgentsClientSettings.get().inventoryAgents().equals("off")
-            || screen instanceof AgentInventoryScreen || screen instanceof AgentWorkspaceScreen || screen instanceof AgentComposerScreen)
+            || screen instanceof AgentWorkspaceScreen || screen instanceof AgentComposerScreen)
             && client.level != null && toomanyagents.TooManyAgentsClient.inWorld() && access.get() != null;
     }
 
@@ -188,7 +185,6 @@ public final class InventoryAgents {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             world = client.level;
             chats.clear(); drafts.clear(); selected = null; chat = null; parent = null;
-            inventoryTarget = inventoryPending = null;
         }
         // A new screen, or a change between faces alone and the full sidebar, as from the settings beside them.
         if (parent != screen || sidebar == null || sidebar.icons() != icons(screen)) {
@@ -212,27 +208,8 @@ public final class InventoryAgents {
                 chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
                 if (chat != null) select.accept(selected);
             }
-            if (screen instanceof AgentInventoryScreen inventory) {
-                inventory.onClose(this::hideInventory);
-                if (inventory.agentId().equals(inventoryPending)) {
-                    inventoryPending = null;
-                    if (!inventory.agentId().equals(inventoryTarget)) {
-                        if (inventoryTarget == null) {
-                            closeAgentInventory(inventory);
-                            return prepare(client.screen);
-                        }
-                        requestInventory();
-                    }
-                } else {
-                    inventoryFromWorkspace = false;
-                    selected = inventory.agentId();
-                    inventoryTarget = selected;
-                    chat = chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
-                    select.accept(selected);
-                }
-            }
             sidebar.selected(selected);
-            if (chat != null) chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
+            if (chat != null) chat.dock(parent, this::closeChat, this::openInventory, this::chatHasKeyboard);
             left = right = focus = pressed = null;
         }
         if (screen instanceof AgentWorkspaceScreen) {
@@ -348,17 +325,19 @@ public final class InventoryAgents {
         Minecraft.getInstance().setScreen(new AgentComposerScreen(id, true));
     }
 
-    // When a sneak-click last marked a reply read. The use key held a moment longer clicks again, which must not go on to open the composer.
-    private long markedRead;
-
-    /** A sneak-click on an agent's body marks its unread reply read. With nothing to mark, or a question waiting, it opens the composer over the world. */
+    /** A sneak-click on an agent's body opens its inventory, as on a horse; an agent without one opens its composer over the world. */
     public void sneakClick(String id) {
-        long now = System.currentTimeMillis();
-        if (now - markedRead < 500) return;
         var agent = access.get().snapshot(id);
-        boolean wanting = AgentOrder.blocked(agent);
-        if (wanting || !AgentModels.unread(agent)) Minecraft.getInstance().setScreen(new AgentComposerScreen(id, wanting));
-        else { access.get().markRead(id, 0); markedRead = now; }
+        if (!AgentModels.flag(agent, "minecraftAccess")) {
+            Minecraft.getInstance().setScreen(new AgentComposerScreen(id, AgentOrder.blocked(agent)));
+            return;
+        }
+        AgentInventoryScreen.open(access.get(), id, null).whenComplete((unused, failure) -> {
+            if (failure != null) Minecraft.getInstance().execute(() -> {
+                var player = Minecraft.getInstance().player;
+                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(Errors.reasonOr(failure, "Could not open the inventory.")), true);
+            });
+        });
     }
 
     /** Opens a project's settings, or a new project for "". */
@@ -379,12 +358,10 @@ public final class InventoryAgents {
 
     /**
      * Where a screen opened from screen goes back to: the workspace or settings as they were, the player's inventory
-     * opened afresh, an agent's inventory as that agent in the agent view, and for one form opened from another, where
-     * that one would have gone.
+     * opened afresh, and for one form opened from another, where that one would have gone.
      */
     private Runnable backTo(Screen screen) {
         if (screen instanceof SettingsFormScreen form) return form.back();
-        if (screen instanceof AgentInventoryScreen inventory) return () -> openStandalone(inventory.agentId());
         if (screen instanceof AbstractContainerScreen<?>) return () -> {
             // In creative, the survival inventory opens the creative one.
             var player = Minecraft.getInstance().player;
@@ -557,11 +534,10 @@ public final class InventoryAgents {
     }
 
     private void showChat() {
-        hideInventory();
         selected = null;
         select.accept(null);
         sidebar.selected(null);
-        chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
+        chat.dock(parent, this::closeChat, this::openInventory, this::chatHasKeyboard);
         right = null;
         prepare(parent);
         focus = right;
@@ -581,63 +557,28 @@ public final class InventoryAgents {
 
     private void open(String id) {
         newAgentRequest++;
-        boolean keepInventory = inventoryTarget != null || parent instanceof AgentInventoryScreen;
         selected = id;
         select.accept(id);
         sidebar.selected(id);
         var next = chats.computeIfAbsent(id, key -> new AgentChatScreen(access.get(), key));
         if (chat != null && chat != next) chat.removed();
         chat = next;
-        chat.dock(parent, this::closeChat, this::toggleInventory, this::chatHasKeyboard);
+        chat.dock(parent, this::closeChat, this::openInventory, this::chatHasKeyboard);
         right = null;
         prepare(parent);
         focus = right;
         parent.setFocused(null);
-        if (keepInventory) {
-            if (chat.hasMinecraftInventory()) {
-                inventoryTarget = id;
-                if (!(parent instanceof AgentInventoryScreen inventory) || !id.equals(inventory.agentId())) requestInventory();
-            } else hideInventory();
-        }
     }
 
-    private void toggleInventory() {
-        if (inventoryTarget != null || parent instanceof AgentInventoryScreen) hideInventory();
-        // The agent's inventory takes this screen's place, so a form saves first.
-        else if (parent instanceof SettingsFormScreen form) form.closeThen(() -> { inventoryTarget = selected; requestInventory(); });
-        else {
-            inventoryTarget = selected;
-            requestInventory();
-        }
-    }
-
-    private void hideInventory() {
-        inventoryTarget = null;
-        // Wait for an outstanding open before closing: native close packets do not carry a checked menu id.
-        if (inventoryPending == null && Minecraft.getInstance().screen instanceof AgentInventoryScreen inventory) {
-            closeAgentInventory(inventory);
-            prepare(Minecraft.getInstance().screen);
-        }
-    }
-
-    private void closeAgentInventory(AgentInventoryScreen inventory) {
-        inventory.closeAgentInventory(inventoryFromWorkspace ? new AgentWorkspaceScreen(selected) : null);
-    }
-
-    private void requestInventory() {
-        if (inventoryPending != null || inventoryTarget == null) return;
-        if (!(parent instanceof AgentInventoryScreen)) inventoryFromWorkspace = parent instanceof AgentWorkspaceScreen;
-        String id = inventoryTarget;
-        inventoryPending = id;
-        Object requestWorld = world;
-        var operation = access.get().openInventory(id);
-        if (chat != null) chat.inventoryResult(operation);
-        operation.whenComplete((unused, failure) -> Minecraft.getInstance().execute(() -> {
-            if (failure == null || world != requestWorld || !id.equals(inventoryPending)) return;
-            inventoryPending = null;
-            if (inventoryTarget != null && !id.equals(inventoryTarget)) requestInventory();
-            else hideInventory();
-        }));
+    /** Opens the chat's agent's inventory in this screen's place; leaving it comes back here. A form saves first. */
+    private void openInventory() {
+        String id = selected;
+        var from = chat;
+        if (id == null || from == null) return;
+        var back = backTo(parent);
+        Runnable request = () -> from.inventoryResult(AgentInventoryScreen.open(access.get(), id, back));
+        if (parent instanceof SettingsFormScreen form) form.closeThen(request);
+        else request.run();
     }
 
     private void closeChat() {
@@ -648,7 +589,6 @@ public final class InventoryAgents {
             parent.onClose();
             return;
         }
-        hideInventory();
         chat = null; right = null; focus = null; pressed = null;
         selected = null;
         sidebar.selected(null);
@@ -671,7 +611,6 @@ public final class InventoryAgents {
             if (sidebar != null) sidebar.closePortraits();
             world = null; parent = null; sidebar = null; chat = null;
             left = right = focus = pressed = null; selected = null; chats.clear(); drafts.clear();
-            inventoryTarget = inventoryPending = null;
             return;
         }
         boolean open = prepare(client.screen);
@@ -682,11 +621,7 @@ public final class InventoryAgents {
             dropEmptyDrafts();
         }
         hostOpen = open;
-        if (!open) {
-            if (client.screen == null) inventoryTarget = null;
-            return;
-        }
-        if (!(parent instanceof AgentInventoryScreen) && inventoryPending == null) inventoryTarget = null;
+        if (!open) return;
         sidebar.tick();
         if (chat != null) chat.tick();
     }
