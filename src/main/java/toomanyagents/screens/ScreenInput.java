@@ -350,8 +350,7 @@ public final class ScreenInput {
             else if (part != null) press(view, part);
             else if (view.owned && view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
             else if (view.crashed) view.reload();
-            // Only while the screen shows the download prompt, not another message.
-            else if (view.owned && view.fileError.isEmpty() && Chromium.phase() == Chromium.Phase.WAITING) Chromium.agree();
+            else if (ScreenRenderer.asksForBrowser(view)) Chromium.agree();
             return;
         }
         view.playerInput();

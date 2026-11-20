@@ -54,7 +54,7 @@ final class ScreenLink {
             closed(view);
             return;
         }
-        if (state.url.isEmpty() || !state.refused.isEmpty() || !TooManyAgentsClientSettings.get().loadSharedPages()) {
+        if (!loads(view)) {
             if (view.browser != null) view.closePage();
             return;
         }
@@ -73,6 +73,11 @@ final class ScreenLink {
     static String status(ScreenView view) {
         var state = view.link;
         return state == null || state.refused.isEmpty() ? null : state.refused;
+    }
+
+    /** Whether the shared page would load here once there is a browser. */
+    static boolean loads(ScreenView view) {
+        return linked(view) && view.link.refused.isEmpty() && TooManyAgentsClientSettings.get().loadSharedPages();
     }
 
     /** The link is gone, or out of reach: so is its page. */
