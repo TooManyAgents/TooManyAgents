@@ -20,7 +20,7 @@ public final class BbSetup {
     public enum Action { WAIT, NONE, RESTORE }
     public record Instance(String id, String url, String version, String label) {}
     public record Connection(String instanceId, URI address, String pluginId, String developmentFingerprint) {}
-    public record View(String message, String instanceId, String pluginVersion, boolean ready,
+    public record View(String message, String instanceId, String label, String pluginVersion, boolean ready,
                        boolean busy, String cli, List<Instance> instances, boolean bbNotFound,
                        Action action, boolean needsLocation) {}
     private static final BbSetup INSTANCE = new BbSetup();
@@ -39,10 +39,10 @@ public final class BbSetup {
     private String setupPath() { return "/api/v1/plugins/" + pluginId() + "/http/v1/setup"; }
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("minecraft-bb-setup").factory());
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
-    private volatile View view = new View("Checking BB…", "", "", false, false, "", List.of(), false, Action.WAIT, false);
+    private volatile View view = new View("Checking BB…", "", "", "", false, false, "", List.of(), false, Action.WAIT, false);
     private Action action = Action.WAIT;
     private volatile String selected = "";
-    private String cli = "", selectedUrl = "";
+    private String cli = "", selectedUrl = "", selectedLabel = "";
     private String expectedPluginRoot = "", previousGeneration = "";
     private boolean installPending, settingsUnreadable;
     private boolean bbNotFound;
@@ -58,7 +58,7 @@ public final class BbSetup {
         try {
             if (Files.exists(settings)) {
                 var data = JsonParser.parseString(Files.readString(settings)).getAsJsonObject();
-                selected = text(data,"instanceId"); cli = text(data,"cli"); selectedUrl = text(data,"url");
+                selected = text(data,"instanceId"); cli = text(data,"cli"); selectedUrl = text(data,"url"); selectedLabel = text(data,"label");
                 installPending = flag(data,"installPending");
                 expectedPluginRoot = text(data,"expectedPluginRoot"); previousGeneration = text(data,"previousGeneration");
             }
@@ -79,7 +79,9 @@ public final class BbSetup {
     public synchronized boolean isCurrent(String instanceId) { return !installing && connection != null && selected.equals(instanceId) && connection.instanceId().equals(instanceId); }
     public void select(String id) { worker.execute(() -> {
         if (development()) return;
-        selected = id; selectedUrl = ""; installPending = false; settingsUnreadable = false; error = "";
+        selected = id; selectedUrl = "";
+        selectedLabel = view.instances().stream().filter(i -> i.id().equals(id)).map(Instance::label).findFirst().orElse("");
+        installPending = false; settingsUnreadable = false; error = "";
         persist(); check(false);
     }); }
     public void chooseCli(String path) { worker.execute(() -> {
@@ -88,7 +90,7 @@ public final class BbSetup {
         try {
             cli = resolveCli(path).toString();
             var status = command("", "status", "--json");
-            selected = digest(text(status,"dataDir")); selectedUrl = "";
+            selected = digest(text(status,"dataDir")); selectedUrl = ""; selectedLabel = shortPath(text(status,"dataDir"));
             installPending = false; settingsUnreadable = false; error = ""; persist();
         } catch (Exception failure) { cli = previousCli; error = failure.getMessage(); }
         check(false);
@@ -97,7 +99,7 @@ public final class BbSetup {
     public void install() { worker.execute(() -> { if (development()) return; if (!settingsUnreadable) error = ""; check(true); }); }
 
     private void persist() {
-        try { JsonState.write(settings, object("instanceId",selected,"url",selectedUrl,"cli",cli,"installPending",installPending,
+        try { JsonState.write(settings, object("instanceId",selected,"url",selectedUrl,"label",selectedLabel,"cli",cli,"installPending",installPending,
             "expectedPluginRoot",expectedPluginRoot,"previousGeneration",previousGeneration)); }
         catch (Exception failure) { error = "Could not save BB setup: " + failure.getMessage(); }
     }
@@ -132,7 +134,7 @@ public final class BbSetup {
                 throw new IOException("BB is running another build of " + developmentPluginId + ". Waiting for tools/dev.");
             if (!version().equals(installed))
                 throw new IOException("Development plugin " + installed + " does not match this game's mod " + version() + ". Restart through tools/dev.");
-            selected = found.id(); selectedUrl = found.url(); error = "";
+            selected = found.id(); selectedUrl = found.url(); selectedLabel = found.label(); error = "";
             synchronized (this) { connection = new Connection(selected, loopback(found.url()), developmentPluginId, fingerprint); }
             publish("Connected to BB", installed, true, false, instances);
         } catch (Exception failure) {
@@ -156,10 +158,11 @@ public final class BbSetup {
             bbNotFound = instances.isEmpty() && cli.isBlank();
             if (settingsUnreadable) { publish(error, "", false, false, instances); return; }
             if (selected.isBlank()) {
-                if (instances.size() == 1) { selected = instances.getFirst().id(); persist(); }
+                if (instances.size() == 1) { selected = instances.getFirst().id(); selectedLabel = instances.getFirst().label(); persist(); }
                 else if (instances.isEmpty() && !cli.isBlank()) {
                     // Ask BB's own CLI to resolve its installation; never guess its data directory.
-                    selected = digest(text(command("", "status", "--json"), "dataDir")); persist();
+                    String dataDir = text(command("", "status", "--json"), "dataDir");
+                    selected = digest(dataDir); selectedLabel = shortPath(dataDir); persist();
                 } else {
                     if (!instances.isEmpty()) action = Action.NONE;
                     publish(instances.isEmpty() ? "Open BB on this computer, or choose its installed app or CLI." : "Choose the BB instance to use.", "", false, false, instances); return;
@@ -174,7 +177,7 @@ public final class BbSetup {
                 if (!selected.equals(text(status,"instanceId"))) throw new IOException("BB identity changed. Choose BB again.");
                 installed = text(status,"pluginVersion");
                 generation = text(status,"generation");
-                if (!url.equals(selectedUrl)) { selectedUrl = url; persist(); }
+                if (!url.equals(selectedUrl) || !found.label().equals(selectedLabel)) { selectedUrl = url; selectedLabel = found.label(); persist(); }
                 if (installPending && installationVerified(status)) {
                     installPending = false; error = ""; persist();
                 }
@@ -205,6 +208,9 @@ public final class BbSetup {
             }
             // A saved address is only a hint; CLI status and the stable identity must agree.
             var status = command(url, "status", "--json");
+            // The CLI reports no data directory when nothing answers.
+            if (text(status,"dataDir").isBlank())
+                throw new IOException((selectedLabel.isBlank() ? "The chosen BB" : "BB at " + selectedLabel) + " isn't running.");
             if (!selected.equals(digest(text(status,"dataDir")))) throw new IOException("This CLI reaches a different BB. Choose the intended BB again.");
             JsonObject plugin = null;
             for (var row : array(command(url, "plugin", "list", "--json"), "plugins")) {
@@ -239,7 +245,7 @@ public final class BbSetup {
                     for (var candidate : discover()) if (candidate.id().equals(selected) && candidate.version().equals(version())) {
                         var verified = request(candidate.url(), setupPath(), null);
                         if (installationVerified(verified)) {
-                            selectedUrl = candidate.url(); installPending = false; persist();
+                            selectedUrl = candidate.url(); selectedLabel = candidate.label(); installPending = false; persist();
                             synchronized (this) { connection = new Connection(selected, loopback(candidate.url()), pluginId(), ""); }
                             action = Action.NONE;
                             pruneReleases(replacedRoot);
@@ -342,7 +348,7 @@ public final class BbSetup {
 
     private void publish(String message, String installed, boolean ready, boolean busy, List<Instance> instances) {
         if (!ready) synchronized (this) { connection = null; }
-        view = new View(message, selected, installed, ready, busy, cli, List.copyOf(instances), bbNotFound && !ready,
+        view = new View(message, selected, selectedLabel, installed, ready, busy, cli, List.copyOf(instances), bbNotFound && !ready,
             busy ? Action.WAIT : action, !ready && (settingsUnreadable || cli.isBlank() && !bbNotFound));
     }
     private List<Instance> discover() throws IOException {
@@ -357,7 +363,7 @@ public final class BbSetup {
                 if (data.get("protocol").getAsInt()!=1 || data.get("expiresAt").getAsLong()<=System.currentTimeMillis() || !id.matches("[a-f0-9]{64}")) continue;
                 loopback(url);
                 String label=text(data,"label");
-                var instance=new Instance(id,url,text(data,"pluginVersion"),label.isBlank()?url:label);
+                var instance=new Instance(id,url,text(data,"pluginVersion"),label.isBlank()?url:shortPath(label));
                 var previous=found.putIfAbsent(id,instance);
                 if (previous!=null && !previous.url().equals(url)) throw new IOException("Two BB servers are advertising the same installation. Close the duplicate BB server.");
             } catch (NoSuchFileException | RuntimeException ignored) { /* Reloads can remove advertisements while we read them. */ }
@@ -373,6 +379,11 @@ public final class BbSetup {
         catch (RuntimeException failure) { throw new IOException("BB returned an unreadable setup response."); }
         if (response.statusCode()!=200) throw new IOException(result.has("error") && result.get("error").isJsonPrimitive() ? text(result,"error") : "BB setup failed (HTTP " + response.statusCode() + ").");
         return result;
+    }
+    /** A BB is named by its data directory, with the home directory written as ~. */
+    private static String shortPath(String path) {
+        String home = System.getProperty("user.home");
+        return path.equals(home) || path.startsWith(home + java.io.File.separator) ? "~" + path.substring(home.length()) : path;
     }
     public static URI loopback(String value) {
         URI url=URI.create(value);

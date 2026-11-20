@@ -249,13 +249,13 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (DevelopmentClient.enabled()) return;
         String installLabel = setup.development() ? "Reload plugin…" : bb.pluginVersion().isBlank() ? "Install plugin…" : "Reinstall plugin…";
         boolean enabled = !bb.busy() && bb.action() != BbSetup.Action.WAIT;
-        if (bb.instances().size() > 1) {
-            row("Use BB", "Which BB installation Minecraft connects to.",
-                dropdown(bb.instanceId(), bb.instances().stream().map(i -> new Choice(i.id(), i.label())).toList(), setup::select, enabled));
-        } else if (bb.instances().size() == 1 && !bb.instanceId().equals(bb.instances().getFirst().id())) {
-            // Keep the saved choice until the user deliberately switches installations.
-            row("BB found", "", button("Use detected BB", () -> setup.select(bb.instances().getFirst().id()), enabled));
-        }
+        // Every running BB, plus the saved one while it isn't running. The saved choice stays until the player switches.
+        var choices = new ArrayList<>(bb.instances().stream().map(i -> new Choice(i.id(), i.label())).toList());
+        if (!bb.instanceId().isBlank() && bb.instances().stream().noneMatch(i -> i.id().equals(bb.instanceId())))
+            choices.add(new Choice(bb.instanceId(), bb.label().isBlank() ? "Saved BB" : bb.label()));
+        choices.sort(java.util.Comparator.comparing(Choice::label));
+        if (choices.size() > 1)
+            row("Use BB", "Which BB on this computer Minecraft connects to.", dropdown(bb.instanceId(), choices, setup::select, enabled));
         if (bb.bbNotFound()) {
             note("Install and open BB on this computer, then return here. Minecraft will connect automatically. Agents can still run on BB's other machines.");
             row("", "", button("Get BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create("https://getbb.app/")), true));
@@ -293,8 +293,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     /** For when the connection needs fixing: where BB keeps its data, putting the plugin back, and where BB is. */
     private void connectionDetails() {
         boolean enabled = !bb.busy() && bb.action() != BbSetup.Action.WAIT;
-        bb.instances().stream().filter(i -> i.id().equals(bb.instanceId())).findFirst()
-            .ifPresent(i -> row("BB data location", "", value(i.label())));
+        if (!bb.label().isBlank()) row("BB data location", "", value(bb.label()));
         if (bb.action() != BbSetup.Action.RESTORE) {
             if (!confirmInstall) row("Plugin", "Put this mod's own plugin back into BB.",
                 button(setup.development() ? "Reload plugin…" : "Reinstall plugin…", () -> { confirmInstall = true; rebuildForm(); }, enabled && !bb.cli().isBlank()));
