@@ -85,11 +85,6 @@ public final class SummoningOrb extends ThrowableProjectile {
         };
         var at = result.getLocation();
         server.sendParticles(new DustParticleOptions(color(), 1.4F), at.x, at.y, at.z, 24, 0.35, 0.35, 0.35, 0);
-        // A ring of sparks spreading from the landing, and a few rising.
-        for (int i = 0; i < 20; i++) {
-            double angle = i * Mth.TWO_PI / 20;
-            server.sendParticles(ParticleTypes.END_ROD, at.x, at.y + 0.1, at.z, 0, Math.cos(angle), 0.08, Math.sin(angle), 0.16);
-        }
         server.sendParticles(ParticleTypes.END_ROD, at.x, at.y, at.z, 6, 0.2, 0.1, 0.2, 0.05);
         server.playSound(null, at.x, at.y, at.z, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.0F, 1.3F);
         server.playSound(null, at.x, at.y, at.z, SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.8F, 1.5F);
