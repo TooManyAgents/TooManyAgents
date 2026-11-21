@@ -74,7 +74,7 @@ def extract_runtime(home, jar):
 def newest_runtime(home):
     """A runtime some game or tool already extracted for this home, or None."""
     found = [path for path in (Path(home) / 'runtime').glob('*')
-             if (path / 'supervisor.mjs').is_file() and not path.name.startswith('extract-')]
+             if (path / 'supervisor.ts').is_file() and not path.name.startswith('extract-')]
     return max(found, key=lambda path: path.stat().st_mtime) if found else None
 
 
@@ -104,7 +104,7 @@ class Bb:
         # The game takes the same lock, a POSIX record lock, so only one of us starts BB.
         with (self.home / 'server/ensure.lock').open('a') as lock:
             fcntl.lockf(lock, fcntl.LOCK_EX)
-            done = self._node('supervisor.mjs', 'ensure', str(self.home), self.lease.name, timeout=150)
+            done = self._node('supervisor.ts', 'ensure', str(self.home), self.lease.name, timeout=150)
         try:
             reply = json.loads(done.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):

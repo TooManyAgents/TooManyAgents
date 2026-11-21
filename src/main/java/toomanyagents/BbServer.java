@@ -39,7 +39,7 @@ final class BbServer {
         // One game at a time starts BB. The lock is the operating system's, so a game that dies lets go of it.
         try (var channel = FileChannel.open(SERVER.resolve("ensure.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              var lock = channel.lock()) {
-            var reply = run(150, "start", Map.of(), "supervisor.mjs", "ensure", HOME.toString(), LEASE.getFileName().toString());
+            var reply = run(150, "start", Map.of(), "supervisor.ts", "ensure", HOME.toString(), LEASE.getFileName().toString());
             if (!text(reply, "error").isBlank()) throw new IOException(text(reply, "error"));
             if (text(reply, "url").isBlank()) throw new IOException("BB could not start on this computer.");
             return new Running(URI.create(text(reply, "url")), text(reply, "daemon"), text(reply, "bb"));

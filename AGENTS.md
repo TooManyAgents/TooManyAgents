@@ -16,7 +16,7 @@ Test game agents run Claude Code on Sonnet 5.5 at medium effort: `spawn --provid
 ## Boundaries
 
 - BB owns conversations, providers, approvals, queues, projects and worktrees. Java owns game objects, world records and execution safeguards. Agent instructions and coordination tools live in `bb-plugin/`; `surface/tools.json` holds the physical tool schemas shared by the plugin and Java.
-- The mod brings its own BB: `bb-runtime/` pins it, each JAR carries one platform's runtime, and only `BbServer` and `bb-runtime/supervisor.mjs` start or stop it, in the player's `~/.too-many-agents`. A BB the user installed themselves may be serving unrelated work: never use, start, stop, upgrade or change it, and never call the `bb` on PATH. Test clients share a BB per checkout in `run/dev/bb`, reached with `tools/bb`.
+- The mod brings its own BB: `bb-runtime/` pins it, each JAR carries one platform's runtime, and only `BbServer` and `bb-runtime/supervisor.ts` start or stop it, in the player's `~/.too-many-agents`. A BB the user installed themselves may be serving unrelated work: never use, start, stop, upgrade or change it, and never call the `bb` on PATH. Test clients share a BB per checkout in `run/dev/bb`, reached with `tools/bb`.
 - Game objects stay on their owning thread. HTTP works on serialized snapshots and schedules bounded actions; it never reads the live world.
 - Every queued world action names its world session and expires if not started. Physical callbacks come from the agent's own BB thread. Never automatically retry an action whose outcome is unknown.
 - Bind to loopback. Keep the connection descriptor and token out of source control and output.

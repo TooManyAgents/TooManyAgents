@@ -26,7 +26,7 @@ PINS = ROOT / 'bb-runtime'
 BUILD = ROOT / 'build'
 WORK = BUILD / 'bb-runtime'
 # Everything an assembled runtime is made from.
-INPUTS = [PINS / 'package.json', PINS / 'package-lock.json', PINS / 'platforms.json', PINS / 'supervisor.mjs',
+INPUTS = [PINS / 'package.json', PINS / 'package-lock.json', PINS / 'platforms.json', PINS / 'supervisor.ts',
           Path(__file__).resolve()]
 
 
@@ -122,7 +122,7 @@ def assemble(name=None):
     stamp.unlink(missing_ok=True)
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True)
-    for file in ('package.json', 'package-lock.json', 'supervisor.mjs'):
+    for file in ('package.json', 'package-lock.json', 'supervisor.ts'):
         shutil.copyfile(PINS / file, directory / file)
     # Scripts are skipped: every native module ships prebuilt, and nothing may compile or download here.
     command = [_npm(), 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund',

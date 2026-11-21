@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLPaths;
+import toomanyagents.ui.Errors;
 import static toomanyagents.JsonState.*;
 
 /**
@@ -127,8 +128,15 @@ public final class BbSetup {
         } catch (Exception failure) {
             retryAt = System.currentTimeMillis() + RETRY_MS;
             action = Action.RETRY;
-            publish(failure.getMessage() == null ? "Could not connect to BB." : failure.getMessage(), installed, false, false);
+            publish(reason(failure), installed, false, false);
         }
+    }
+
+    /** Why setup failed, as the player reads it. A file failure's own message is a bare path. */
+    private static String reason(Exception failure) {
+        if (Errors.cause(failure) instanceof FileSystemException)
+            return "Too Many Agents can't write its files in " + BbServer.HOME + ". Check that folder's permissions.";
+        return Errors.reasonOr(failure, "Could not connect to BB.");
     }
 
     /** A tools/dev game only connects to the exact plugin its launcher installed; it never installs or replaces one. */

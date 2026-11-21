@@ -1,6 +1,7 @@
 {
   "name": "too-many-agents-bb-runtime",
   "private": true,
+  "type": "module",
   "description": "The BB the mod bundles and runs. bb-app's version here is the mod's BB version.",
   "dependencies": {
     "bb-app": "0.50.1"

@@ -193,7 +193,7 @@ def devLaunch = tasks.register('devLaunch') {
 
 // Node, the pinned bb-app package and our supervisor, as the mod extracts and runs them.
 def bbRuntimePins = files('bb-runtime/package.json', 'bb-runtime/package-lock.json', 'bb-runtime/platforms.json',
-    'bb-runtime/supervisor.mjs', 'tools/bbruntime.py')
+    'bb-runtime/supervisor.ts', 'tools/bbruntime.py')
 def packageBbRuntime = tasks.register('packageBbRuntime', Exec) {
     inputs.files(bbRuntimePins)
     inputs.property 'platform', bbPlatform
