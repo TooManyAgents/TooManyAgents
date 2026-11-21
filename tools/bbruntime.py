@@ -4,9 +4,11 @@ bb-runtime/ pins everything: package.json and package-lock.json name bb-app and 
 platforms.json names Node's archives and their checksums. Nothing is compiled, so any machine can
 assemble any platform's runtime.
 
-  build/bb-runtime/<platform>/     the assembled runtime, also what builds use as the BB CLI
-  build/bb-runtime-<platform>.zip  the same files, as the mod JAR carries them
-  build/bb-runtime-<platform>.json what the JAR says about that archive
+  build/bb-runtime/<platform>/  an assembled runtime, also what builds use as the BB CLI
+  build/bb-runtime-jar/         every platform's runtime, as the one mod JAR carries them:
+    common.zip                  the files all platforms share, which is most of BB
+    <platform>.zip              the rest of each platform's runtime, chiefly Node
+    runtime.json                what the JAR says about them
 """
 import hashlib
 import json
@@ -149,32 +151,50 @@ def assemble(name=None):
     return directory
 
 
-def package(name=None):
-    """Writes the archive and its description for the mod JAR. Returns the archive's path."""
-    name = name or host_platform()
-    directory = assemble(name)
-    pinned = pins()
-    archive, manifest = BUILD / f'bb-runtime-{name}.zip', BUILD / f'bb-runtime-{name}.json'
-    stamp = WORK / f'{name}.stamp'
-    if archive.is_file() and manifest.is_file() and json.loads(manifest.read_text()).get('source') == stamp.read_text():
-        return archive
-    files = sorted(path for path in directory.rglob('*') if path.is_file())
-    pending = archive.with_name(archive.name + '.part')
+def _zip(path, directory, names):
+    pending = path.with_name(path.name + '.part')
     with zipfile.ZipFile(pending, 'w', zipfile.ZIP_DEFLATED) as output:
-        for path in files:
+        for name in names:
             # A fixed date keeps the archive, and so the runtime's id, the same for the same files.
-            info = zipfile.ZipInfo(path.relative_to(directory).as_posix(), (1980, 1, 1, 0, 0, 0))
+            info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            output.writestr(info, path.read_bytes())
+            output.writestr(info, (directory / name).read_bytes())
     digest = hashlib.sha256(pending.read_bytes()).hexdigest()
-    pending.replace(archive)
-    # Zip readers drop Unix permissions, so whoever extracts the archive restores these.
-    executables = [path.relative_to(directory).as_posix() for path in files if path.stat().st_mode & stat.S_IXUSR]
-    manifest.write_text(json.dumps({
-        'id': f'{bb_version()}-{digest[:12]}', 'platform': name, 'label': pinned['platforms'][name]['label'],
-        'executables': executables, 'source': stamp.read_text(),
-    }, indent=2) + '\n')
-    return archive
+    pending.replace(path)
+    return digest
+
+
+def package():
+    """Writes every platform's runtime for the mod JAR into build/bb-runtime-jar. Returns that folder."""
+    pinned = pins()
+    output, manifest = BUILD / 'bb-runtime-jar', BUILD / 'bb-runtime-jar/runtime.json'
+    directories = {name: assemble(name) for name in pinned['platforms']}
+    source = {name: (WORK / f'{name}.stamp').read_text() for name in directories}
+    if manifest.is_file() and json.loads(manifest.read_text()).get('source') == source:
+        return output
+    shutil.rmtree(output, ignore_errors=True)
+    output.mkdir(parents=True)
+
+    def files(directory):
+        # A file's mode counts too, so a shared file is executable on every platform or none.
+        return {path.relative_to(directory).as_posix(): (hashlib.sha256(path.read_bytes()).digest(), path.stat().st_mode & stat.S_IXUSR)
+                for path in directory.rglob('*') if path.is_file()}
+    contents = {name: files(directory) for name, directory in directories.items()}
+    first, *others = contents.values()
+    common = sorted(name for name, content in first.items() if all(other.get(name) == content for other in others))
+    some = next(iter(directories.values()))
+    common_digest = _zip(output / 'common.zip', some, common)
+    platforms = {}
+    for name, directory in directories.items():
+        own = sorted(set(contents[name]) - set(common))
+        digest = hashlib.sha256((common_digest + _zip(output / f'{name}.zip', directory, own)).encode()).hexdigest()
+        platforms[name] = {
+            'id': f'{bb_version()}-{digest[:12]}', 'label': pinned['platforms'][name]['label'],
+            # Zip readers drop Unix permissions, so whoever extracts the archives restores these.
+            'executables': sorted(path for path, (_, executable) in contents[name].items() if executable),
+        }
+    manifest.write_text(json.dumps({'platforms': platforms, 'source': source}, indent=2) + '\n')
+    return output
 
 
 def host_cli():
@@ -186,6 +206,6 @@ def host_cli():
 
 if __name__ == '__main__':
     try:
-        print(package(sys.argv[1] if len(sys.argv) > 1 else None))
+        print(package())
     except (RuntimeError, OSError) as failure:
         sys.exit(f'{failure}')

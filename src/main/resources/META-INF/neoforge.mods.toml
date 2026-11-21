@@ -9,6 +9,8 @@ version="${version}"
 displayName="Too Many Agents"
 description="A local, observable Minecraft companion for coding agents."
 displayURL="https://toomanyagents.net"
+# Each GitHub release carries this, which NeoForge reads to show when a newer version is out.
+updateJSONURL="https://github.com/${repository}/releases/latest/download/update.json"
 
 [modproperties.too_many_agents]
 repository="${repository}"

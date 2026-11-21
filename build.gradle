@@ -1,6 +1,7 @@
 plugins {
     id 'java'
     id 'net.neoforged.moddev' version '2.0.147'
+    id 'me.modmuss50.mod-publish-plugin' version '2.2.1'
 }
 
 group = 'toomanyagents'
@@ -8,15 +9,6 @@ group = 'toomanyagents'
 version = new groovy.json.JsonSlurper().parse(file('bb-plugin/package.json')).version
 base.archivesName = 'too-many-agents'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-
-// Each JAR carries the BB runtime for one platform (bb-runtime/platforms.json): this computer's, or -Pplatform=<name>.
-def hostPlatform = {
-    def os = System.getProperty('os.name').toLowerCase()
-    def arch = System.getProperty('os.arch').toLowerCase()
-    (os.contains('mac') ? 'macos' : os.contains('win') ? 'windows' : 'linux') + '-' + (arch in ['aarch64', 'arm64'] ? 'arm64' : 'x64')
-}
-def bbPlatform = providers.gradleProperty('platform').getOrElse(hostPlatform())
-tasks.named('jar') { archiveClassifier = bbPlatform }
 
 def packagedJarRun = providers.gradleProperty('packagedJarRun').isPresent()
 // Hold the game directory through staging and launch, including task failures.
@@ -99,7 +91,7 @@ def quietTestOptions = tasks.register('quietTestOptions') {
 }
 def stagePackagedTooManyAgents = tasks.register('stagePackagedTooManyAgents', Copy) {
     usesService packagedGameLock
-    def artifact = layout.buildDirectory.file("libs/too-many-agents-${version}-${bbPlatform}.jar")
+    def artifact = layout.buildDirectory.file("libs/too-many-agents-${version}.jar")
     from artifact
     into 'run/mods'
     doFirst {
@@ -191,15 +183,14 @@ def devLaunch = tasks.register('devLaunch') {
     }
 }
 
-// Node, the pinned bb-app package and our supervisor, as the mod extracts and runs them.
+// Node, the pinned bb-app package and our supervisor for every platform in bb-runtime/platforms.json, as the mod
+// extracts and runs them. One JAR carries them all, so launchers and mod sites can offer the same file to everyone.
 def bbRuntimePins = files('bb-runtime/package.json', 'bb-runtime/package-lock.json', 'bb-runtime/platforms.json',
     'bb-runtime/supervisor.ts', 'tools/bbruntime.py')
 def packageBbRuntime = tasks.register('packageBbRuntime', Exec) {
     inputs.files(bbRuntimePins)
-    inputs.property 'platform', bbPlatform
-    outputs.file(layout.buildDirectory.file("bb-runtime-${bbPlatform}.zip"))
-    outputs.file(layout.buildDirectory.file("bb-runtime-${bbPlatform}.json"))
-    commandLine 'python3', 'tools/bbruntime.py', bbPlatform
+    outputs.dir(layout.buildDirectory.dir('bb-runtime-jar'))
+    commandLine 'python3', 'tools/bbruntime.py'
 }
 
 def packageBbPlugin = tasks.register('packageBbPlugin', Exec) {
@@ -218,8 +209,7 @@ def packageBbPlugin = tasks.register('packageBbPlugin', Exec) {
 tasks.named('processResources', ProcessResources) {
     dependsOn packageBbPlugin, packageBbRuntime
     from(layout.buildDirectory.file('bb-plugin.zip')) { into 'too_many_agents' }
-    from(layout.buildDirectory.file("bb-runtime-${bbPlatform}.zip")) { into 'too_many_agents'; rename { 'bb-runtime.zip' } }
-    from(layout.buildDirectory.file("bb-runtime-${bbPlatform}.json")) { into 'too_many_agents'; rename { 'bb-runtime.json' } }
+    from(layout.buildDirectory.dir('bb-runtime-jar')) { into 'too_many_agents/bb-runtime'; exclude '*.part' }
     from(layout.buildDirectory.dir('generated/files-view'))
     inputs.property 'version', project.version
     inputs.property 'repository', repository
@@ -234,4 +224,29 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.withType(AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
+}
+
+// A version tag's CI run uploads the JAR it built and tested to the mod sites named in gradle.properties, with the
+// GitHub release's notes. -PdryRun writes what would be uploaded into build/ instead.
+publishMods {
+    file = providers.gradleProperty('releaseJar').map { layout.projectDirectory.file(it) }.orElse(tasks.named('jar').flatMap { it.archiveFile })
+    displayName = "Too Many Agents ${project.version}"
+    changelog = providers.environmentVariable('RELEASE_NOTES').orElse('')
+    type = STABLE
+    modLoaders.add('neoforge')
+    dryRun = providers.gradleProperty('dryRun').isPresent()
+    if (findProperty('modrinthProject')) modrinth {
+        accessToken = providers.environmentVariable('MODRINTH_TOKEN')
+        projectId = findProperty('modrinthProject')
+        minecraftVersions.add('1.21.1')
+        environment = CLIENT_AND_SERVER
+    }
+    if (findProperty('curseforgeProject')) curseforge {
+        accessToken = providers.environmentVariable('CURSEFORGE_TOKEN')
+        projectId = findProperty('curseforgeProject')
+        minecraftVersions.add('1.21.1')
+        javaVersions.add(JavaVersion.VERSION_21)
+        client = true
+        server = true
+    }
 }

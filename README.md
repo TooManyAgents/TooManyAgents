@@ -42,13 +42,12 @@ tools/dev --test          # isolated flat test world
 ```
 
 `tools/build` uses a Java 21 `JAVA_HOME`, or finds a JDK in common locations, and
-needs Node.js with npm. The mod JAR is `build/libs/too-many-agents-<version>-<platform>.jar`,
-for the computer that built it; `tools/build jar -Pplatform=windows-x64` packs another
-platform's (`bb-runtime/platforms.json` lists them). Nothing in a runtime is compiled, so
-any computer can pack any platform.
+needs Node.js with npm. The mod JAR is `build/libs/too-many-agents-<version>.jar`. It
+carries BB for every platform in `bb-runtime/platforms.json`: the files they share once,
+then each platform's Node and native modules. Nothing in a runtime is compiled, so any
+computer can pack every platform.
 
-To use your own NeoForge installation, copy only your platform's JAR into its `mods/`
-folder. It includes BB and its matching Too Many Agents plugin. The first launch extracts
+To use your own NeoForge installation, copy the JAR into its `mods/` folder. It includes BB and its matching Too Many Agents plugin. The first launch extracts
 BB to `~/.too-many-agents/runtime/`, starts it and installs the plugin; later launches
 only start it. **Mod settings** shows the connection on its first tab, and opening the
 agent interface (G) before BB is ready takes you there.
@@ -79,6 +78,14 @@ below; each client keeps its own matching game and plugin build.
 
 The shared release version is `bb-plugin/package.json`'s `version`; Gradle reads
 it and packages the built plugin and its runtime dependencies with the mod.
+
+### Releases
+
+Pushing a tag `v<version>` releases the JAR CI built and tested. The GitHub release
+gets the JAR and `update.json`, from which NeoForge tells players a newer version is
+out. The same JAR then goes to the Modrinth and CurseForge projects named in
+`gradle.properties`, with their tokens in the repository secrets `MODRINTH_TOKEN` and
+`CURSEFORGE_TOKEN`. `tools/build publishMods -PdryRun` shows what would be uploaded.
 
 The plugin's route accepts only local, non-browser JSON requests, as BB's own API
 does. The mod's physical API has a private `<game dir>/too-many-agents/connection.json`

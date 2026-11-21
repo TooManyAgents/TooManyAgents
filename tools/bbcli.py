@@ -17,6 +17,9 @@ import urllib.request
 import uuid
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bbruntime  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 DEV_HOME = ROOT / 'run/dev/bb'
 RUNTIME_ENTRY = 'too_many_agents/bb-runtime'
@@ -47,17 +50,19 @@ def own(plugin_id):
 
 
 def extract_runtime(home, jar):
-    """The JAR's BB runtime in the folder the game itself would extract it to."""
+    """This computer's BB runtime from the JAR, in the folder the game itself would extract it to."""
+    platform = bbruntime.host_platform()
     with zipfile.ZipFile(jar) as archive:
-        manifest = json.loads(archive.read(RUNTIME_ENTRY + '.json'))
+        manifest = json.loads(archive.read(f'{RUNTIME_ENTRY}/runtime.json'))['platforms'][platform]
         target = Path(home) / 'runtime' / manifest['id']
         if target.is_dir():
             return target
         target.parent.mkdir(parents=True, exist_ok=True)
         pending = target.parent / f'extract-{uuid.uuid4().hex}'
         try:
-            with zipfile.ZipFile(io.BytesIO(archive.read(RUNTIME_ENTRY + '.zip'))) as runtime:
-                runtime.extractall(pending)
+            for part in ('common', platform):
+                with zipfile.ZipFile(io.BytesIO(archive.read(f'{RUNTIME_ENTRY}/{part}.zip'))) as runtime:
+                    runtime.extractall(pending)
             # Zip readers drop Unix permissions.
             for name in manifest['executables']:
                 (pending / name).chmod(0o755)

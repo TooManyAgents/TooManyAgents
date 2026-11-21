@@ -265,7 +265,6 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     private void versions() {
         row("Mod version", "", value(BbSetup.version()));
-        row("Plugin version", "The Too Many Agents plugin BB is running.", value(bb.pluginVersion().isBlank() ? "Not connected" : bb.pluginVersion()));
         if (!bb.bbVersion().isBlank()) row("BB version", "The BB this mod brings and runs.", value(bb.bbVersion()));
     }
 

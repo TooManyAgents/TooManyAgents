@@ -24,7 +24,7 @@ final class BbServer {
     private static final Path KEEP_RUNNING = SERVER.resolve("keep-running");
     /** This game's claim on BB, rewritten while the game is open. The supervisor counts the fresh ones. */
     private static final Path LEASE = SERVER.resolve("games").resolve(UUID.randomUUID().toString());
-    private static final String NO_BB = "This mod JAR has no BB. Download the complete Too Many Agents JAR for this computer.";
+    private static final String NO_BB = "This mod JAR has no BB. Download the complete Too Many Agents JAR.";
     private static Path runtime;
     private static volatile boolean released;
 
@@ -115,33 +115,41 @@ final class BbServer {
         return (os.contains("mac") ? "macos" : os.contains("win") ? "windows" : "linux") + "-" + (arch.equals("aarch64") || arch.equals("arm64") ? "arm64" : "x64");
     }
 
-    /** The JAR's BB, extracted once into a folder named for its contents. Another version of the mod may clear it away while this game is open, so it is looked for each time. */
+    /**
+     * This computer's BB from the JAR, extracted once into a folder named for its contents: the files every platform
+     * shares, then this platform's own. Another version of the mod may clear it away while this game is open, so it is
+     * looked for each time.
+     */
     private static synchronized Path runtime() throws IOException {
         if (runtime != null && Files.isDirectory(runtime)) return runtime;
-        JsonObject manifest;
-        try (var stream = BbServer.class.getResourceAsStream("/too_many_agents/bb-runtime.json")) {
+        JsonObject platforms;
+        try (var stream = BbServer.class.getResourceAsStream("/too_many_agents/bb-runtime/runtime.json")) {
             if (stream == null) throw new IOException(NO_BB);
-            manifest = JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            platforms = obj(JsonParser.parseString(new String(stream.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject(), "platforms");
         }
-        if (!platform().equals(text(manifest, "platform")))
-            throw new IOException("This Too Many Agents JAR is for " + text(manifest, "label") + ". Download the one for this computer.");
+        String name = platform();
+        if (!platforms.has(name))
+            throw new IOException("Too Many Agents has no BB for this computer (" + System.getProperty("os.name") + " " + System.getProperty("os.arch") + ").");
+        JsonObject manifest = obj(platforms, name);
         Path target = HOME.resolve("runtime").resolve(text(manifest, "id"));
-        if (!Files.isDirectory(target)) try (var stream = BbServer.class.getResourceAsStream("/too_many_agents/bb-runtime.zip")) {
-            if (stream == null) throw new IOException(NO_BB);
-            unzip(stream, target, array(manifest, "executables"));
-        }
+        if (!Files.isDirectory(target))
+            try (var common = BbServer.class.getResourceAsStream("/too_many_agents/bb-runtime/common.zip");
+                 var own = BbServer.class.getResourceAsStream("/too_many_agents/bb-runtime/" + name + ".zip")) {
+                if (common == null || own == null) throw new IOException(NO_BB);
+                unzip(target, array(manifest, "executables"), common, own);
+            }
         return runtime = target;
     }
 
     /**
-     * Extracts into a folder of its own that only takes the final name once it is complete. Zip readers drop Unix
-     * permissions, so the archive's executables are named and marked again.
+     * Extracts archives into one folder of its own that only takes the final name once it is complete. Zip readers drop
+     * Unix permissions, so the archives' executables are named and marked again.
      */
-    static void unzip(InputStream archive, Path target, JsonArray executables) throws IOException {
+    static void unzip(Path target, JsonArray executables, InputStream... archives) throws IOException {
         Files.createDirectories(target.getParent());
         Path pending = Files.createTempDirectory(target.getParent(), "extract-");
         try {
-            try (var zip = new ZipInputStream(archive)) {
+            for (var archive : archives) try (var zip = new ZipInputStream(archive)) {
                 for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                     Path file = pending.resolve(entry.getName()).normalize();
                     if (!file.startsWith(pending)) throw new IOException("Invalid path in a bundled archive.");

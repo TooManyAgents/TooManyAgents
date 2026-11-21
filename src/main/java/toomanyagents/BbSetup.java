@@ -22,7 +22,7 @@ public final class BbSetup {
     /** RETRY: setup failed and the player can ask again. REPLACE: BB runs a newer mod's plugin, which only the player may replace. */
     public enum Action { NONE, RETRY, REPLACE }
     public record Connection(String instanceId, URI address, String pluginId, String developmentFingerprint) {}
-    public record View(String message, String address, String bbVersion, String pluginVersion, boolean ready, boolean busy, Action action) {}
+    public record View(String message, String address, String bbVersion, boolean ready, boolean busy, Action action) {}
     private static final BbSetup INSTANCE = new BbSetup();
     public static BbSetup get() { return INSTANCE; }
     public static String version() {
@@ -42,7 +42,7 @@ public final class BbSetup {
     // Setup can block for a long while, on a slow first installation for one. The game's claim on BB must not wait for it.
     private final ScheduledExecutorService lease = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("minecraft-bb-lease").factory());
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
-    private volatile View view = new View("Starting BB…", "", "", "", false, true, Action.NONE);
+    private volatile View view = new View("Starting BB…", "", "", false, true, Action.NONE);
     private Action action = Action.NONE;
     private volatile String instanceId = "";
     private BbServer.Running bb;
@@ -92,7 +92,7 @@ public final class BbSetup {
                 // BB is gone, so nothing that reached it is connected any more.
                 String message = bb == null ? "Starting BB…" : "Restarting BB…";
                 bb = null;
-                publish(message, "", false, true);
+                publish(message, false, true);
                 bb = BbServer.ensure();
             }
             if (development()) { connectDevelopment(); return; }
@@ -113,7 +113,7 @@ public final class BbSetup {
                 if (!replace && !installed.isBlank() && compareVersions(installed, version()) > 0) {
                     retryAt = System.currentTimeMillis() + RETRY_MS;
                     action = Action.REPLACE;
-                    publish("A newer Too Many Agents installed plugin " + installed + " in this computer's BB. Update the mod in this Minecraft installation, or use this one's plugin.", installed, false, false);
+                    publish("A newer Too Many Agents installed plugin " + installed + " in this computer's BB. Update the mod in this Minecraft installation, or use this one's plugin.", false, false);
                     return;
                 }
                 // A BB that has only just started may not have loaded its plugins yet.
@@ -128,7 +128,7 @@ public final class BbSetup {
         } catch (Exception failure) {
             retryAt = System.currentTimeMillis() + RETRY_MS;
             action = Action.RETRY;
-            publish(reason(failure), installed, false, false);
+            publish(reason(failure), false, false);
         }
     }
 
@@ -145,14 +145,14 @@ public final class BbSetup {
         String waiting = "Waiting for tools/dev to install this game's plugin.";
         JsonObject expected;
         try { expected = JsonParser.parseString(Files.readString(developmentStatus)).getAsJsonObject(); }
-        catch (NoSuchFileException missing) { publish(waiting, "", false, true); return; }
+        catch (NoSuchFileException missing) { publish(waiting, false, true); return; }
         String fingerprint = text(expected, "fingerprint");
         var status = pluginStatus();
         var staged = status == null ? new JsonObject() : obj(status, "development");
         if (!developmentClient.equals(text(expected, "client")) || !developmentPluginId.equals(text(expected, "pluginId")) || fingerprint.isBlank()
             || status == null || !developmentPluginId.equals(text(status, "pluginId"))
             || !developmentClient.equals(text(staged, "client")) || !fingerprint.equals(text(staged, "fingerprint"))) {
-            publish(waiting, status == null ? "" : text(status, "pluginVersion"), false, true);
+            publish(waiting, false, true);
             return;
         }
         if (!version().equals(text(status, "pluginVersion")))
@@ -165,7 +165,7 @@ public final class BbSetup {
         synchronized (this) { connection = new Connection(instanceId, bb.address(), pluginId(), fingerprint); }
         retryAt = 0;
         installFailed = false;
-        publish("Connected to BB", text(status, "pluginVersion"), true, false);
+        publish("Connected to BB", true, false);
     }
 
     /** Puts this mod's bundled plugin into BB and waits until BB runs it. The caller holds the plugin lock. */
@@ -174,7 +174,7 @@ public final class BbSetup {
         try {
             var service = agents;
             if (service != null) service.disconnectBb();
-            publish("Installing the Too Many Agents plugin…", installed, false, true);
+            publish("Installing the Too Many Agents plugin…", false, true);
             String generation = "";
             if (status != null) {
                 // A running plugin knows whether a game in another installation is using it.
@@ -187,7 +187,7 @@ public final class BbSetup {
             try (var bundle = BbSetup.class.getResourceAsStream("/too_many_agents/bb-plugin.zip")) {
                 if (bundle == null) throw new IOException("This mod JAR has no BB plugin. Download the complete Too Many Agents JAR.");
                 // Never overwrite the release BB runs now; it can fall back to it.
-                BbServer.unzip(bundle, directory, new JsonArray());
+                BbServer.unzip(directory, new JsonArray(), bundle);
             }
             String root = directory.toRealPath().toString();
             BbServer.cli(bb, "plugin", "install", "path:" + directory, "--yes");
@@ -219,9 +219,9 @@ public final class BbSetup {
         } catch (Exception ignored) { /* Old releases only cost disk space; the next installation tries again. */ }
     }
 
-    private void publish(String message, String installed, boolean ready, boolean busy) {
+    private void publish(String message, boolean ready, boolean busy) {
         if (!ready) synchronized (this) { connection = null; }
-        view = new View(message, bb == null ? "" : bb.address().toString(), bb == null ? "" : bb.version(), installed, ready, busy, busy ? Action.NONE : action);
+        view = new View(message, bb == null ? "" : bb.address().toString(), bb == null ? "" : bb.version(), ready, busy, busy ? Action.NONE : action);
     }
 
     private boolean healthy() {
