@@ -13,6 +13,11 @@ const PALETTE = {
   '--accent': '#9a9a9a', '--xychart-color-1': '#e8e8e8', '--xychart-color-2': '#a8a8a8', '--xychart-color-3': '#6e6e6e',
 };
 
+// While this thread's event loop has nothing to wait on, Node blocks it until every V8 background task in the process
+// is done, and a background compile waiting for this thread to collect garbage then wedges every worker in BB. The
+// timer keeps the loop waiting until chat-assets.ts terminates the worker.
+setInterval(() => {}, 60_000);
+
 // This worker accepts diagram text, never JavaScript, HTML, or arbitrary SVG.
 try {
   const {source, pixels} = workerData;

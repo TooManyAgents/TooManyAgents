@@ -8,7 +8,12 @@ const { library } = workerData;
 // The agent's CPU slice, from the set-up message.
 let cpuSliceMs = 1000;
 let initialized = false;
+// While this thread's event loop has nothing to wait on, Node blocks it until every V8 background task in the process
+// is done. A background compile can itself be waiting for this thread to collect garbage, and then neither moves and
+// no worker in BB can start again. The timer keeps the loop waiting through the await; the listener below takes over.
+const loading = setInterval(() => {}, 60_000);
 const quickjs = await getQuickJS();
+clearInterval(loading);
 const runtime = quickjs.newRuntime();
 runtime.setMemoryLimit(64 * 1024 * 1024);
 runtime.setMaxStackSize(512 * 1024);
