@@ -131,7 +131,7 @@ jobs:
           tools/dev stop ci
 
       - name: Collect logs
-        if: always()
+        if: failure()
         run: |
           mkdir -p logs
           cp -r run/dev/clients/ci logs/dev 2>/dev/null || true
@@ -139,7 +139,7 @@ jobs:
           cp -r run/dev/bb/bb-data/logs logs/bb 2>/dev/null || true
           cp run/dev/bb/server/*.log run/screen.png logs/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
           name: client-boot
           path: logs
