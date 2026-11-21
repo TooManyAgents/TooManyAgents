@@ -185,7 +185,7 @@ public final class RodCasting {
         var player = client.player;
         if (player == null) return;
         // Choices and an armed agent belong to one world and one BB.
-        var now = Arrays.asList(client.level, toomanyagents.BbSetup.get().selectedInstance());
+        var now = Arrays.asList(client.level, toomanyagents.BbSetup.get().instanceId());
         if (!now.equals(scope)) {
             scope = now;
             plans.clear();

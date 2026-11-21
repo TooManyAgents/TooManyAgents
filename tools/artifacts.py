@@ -26,8 +26,8 @@ DEV = ROOT / 'run/dev'
 ARTIFACTS = DEV / 'artifacts'
 LIBS = DEV / 'libs'
 # Everything the JAR and its bundled plugin are built from.
-SOURCES = ['src', 'bb-plugin', 'surface', 'build.gradle', 'settings.gradle', 'gradle.properties',
-           'gradle', 'tools/build', 'tools/package-plugin', 'tools/bbcli.py']
+SOURCES = ['src', 'bb-plugin', 'bb-runtime', 'surface', 'build.gradle', 'settings.gradle', 'gradle.properties',
+           'gradle', 'tools/build', 'tools/package-plugin', 'tools/bbruntime.py', 'tools/bbcli.py']
 PLUGIN_ENTRY = 'too_many_agents/bb-plugin.zip'
 CONTRACT_ENTRY = 'too_many_agents/surface/tools.json'
 KEEP = 3
@@ -202,7 +202,7 @@ def freeze(launch, source):
             (pending / 'launch' / name).write_text(text)
         return copies[original]
 
-    jar_name = f'too-many-agents-{launch["version"]}.jar'
+    jar_name = Path(launch['jar']).name
     (pending / jar_name).write_bytes(jar_bytes)
     shutil.copyfile(ROOT / 'bb-plugin/stage-development.mjs', pending / 'stage-development.mjs')
     def run(description):

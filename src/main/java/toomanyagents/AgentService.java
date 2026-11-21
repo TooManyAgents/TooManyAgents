@@ -412,7 +412,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return result;
     }
     ProjectLabel projectLabel(String id) { return projectLabels.get(id); }
-    /** Whether a project is this world's own project in the selected BB. */
+    /** Whether a project is this world's own project in this game's BB. */
     private boolean worldProject(String projectId) {
         return !projectId.isBlank() && projectId.equals(text(worldView(),"worldProjectId"));
     }
@@ -444,7 +444,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         """;
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
     private JsonObject worldView() {
-        var world=worldView(game.get().worldInfo(),BbSetup.get().selectedInstance());
+        var world=worldView(game.get().worldInfo(),BbSetup.get().instanceId());
         world.addProperty("session",Objects.toString(worldSession.get(),""));
         return world;
     }
@@ -622,7 +622,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         state.addProperty("scriptRunning",runScripts.containsKey(agent.id));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();
         state.addProperty("pendingWorldTools",pending); state.addProperty("waitingForGame",game.get().isPaused() && pending>0);
-        if(!ownsConnection(agent)) state.addProperty("error","Select this agent's BB to reconnect. Its conversation binding is saved.");
+        if(!ownsConnection(agent)) state.addProperty("error",BbSetup.get().instanceId().isBlank() || agent.bbInstanceId.equals(BbSetup.get().instanceId())
+            ? "BB isn't connected yet." : "This agent's conversation is in another BB, not the one this game runs.");
         else if(!agentError.isBlank()) state.addProperty("error",agentError);
         else if(!error.isBlank()) state.addProperty("error",error);
         return state;
@@ -1120,9 +1121,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 || !loadedWorldId.equals(text(request,"worldId"))) return CompletableFuture.failedFuture(new StaleSessionException());
             if(BbSetup.get().installing() || !connectionId.equals(text(request,"connectionId"))) return CompletableFuture.failedFuture(new StaleSessionException());
             String instance=text(request,"bbInstanceId");
-            // Setup may temporarily be unready while probing connected games. Selection,
-            // not setup readiness, determines whether this BB still owns the callback.
-            if(instance.isBlank() || !instance.equals(BbSetup.get().selectedInstance())) return CompletableFuture.failedFuture(new StaleSessionException());
+            // Setup may be unready for a moment. The BB's identity, not its readiness, says whether it owns the callback.
+            if(instance.isBlank() || !instance.equals(BbSetup.get().instanceId())) return CompletableFuture.failedFuture(new StaleSessionException());
             var targetAgent=agents.get(text(request,"agentId"));
             if(targetAgent!=null && !op.equals("body.bind") && !targetAgent.bbInstanceId.equals(instance)) return failed("This agent belongs to another BB.");
             long expiresAt=GameAccess.gameDeadline(request.get("expiresAt").getAsLong());

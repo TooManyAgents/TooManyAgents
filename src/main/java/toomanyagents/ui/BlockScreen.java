@@ -306,7 +306,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             }
         });
         project.active = ready && connected && (agent.isBlank() || projectId.isBlank());
-        if (!connected) project.setTooltip(Tooltip.create(Component.literal("Connect BB to change the project.")));
+        if (!connected) project.setTooltip(Tooltip.create(Component.literal("BB isn't connected yet.")));
         else if (projectMissing) project.setTooltip(Tooltip.create(Component.literal("Choose a project to reconnect this block. Its settings are kept.")));
         else if (!agent.isBlank() && !projectId.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
         if (station()) {

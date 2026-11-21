@@ -178,7 +178,8 @@ def fresh_world(game, seed, tick_rate=20):
 
 
 def bb(*args):
-    done = subprocess.run(['bb', *args], capture_output=True, text=True)
+    # The development BB the eval's client uses, not a BB installed on this computer.
+    done = subprocess.run([str(ROOT / 'tools/bb'), *args], capture_output=True, text=True)
     if done.returncode: raise RuntimeError(f'bb {" ".join(args[:2])} failed: {done.stdout.strip()} {done.stderr.strip()}')
     return done.stdout
 

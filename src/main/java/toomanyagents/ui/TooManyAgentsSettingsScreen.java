@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.blaze3d.platform.InputConstants;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,7 +21,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
 import toomanyagents.BbSetup;
-import toomanyagents.DevelopmentClient;
 import toomanyagents.ModSettings;
 import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClient;
@@ -41,9 +39,6 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private final BbSetup setup = BbSetup.get();
     private BbSetup.View bb = setup.view();
     private toomanyagents.screens.Screens.Browser browser;
-    private String bbPath = BbSetup.locationLabel(bb.cli());
-    private long bbPathApplyAt;
-    private boolean confirmInstall;
     private KeyMapping listening;
     // The default names' editor while it is open.
     private MultiLineEditBox names;
@@ -76,7 +71,6 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         bbConnection();
         versions();
         row("Website", "", button("toomanyagents.net", () -> net.minecraft.Util.getPlatform().openUri("https://toomanyagents.net"), true));
-        if (!DevelopmentClient.enabled()) connectionDetails();
 
         tab(CHAT, new ItemStack(Items.WRITABLE_BOOK));
         settings(all, ModSettings.Section.CHAT);
@@ -241,40 +235,24 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     // BB
 
+    /** The mod's own BB: how it is doing, whether it outlives the game, and where the BB desktop app finds it. */
     private void bbConnection() {
-        var open = bb.instances().stream().filter(i -> i.id().equals(bb.instanceId()) && !i.url().isBlank()).findFirst();
         // Green when connected, yellow while setup works, red when it needs attention.
-        status(bb.message(), bb.ready() ? 0x55FF55 : bb.busy() || bb.action() == BbSetup.Action.WAIT ? 0xFFFF55 : 0xFF5555, open.isEmpty() ? null
-            : button("Open BB settings…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(open.get().url()).resolve("/settings")), true));
-        if (DevelopmentClient.enabled()) return;
-        String installLabel = setup.development() ? "Reload plugin…" : bb.pluginVersion().isBlank() ? "Install plugin…" : "Reinstall plugin…";
-        boolean enabled = !bb.busy() && bb.action() != BbSetup.Action.WAIT;
-        // Every running BB, plus the saved one while it isn't running. The saved choice stays until the player switches.
-        var choices = new ArrayList<>(bb.instances().stream().map(i -> new Choice(i.id(), i.label())).toList());
-        if (!bb.instanceId().isBlank() && bb.instances().stream().noneMatch(i -> i.id().equals(bb.instanceId())))
-            choices.add(new Choice(bb.instanceId(), bb.label().isBlank() ? "Saved BB" : bb.label()));
-        choices.sort(java.util.Comparator.comparing(Choice::label));
-        if (choices.size() > 1)
-            row("Use BB", "Which BB on this computer Minecraft connects to.", dropdown(bb.instanceId(), choices, setup::select, enabled));
-        if (bb.bbNotFound()) {
-            note("Install and open BB on this computer, then return here. Minecraft will connect automatically. Agents can still run on BB's other machines.");
-            row("", "", button("Get BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create("https://getbb.app/")), true));
-        } else if (bb.action() == BbSetup.Action.RESTORE && !confirmInstall) {
-            row("", "", button(installLabel, () -> { confirmInstall = true; rebuildForm(); }, enabled));
-        }
-        if (bb.action() == BbSetup.Action.RESTORE) confirmation(enabled);
-        if (bb.needsLocation()) bbLocation(enabled);
-    }
-
-    // Confirmation shows beside whichever install button asked for it.
-    private void confirmation(boolean enabled) {
-        if (!confirmInstall) return;
-        note((setup.development() ? "Reload the plugin from this checkout?" : "Install the bundled Too Many Agents plugin " + BbSetup.version() + "?")
-            + " Agents' Minecraft actions will stop briefly. Your world stays open.");
-        if (!bb.pluginVersion().isBlank() && !bb.pluginVersion().equals(BbSetup.version()))
-            note("This replaces plugin version " + bb.pluginVersion() + " with " + BbSetup.version() + ".");
-        row("", "", buttons(setup.development() ? "Reload plugin" : "Install plugin", () -> { confirmInstall = false; setup.install(); rebuildForm(); },
-            "Cancel", () -> { confirmInstall = false; rebuildForm(); }, enabled));
+        status(bb.message(), bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555, switch (bb.action()) {
+            case RETRY -> button("Try again", setup::retry, true);
+            case REPLACE -> button("Use this mod's plugin", setup::replace, true);
+            default -> bb.address().isBlank() ? null
+                : button("Open BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(bb.address())), true);
+        });
+        row("Keep BB running", "BB stays up after Minecraft closes, so your agents stay reachable from BB's own apps. Otherwise it stops with the game.",
+            checkbox(setup.keepRunning(), keep -> {
+                try { setup.keepRunning(keep); }
+                catch (java.io.IOException failure) { feedback = "Could not change Keep BB running: " + Errors.sentence(failure); }
+                rebuildForm();
+            }, true));
+        if (!bb.address().isBlank())
+            row("BB address", "Add this as a server in the BB desktop app to use these agents there. Click to copy it.",
+                button(bb.address(), () -> { minecraft.keyboardHandler.setClipboard(bb.address()); feedback = "Copied BB's address."; }, true));
     }
 
     /** Screens show pages in a browser downloaded, about 150 MB, only when the player says so. */
@@ -288,52 +266,21 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private void versions() {
         row("Mod version", "", value(BbSetup.version()));
         row("Plugin version", "The Too Many Agents plugin BB is running.", value(bb.pluginVersion().isBlank() ? "Not connected" : bb.pluginVersion()));
-    }
-
-    /** For when the connection needs fixing: where BB keeps its data, putting the plugin back, and where BB is. */
-    private void connectionDetails() {
-        boolean enabled = !bb.busy() && bb.action() != BbSetup.Action.WAIT;
-        if (!bb.label().isBlank()) row("BB data location", "", value(bb.label()));
-        if (bb.action() != BbSetup.Action.RESTORE) {
-            if (!confirmInstall) row("Plugin", "Put this mod's own plugin back into BB.",
-                button(setup.development() ? "Reload plugin…" : "Reinstall plugin…", () -> { confirmInstall = true; rebuildForm(); }, enabled && !bb.cli().isBlank()));
-            confirmation(enabled);
-        }
-        if (!bb.needsLocation()) bbLocation(enabled);
-    }
-
-    private void bbLocation(boolean enabled) {
-        row("BB app location", "Paste the path to BB here if Minecraft can't find it, or drop the app on this window.",
-            field(bbPath, 4096, value -> { bbPath = value; bbPathApplyAt = System.currentTimeMillis() + 700; }, enabled));
-    }
-
-    private void useBbPath() {
-        bbPathApplyAt = 0;
-        if (!bbPath.equals(BbSetup.locationLabel(setup.view().cli()))) setup.chooseCli(bbPath);
-    }
-
-    @Override public void onFilesDrop(List<Path> files) {
-        if (!DevelopmentClient.enabled() && files.size() == 1 && !bb.busy()) {
-            bbPath = files.getFirst().toString(); useBbPath(); rebuildForm();
-        }
+        if (!bb.bbVersion().isBlank()) row("BB version", "The BB this mod brings and runs.", value(bb.bbVersion()));
     }
 
     @Override public void tick() {
         super.tick();
-        if (bbPathApplyAt != 0 && System.currentTimeMillis() >= bbPathApplyAt && !setup.view().busy()) useBbPath();
         // The browser row follows its download.
         if (browser != null && !toomanyagents.screens.Screens.browser().equals(browser)) rebuildForm();
         var latest = setup.view();
         if (!latest.equals(bb)) {
-            boolean unchanged = bbPath.equals(BbSetup.locationLabel(bb.cli()));
             bb = latest;
-            if (unchanged) bbPath = BbSetup.locationLabel(bb.cli());
             rebuildForm();
         }
     }
 
     @Override public void onClose() {
-        if (bbPathApplyAt != 0) useBbPath();
         lastTab = shownTab();
         leave();
     }

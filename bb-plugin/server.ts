@@ -9,7 +9,7 @@ import { minecraftAgents } from "./agents.js";
 import { minecraftProjects } from "./projects.js";
 import { describe } from "./protocol.js";
 import { intro } from "./notices.js";
-import { loadDevelopment, publishDiscovery } from "./discovery.js";
+import { gameSetup, loadDevelopment } from "./setup.js";
 import { namespace } from "./stage-development.mjs";
 import { minecraftScripts } from "./scripts.js";
 import { screenTools } from "./screens.js";
@@ -22,7 +22,7 @@ export default async function tma(bb: BbPluginApi) {
   const agents = minecraftAgents(bb, worlds, threads, projects);
   const development = await loadDevelopment(bb);
   const scripts = minecraftScripts(bb, worlds, agents, development);
-  const setup = publishDiscovery(bb, worlds, development);
+  const setup = gameSetup(bb, worlds, development);
   registerGameApi(bb, worlds, threads, agents, projects, setup.check, development, scripts.stopped);
   communicationNotices(bb, worlds);
 

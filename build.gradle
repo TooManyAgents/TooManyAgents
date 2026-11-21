@@ -9,6 +9,15 @@ version = new groovy.json.JsonSlurper().parse(file('bb-plugin/package.json')).ve
 base.archivesName = 'too-many-agents'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+// Each JAR carries the BB runtime for one platform (bb-runtime/platforms.json): this computer's, or -Pplatform=<name>.
+def hostPlatform = {
+    def os = System.getProperty('os.name').toLowerCase()
+    def arch = System.getProperty('os.arch').toLowerCase()
+    (os.contains('mac') ? 'macos' : os.contains('win') ? 'windows' : 'linux') + '-' + (arch in ['aarch64', 'arm64'] ? 'arm64' : 'x64')
+}
+def bbPlatform = providers.gradleProperty('platform').getOrElse(hostPlatform())
+tasks.named('jar') { archiveClassifier = bbPlatform }
+
 def packagedJarRun = providers.gradleProperty('packagedJarRun').isPresent()
 // Hold the game directory through staging and launch, including task failures.
 abstract class PackagedGameLock implements org.gradle.api.services.BuildService<org.gradle.api.services.BuildServiceParameters.None>, AutoCloseable {
@@ -90,7 +99,7 @@ def quietTestOptions = tasks.register('quietTestOptions') {
 }
 def stagePackagedTooManyAgents = tasks.register('stagePackagedTooManyAgents', Copy) {
     usesService packagedGameLock
-    def artifact = layout.buildDirectory.file("libs/too-many-agents-${version}.jar")
+    def artifact = layout.buildDirectory.file("libs/too-many-agents-${version}-${bbPlatform}.jar")
     from artifact
     into 'run/mods'
     doFirst {
@@ -182,8 +191,21 @@ def devLaunch = tasks.register('devLaunch') {
     }
 }
 
+// Node, the pinned bb-app package and our supervisor, as the mod extracts and runs them.
+def bbRuntimePins = files('bb-runtime/package.json', 'bb-runtime/package-lock.json', 'bb-runtime/platforms.json',
+    'bb-runtime/supervisor.mjs', 'tools/bbruntime.py')
+def packageBbRuntime = tasks.register('packageBbRuntime', Exec) {
+    inputs.files(bbRuntimePins)
+    inputs.property 'platform', bbPlatform
+    outputs.file(layout.buildDirectory.file("bb-runtime-${bbPlatform}.zip"))
+    outputs.file(layout.buildDirectory.file("bb-runtime-${bbPlatform}.json"))
+    commandLine 'python3', 'tools/bbruntime.py', bbPlatform
+}
+
 def packageBbPlugin = tasks.register('packageBbPlugin', Exec) {
-    inputs.files(fileTree('bb-plugin') { exclude 'node_modules/**', 'dist/**' }, fileTree('surface'), file('tools/package-plugin'), file('tools/bbcli.py'))
+    // The plugin is built with the bundled BB's own CLI, which this assembles for the build's computer.
+    mustRunAfter packageBbRuntime
+    inputs.files(fileTree('bb-plugin') { exclude 'node_modules/**', 'dist/**' }, fileTree('surface'), file('tools/package-plugin'), bbRuntimePins)
     outputs.file(layout.buildDirectory.file('bb-plugin.zip'))
     outputs.file(file('bb-plugin/dist/server.js'))
     outputs.file(file('bb-plugin/dist/scripting/bot.js'))
@@ -194,8 +216,10 @@ def packageBbPlugin = tasks.register('packageBbPlugin', Exec) {
 }
 
 tasks.named('processResources', ProcessResources) {
-    dependsOn packageBbPlugin
+    dependsOn packageBbPlugin, packageBbRuntime
     from(layout.buildDirectory.file('bb-plugin.zip')) { into 'too_many_agents' }
+    from(layout.buildDirectory.file("bb-runtime-${bbPlatform}.zip")) { into 'too_many_agents'; rename { 'bb-runtime.zip' } }
+    from(layout.buildDirectory.file("bb-runtime-${bbPlatform}.json")) { into 'too_many_agents'; rename { 'bb-runtime.json' } }
     from(layout.buildDirectory.dir('generated/files-view'))
     inputs.property 'version', project.version
     inputs.property 'repository', repository

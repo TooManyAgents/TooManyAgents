@@ -3,14 +3,10 @@ name: Build
 on:
   push:
     branches: [main]
-    # A version tag also releases the JAR this run builds and loads.
+    # A version tag also releases the JARs this run builds.
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-
-env:
-  # The BB that bundles the plugin into the JAR and that the test client runs against.
-  BB_VERSION: 0.50.1
 
 jobs:
   build:
@@ -33,6 +29,11 @@ jobs:
             .gradle-user/wrapper
           key: gradle-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
+      # Node's release archives for the BB runtime each JAR carries.
+      - uses: actions/cache@v4
+        with:
+          path: build/bb-runtime/cache
+          key: bb-runtime-node-${{ hashFiles('bb-runtime/platforms.json') }}
 
       - name: Check versions agree
         run: |
@@ -45,15 +46,25 @@ jobs:
               problems.push(`package-lock.json is at ${lock.version}, package.json at ${manifest.version}. Run npm install in bb-plugin.`);
             if (manifest.engines.bbPluginSdk !== `^${sdk}`)
               problems.push(`engines.bbPluginSdk is ${manifest.engines.bbPluginSdk} but the SDK pin is ${sdk}.`);
+            // The plugin only ever runs in the BB the mod bundles.
+            const bundled = require("./bb-runtime/package.json").dependencies["bb-app"];
+            const lowest = manifest.engines.bb.replace(/^>=/, "");
+            const older = (a, b) => a.split(".").map(Number).reduce((r, n, i) => r || n - b.split(".")[i], 0) < 0;
+            if (!/^\d+\.\d+\.\d+$/.test(bundled) || !/^\d+\.\d+\.\d+$/.test(lowest) || older(bundled, lowest))
+              problems.push(`The bundled BB is ${bundled} but the plugin's engines.bb is ${manifest.engines.bb}.`);
             if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
           '
 
-      - name: Install the BB CLI
-        run: npm install --global bb-app@${{ env.BB_VERSION }}
-
-      # Type checks the plugin, builds its bundles and compiles the mod.
+      # Type checks the plugin, builds its bundles, compiles the mod and packs this runner's JAR.
       - name: Build
         run: tools/build build
+
+      # One JAR per platform, each with that platform's BB runtime. Nothing in a runtime is compiled.
+      - name: Package the other platforms
+        run: |
+          for platform in $(node -p 'Object.keys(require("./bb-runtime/platforms.json").platforms).join(" ")'); do
+            tools/build jar -Pplatform="$platform"
+          done
 
       - name: Load the mod on a dedicated server
         run: |
@@ -69,12 +80,10 @@ jobs:
           path: build/libs/too-many-agents-*.jar
           if-no-files-found: error
 
-  # Starts BB and a test client on a virtual display, like tools/dev locally, and fails unless
-  # the client reaches the development world with BB set up.
+  # Starts a test client on a virtual display, like tools/dev locally, and fails unless the client
+  # starts the mod's own BB and reaches the development world connected to it.
   client:
     runs-on: ubuntu-latest
-    env:
-      BB_DATA_DIR: ${{ github.workspace }}/run/bb
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -93,13 +102,11 @@ jobs:
             .gradle-user/wrapper
           key: gradle-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
-
-      - name: Start BB
-        run: |
-          npm install --global bb-app@${{ env.BB_VERSION }}
-          bb-app > "$RUNNER_TEMP/bb-app.log" 2>&1 &
-          for i in $(seq 1 30); do bb status --json > /dev/null 2>&1 && exit 0; sleep 2; done
-          cat "$RUNNER_TEMP/bb-app.log"; exit 1
+      # Node's release archives for the BB runtime each JAR carries.
+      - uses: actions/cache@v4
+        with:
+          path: build/bb-runtime/cache
+          key: bb-runtime-node-${{ hashFiles('bb-runtime/platforms.json') }}
 
       - name: Start a virtual display
         run: |
@@ -126,8 +133,8 @@ jobs:
           mkdir -p logs
           cp -r run/dev/clients/ci logs/dev 2>/dev/null || true
           cp -r run/clients/ci/crash-reports logs/ 2>/dev/null || true
-          cp -r "$BB_DATA_DIR/logs" logs/bb 2>/dev/null || true
-          cp "$RUNNER_TEMP/bb-app.log" run/screen.png logs/ 2>/dev/null || true
+          cp -r run/dev/bb/bb-data/logs logs/bb 2>/dev/null || true
+          cp run/dev/bb/server/*.log run/screen.png logs/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -149,9 +156,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          jar="too-many-agents-${TAG#v}.jar"
-          if [ ! -f "$jar" ]; then
+          if ! ls too-many-agents-"${TAG#v}"-*.jar > /dev/null 2>&1; then
             echo "The tag $TAG doesn't match the version built: $(ls *.jar)" >&2
             exit 1
           fi
-          gh release create "$TAG" "$jar" --repo "$GITHUB_REPOSITORY" --title "Too Many Agents ${TAG#v}" --generate-notes
+          gh release create "$TAG" too-many-agents-"${TAG#v}"-*.jar --repo "$GITHUB_REPOSITORY" --title "Too Many Agents ${TAG#v}" --generate-notes

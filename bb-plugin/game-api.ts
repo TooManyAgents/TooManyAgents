@@ -9,7 +9,7 @@ import { composerSuggestions } from "./composer.js";
 import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
-import { MOD_VERSION, type Development } from "./discovery.js";
+import { MOD_VERSION, type Development } from "./setup.js";
 import { capped } from "./notices.js";
 import {
   ApiError,
@@ -25,6 +25,15 @@ import {
   type ObjectValue,
   type Sdk,
 } from "./protocol.js";
+
+/** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
+function voiceFailure(error: unknown): string {
+  const status = Number(/^HTTP (\d+)/.exec(describe(error))?.[1]);
+  // No service is on, signed in or chosen.
+  if (status === 501) return "No voice service is ready. Open BB from Mod settings and choose one under AI services.";
+  if (status === 504) return "Transcribing took too long. Try again.";
+  return "BB's voice service could not transcribe that. Try again.";
+}
 
 const SIDE_CHAT_PLUGIN = "side-chat";
 // What a side chat's panel does with its fork. Anything that syncs the agent's own view stays with the agent.
@@ -206,7 +215,7 @@ export function registerGameApi(
         return projects.creationOptions(live(), string(data.projectId, "projectId"));
       case "usage":
         return bb.sdk.system.usageLimits(optional(data, "providerId", "hostId"));
-      // Actionable BB releases and installed provider CLI updates, as BB counts them.
+      // Installed provider CLIs with an update, as BB counts them. BB itself comes with the mod and updates with it.
       case "updates": {
         const hosts = (await bb.sdk.hosts.list()).filter((host) => host.type !== "ephemeral" && host.status === "connected");
         const providers = new Set<string>();
@@ -215,11 +224,7 @@ export function registerGameApi(
           for (const [id, cli] of Object.entries(status))
             if (cli.installed && (cli.needsUpdate || cli.versionUnsupported)) providers.add(id);
         }
-        const app = await bb.sdk.system.appUpdate().catch(() => undefined);
-        const bbUpdate = app !== undefined
-          && ((app.support.kind === "supported" && app.support.mode === "npm") || ("desktopUpdateSupported" in app && app.desktopUpdateSupported === true))
-          && app.available !== null && app.blocked === null;
-        return { bb: bbUpdate, providers: [...providers], url: new URL("/settings/updates", bb.server.loopbackBaseUrl).href };
+        return { providers: [...providers], url: new URL("/settings/updates", bb.server.loopbackBaseUrl).href };
       }
       case "backend.status":
         return {
@@ -323,8 +328,10 @@ export function registerGameApi(
         return chat.open(threadId(), string(data.target, "target"));
       // The player's speech, transcribed by whichever voice service they chose in BB.
       case "voice.transcribe": {
-        const file = new Blob([Buffer.from(string(data.audio, "audio"), "base64")], { type: "audio/wav" });
-        return bb.sdk.system.transcribeVoice({ file, prompt: typeof data.prompt === "string" ? data.prompt : undefined });
+        // Named, because Codex's transcription fails on audio that arrives without a file name.
+        const file = new File([Buffer.from(string(data.audio, "audio"), "base64")], "voice.wav", { type: "audio/wav" });
+        return bb.sdk.system.transcribeVoice({ file, prompt: typeof data.prompt === "string" ? data.prompt : undefined })
+          .catch((error) => { throw new ApiError("voice_failed", voiceFailure(error)); });
       }
       case "timeline.summary":
         return bb.sdk.threads.timelineTurnSummaryDetails({

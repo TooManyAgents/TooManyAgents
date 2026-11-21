@@ -5,6 +5,8 @@ Once built it is started and timed: the measure is the oak logs in the chest aft
 import subprocess
 import time
 
+import _grade
+
 mode = 'creative'
 # Positions were chosen by hand in this seed's terrain, in this Minecraft version.
 seed = 23
@@ -55,5 +57,5 @@ def trial(game, agent, thread, film):
         game.call('stop', agent)
     except RuntimeError:
         pass
-    subprocess.run(['bb', 'thread', 'wait', thread, '--status', 'idle', '--timeout', '120s'], capture_output=True)
+    subprocess.run([_grade.BB, 'thread', 'wait', thread, '--status', 'idle', '--timeout', '120s'], capture_output=True)
     return {'logs': total, 'start_s': round(began - asked), 'series': series}

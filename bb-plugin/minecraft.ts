@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { ApiError, PROTOCOL, describe, notFound, object, type Session, type Identity, type Agent } from "./protocol.js";
-import { bbInstanceId } from "./discovery.js";
+import { bbInstanceId } from "./setup.js";
 import { explain } from "./notices.js";
 
 const START_EXPIRY_MS = 10_000;

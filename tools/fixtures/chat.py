@@ -246,11 +246,11 @@ def main():
     target.add_argument('--game-dir', help='Explicit game directory')
     parser.add_argument('--modern-font', action=argparse.BooleanOptionalAction, help='Set the modern chat font on or off')
     parser.add_argument('--expanded', action='store_true', help='Open every row')
-    parser.add_argument('--updates', action='store_true', help='Preview BB, Claude and Codex updates in the sidebar')
+    parser.add_argument('--updates', action='store_true', help='Preview Claude and Codex updates in the sidebar')
     args = parser.parse_args()
     request = {'action': 'dev_chat', 'fixture': fixture(), 'folder': str(FOLDER), 'expanded': args.expanded}
     if args.updates:
-        request['updates'] = {'bb': True, 'providers': ['claude-code', 'codex'], 'url': 'https://example.invalid/updates-preview'}
+        request['updates'] = {'providers': ['claude-code', 'codex'], 'url': 'https://example.invalid/updates-preview'}
     if args.modern_font is not None:
         request['modernFont'] = args.modern_font
     print(json.dumps(GameClient(game_directory(args.client, args.game_dir)).request('/v1/ui', request)))

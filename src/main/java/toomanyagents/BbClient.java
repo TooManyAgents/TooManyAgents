@@ -18,7 +18,7 @@ final class BbClient implements AutoCloseable {
         try {
             var connection=BbSetup.get().connection();
             String expected=JsonState.text(request,"bbInstanceId");
-            if(!expected.isBlank() && !expected.equals(connection.instanceId())) return CompletableFuture.failedFuture(new IllegalStateException("A different BB is selected now. Try again."));
+            if(!expected.isBlank() && !expected.equals(connection.instanceId())) return CompletableFuture.failedFuture(new IllegalStateException("That belongs to another BB, not the one this game runs."));
             request = request.deepCopy();
             request.addProperty("modVersion", BbSetup.version());
             request.addProperty("bbInstanceId",connection.instanceId());

@@ -9,7 +9,8 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bbcli import bb_command, build_environment  # noqa: E402
+import bbruntime  # noqa: E402
+from bbcli import build_environment, clean_environment  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'bb-plugin'
@@ -52,8 +53,6 @@ def main():
     if own > 32768:
         raise RuntimeError(f"The longest intro in notices.ts with agent-instructions.md and the shared-world files is {own} characters: BB cuts an agent's instructions at 32768.")
     env = build_environment()
-    bb_env = dict(env)
-    bb = bb_command(bb_env)
     npm = env.get('TOO_MANY_AGENTS_NPM') or shutil.which('npm', path=env.get('PATH'))
     if not npm:
         raise RuntimeError('Building the plugin requires Node.js and npm. Add npm to PATH or set TOO_MANY_AGENTS_NPM.')
@@ -68,7 +67,9 @@ def main():
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:scripting'], env=env, check=True)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:files-view'], env=env, check=True)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:diagram'], env=env, check=True)
-    subprocess.run([*bb, 'plugin', 'build', str(PLUGIN)], env=bb_env, check=True)
+    # BB's CLI keeps its build tools in its data folder, which left alone is the ~/.bb of a BB the user installed.
+    bb_env = {**clean_environment(), 'BB_DATA_DIR': str(bbruntime.WORK / 'cli-data')}
+    subprocess.run([*bbruntime.host_cli(), 'plugin', 'build', str(PLUGIN)], env=bb_env, check=True)
     # Frontend installation scans the package. Avoid shipping accidentally
     # expanded multi-version data as an enormous JavaScript source file.
     if (PLUGIN / 'dist/server.js').stat().st_size > 32 * 1024 * 1024:

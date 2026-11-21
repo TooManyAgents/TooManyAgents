@@ -1,8 +1,5 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
-import { setTimeout } from "node:timers/promises";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { ApiError, describe, type ObjectValue } from "./protocol.js";
@@ -31,17 +28,15 @@ export async function loadDevelopment(bb: BbPluginApi): Promise<Development> {
   return { client: data.client, fingerprint: data.fingerprint, bugReports: data.bugReports };
 }
 
-/** A mod-owned rendezvous, independent of BB's installation and data directories. */
-export function publishDiscovery(bb: BbPluginApi, worlds: MinecraftWorlds, development: Development) {
-  // This identity survives restarts and plugin replacement. BB provides its
-  // configured directory; we never inspect or write its internal files.
+/** What a game asks this plugin before connecting, and before replacing it with another version. */
+export function gameSetup(bb: BbPluginApi, worlds: MinecraftWorlds, development: Development) {
+  // This identity survives restarts and plugin replacement; a new generation marks each start of the plugin.
   const instanceId = bbInstanceId(bb);
   let updatingUntil = 0;
   let preparing = false;
   const generation = randomUUID();
-  // Every plugin instance in one BB shares instanceId; games choose by pluginId.
-  const identity = () => ({ instanceId, generation, label: bb.server.experimental_dataDir, pluginId: bb.pluginId,
-    pluginVersion: MOD_VERSION, development, serverUrl: bb.server.loopbackBaseUrl });
+  // Every plugin instance in one BB shares instanceId; games ask for theirs by pluginId.
+  const identity = () => ({ instanceId, generation, pluginId: bb.pluginId, pluginVersion: MOD_VERSION, development });
   bb.http.route("GET", "/v1/setup", async ctx => {
     const plugin = (await bb.sdk.plugins.list()).plugins.find(plugin => plugin.id === bb.pluginId);
     return ctx.json({ ...identity(), pluginRoot: plugin?.rootDir, games: await worlds.activeGames() });
@@ -57,30 +52,6 @@ export function publishDiscovery(bb: BbPluginApi, worlds: MinecraftWorlds, devel
       } finally { preparing = false; }
       return ctx.json({ ok: true, ...identity() });
     } catch (error) { return ctx.json({ ok: false, error: describe(error) }, 409); }
-  });
-  bb.background.service("tma-discovery", {
-    async start(signal) {
-      const directory = join(homedir(), ".too-many-agents", "bb");
-      const file = join(directory, `${randomUUID()}.json`);
-      const temporary = `${file}.tmp`;
-      await mkdir(directory, { recursive: true, mode: 0o700 });
-      try {
-        while (!signal.aborted) {
-          await writeFile(temporary, JSON.stringify({
-            protocol: 1,
-            ...identity(),
-            expiresAt: Date.now() + 15_000,
-          }), { mode: 0o600 });
-          await rename(temporary, file);
-          await setTimeout(3_000, undefined, { signal });
-        }
-      } catch (error) {
-        if (!signal.aborted) throw error;
-      } finally {
-        await rm(temporary, { force: true });
-        await rm(file, { force: true });
-      }
-    },
   });
   return {
     check(data: ObjectValue) {

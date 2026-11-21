@@ -1,6 +1,10 @@
 """Grading helpers that read the world through vanilla commands."""
 import json
+from pathlib import Path
 import subprocess
+
+# BB's CLI against the development BB the eval's client uses.
+BB = str(Path(__file__).resolve().parents[1] / 'bb')
 
 # Blocks are counted by cloning the matches this far up, into empty sky, and clearing them again.
 # Copies that can't stand there (crops, torches) break, so drops are off meanwhile.
@@ -106,7 +110,7 @@ def vitals(game, agent):
 def deaths(game, agent):
     """Times the agent died during its run, from what the game told it."""
     thread = game.call('get', agent)['threadId']
-    log = subprocess.run(['bb', 'thread', 'log', thread, '--json', '--all'], capture_output=True, text=True).stdout
+    log = subprocess.run([BB, 'thread', 'log', thread, '--json', '--all'], capture_output=True, text=True).stdout
     return sum('You died: ' in json.dumps(event['data'].get('input')) for event in json.loads(log)
                if event['type'].startswith('client/') and (event.get('data') or {}).get('input'))
 

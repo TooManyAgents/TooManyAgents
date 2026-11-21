@@ -7,7 +7,7 @@ import type { BbPluginApi, PluginAgentToolResult } from '@get-bb/plugin-sdk';
 import type { MinecraftWorlds } from './minecraft.js';
 import type { MinecraftAgents } from './agents.js';
 import { ApiError, object, describe, type Agent, type ObjectValue, type Session } from './protocol.js';
-import { MOD_VERSION, type Development } from './discovery.js';
+import { MOD_VERSION, type Development } from './setup.js';
 import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';

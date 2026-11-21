@@ -1,5 +1,5 @@
-"""Named development clients: each a frozen packaged build of this checkout, its own BB plugin
-instance, and one small supervisor process that builds before touching the running game.
+"""Named development clients: each a frozen packaged build of this checkout, its own plugin
+instance in the mod's BB, and one small supervisor process that builds before touching the running game.
 
 Layout (all under this checkout):
   run/play             personal client 'play' (your worlds)
@@ -7,6 +7,7 @@ Layout (all under this checkout):
   run/clients/<id>     other test clients
   run/dev/clients/<id> supervisor lock, logs, build logs and staged plugin packages
   run/dev/artifacts    frozen builds shared by this checkout's clients
+  run/dev/bb           the BB test clients share; 'play' uses your own in ~/.too-many-agents
 
 <gameDir>/too-many-agents/development.json is the supervisor's status; the game reads it and
 requests reloads through <gameDir>/too-many-agents/reload.request.
@@ -55,6 +56,11 @@ class Client:
     @property
     def status_file(self):
         return self.game_dir / 'too-many-agents/development.json'
+
+    @property
+    def bb_home(self):
+        """Where this client's BB lives. Test clients never share the personal game's."""
+        return bbcli.DEV_HOME if self.test else Path.home() / '.too-many-agents'
 
 
 def client(client_id):
@@ -174,6 +180,7 @@ class Supervisor:
         self.c = c
         self.status = {}
         self.game = None
+        self.bb = None
         self.last_beat = 0
         self.stopping = False
         # Builds and installs block the main thread; a heartbeat thread keeps the status fresh meanwhile.
@@ -231,21 +238,28 @@ class Supervisor:
         return artifact
 
     def ensure_plugin(self, artifact):
-        """Makes BB run this client's plugin from the artifact. Skips BB when it already does."""
+        """Starts the artifact's BB and makes it run this client's plugin. Skips installing when it already does."""
+        runtime = bbcli.extract_runtime(self.c.bb_home, Path(artifact['dir']) / artifact['jar'])
+        if not self.bb or self.bb.runtime != runtime:
+            with self.lock:
+                self.bb = bbcli.Bb(self.c.bb_home, runtime)
+        if not self.bb.url:
+            self.say('Starting BB...', phase='installing')
+        self.bb.ensure()
         current = self.status.get('plugin') or {}
         if current.get('component') == artifact['components']['plugin']:
-            row = bbcli.installed(self.c.plugin_id)
+            row = self.bb.installed(self.c.plugin_id)
             if row and row['status'] == 'running' and Path(row['rootDir']).resolve() == Path(current['root']).resolve():
                 return False
         self.say(f'Installing plugin {self.c.plugin_id}...', phase='installing')
         directory, sidecar = artifacts.stage_plugin(artifact, self.c.state_dir / 'plugins', self.c.plugin_id, self.c.id)
         try:
-            bbcli.install(self.c.plugin_id, directory)
+            self.bb.install(self.c.plugin_id, directory)
         except bbcli.UnknownOutcome:
             # BB may now run either directory; Java verifies the fingerprint before connecting.
             self.publish(plugin={**current, 'state': 'unknown'})
             raise
-        setup = bbcli.setup_status(self.c.plugin_id) or {}
+        setup = self.bb.setup_status(self.c.plugin_id) or {}
         self.publish(fingerprint=sidecar['fingerprint'],
                      plugin={'id': self.c.plugin_id, 'root': str(directory), 'fingerprint': sidecar['fingerprint'],
                              'component': artifact['components']['plugin'], 'artifact': artifact['id'],
@@ -258,7 +272,7 @@ class Supervisor:
         return True
 
     def refresh_generation(self):
-        setup = bbcli.setup_status(self.c.plugin_id)
+        setup = self.bb.setup_status(self.c.plugin_id)
         if setup and self.status.get('plugin'):
             self.publish(plugin={**self.status['plugin'], 'generation': setup.get('generation')})
 
@@ -280,7 +294,7 @@ class Supervisor:
         launch = artifact['launch']
         command = [launch['java'], '@' + launch['vmArgsFile'], '-Dfile.encoding=UTF-8',
                    f'-Dtoo_many_agents.devClient={self.c.id}', f'-Dtoo_many_agents.devPluginId={self.c.plugin_id}',
-                   f'-Dtoo_many_agents.devWorld={str(self.c.test).lower()}',
+                   f'-Dtoo_many_agents.devWorld={str(self.c.test).lower()}', f'-Dtoo_many_agents.bbHome={self.c.bb_home}',
                    '-cp', os.pathsep.join(launch['classpath']), launch['mainClass'], '@' + launch['programArgsFile']]
         # Test clients are distinct players, so one can join another's world.
         if self.c.test:
@@ -440,6 +454,10 @@ class Supervisor:
     def heartbeat(self):
         while self.beating:
             time.sleep(1)
+            # BB stays up for this client between games, such as while one restarts.
+            with self.lock:
+                if self.bb:
+                    self.bb.claim()
             if self.beating and time.monotonic() - self.last_beat >= HEARTBEAT:
                 self.publish()
 
@@ -516,6 +534,9 @@ class Supervisor:
             return 0
         finally:
             self.beating = False
+            with self.lock:
+                if self.bb:
+                    self.bb.release()
             directory.close()
             own.close()
 
@@ -668,7 +689,17 @@ def command_dispose(c, args):
             take_lock(c.game_dir / 'dev.lock', message, record=True):
         if summary(c)['gameAlive'] is not False:
             raise RuntimeError(message)
-        removed = bbcli.remove(c.plugin_id)
+        # Without a runtime no BB ever ran for this client, so there is no plugin to remove.
+        runtime = bbcli.newest_runtime(c.bb_home)
+        bb = bbcli.Bb(c.bb_home, runtime) if runtime else None
+        removed = False
+        try:
+            if bb:
+                bb.ensure()
+                removed = bb.remove(c.plugin_id)
+        finally:
+            if bb:
+                bb.release()
         shutil.rmtree(c.state_dir / 'plugins', ignore_errors=True)
         c.status_file.unlink(missing_ok=True)
     message = (f'Removed BB plugin {c.plugin_id}.' if removed else f'BB had no plugin {c.plugin_id}.') + \
@@ -707,7 +738,7 @@ def main(argv):
         argv = ['start', *argv]
     parser = argparse.ArgumentParser(prog='tools/dev', description='Run named development clients of this checkout.')
     commands = parser.add_subparsers(dest='command', required=True)
-    for name, about in [('start', 'build, install the plugin and start a client (default)'),
+    for name, about in [('start', 'build, start BB, install the plugin and start a client (default)'),
                         ('list', 'list clients of this checkout'), ('status', 'show one client'),
                         ('reload', 'build and apply changes: none, plugin only, game restart, or both'),
                         ('stop', 'save, quit and stop the supervisor'),

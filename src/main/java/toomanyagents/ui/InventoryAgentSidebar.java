@@ -63,7 +63,7 @@ public final class InventoryAgentSidebar extends Screen {
     private List<AgentOrder.Group> groups = List.of();
     private String selected = "", order = "", archivePending = "";
     private long projectsReadMs, updatesReadMs, frameMs;
-    // BB first, followed by provider CLIs, and the shared updates page.
+    // Provider CLIs with an update, and BB's page for installing them.
     private List<String> updates = List.of();
     private String updatesUrl = "";
     private boolean previewUpdates;
@@ -135,13 +135,12 @@ public final class InventoryAgentSidebar extends Screen {
     private int minimumWidth() {
         int header = 22 + width("+ Project") + 8 + width("+ Thread") + 6;
         // Keep two updates and the overflow indicator visible at the minimum width.
-        int footer = 6 + 4 * 7 + 13 + Math.max(markWidth("bb") + 9, 18) + width("+") + 3 + 4 * 6 + 6;
+        int footer = 6 + 4 * 7 + 13 + 2 * MARK + width("+") + 3 + 4 * 6 + 6;
         return Math.max(Math.round(ChatDetails.MIN * type()), Math.max(header, footer));
     }
 
     private void readUpdates(JsonObject value) {
         var available = new ArrayList<String>();
-        if (value.has("bb") && value.get("bb").getAsBoolean()) available.add("bb");
         for (var id : AgentModels.array(value, "providers")) available.add(id.getAsString());
         updates = List.copyOf(available);
         updatesUrl = text(value, "url");
@@ -509,7 +508,7 @@ public final class InventoryAgentSidebar extends Screen {
         int y = height - 12;
         g.fill(0, height - 19, w - 1, height - 18, alpha(0x14FFFFFF, alpha));
         var marks = updates.isEmpty() || updatesUrl.isBlank() ? null
-            : updates.stream().filter(id -> id.equals("bb") || ProviderIcon.textureFor(id) != null)
+            : updates.stream().filter(id -> ProviderIcon.textureFor(id) != null)
                 .limit(2).toList();
         int room = w - 12, chip = 0;
         if (marks != null) {
@@ -546,15 +545,16 @@ public final class InventoryAgentSidebar extends Screen {
         hits.add(new Hit(x - 2, y - 3, x + 9, y + 10, action));
     }
 
-    private int markWidth(String id) { return id.equals("bb") ? width("bb") + 3 : 9; }
+    /** A provider's mark in the update chip. */
+    private static final int MARK = 9;
 
-    /** The arrow, up to two updates with BB first, and a plus for the rest. */
+    /** The arrow, up to two updates, and a plus for the rest. */
     private int chipWidth(List<String> marks) {
-        int width = 13 + marks.stream().mapToInt(this::markWidth).sum();
+        int width = 13 + marks.size() * MARK;
         return updates.size() > marks.size() ? width + width("+") + 3 : width + (marks.isEmpty() ? 0 : 1);
     }
 
-    /** Opens the shared BB and provider updates page. */
+    /** Opens BB's provider updates page. */
     private void updateChip(GuiGraphics g, int x0, int width, List<String> marks, int y, float alpha, int mouseX, int mouseY) {
         int x1 = x0 + width;
         boolean over = within(mouseX, mouseY, x0, y - 3, x1, y + 10);
@@ -562,11 +562,6 @@ public final class InventoryAgentSidebar extends Screen {
         Draw.pattern(g, UPDATE, x0 + 3, y, 7 / 9F, alpha(over ? WHITE : MUTED, alpha));
         int markX = x0 + 13;
         for (String mark : marks) {
-            if (mark.equals("bb")) {
-                label(g, "bb", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
-                markX += markWidth(mark);
-                continue;
-            }
             g.pose().pushPose();
             g.pose().translate(markX, y, 0);
             g.pose().scale(7 / 9F, 7 / 9F, 1);
@@ -574,7 +569,7 @@ public final class InventoryAgentSidebar extends Screen {
             ProviderIcon.draw(g, ProviderIcon.textureFor(mark), 0, 0);
             g.setColor(1, 1, 1, 1);
             g.pose().popPose();
-            markX += markWidth(mark);
+            markX += MARK;
         }
         if (updates.size() > marks.size()) label(g, "+", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
         if (over) actionTooltip = "Open in BB";

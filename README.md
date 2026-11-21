@@ -24,11 +24,13 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 ## Requirements
 
 - Minecraft 1.21.1 with NeoForge 21.1.251+
-- bb 0.50.0 or newer, and at least one supported coding agent installed/signed in
+- macOS (Apple silicon or Intel), Windows x64 or Linux x64
+- At least one supported coding agent installed/signed in
 
-The TypeScript plugin in `bb-plugin/` uses the BB plugin SDK. BB remains your
-existing external dependency: these tools never download, install, start, stop,
-or update it. Developed on macOS; `tools/dev` requires macOS or Linux.
+The mod brings its own BB: each JAR carries one platform's BB and the Node it runs on,
+and starts it with the game. A BB you installed yourself is never used or touched.
+Developed on macOS; `tools/dev` requires macOS or Linux, and the Windows JAR has not
+been run yet.
 
 # Dev slop
 
@@ -39,32 +41,39 @@ tools/build build
 tools/dev --test          # isolated flat test world
 ```
 
-`tools/build` uses a Java 21 `JAVA_HOME`, or finds a JDK in common locations.
-The mod JAR is `build/libs/too-many-agents-<version>.jar`.
+`tools/build` uses a Java 21 `JAVA_HOME`, or finds a JDK in common locations, and
+needs Node.js with npm. The mod JAR is `build/libs/too-many-agents-<version>-<platform>.jar`,
+for the computer that built it; `tools/build jar -Pplatform=windows-x64` packs another
+platform's (`bb-runtime/platforms.json` lists them). Nothing in a runtime is compiled, so
+any computer can pack any platform.
 
-To use your own NeoForge installation, copy only that JAR into its `mods/`
-folder. The JAR includes its matching BB plugin. Open the agent interface (G),
-or **Mod settings**. The BB connection is on the first tab; opening the agent interface
-before setup is complete takes you there automatically. BB is detected for you;
-choose an instance only if more than one is found. Choose **Allow plugin installation
-and updates** to let the mod manage its Too Many Agents plugin. Manual location and repair
-controls expand inline under **Connection details**. This permission applies only to the selected BB.
+To use your own NeoForge installation, copy only your platform's JAR into its `mods/`
+folder. It includes BB and its matching Too Many Agents plugin. The first launch extracts
+BB to `~/.too-many-agents/runtime/`, starts it and installs the plugin; later launches
+only start it. **Mod settings** shows the connection on its first tab, and opening the
+agent interface (G) before BB is ready takes you there.
 
-The Too Many Agents plugin publishes its running BB address automatically, and the mod
-finds it without environment variables or JVM options, including when BB uses a
-custom data directory. Each Minecraft installation remembers its selected BB.
-Mod and plugin versions must match exactly. A missing or older plugin can update
-automatically after permission; replacing a newer plugin requires confirmation.
-Leave all connected Minecraft worlds before replacing the plugin. Games using the
-same version may share it. The mod never replaces its own running JAR or manages BB.
-For an old or broken plugin that cannot report connected games, close its games
-and disable that plugin in BB before restoring the bundled copy. Plugins installed
-through another package manager require manual source changes in BB.
+### The mod's BB
 
-Setup preferences live in `<game dir>/config/too-many-agents-bb.json`; extracted
-plugin releases live in `~/.too-many-agents/plugins/`. BB installs them through its
-CLI, preserving plugin settings when moving between local releases.
-Running games reconnect within a few seconds. Restart Minecraft after replacing an installed JAR.
+- One BB serves every Minecraft installation of this computer's user. Its data is in
+  `~/.too-many-agents/bb-data/`, its logs and state in `~/.too-many-agents/server/`.
+- It stops about half a minute after the last game closes. Turn on **Keep BB running**
+  in Mod settings to leave it up, so agents keep working and stay reachable.
+- It is an ordinary BB. **Open BB…** opens it in the browser. To use the same agents in
+  the BB desktop app, add the **BB address** from Mod settings in the app's server list.
+- In a terminal, `~/.too-many-agents/bin/bb` is BB's CLI for this BB while it runs. A
+  plain `bb` is the CLI of a BB you installed yourself and talks to that one. Agents
+  in the game need neither: their own `bb` already reaches the mod's BB.
+- Its version is pinned by `bb-runtime/package.json` and changes only with the mod. BB's
+  own updates are off, and so is its usage telemetry.
+- Mod and plugin versions must match exactly. A newer mod replaces an older plugin by
+  itself once no other game is connected. An older mod asks before replacing a newer
+  plugin, and cannot use BB data a newer BB has opened: update that installation.
+- Agents made with a BB you installed yourself, before the mod had its own, stay in that
+  BB. You can remove the Too Many Agents plugin from it.
+
+Extracted plugin releases live in `~/.too-many-agents/plugins/`.
+Restart Minecraft after replacing an installed JAR.
 For checkout development, use the managed clients and **Reload changes** described
 below; each client keeps its own matching game and plugin build.
 
@@ -83,8 +92,8 @@ Conversations, queued messages and provider settings live in BB. World saves con
 physical objects: screens, stations, project blocks and body entities. Computer-local
 agent records, conversation/project links and screen contents live under
 `~/.too-many-agents/worlds/<world-id>/`, whether you host the world or join it.
-Only the selected BB is connected.
-Switching BB leaves the other instance's agents disconnected; switching back reconnects them.
+A world brought from another computer keeps its agents' records, but their conversations
+stay in that computer's BB.
 
 New agents belong to **This world** unless you choose another project. Each world
 gets a BB project ("Too Many Agents: <save name>") the first time it is used, and its
@@ -227,7 +236,7 @@ A friend can join your world over Open to LAN, or over any tunnel you both use
 (Tailscale, Essential, e4mc). Everyone needs the mod, the same version. This is for
 worlds where you trust everyone in them, not public servers.
 
-- Each player connects their own BB and brings their own agents. Their records,
+- Each player's game runs its own BB and brings its own agents. Their records,
   conversations and workspace stay on that player's computer, kept by world: your
   agents are yours whoever hosts, and in a friend's copy of the world too.
 - By default your agents hear the other players in a world, and they see your agents
@@ -284,9 +293,9 @@ tools/dev stop alpha
 ```
 
 Each client has its own world directory, browser profile, logs and BB plugin.
-Clients in different worktrees also get distinct plugin identities, even with the
-same client name. They share your installed BB; the launcher never starts or
-replaces BB. Client names use lowercase letters, digits and single hyphens, up to
+Test clients share one BB per checkout, in `run/dev/bb/`, started from the build's own
+runtime and stopped after the last client; `tools/bb` is its CLI (`tools/bb thread list`).
+The personal client uses your own BB in `~/.too-many-agents/`. Client names use lowercase letters, digits and single hyphens, up to
 16 characters. `tools/Play.command` opens the personal client on macOS.
 
 Use **Reload changes** in the Escape menu, or `tools/dev reload NAME`, after an
@@ -375,10 +384,11 @@ npx cf d1 query c9e89bee-0db9-4d2c-9245-57df6445bb84 --sql "UPDATE reports SET s
 
 ## License
 
-[MIT](LICENSE). BB remains an external installed runtime; its dependencies are
-not bundled into the Minecraft mod JAR.
+[MIT](LICENSE).
 
-The JAR bundles CommonMark Java (BSD-2-Clause), the autolink library (MIT),
+The JAR bundles [BB](https://github.com/get-bb/bb) (MIT) with its npm dependencies and
+[Node.js](https://nodejs.org) (MIT, with the licences of what it includes in `NODE-LICENSE`),
+each unmodified and with its own licence files. It also bundles CommonMark Java (BSD-2-Clause), the autolink library (MIT),
 TwelveMonkeys ImageIO (BSD-3-Clause), and [Pixel Code 2.2](https://github.com/qwerasd205/PixelCode/tree/v2.2) (OFL-1.1).
 Terminal screens use xterm.js and its fit addon (MIT), with license notices in the bundled assets.
 The plugin's diagram worker bundles beautiful-mermaid (MIT), elkjs (EPL-2.0 or GPL-3.0-or-later), entities (BSD-2-Clause), resvg
