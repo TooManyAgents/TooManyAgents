@@ -51,7 +51,7 @@ jobs:
             const lowest = manifest.engines.bb.replace(/^>=/, "");
             const older = (a, b) => a.split(".").map(Number).reduce((r, n, i) => r || n - b.split(".")[i], 0) < 0;
             if (!/^\d+\.\d+\.\d+$/.test(bundled) || !/^\d+\.\d+\.\d+$/.test(lowest) || older(bundled, lowest))
-              problems.push(`The bundled BB is ${bundled} but the plugin's engines.bb is ${manifest.engines.bb}.`);
+              problems.push(`The bundled BB is ${bundled} but engines.bb in the plugin is ${manifest.engines.bb}.`);
             if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
           '
 
