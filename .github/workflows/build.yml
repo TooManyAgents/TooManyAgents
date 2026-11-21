@@ -59,8 +59,10 @@ jobs:
       - name: Build
         run: tools/build build
 
-      # One JAR per platform, each with that platform's BB runtime. Nothing in a runtime is compiled.
+      # One JAR per platform, each with that platform's BB runtime. Nothing in a runtime is compiled, so an
+      # ordinary push only builds and tests this runner's JAR. A version tag or a manual run packages them all.
       - name: Package the other platforms
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
           for platform in $(node -p 'Object.keys(require("./bb-runtime/platforms.json").platforms).join(" ")'); do
             tools/build jar -Pplatform="$platform"
@@ -75,6 +77,7 @@ jobs:
         run: cat run/dev/server/server.log || true
 
       - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           name: too-many-agents
           path: build/libs/too-many-agents-*.jar
