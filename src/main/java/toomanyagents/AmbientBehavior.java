@@ -20,8 +20,11 @@ final class AmbientBehavior {
     private LivingEntity threat;
     private int looked, replan;
     boolean failed;
+    // A flyer following its player: the flight under way, and how long it waits after finding no way.
+    private final Flight flight;
+    private int flightRest;
 
-    AmbientBehavior(Mob mob) { this.mob = mob; }
+    AmbientBehavior(Mob mob) { this.mob = mob; this.flight = new Flight(mob); }
 
     /** Run one tick of the behavior; it restarts whenever it was interrupted or changed. */
     void tick(BodyBox box, JsonElement behavior, ServerPlayer player) {
@@ -30,6 +33,7 @@ final class AmbientBehavior {
         int now = mob.getServer().getTickCount();
         if (now != lastTick + 1 || !settings.toString().equals(running)) {
             GameAccess.stopFollowingMotion(mob);
+            flight.reset();
             if (!settings.toString().equals(running)) home = mob.position();
             running = settings.toString();
             wait = 20 + mob.getRandom().nextInt(40);
@@ -38,7 +42,8 @@ final class AmbientBehavior {
         }
         lastTick = now;
         if (type.equals("follow")) {
-            GameAccess.follow(mob, player);
+            if (Gait.flies(mob)) flyAfter(player);
+            else GameAccess.follow(mob, player);
             return;
         }
         // A one-block box has nowhere to wander, so the body stands.
@@ -273,7 +278,44 @@ final class AmbientBehavior {
     }
 
     /** Starts over on the next tick, wandering around wherever the body is now. */
-    void restart() { running = ""; }
+    void restart() { running = ""; flight.reset(); }
+
+    /**
+     * A flyer follows its player through the air to a little way off at head height, planning again as they move.
+     * Far behind, it catches up as pets do.
+     */
+    private void flyAfter(ServerPlayer owner) {
+        if (owner == null || !owner.isAlive() || owner.isSpectator() || owner.level() != mob.level() || mob.isPassenger() || mob.isLeashed()) {
+            settle(null);
+            return;
+        }
+        double behind = mob.position().distanceTo(owner.position());
+        if (behind >= 32 && mob.tickCount % 10 == 0 && GameAccess.teleportNear(mob, owner.blockPosition())) { flight.reset(); return; }
+        // Close enough, or too far to plan a way: it waits where it is.
+        if (behind > 64 || flight.target() == null && behind <= 4 || flightRest > 0) {
+            if (flightRest > 0) flightRest--;
+            settle(owner);
+            return;
+        }
+        var away = mob.position().subtract(owner.position()).multiply(1, 0, 1);
+        var goal = owner.position().add(away.lengthSqr() < 1e-4 ? Vec3.ZERO : away.normalize().scale(2.5)).add(0, 1, 0);
+        flight.chase(goal, 3);
+        var pace = Gait.flight(mob);
+        try {
+            if (flight.tick(() -> new FlightRoute(mob, goal, pace, FlightRoute.Arrival.NEAR), pace)) flight.reset();
+        } catch (IllegalStateException noWay) {
+            flight.reset();
+            flightRest = 40;
+        }
+    }
+
+    private void settle(ServerPlayer owner) {
+        flight.reset();
+        GameAccess.rest(mob);
+        if (owner != null) mob.getLookControl().setLookAt(owner, 30, 30);
+        mob.getLookControl().tick();
+        GameAccess.travelFollowingBody(mob, null);
+    }
 
     /** Walk a displaced body back inside its box, or teleport it if it cannot walk. True while outside. */
     boolean returnInside(BodyBox box) {

@@ -88,10 +88,8 @@ final class AgentActions {
     // approach: the side of the block underfoot to step to the edge of, when no spot has the face in view.
     private Direction edgeFace;
     private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
-    // creative_fly: the search under way, its legs, the one being flown, and how often the route was planned again.
-    private FlightRoute flightSearch;
-    private List<Vec3> flightRoute;
-    private int flightLeg, flightReplans;
+    // Any flight: the route being planned or flown.
+    private final Flight flight;
     private String scriptId, lastScriptId;
     // An idle script runs between turns with no deadline; a turn takes the body from it.
     private boolean idleScript;
@@ -123,6 +121,7 @@ final class AgentActions {
         this.chatAction = chatAction;
         this.tabComplete = tabComplete;
         hands = new AgentHands(mob, mode);
+        flight = new Flight(mob);
         // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, which
         // costs more than land, so only when there's no way round; steering floats the body up (GameAccess.steer).
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) { ground.setCanOpenDoors(true); ground.setCanFloat(true); }
@@ -298,7 +297,7 @@ final class AgentActions {
         schematics.clear();
         listPlans.clear();
         columns = null;
-        creativeFlying = false;
+        // Creative flight outlives the script, see hover.
         stopElytraFlight();
         messages.clear(); messageSize = 0;
         entityEvents.clear(); entityEventSize = 0;
@@ -552,7 +551,7 @@ final class AgentActions {
             ? mob.level().getBlockState(BlockPos.containing(position(args))) : null;
         mining = false;
         approachCell = null; approachRejected.clear(); edgeFace = null;
-        flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
+        flight.reset();
         buildJob = null; buildTarget = null;
         pillarCell = null; lift = -1;
         stopMotion();
@@ -641,6 +640,7 @@ final class AgentActions {
                     // A creative body still flying, as a build leaves it, stops flying and walks from where it lands.
                     creativeFlying = false;
                     var wanted = target();
+                    if (Gait.flies(mob)) { flyTo(wanted); return; }
                     // A goal must reach the requested tile, not just come within distance of it.
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
                     var tile = BlockPos.containing(wanted);
@@ -905,34 +905,36 @@ final class AgentActions {
         if (mob.isSleeping() || mob.isPassenger()) throw error("wake_and_dismount_before_flying");
     }
 
-    private void flightBounds(AABB swept) {
-        var level = (ServerLevel) mob.level();
-        if (swept.minY < level.getMinBuildHeight() || swept.maxY > level.getMaxBuildHeight()
-            || !level.getWorldBorder().isWithinBounds(swept)
-            || !level.hasChunksAt(BlockPos.containing(swept.minX, swept.minY, swept.minZ),
-                BlockPos.containing(swept.maxX, swept.maxY, swept.maxZ)))
-            throw error("creative_flight_execution_boundary");
+    // A flying species goes to a tile, or to an entity, by flying there.
+    private void flyTo(Vec3 wanted) {
+        if (args.has("entity")) {
+            if (mob.position().distanceTo(wanted) <= 2.0) finish("completed", "arrived", null);
+            else if (flyAfter(wanted)) finish("completed", "arrived", null);
+            return;
+        }
+        flightInRange(wanted);
+        var tile = Vec3.atBottomCenterOf(BlockPos.containing(wanted));
+        if (flyAlong(() -> new FlightRoute(mob, tile, flightPace(), FlightRoute.Arrival.CELL))) finish("completed", "arrived", null);
     }
 
-    private void flyStep(Vec3 delta) {
-        flightBounds(mob.getBoundingBox().expandTowards(delta));
-        // Ordinary Entity.move owns collision and block callbacks. No persistent
-        // NoGravity flag is changed; only this lease omits ground travel/gravity.
-        mob.setJumping(false);
-        mob.setDeltaMovement(Vec3.ZERO);
-        mob.move(net.minecraft.world.entity.MoverType.SELF, delta);
-        mob.fallDistance = 0;
+    // Flies as near something that moves as there is room, planning again once it has strayed.
+    private boolean flyAfter(Vec3 wanted) {
+        flightInRange(wanted);
+        flight.chase(wanted, 1.5);
+        return flyAlong(() -> new FlightRoute(mob, wanted, flightPace(), FlightRoute.Arrival.NEAR));
     }
 
-    // A body in creative flight approaches an entity by flying to it.
+    // Checked only from the start, as a way round can lead further off on the way.
+    private void flightInRange(Vec3 wanted) {
+        travelled = true;
+        if (!flight.started() && mob.position().distanceToSqr(wanted) > 64 * 64)
+            throw error("target_outside_navigation_radius_64: a move goes at most 64 blocks. Go there in steps");
+    }
+
+    // A flying body approaches an entity by flying to it.
     private void flyToEntity(Entity target) {
         var wanted = target.position();
-        if (mob.position().distanceToSqr(wanted) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks; go there in steps");
-        travelled = true;
-        // Follow a moving entity by planning again once it has strayed from the planned goal.
-        var planned = flightSearch != null ? flightSearch.goal() : flightRoute != null ? flightRoute.get(flightRoute.size() - 1) : null;
-        if (planned != null && planned.distanceTo(wanted) > 1.5) { flightSearch = null; flightRoute = null; flightLeg = 0; }
-        if (!flyAlong(() -> new FlightRoute(mob, wanted, FlightRoute.CREATIVE, FlightRoute.Arrival.NEAR))) return;
+        if (!flyAfter(wanted)) return;
         if (!hands.canReach(target, 0)) throw error(String.format(java.util.Locale.ROOT,
             "unreachable: flew as near as there is room, %.1f blocks from %s at %s, still out of reach", mob.position().distanceTo(wanted),
             target.getName().getString(), at(target.blockPosition())));
@@ -940,39 +942,12 @@ final class AgentActions {
         finish("completed", "in_reach", null);
     }
 
-    // One tick of flight along the planned legs; true on arriving. Planned again if something moved into the way.
+    // One tick of flight along the planned legs; true on arriving.
     private boolean flyAlong(Supplier<FlightRoute> planner) {
-        if (flightRoute == null) {
-            // Hover while the route is searched a slice per tick.
-            if (flightSearch == null) flightSearch = planner.get();
-            var plan = flightSearch.slice();
-            action.addProperty("phase", "planning");
-            if (plan == null) return false;
-            var destination = flightSearch.goal();
-            flightSearch = null;
-            if (!plan.reached()) throw error(String.format("unreachable: no flight route with room for you to %.1f,%.1f,%.1f; the closest point reached is %.1f,%.1f,%.1f, %.1f blocks away. Clear a way, or fly part of the way first",
-                destination.x, destination.y, destination.z, plan.end().x, plan.end().y, plan.end().z, plan.end().distanceTo(destination)));
-            flightRoute = plan.waypoints();
-        }
-        var pace = flightPace();
-        var waypoint = flightRoute.get(flightLeg);
-        var delta = waypoint.subtract(mob.position());
-        double ticks = pace.time(delta);
-        var step = ticks <= 1 ? delta : delta.scale(1 / ticks);
-        if (delta.horizontalDistanceSqr() > 0.25) face(waypoint.add(0, mob.getEyeHeight(), 0));
-        var expected = mob.position().add(step);
-        flyStep(step);
-        action.addProperty("phase", "flying");
-        if (mob.position().distanceToSqr(expected) > 1e-4) {
-            if (++flightReplans > 3) throw error(creativeFlying ? "creative_flight_obstructed" : "flight_obstructed");
-            flightRoute = null;
-            flightLeg = 0;
-        } else if (ticks <= 1) {
-            // Land exactly on the waypoint so a push or rounding can't leave the box grazing a surface on the next leg.
-            if (mob.level().noBlockCollision(mob, mob.getBoundingBox().move(waypoint.subtract(mob.position())))) mob.setPos(waypoint);
-            return ++flightLeg == flightRoute.size();
-        }
-        return false;
+        boolean arrived = flight.tick(planner, flightPace());
+        action.addProperty("phase", flight.planning() ? "planning" : "flying");
+        hands.syncBody();
+        return arrived;
     }
 
     // Whether the body can start a move from where it is: a walker once on the ground, a flyer anywhere.
@@ -982,8 +957,21 @@ final class AgentActions {
         return mob.onGround() && !(mob.getDeltaMovement().y > 0 && !mob.isInWater() && !mob.isInLava());
     }
 
-    // How the body flies now; null while it walks.
-    private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : null; }
+    // How the body flies now: in creative flight, or as its flying species does; null while it walks.
+    private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : Gait.flies(mob) ? Gait.flight(mob) : null; }
+
+    /** Between scripts, a body left in creative flight hovers while it may stay up; true while it does. */
+    boolean hover(boolean stays) {
+        if (!creativeFlying) return false;
+        if (!stays || !hands.mode().creative || mob.isSleeping() || mob.isPassenger() || mob.isFallFlying()) {
+            creativeFlying = false;
+            return false;
+        }
+        mob.setJumping(false);
+        mob.setDeltaMovement(Vec3.ZERO);
+        mob.fallDistance = 0;
+        return true;
+    }
 
     private void tickCreativeFlight() {
         requireCreativeFlight();
@@ -995,7 +983,7 @@ final class AgentActions {
         double yaw = mob.getYRot() * Math.PI / 180;
         var delta = new Vec3(input.x * Math.cos(yaw) - input.z * Math.sin(yaw), input.y,
             input.z * Math.cos(yaw) + input.x * Math.sin(yaw)).scale(heldControls.contains("sprint") ? 0.2 : 0.1);
-        flyStep(delta);
+        Flight.step(mob, delta);
     }
 
     private static String mainHandSetting(JsonObject request) {
@@ -1179,10 +1167,7 @@ final class AgentActions {
     }
 
     private void face(Vec3 target) {
-        var delta = target.subtract(mob.getEyePosition());
-        float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90);
-        float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, Math.sqrt(delta.x * delta.x + delta.z * delta.z)));
-        mob.setYRot(yaw); mob.setYHeadRot(yaw); mob.setYBodyRot(yaw); mob.setXRot(pitch);
+        Flight.face(mob, target);
         hands.syncBody();
     }
 
@@ -1191,7 +1176,7 @@ final class AgentActions {
     // Accuracy 1 is for a chase: a creature can stand where the body can't.
     private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks; go there in steps");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks. Go there in steps");
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
@@ -1624,7 +1609,7 @@ final class AgentActions {
             }
         } catch (RuntimeException unreachable) {
             // Too high to reach from the ground: tower up beside it instead.
-            if (!survival || !startTower(buildTarget, range))
+            if (!survival || pace != null || !startTower(buildTarget, range))
                 buildJob.unreachable(buildTarget, Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", ""));
             buildTarget = null;
             resetMovement();
@@ -1813,7 +1798,7 @@ final class AgentActions {
 
     private void resetMovement() {
         approachCell = null; edgeFace = null;
-        flightSearch = null; flightRoute = null; flightLeg = flightReplans = 0;
+        flight.reset();
         mob.getNavigation().stop();
     }
 

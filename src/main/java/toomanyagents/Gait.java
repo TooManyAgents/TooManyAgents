@@ -57,6 +57,20 @@ final class Gait {
 
     static boolean flies(Mob mob) { return mob.getNavigation() instanceof FlyingPathNavigation; }
 
+    /**
+     * How a flying species flies somewhere. An allay goes as it does fetching an item, a bee as it does chasing,
+     * and a parrot, slow in vanilla, at the pace a slow animal hurries at. Up or down is a little slower.
+     */
+    static FlightRoute.Pace flight(Mob mob) {
+        double pace = switch (EntityType.getKey(mob.getType()).toString()) {
+            case "minecraft:allay" -> SPRINT;
+            case "minecraft:bee" -> 2.9;
+            default -> travel(mob);
+        };
+        pace = Math.min(pace, SPRINT) * boost(mob);
+        return new FlightRoute.Pace(pace / 20, pace * 0.7 / 20, false);
+    }
+
     /** The speed that carries this body at a pace, on the ground or through the air. */
     static float speed(Mob mob, double pace) {
         double kept = (mob.onGround() ? GROUND : AIR) * NO_AI;

@@ -1179,6 +1179,8 @@ final class GameAccess {
         String session=worldSession.get(),action=request.get("action").getAsString();
         if (action.equals("camera")) return developmentCamera(session, request);
         if (action.equals("pov")) return developmentPov(session);
+        // Planning a flight changes nothing, so it runs in any world.
+        if (action.equals("flight")) return schedule(session, current -> developmentFlight(player(current, toomanyagents.stations.Stations.host(current)), request));
         return schedule(session, current -> {
             var human = player(current, toomanyagents.stations.Stations.host(current));
             if (!current.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME)) throw error("not_development_world");
@@ -1209,6 +1211,89 @@ final class GameAccess {
                 default -> throw error("unknown_development_action");
             };
         });
+    }
+
+    /**
+     * Plans a flight for a body of a mob type from one point to another without flying it, as often as asked, and says
+     * how the planner did: for measuring it. The body is made for this and never enters the world.
+     */
+    private static JsonObject developmentFlight(ServerPlayer human, JsonObject request) {
+        var level = human.serverLevel();
+        var type = EntityType.byString(string(request, "mob", 80)).orElseThrow(() -> error("unknown_mob"));
+        if (!(type.create(level) instanceof Mob mob)) throw error("not_a_mob");
+        if (request.has("pairs")) return developmentFlights(human, mob, request);
+        java.util.function.Function<String, Vec3> point = key -> {
+            var p = request.getAsJsonArray(key);
+            return new Vec3(p.get(0).getAsDouble(), p.get(1).getAsDouble(), p.get(2).getAsDouble());
+        };
+        return developmentFlight(mob, point.apply("from"), point.apply("to"), request);
+    }
+
+    // Plans between random pairs of points with room for the body around the player, each within a radius of them
+    // and up to 30 blocks above or below the ground there: the starts and ends of a stress test.
+    private static JsonObject developmentFlights(ServerPlayer human, Mob mob, JsonObject request) {
+        var level = human.serverLevel();
+        var random = new java.util.Random(request.has("seed") ? request.get("seed").getAsLong() : 1);
+        int pairs = Math.clamp(request.get("pairs").getAsInt(), 1, 500), radius = request.has("radius") ? request.get("radius").getAsInt() : 60;
+        java.util.function.Supplier<Vec3> somewhere = () -> {
+            for (int attempt = 0; attempt < 200; attempt++) {
+                int x = human.getBlockX() + random.nextInt(-radius, radius + 1), z = human.getBlockZ() + random.nextInt(-radius, radius + 1);
+                if (!level.hasChunkAt(new BlockPos(x, 0, z))) continue;
+                int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+                int low = request.has("minDy") ? request.get("minDy").getAsInt() : -30, high = request.has("maxDy") ? request.get("maxDy").getAsInt() : 30;
+                var feet = new Vec3(x + 0.5, ground + random.nextInt(low, high + 1), z + 0.5);
+                if (level.isOutsideBuildHeight(BlockPos.containing(feet))) continue;
+                if (level.noCollision(mob, mob.getDimensions(mob.getPose()).makeBoundingBox(feet)) && level.getFluidState(BlockPos.containing(feet)).isEmpty()) return feet;
+            }
+            throw error("no_room_found");
+        };
+        var results = new JsonArray();
+        for (int i = 0; i < pairs; i++) {
+            var from = somewhere.get();
+            var to = somewhere.get();
+            if (from.distanceTo(to) > FlightRoute.RANGE) { i--; continue; }
+            var row = developmentFlight(mob, from, to, request);
+            row.remove("waypoints");
+            row.add("from", Observations.position(from));
+            row.add("to", Observations.position(to));
+            row.addProperty("distance", from.distanceTo(to));
+            results.add(row);
+        }
+        var result = new JsonObject();
+        result.add("flights", results);
+        return result;
+    }
+
+    private static JsonObject developmentFlight(Mob mob, Vec3 from, Vec3 to, JsonObject request) {
+        mob.setPos(from);
+        var pace = request.has("species") && request.get("species").getAsBoolean() ? Gait.flight(mob) : FlightRoute.CREATIVE;
+        int repeat = request.has("repeat") ? Math.clamp(request.get("repeat").getAsInt(), 1, 50) : 1;
+        var times = new double[repeat];
+        FlightRoute route = null;
+        FlightRoute.Plan plan = null;
+        for (int i = 0; i < repeat; i++) {
+            long started = System.nanoTime();
+            route = new FlightRoute(mob, to, pace, FlightRoute.Arrival.EXACT);
+            plan = route.search(Long.MAX_VALUE);
+            times[i] = (System.nanoTime() - started) / 1e6;
+        }
+        java.util.Arrays.sort(times);
+        double length = 0, ticks = 0;
+        var at = from;
+        for (var leg : plan.waypoints()) { length += at.distanceTo(leg); ticks += pace.time(leg.subtract(at)); at = leg; }
+        var result = new JsonObject();
+        result.addProperty("outcome", plan.reached() ? "arrived" : plan.failure().name());
+        result.addProperty("fastestMs", times[0]);
+        result.addProperty("medianMs", times[repeat / 2]);
+        result.addProperty("searched", route.searched());
+        result.addProperty("legs", plan.waypoints().size());
+        result.addProperty("length", length);
+        result.addProperty("seconds", ticks / 20);
+        result.add("end", Observations.position(plan.end()));
+        var legs = new JsonArray();
+        for (var leg : plan.waypoints()) legs.add(Observations.position(leg));
+        result.add("waypoints", legs);
+        return result;
     }
 
     /** The native fixture body's own view. */
@@ -1346,7 +1431,7 @@ final class GameAccess {
         var ready = prepareBody(parent, expectedSession, callerScope, expiresAt, target == null ? 16 : 0);
         if (target != null) ready = ready.thenCompose(loaded -> schedule(expectedSession, expiresAt, current -> {
             var anchor = body(current, parent);
-            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks; go there in steps");
+            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks. Go there in steps");
             return RemoteChunks.get(current).prepare((ServerLevel) anchor.level(), target, 16, ownerKey(actor),
                 () -> live(current, expectedSession, expiresAt, callerScope));
         }).thenCompose(Function.identity()));
@@ -2315,11 +2400,18 @@ final class GameAccess {
             boolean worldAgent = agentState(mob).minecraftAccess();
             if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands, false)) return;
             if (worldAgent && mortal(mob) && controller.ambient.eat(controller.hands)) return;
-            // Held for its turn between scripts, a body stays put but still falls, and keeps its head up in deep water below.
-            if (worldAgent && controller.behaviorHeld()) { stopFollowingMotion(mob); rest(mob); travelFollowingBody(mob, null); return; }
+            // Held for its turn between scripts, a body stays put, hovering if a script left it flying, else it falls
+            // and keeps its head up in deep water below.
+            if (worldAgent && controller.behaviorHeld()) {
+                if (controller.hover(true)) return;
+                stopFollowingMotion(mob); rest(mob); travelFollowingBody(mob, null); return;
+            }
             JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
                 : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());
-            boolean follows = behavior instanceof JsonObject b && "follow".equals(b.has("type") ? b.get("type").getAsString() : "");
+            String type = behavior instanceof JsonObject b && b.has("type") ? b.get("type").getAsString() : "stand";
+            // A standing body keeps hovering; following or wandering lands it.
+            if (controller.hover("stand".equals(type))) return;
+            boolean follows = "follow".equals(type);
             // Following leaves the station.
             var box = worldAgent || follows ? null : box(mob);
             if (controller.ambient.returnInside(box)) return;
@@ -2385,7 +2477,7 @@ final class GameAccess {
         travelFollowingBody(mob, null);
     }
 
-    private static boolean teleportNear(Mob mob, BlockPos center) {
+    static boolean teleportNear(Mob mob, BlockPos center) {
         var level = (ServerLevel) mob.level();
         var random = mob.getRandom();
         for (int attempt = 0; attempt < 10; attempt++) {
