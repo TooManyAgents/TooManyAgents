@@ -205,7 +205,7 @@ def packageBbRuntime = tasks.register('packageBbRuntime', Exec) {
 def packageBbPlugin = tasks.register('packageBbPlugin', Exec) {
     // The plugin is built with the bundled BB's own CLI, which this assembles for the build's computer.
     mustRunAfter packageBbRuntime
-    inputs.files(fileTree('bb-plugin') { exclude 'node_modules/**', 'dist/**' }, fileTree('surface'), file('tools/package-plugin'), bbRuntimePins)
+    inputs.files(fileTree('bb-plugin') { exclude 'node_modules/**', 'dist/**' }, file('tools/package-plugin'), bbRuntimePins)
     outputs.file(layout.buildDirectory.file('bb-plugin.zip'))
     outputs.file(file('bb-plugin/dist/server.js'))
     outputs.file(file('bb-plugin/dist/scripting/bot.js'))
@@ -224,7 +224,7 @@ tasks.named('processResources', ProcessResources) {
     inputs.property 'version', project.version
     inputs.property 'repository', repository
     inputs.property 'neoforge', neoForge.version
-    from('surface') { into 'too_many_agents/surface' }
+    from('bb-plugin/surface/tools.json') { into 'too_many_agents/surface' }
     from('LICENSE')
     filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version, repository: repository, neoforge: neoForge.version }
     // Local agent state can appear in any directory; keep it out of the JAR.

@@ -26,7 +26,7 @@ DEV = ROOT / 'run/dev'
 ARTIFACTS = DEV / 'artifacts'
 LIBS = DEV / 'libs'
 # Everything the JAR and its bundled plugin are built from.
-SOURCES = ['src', 'bb-plugin', 'bb-runtime', 'surface', 'build.gradle', 'settings.gradle', 'gradle.properties',
+SOURCES = ['src', 'bb-plugin', 'bb-runtime', 'build.gradle', 'settings.gradle', 'gradle.properties',
            'gradle', 'tools/build', 'tools/package-plugin', 'tools/bbruntime.py', 'tools/bbcli.py']
 PLUGIN_ENTRY = 'too_many_agents/bb-plugin.zip'
 CONTRACT_ENTRY = 'too_many_agents/surface/tools.json'

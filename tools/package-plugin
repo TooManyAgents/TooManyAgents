@@ -62,7 +62,6 @@ def main():
     if not installed.is_file() or installed.read_text() != dependencies or not (PLUGIN / 'node_modules/.package-lock.json').is_file():
         subprocess.run([npm, 'ci', '--prefix', str(PLUGIN), '--ignore-scripts', '--no-audit', '--no-fund'], env=env, check=True)
         installed.write_text(dependencies)
-    shutil.copyfile(ROOT / 'surface/tools.json', PLUGIN / 'surface/tools.json')
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'typecheck'], env=env, check=True)
     # The BB supervisor runs as written on the bundled Node, so nothing else checks its types.
     subprocess.run([str(PLUGIN / 'node_modules/.bin/tsc'), '-p', str(ROOT / 'bb-runtime/tsconfig.json')], env=env, check=True)
