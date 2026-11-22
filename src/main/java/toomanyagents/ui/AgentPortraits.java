@@ -20,33 +20,41 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** Still profile images, generated once per mob without reading any agent's world entity. */
-final class AgentPortraits implements AutoCloseable {
+/**
+ * Still profile images of any mob, vanilla or modded, generated once per mob for the whole game without reading any
+ * agent's world entity. Every view shares them.
+ */
+final class AgentPortraits {
     private static final int SIZE = 96;
-    private final Map<String, ResourceLocation> images = new HashMap<>();
+    private static final Map<String, ResourceLocation> IMAGES = new HashMap<>();
+    private static ResourceLocation placeholder;
 
-    void render(GuiGraphics graphics, String mob, int x, int y, int size) {
-        var image = images.get(mob);
+    private AgentPortraits() {}
+
+    static void render(GuiGraphics graphics, String mob, int x, int y, int size) {
+        var image = IMAGES.get(mob);
+        // A model needs a level to be made in, so without one the placeholder stands in until there is.
+        if (image == null && Minecraft.getInstance().level == null) image = placeholder();
         if (image == null) {
             graphics.flush();
             NativeImage pixels;
             try { pixels = capture(mob); }
             catch (RuntimeException failure) {
                 LogUtils.getLogger().warn("Could not create profile image for {}", mob, failure);
-                pixels = placeholder();
+                pixels = null;
             }
-            image = Minecraft.getInstance().getTextureManager().register("agent_profile", new DynamicTexture(pixels));
-            images.put(mob, image);
+            image = pixels == null ? placeholder() : register(pixels);
+            IMAGES.put(mob, image);
         }
         graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);
     }
 
-    private NativeImage capture(String mob) {
+    /** The mob's image, or null for a mob that isn't a living entity this game knows. */
+    private static NativeImage capture(String mob) {
         var client = Minecraft.getInstance();
         var id = ResourceLocation.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        if (client.level == null || type == null || !(type.create(client.level) instanceof LivingEntity model))
-            return placeholder();
+        if (type == null || !(type.create(client.level) instanceof LivingEntity model)) return null;
         // This temporary model is never spawned or ticked. Only its image is retained.
         model.yBodyRot = model.yHeadRot = model.yHeadRotO = 180;
         model.setYRot(180);
@@ -86,17 +94,16 @@ final class AgentPortraits implements AutoCloseable {
         }
     }
 
-    private static NativeImage placeholder() {
+    private static ResourceLocation register(NativeImage pixels) {
+        return Minecraft.getInstance().getTextureManager().register("agent_profile", new DynamicTexture(pixels));
+    }
+
+    private static ResourceLocation placeholder() {
+        if (placeholder != null) return placeholder;
         var image = new NativeImage(SIZE, SIZE, false);
         image.fillRect(0, 0, SIZE, SIZE, 0xFF191711);
         image.fillRect(34, 18, 28, 28, 0xFF9C9E92);
         image.fillRect(22, 54, 52, 30, 0xFF9C9E92);
-        return image;
-    }
-
-    @Override public void close() {
-        var textures = Minecraft.getInstance().getTextureManager();
-        images.values().forEach(textures::release);
-        images.clear();
+        return placeholder = register(image);
     }
 }

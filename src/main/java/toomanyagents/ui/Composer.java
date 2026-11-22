@@ -27,7 +27,6 @@ import toomanyagents.TooManyAgentsClientSettings;
 final class Composer {
     static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
     static final int PANEL = 0xC0000000, EDGE = 0x30FFFFFF, HOVER = 0x28FFFFFF, ROW = 12;
-    static final AgentPortraits PORTRAITS = new AgentPortraits();
 
     /** A row in a list. Headings group the choices below them; neither they nor notes can be picked. */
     record Option(String value, String label, int color, boolean isDefault, boolean current, Row row, String note) {
@@ -674,7 +673,7 @@ final class Composer {
         y = next;
         // B: a text-sized face and the mob's name.
         next = detailRow(graphics, mob, 10, x, y, x1, open == mob, clipTop, clipBottom, mouseX, mouseY);
-        PORTRAITS.render(graphics, mob.markValue.get(), at, y, 10);
+        AgentPortraits.render(graphics, mob.markValue.get(), at, y, 10);
         graphics.drawString(font, Draw.ellipsis(mobLabel(mob.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
         // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
@@ -747,7 +746,7 @@ final class Composer {
         } else tipOnly(mob, x - 2, y - 1, x + w + 2, y + 10);
         int at = x;
         if (usable(mob)) at += badge(graphics, "B", at, y - 1) + key;
-        PORTRAITS.render(graphics, mob.markValue.get(), at, y - 1, 10);
+        AgentPortraits.render(graphics, mob.markValue.get(), at, y - 1, 10);
         x += w + 8;
         // N: the name, edited in place.
         String shownName = editingName ? nameDraft : nameValue.get();
@@ -950,7 +949,7 @@ final class Composer {
             if (number < 9) KeyBadge.draw(graphics, String.valueOf(++number), at, rowY + 1);
             at += KeyBadge.width("9") + 5;
             switch (control.mark) {
-                case MOB -> { PORTRAITS.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
+                case MOB -> { AgentPortraits.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
                 case PROJECT -> { graphics.fill(at + 2, rowY + 3, at + 8, rowY + 9, option.color()); at += 13; }
                 case PROVIDER -> { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
                 default -> {}

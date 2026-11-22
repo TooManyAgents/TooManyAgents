@@ -31,7 +31,6 @@ public final class AgentAvatars {
     private static final int BOTTOM = 52;
     private static final int PERIMETER = 4 * (CELL - 1);
     private final Supplier<? extends AgentUiAccess> access;
-    private final AgentPortraits portraits = new AgentPortraits();
     private List<Face> faces = List.of();
     // Faces shown last frame win ties, so a cut-off strip doesn't reshuffle while nothing changes.
     private Set<String> shown = Set.of();
@@ -102,7 +101,7 @@ public final class AgentAvatars {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
         graphics.pose().scale(scale, scale, 1);
-        face(graphics, portraits, AgentModels.text(agent, "mob"), activity(agent),
+        face(graphics, AgentModels.text(agent, "mob"), activity(agent),
             0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
         graphics.pose().popPose();
     }
@@ -156,7 +155,7 @@ public final class AgentAvatars {
             previous = face;
             if (!face.id.equals(located)) {
                 if (face.stacked) stack(graphics, face.color, EDGE, y);
-                face(graphics, portraits, face.mob, face.activity, face.color, face.vitals, EDGE, y, now);
+                face(graphics, face.mob, face.activity, face.color, face.vitals, EDGE, y, now);
             }
             if (face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
@@ -274,7 +273,7 @@ public final class AgentAvatars {
     private static int breath(long now) { return (int) Math.round(150 + 105 * Math.sin(now % 2600 / 2600.0 * 2 * Math.PI)); }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
-    static void face(GuiGraphics graphics, AgentPortraits portraits, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
+    static void face(GuiGraphics graphics, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
         // The border pixel by pixel, drawn together rather than a draw each.
         graphics.drawManaged(() -> {
@@ -292,12 +291,7 @@ public final class AgentAvatars {
                 outline(graphics, x, y, 0xFF000000 | rgb);
             }
         });
-        var icon = toomanyagents.MobFaces.texture(mob);
-        if (icon == null) portraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
-        else {
-            graphics.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, 0xFF111719);
-            graphics.blit(icon, x + 1, y + 1, CELL - 2, CELL - 2, 0, 0, 8, 8, 8, 8);
-        }
+        AgentPortraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
         graphics.drawManaged(() -> vitals(graphics, vitals, x, y));
     }
 

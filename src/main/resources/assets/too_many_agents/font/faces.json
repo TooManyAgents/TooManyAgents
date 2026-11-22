@@ -74,6 +74,7 @@
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie.png", "ascent": 7, "height": 8, "chars": ["\uE046"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_horse.png", "ascent": 7, "height": 8, "chars": ["\uE047"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_villager.png", "ascent": 7, "height": 8, "chars": ["\uE048"]},
-    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombified_piglin.png", "ascent": 7, "height": 8, "chars": ["\uE049"]}
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombified_piglin.png", "ascent": 7, "height": 8, "chars": ["\uE049"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/unknown.png", "ascent": 7, "height": 8, "chars": ["\uE04A"]}
   ]
 }

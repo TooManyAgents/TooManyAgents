@@ -190,7 +190,6 @@ public final class InventoryAgents {
         if (parent != screen || sidebar == null || sidebar.icons() != icons(screen)) {
             newAgentRequest++;
             parent = screen;
-            if (sidebar != null) sidebar.closePortraits();
             // A face among the inventory's icons opens its agent's chat in full.
             sidebar = new InventoryAgentSidebar(access.get(), parent, icons(screen) ? this::openInFull : this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
                 this::openWorldLocation, this::keysShown, () -> !chatClaimsNumbers(), icons(screen));
@@ -608,7 +607,6 @@ public final class InventoryAgents {
         var client = Minecraft.getInstance();
         if (client.level == null) {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
-            if (sidebar != null) sidebar.closePortraits();
             world = null; parent = null; sidebar = null; chat = null;
             left = right = focus = pressed = null; selected = null; chats.clear(); drafts.clear();
             return;

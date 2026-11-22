@@ -123,7 +123,7 @@ final class MobPicker {
 
     /** A mob's portrait, or a quiet mark for the blank fallback. */
     static void icon(GuiGraphics g, String mob, int x, int y, int size) {
-        if (!mob.isBlank()) { Composer.PORTRAITS.render(g, mob, x, y, size); return; }
+        if (!mob.isBlank()) { AgentPortraits.render(g, mob, x, y, size); return; }
         var font = Minecraft.getInstance().font;
         g.renderOutline(x, y, size, size, 0xFF777777);
         g.drawString(font, "?", x + (size - font.width("?") + 1) / 2, y + (size - 8) / 2, MUTED, false);
