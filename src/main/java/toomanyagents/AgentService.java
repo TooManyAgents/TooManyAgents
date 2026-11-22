@@ -443,6 +443,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
 
         """;
     private boolean ownsConnection(Agent agent) { return !agent.bbInstanceId.isBlank() && BbSetup.get().isCurrent(agent.bbInstanceId); }
+    /** Whether the agent's conversation is in a BB other than the one this game runs, which it can't reach. */
+    private boolean inAnotherBb(Agent agent) {
+        String current=BbSetup.get().instanceId();
+        return !ownsConnection(agent) && !current.isBlank() && !agent.bbInstanceId.equals(current);
+    }
     private JsonObject worldView() {
         var world=worldView(game.get().worldInfo(),BbSetup.get().instanceId());
         world.addProperty("session",Objects.toString(worldSession.get(),""));
@@ -622,8 +627,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         state.addProperty("scriptRunning",runScripts.containsKey(agent.id));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();
         state.addProperty("pendingWorldTools",pending); state.addProperty("waitingForGame",game.get().isPaused() && pending>0);
-        if(!ownsConnection(agent)) state.addProperty("error",BbSetup.get().instanceId().isBlank() || agent.bbInstanceId.equals(BbSetup.get().instanceId())
-            ? "BB isn't connected yet." : "This agent's conversation is in another BB, not the one this game runs.");
+        if(!ownsConnection(agent)) state.addProperty("error",inAnotherBb(agent)
+            ? "This agent's conversation is in another BB, not the one this game runs." : "BB isn't connected yet.");
         else if(!agentError.isBlank()) state.addProperty("error",agentError);
         else if(!error.isBlank()) state.addProperty("error",error);
         return state;
@@ -983,15 +988,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var agent=require(id); String session=loadedSession;
         if(agent.deleted()) return failed("This agent's conversation was deleted.");
         closeScopes(id,archive?"agent_archived":"agent_restored");
-        boolean hasThread=!agent.threadId.isBlank();
+        // A conversation in another BB is left as it is there; the agent is archived in this game alone.
+        boolean inBb=!agent.threadId.isBlank() && !inAnotherBb(agent);
         // Restoring brings the body back first, so one the world refuses leaves the agent archived, as it was.
         var body=!archive && agent.bodyState==BodyState.STORED ? settle(agent,() -> unarchive(agent,session)) : CompletableFuture.<Void>completedFuture(null);
-        return body.thenCompose(ready -> hasThread ? agentRpc("agent.archive",id,object("archived",archive)) : CompletableFuture.completedFuture(JsonNull.INSTANCE))
+        return body.thenCompose(ready -> inBb ? agentRpc("agent.archive",id,object("archived",archive)) : CompletableFuture.completedFuture(JsonNull.INSTANCE))
             .thenCompose(done -> {
                 synchronized(this) {
                     requireCurrent(agent,session);
                     // Keep a bound body's local choice only when BB confirms its conversation is missing.
-                    boolean local=!hasThread || done.isJsonObject() && flag(done.getAsJsonObject(),"localArchive");
+                    boolean local=!inBb || done.isJsonObject() && flag(done.getAsJsonObject(),"localArchive");
                     agent.localArchive=local;
                     if(local) agent.conversation=archive ? Conversation.ARCHIVED : Conversation.ACTIVE;
                     return save();
