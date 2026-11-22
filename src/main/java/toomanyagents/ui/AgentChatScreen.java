@@ -1037,6 +1037,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     private String projectColor(String projectId) {
+        if (AgentModels.worldProject(access.projects(), projectId)) return String.format("%06X", toomanyagents.ProjectColor.rgb("white"));
         for (var item : AgentModels.array(access.projects(), "projects"))
             if (AgentModels.text(item.getAsJsonObject(), "id").equals(projectId)) return String.format("%06X", toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(item.getAsJsonObject())));
         return "808080";
@@ -1882,7 +1883,7 @@ public final class AgentChatScreen extends Screen {
         var preview = AgentModels.object(row, "outputPreview");
         long total = number(preview, "totalChars");
         if (preview.isEmpty() || total <= AgentModels.text(row, "output").length()) return;
-        paragraph(String.format("Preview of %,d characters. Open the thread in BB for the rest.", total), TIMELINE_PAST, 0, inset, width);
+        paragraph(String.format("Preview of %,d characters. Open the agent in BB for the rest.", total), TIMELINE_PAST, 0, inset, width);
     }
 
     private static String workDetail(JsonObject row) {
@@ -1999,7 +2000,7 @@ public final class AgentChatScreen extends Screen {
                 copiedLine=message.line();copiedUntil=System.currentTimeMillis()+2000;
             }));
             if(sideChats() && backendAvailable())icons.add(new ActionIcon(SIDE_CHAT,"Side chat from here",()->openSideChat("",sourceSeqEnd(message.first()))));
-            if(message.toMain())icons.add(new ActionIcon(TO_MAIN,"Send to main thread",()->sendToMain(message.text())));
+            if(message.toMain())icons.add(new ActionIcon(TO_MAIN,"Send to main chat",()->sendToMain(message.text())));
             int step=14,width=icons.size()*step-7;
             int x=message.right()?left+8+message.at()-4-width:left+8+message.at();
             for(var icon:icons) {
@@ -2036,8 +2037,8 @@ public final class AgentChatScreen extends Screen {
     /** Queues a side chat reply in the agent's own conversation, from this side chat. */
     private void sendToMain(String text) {
         side.access().sendToMain(text.strip()).whenComplete((unused,failure)->executeUi(()->{
-            if(failure!=null){fail(Errors.couldNot("send to the main thread",failure));return;}
-            note("Sent to main thread");
+            if(failure!=null){fail(Errors.couldNot("send to the main chat",failure));return;}
+            note("Sent to main chat");
             feedbackUntil=System.currentTimeMillis()+3000;
         }));
     }

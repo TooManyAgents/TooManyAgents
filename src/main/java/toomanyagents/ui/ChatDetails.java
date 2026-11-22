@@ -308,7 +308,7 @@ final class ChatDetails {
         String station = composer.get().stationName();
         // A draft picks its project with the composer's own P.
         if (draft.getAsBoolean()) return station.isBlank() ? y : row(g, STATION, station, x, y, x1, at) - ROW + LINE;
-        g.fill(x + 1, y + 1, x + 7, y + 7, 0xFF000000 | ProjectColor.rgb(projectColor.get()));
+        Draw.project(g, 0xFF000000 | ProjectColor.rgb(projectColor.get()), x + 1, y + 1);
         String project = projectName.get();
         text(g, Draw.ellipsis(project.isBlank() ? "No project" : project, x1 - at), at, y, SOFT);
         y += ROW;

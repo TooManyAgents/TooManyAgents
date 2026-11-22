@@ -404,7 +404,7 @@ final class ComposerMentions {
     }
 
     private String note() {
-        if (token.trigger() == '@' && token.query().isBlank()) return "Type to find a file, thread or project";
+        if (token.trigger() == '@' && token.query().isBlank()) return "Type to find a file, agent or project";
         if (pending()) return token.trigger() == '@' ? "Searching…" : "Loading commands…";
         return "No matches";
     }

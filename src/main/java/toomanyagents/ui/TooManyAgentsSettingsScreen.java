@@ -29,8 +29,8 @@ import toomanyagents.stations.Stations;
 
 /** The mod's BB connection and links, installation-wide preferences, its keys and this world's agent rules. Each change saves at once. */
 public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
-    private static final String OVERVIEW = "Too Many Agents", CHAT = "Chat", DISPLAY = "Display", SCREENS = "Screens", CONTROLS = "Controls", NEW_AGENTS = "New agents",
-        MOBS = "Mobs and names", WORLD = "This world";
+    private static final String OVERVIEW = "Too Many Agents", CHAT = "Chat", DISPLAY = "Display", SCREENS = "Screens", NEW_AGENTS = "New agents",
+        WORLD = "This world";
     // The tab last looked at, for the next time these open.
     private static String lastTab = OVERVIEW;
     // Null outside a world.
@@ -69,6 +69,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
         tab(OVERVIEW, new ItemStack(Stations.STATION_ITEM.get()));
         bbConnection();
+        keyBinds();
         versions();
         row("Website", "", button("toomanyagents.net", () -> net.minecraft.Util.getPlatform().openUri("https://toomanyagents.net"), true));
 
@@ -82,14 +83,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         browser();
         settings(all, ModSettings.Section.SCREENS);
 
-        tab(CONTROLS, new ItemStack(Items.COMPARATOR));
-        keyBinds();
-
         tab(NEW_AGENTS, new ItemStack(Stations.SUMMONING_ROD.get()));
         settings(all, ModSettings.Section.NEW_AGENTS);
-
-        tab(MOBS, new ItemStack(Items.NAME_TAG));
-        settings(all, ModSettings.Section.MOBS);
 
         if (access != null) {
             tab(WORLD, new ItemStack(Items.GRASS_BLOCK));

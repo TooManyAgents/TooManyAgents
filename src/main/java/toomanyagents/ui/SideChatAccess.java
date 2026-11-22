@@ -39,7 +39,7 @@ final class SideChatAccess implements AgentUiAccess {
 
     private CompletableFuture<JsonElement> queued(String op, String messageId) { return fork(op, "messageId", messageId); }
 
-    /** Sends a message from the side chat to the agent's own conversation, as BB's "Send to main thread" does. */
+    /** Sends a message from the side chat to the agent's own conversation, as BB's "Send to main chat" does. */
     CompletableFuture<Void> sendToMain(String text) { return fork("sidechat.toMain", "text", text).thenApply(done -> null); }
 
     // The fork's status, queue and requests, polled as the agent's own are while its chat is open.

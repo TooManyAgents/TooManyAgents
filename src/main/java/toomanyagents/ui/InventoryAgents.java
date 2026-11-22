@@ -31,6 +31,9 @@ import toomanyagents.TooManyAgentsClientSettings;
 public final class InventoryAgents {
     private static InventoryAgents instance;
     private final Supplier<AgentUiAccess> access;
+    // The empty pane's project rows, as last drawn.
+    private final java.util.List<Start> starts = new java.util.ArrayList<>();
+    private record Start(String project, int x0, int y0, int x1, int y1) {}
     private final Consumer<String> select;
     private final KeyMapping workspaceKey;
     private final Map<String, AgentChatScreen> chats = new HashMap<>();
@@ -630,13 +633,44 @@ public final class InventoryAgents {
         draw(event.getGuiGraphics(), right, event.getMouseX(), event.getMouseY(), event.getPartialTick());
         // Last, so a face's tag can reach over the chat.
         draw(event.getGuiGraphics(), left, event.getMouseX(), event.getMouseY(), event.getPartialTick());
-        if (parent instanceof AgentWorkspaceScreen && chat == null) {
-            String hint = TooManyAgentsClientSettings.get().sidebarCollapsed()
-                ? "Expand the sidebar to choose an agent" : "Choose an agent to start chatting";
-            int start = left == null ? 8 : left.x + left.width + 12;
-            event.getGuiGraphics().drawCenteredString(Minecraft.getInstance().font, hint,
-                (start + parent.width) / 2, parent.height / 2, 0xAEB6B5);
+        starts.clear();
+        if (parent instanceof AgentWorkspaceScreen && chat == null) drawStarts(event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+    }
+
+    /** With no chat open, the empty pane starts an agent in this world or one of the projects used most recently. */
+    private void drawStarts(GuiGraphics g, int mouseX, int mouseY) {
+        var font = Minecraft.getInstance().font;
+        var settings = TooManyAgentsClientSettings.get();
+        var projects = new java.util.ArrayList<JsonObject>();
+        JsonObject world = null;
+        for (var item : AgentModels.array(access.get().projects(), "projects")) {
+            var project = item.getAsJsonObject();
+            if (AgentModels.text(project, "kind").equals("world")) world = project; else projects.add(project);
         }
+        projects.sort(java.util.Comparator.comparingLong((JsonObject project) -> settings.projectUsed(AgentModels.text(project, "id"))).reversed()
+            .thenComparing(project -> AgentModels.text(project, "name"), String.CASE_INSENSITIVE_ORDER));
+        if (world != null) projects.addFirst(world);
+        var shown = projects.subList(0, Math.min(5, projects.size()));
+        if (shown.isEmpty()) return;
+
+        int width = font.width("New agent in");
+        for (var project : shown) width = Math.max(width, 12 + font.width(startName(project)));
+        int start = left == null ? 8 : left.x + left.width + 12;
+        int x = (start + parent.width - width) / 2, y = parent.height / 2 - (shown.size() * 14 + 14) / 2;
+        g.drawString(font, "New agent in", x, y, 0xFF6E6E6E, false);
+        y += 14;
+        for (var project : shown) {
+            boolean over = mouseX >= x - 4 && mouseX < x + width + 4 && mouseY >= y - 3 && mouseY < y + 11;
+            if (over) g.fill(x - 4, y - 3, x + width + 4, y + 11, 0x28FFFFFF);
+            Draw.project(g, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(project)), x, y + 1);
+            g.drawString(font, startName(project), x + 12, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
+            starts.add(new Start(AgentModels.text(project, "id"), x - 4, y - 3, x + width + 4, y + 11));
+            y += 14;
+        }
+    }
+
+    private static String startName(JsonObject project) {
+        return AgentModels.text(project, "kind").equals("world") ? "This world" : AgentModels.text(project, "name");
     }
 
     private void draw(GuiGraphics graphics, Pane pane, int mouseX, int mouseY, float partialTick) {
@@ -667,6 +701,11 @@ public final class InventoryAgents {
         // A click outside the usage popup only closes it.
         if (pane != left && sidebar != null && sidebar.closeUsage()) { event.setCanceled(true); return; }
         if (pane == null) {
+            for (var start : starts) if (event.getMouseX() >= start.x0() && event.getMouseX() < start.x1() && event.getMouseY() >= start.y0() && event.getMouseY() < start.y1()) {
+                event.setCanceled(true);
+                newAgent(projectSettings(start.project()));
+                return;
+            }
             if (focus != null) focus.screen.setFocused(null);
             focus = pressed = null;
             return;

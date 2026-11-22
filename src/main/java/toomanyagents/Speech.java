@@ -158,7 +158,7 @@ public final class Speech {
                 else visitChildren(node);
             }
         });
-        return text.toString().replaceAll("@thread:[\\w-]+", "another thread").replaceAll("§.", "").replaceAll("[\\p{Cntrl}&&[^\n]]+", " ").strip();
+        return text.toString().replaceAll("@thread:[\\w-]+", "another agent").replaceAll("§.", "").replaceAll("[\\p{Cntrl}&&[^\n]]+", " ").strip();
     }
 
     /** Names, paths and short commands read fine; ids, hashes and data don't. */

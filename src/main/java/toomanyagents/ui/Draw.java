@@ -13,6 +13,16 @@ final class Draw {
 
     private Draw() {}
 
+    /** A project's six-pixel mark: the world's grass block, or a square in the project's color. */
+    static void project(GuiGraphics graphics, int argb, int x, int y) {
+        if ((argb & 0xFFFFFF) != toomanyagents.ProjectColor.rgb("white")) { graphics.fill(x, y, x + 6, y + 6, argb); return; }
+        graphics.pose().pushPose();
+        graphics.pose().translate(x - 1, y - 1, 0);
+        graphics.pose().scale(0.5F, 0.5F, 1);
+        graphics.renderItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GRASS_BLOCK), 0, 0);
+        graphics.pose().popPose();
+    }
+
     /** The worktree mark: a branch splitting off, nine pixels square at scale 1. */
     static void worktree(GuiGraphics graphics, float x, float y, float scale, int color) { pattern(graphics, WORKTREE, x, y, scale, color); }
 

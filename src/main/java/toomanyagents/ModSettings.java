@@ -25,7 +25,7 @@ import toomanyagents.ui.Players;
  */
 public final class ModSettings {
     /** The settings screen's tabs these settings appear on. */
-    public enum Section { CHAT, DISPLAY, SCREENS, NEW_AGENTS, MOBS, WORLD }
+    public enum Section { CHAT, DISPLAY, SCREENS, NEW_AGENTS, WORLD }
 
     /** A choice's value; one that can't be chosen gives its reason. */
     public record Option(String id, String label, boolean enabled, String reason) {
@@ -94,8 +94,8 @@ public final class ModSettings {
             "How many steps below the game's GUI scale the chat and sidebar draw. They never draw below scale 2.",
             new Range(0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, 1, steps -> steps == 0 ? "Off" : steps + (steps == 1 ? " step" : " steps")),
             TooManyAgentsClientSettings::panelScaleStep, TooManyAgentsClientSettings::setPanelScaleStep));
-        all.add(toggle("collapseNewChildThreads", Section.CHAT, "Collapse new child threads",
-            "Fold a thread's children under it when its first child appears.",
+        all.add(toggle("collapseNewChildThreads", Section.CHAT, "Collapse new child agents",
+            "Fold an agent's children under it when its first child appears.",
             TooManyAgentsClientSettings::collapseNewChildThreads, TooManyAgentsClientSettings::setCollapseNewChildThreads));
     }
 
@@ -192,10 +192,10 @@ public final class ModSettings {
     }
 
     private static void mobsAndNames(List<Setting> all, Map<String, String> providers) {
-        all.add(toggle("onlySelectedMobs", Section.MOBS, "Choose only from selections",
+        all.add(toggle("onlySelectedMobs", Section.NEW_AGENTS, "Choose only from selections",
             "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
             TooManyAgentsClientSettings::onlySelectedMobs, TooManyAgentsClientSettings::setOnlySelectedMobs));
-        all.add(toggle("mobsByProvider", Section.MOBS, "Choose mobs by provider",
+        all.add(toggle("mobsByProvider", Section.NEW_AGENTS, "Choose mobs by provider",
             "Draw new agents' mobs from a list per provider instead of one list.",
             TooManyAgentsClientSettings::mobsByProvider, TooManyAgentsClientSettings::setMobsByProvider));
         boolean byProvider = TooManyAgentsClientSettings.get().mobsByProvider();
@@ -204,7 +204,7 @@ public final class ModSettings {
         providers.forEach((id, name) -> all.add(mobs("providerMobs." + id, "Mobs for " + (name.isBlank() ? id : name),
             "New agents on this provider get one of these at random, when mobs are chosen by provider, unless you, their station or their parent choose a mob.",
             byProvider, s -> s.providerMobs(id), (s, chosen) -> s.setProviderMobs(id, chosen))));
-        all.add(setting("defaultNames", Section.MOBS, "Default names", "New agents get one of these at random unless they are given a name.",
+        all.add(setting("defaultNames", Section.NEW_AGENTS, "Default names", "New agents get one of these at random unless they are given a name.",
             new Names(), false, s -> strings(s.defaultNames()), (s, v) -> s.setDefaultNames(strings(v))));
     }
 
@@ -377,7 +377,7 @@ public final class ModSettings {
 
     private static Setting mobs(String key, String label, String description, boolean applies,
                                 Function<TooManyAgentsClientSettings, List<String>> get, BiConsumer<TooManyAgentsClientSettings, List<String>> set) {
-        return setting(key, Section.MOBS, label, description, new Mobs(), false, applies,
+        return setting(key, Section.NEW_AGENTS, label, description, new Mobs(), false, applies,
             s -> strings(get.apply(s)), (s, v) -> set.accept(s, strings(v)));
     }
 

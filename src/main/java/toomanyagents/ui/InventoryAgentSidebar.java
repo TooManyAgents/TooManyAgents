@@ -27,14 +27,16 @@ import toomanyagents.TooManyAgentsClientSettings;
 public final class InventoryAgentSidebar extends Screen {
     static final int RAIL = 26;
     private static final int CELL = AgentAvatars.CELL, EDGE = AgentAvatars.EDGE, TOP = AgentAvatars.TOP;
+    // Where the list is cut off as it scrolls, just below the header row.
+    private static final int CLIP = 22;
     private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E;
     private static final long TOGGLE_MS = 220, SORT_MS = 320;
     private static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
-    private static final String[] SORT = {"#########", ".........", "#######..", ".........", "#####....", ".........", "###......", ".........", "#........"};
+    private static final String[] SORT = {"..#...#..", ".###..#..", "#.#.#.#..", "..#...#..", "..#...#..", "..#...#..", "..#.#.#.#", "..#..###.", "..#...#.."};
     static final String[] ARCHIVE = {"#########", "#########", ".#.....#.", ".#.###.#.", ".#.....#.", ".#.....#.", ".#######.", ".........", "........."};
     private static final String[] CONFIRM = {".........", ".......#.", "......##.", ".#...##..", ".##.##...", "..###....", "...#.....", ".........", "........."};
     private static final String[] GEAR = {"...#.#...", ".#######.", ".##...##.", "##.....##", ".#.....#.", "##.....##", ".##...##.", ".#######.", "...#.#..."};
-    private static final String[] USAGE = {"......##.", "......##.", "...##.##.", "...##.##.", "##.##.##.", "##.##.##.", "##.##.##.", ".........", "........."};
+    private static final String[] USAGE = {"#........", "#.....#..", "#.....#..", "#.#...#..", "#.#.#.#..", "#.#.#.#.#", "#.#.#.#.#", "#........", ".########"};
     private static final String[] UPDATE = {"....#....", "....#....", "....#....", "..#.#.#..", "...###...", "....#....", ".........", "#.......#", "#########"};
     private static final String[] FOLDED = {".........", "..##.....", "...##....", "....##...", ".....##..", "....##...", "...##....", "..##.....", "........."};
     private static final String[] UNFOLDED = {".........", ".........", ".#.....#.", ".##...##.", "..##.##..", "...###...", "....#....", ".........", "........."};
@@ -131,7 +133,7 @@ public final class InventoryAgentSidebar extends Screen {
     int preferredWidth() { return Math.max(preferred, minimumWidth()); }
 
     private int minimumWidth() {
-        int header = 22 + width("+ Project") + 8 + width("+ Thread") + 6;
+        int header = 22 + width("+ Project") + 8 + width("+ Agent") + 6;
         // Keep two updates and the overflow indicator visible at the minimum width.
         int footer = 6 + 4 * 7 + 13 + 2 * MARK + width("+") + 3 + 4 * 6 + 6;
         return Math.max(Math.round(ChatDetails.MIN * type()), Math.max(header, footer));
@@ -254,16 +256,16 @@ public final class InventoryAgentSidebar extends Screen {
                 quiet(g, label, w - 6 - width(label), 10, text, mouseX, mouseY, resolveWorld);
             }
             else {
-                int threadX = w - 6 - width("+ Thread");
-                quiet(g, "+ Thread", threadX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));
-                quiet(g, "+ Project", threadX - 8 - width("+ Project"), 10, text, mouseX, mouseY, () -> editProject.accept(""));
+                int agentX = w - 6 - width("+ Agent");
+                quiet(g, "+ Agent", agentX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));
+                quiet(g, "+ Project", agentX - 8 - width("+ Project"), 10, text, mouseX, mouseY, () -> editProject.accept(""));
             }
         }
 
         var layout = layout();
         int viewport = listBottom() - TOP;
         scroll = Math.clamp(scroll, 0, Math.max(0, layout.bottom() - TOP + 4 - viewport));
-        g.enableScissor(0, TOP - 16, w, listBottom());
+        g.enableScissor(0, CLIP, w, listBottom());
         if (text > 0) for (var header : layout.headers()) headerRow(g, header, header.y() - scroll, w, text * (sorting < 1 ? u : 1), mouseX, mouseY);
         Row hovered = null;
         drawnY.clear();
@@ -349,7 +351,7 @@ public final class InventoryAgentSidebar extends Screen {
     /** A project's name above its agents, with a key for a new agent in it and, on hover, its settings. */
     private void headerRow(GuiGraphics g, Header header, int y, int w, float alpha, int mouseX, int mouseY) {
         int top = y - 12;
-        if (top < TOP - 16 || top > listBottom()) return;
+        if (y < CLIP || top > listBottom()) return;
         var group = header.group();
         var project = projects.get(group.key());
         boolean world = project != null && text(project, "kind").equals("world");
@@ -384,7 +386,7 @@ public final class InventoryAgentSidebar extends Screen {
 
     /** Name and provider above the task title. */
     private void agentRow(GuiGraphics g, Row row, int y, int w, float e, float alpha, boolean over, boolean keys, int mouseX, int mouseY, long now) {
-        if (y + CELL < TOP - 16 || y > listBottom()) return;
+        if (y + CELL < CLIP || y > listBottom()) return;
         var agent = row.agent();
         boolean chosen = !icons && row.id().equals(selected);
         boolean confirming = row.id().equals(archivePending);
@@ -441,7 +443,7 @@ public final class InventoryAgentSidebar extends Screen {
             int foldX = right - 43;
             boolean overFold = within(mouseX, mouseY, foldX - 2, y - 1, foldX + 9, y + 10);
             Draw.pattern(g, collapsed ? FOLDED : UNFOLDED, foldX, y + 1, 7 / 9F, alpha(overFold ? WHITE : over ? MUTED : DIM, alpha));
-            if (overFold) actionTooltip = collapsed ? "Show child threads" : "Hide child threads";
+            if (overFold) actionTooltip = collapsed ? "Show child agents" : "Hide child agents";
             hits.add(new Hit(foldX - 2, y - 1, foldX + 9, y + 10, () -> { AgentOrder.toggle(row.id()); refresh(); }));
             actionsX = foldX - 3;
         }
@@ -474,7 +476,7 @@ public final class InventoryAgentSidebar extends Screen {
         g.pose().translate(0, 0, 400);
         g.fill(x0, y, x1, y1, 0xE0000000);
         g.renderOutline(x0, y, x1 - x0, y1 - y, 0x30FFFFFF);
-        g.fill(x0 + 4, y + 3, x0 + 10, y + 9, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")));
+        Draw.project(g, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), x0 + 4, y + 3);
         label(g, project, x0 + 13, y + 3, WHITE, type(), false);
         g.pose().popPose();
     }
@@ -659,7 +661,7 @@ public final class InventoryAgentSidebar extends Screen {
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (usagePopup.scroll(x, y, vertical)) return true;
-        if (y >= TOP - 16 && y < listBottom() && vertical != 0) { scroll -= (int) Math.round(22 * vertical); return true; }
+        if (y >= CLIP && y < listBottom() && vertical != 0) { scroll -= (int) Math.round(22 * vertical); return true; }
         return false;
     }
 

@@ -850,7 +850,7 @@ final class Composer {
         if (badged(control)) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
         int color = control.color.getAsInt();
         if (control.mark == Mark.PROJECT) {
-            graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16));
+            Draw.project(graphics, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16), at, y + 2);
             at += 9;
         } else if (control.on != null) {
             // A box, unlike the project's solid mark: hollow and dimmed with its label when off, with a filled centre when on.
@@ -950,7 +950,7 @@ final class Composer {
             at += KeyBadge.width("9") + 5;
             switch (control.mark) {
                 case MOB -> { AgentPortraits.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
-                case PROJECT -> { graphics.fill(at + 2, rowY + 3, at + 8, rowY + 9, option.color()); at += 13; }
+                case PROJECT -> { Draw.project(graphics, option.color(), at + 2, rowY + 3); at += 13; }
                 case PROVIDER -> { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
                 default -> {}
             }
