@@ -40,10 +40,15 @@ public final class TooManyAgents {
     public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return tag.getInt("format") > SAVE_FORMAT; }
     public static final String NEWER_FORMAT = "A newer version of Too Many Agents saved this world's agents. Update the mod to use them here.";
 
-    /** A page of the mod's GitHub repository, such as "issues". The repository is set once, in gradle.properties. */
-    public static java.net.URI github(String page) {
+    /** The mod's GitHub repository, such as "owner/name". It is set once, in gradle.properties. */
+    public static String repository() {
         var info = net.neoforged.fml.ModList.get().getModContainerById("too_many_agents").orElseThrow().getModInfo();
-        return java.net.URI.create("https://github.com/" + info.getModProperties().get("repository") + "/" + page);
+        return String.valueOf(info.getModProperties().get("repository"));
+    }
+
+    /** A page of the mod's GitHub repository, such as "issues", or the repository itself when blank. */
+    public static java.net.URI github(String page) {
+        return java.net.URI.create("https://github.com/" + repository() + (page.isEmpty() ? "" : "/" + page));
     }
 
     /** Decodes a saved record whose bad fields fall back to their defaults, with a warning, instead of losing the whole record. */

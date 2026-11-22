@@ -72,6 +72,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         keyBinds();
         versions();
         row("Website", "", button("toomanyagents.net", () -> net.minecraft.Util.getPlatform().openUri("https://toomanyagents.net"), true));
+        row("Source", "", button("GitHub", () -> net.minecraft.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("")), true));
 
         tab(CHAT, new ItemStack(Items.WRITABLE_BOOK));
         settings(all, ModSettings.Section.CHAT);

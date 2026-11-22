@@ -31,7 +31,7 @@ public final class InventoryAgentSidebar extends Screen {
     private static final int CLIP = 22;
     private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E;
     private static final long TOGGLE_MS = 220, SORT_MS = 320;
-    private static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
+    private static final String[] INFO = {"..#####..", ".#.....#.", "#...#...#", "#.......#", "#...#...#", "#...#...#", "#...#...#", ".#.....#.", "..#####.."};
     private static final String[] SORT = {"..#...#..", ".###..#..", "#.#.#.#..", "..#...#..", "..#...#..", "..#...#..", "..#.#.#.#", "..#..###.", "..#...#.."};
     static final String[] ARCHIVE = {"#########", "#########", ".#.....#.", ".#.###.#.", ".#.....#.", ".#.....#.", ".#######.", ".........", "........."};
     private static final String[] CONFIRM = {".........", ".......#.", "......##.", ".#...##..", ".##.##...", "..###....", "...#.....", ".........", "........."};
@@ -61,6 +61,7 @@ public final class InventoryAgentSidebar extends Screen {
     private final boolean icons;
     private final Map<String, JsonObject> projects = new LinkedHashMap<>();
     private ProviderUsagePopup usagePopup;
+    private final AboutPopup aboutPopup = new AboutPopup();
     private List<AgentOrder.Group> groups = List.of();
     private String selected = "", order = "", archivePending = "";
     private long projectsReadMs, updatesReadMs, frameMs;
@@ -156,13 +157,14 @@ public final class InventoryAgentSidebar extends Screen {
 
     private boolean onEdge(int x, int y) { return open >= 1 && !pickerOpen() && x >= width - 3 && x < width + 2 && y >= 0 && y < height; }
 
-    /** Closes the usage popup, saying whether it was open. */
+    /** Closes the usage or about popup, saying whether one was open. */
     public boolean closeUsage() {
-        if (usagePopup == null || !usagePopup.visible()) return false;
-        usagePopup.close();
-        return true;
+        boolean was = aboutPopup.visible() || usagePopup != null && usagePopup.visible();
+        aboutPopup.close();
+        if (usagePopup != null) usagePopup.close();
+        return was;
     }
-    public boolean pickerOpen() { return !archivePending.isBlank() || usagePopup != null && usagePopup.visible(); }
+    public boolean pickerOpen() { return !archivePending.isBlank() || aboutPopup.visible() || usagePopup != null && usagePopup.visible(); }
 
     @Override public void tick() { refresh(); }
 
@@ -303,6 +305,7 @@ public final class InventoryAgentSidebar extends Screen {
         if (hovered != null && e <= 0) slideOut(g, layout.rows(), hovered, drawnY.get(hovered.id()), keys, mouseX, mouseY, now);
         else if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()));
         usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
+        aboutPopup.render(g, font, type(), w, height, mouseX, mouseY);
         if (!actionTooltip.isBlank()) g.renderTooltip(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 // A slid-out row's actions lie beyond the rail.
@@ -534,8 +537,7 @@ public final class InventoryAgentSidebar extends Screen {
         }
         footerIcon(g, SORT, Math.round(x), y, alpha, mouseX, mouseY,
             "Sorted by " + (TooManyAgentsClientSettings.get().sortByStatus() ? "status" : "project"), this::toggleSort);
-        footerIcon(g, BUG, w - 13, y, alpha, mouseX, mouseY, "Report an issue",
-            () -> net.minecraft.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("issues")));
+        footerIcon(g, INFO, w - 13, y, alpha, mouseX, mouseY, aboutPopup.visible() ? "" : "About", aboutPopup::toggle);
     }
 
     private void footerIcon(GuiGraphics g, String[] icon, int x, int y, float alpha, int mouseX, int mouseY, String tooltip, Runnable action) {
@@ -635,9 +637,10 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
-        if (usagePopup.click(x, y)) return true;
+        if (usagePopup.click(x, y) || aboutPopup.click(x, y)) return true;
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
         if (!onUsage) usagePopup.close();
+        if (!within((int) x, (int) y, visibleWidth() - 15, height - 15, visibleWidth() - 2, height - 2)) aboutPopup.close();
         if (button == 0 && onEdge((int) x, (int) y)) { resizing = true; return true; }
         if (button != 0 || !reaches(x, y)) return false;
         for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) { archivePending = ""; hits.get(i).action().run(); return true; }
@@ -667,7 +670,7 @@ public final class InventoryAgentSidebar extends Screen {
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == GLFW.GLFW_KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
-        if (key == GLFW.GLFW_KEY_ESCAPE && usagePopup.visible()) { usagePopup.close(); return true; }
+        if (key == GLFW.GLFW_KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }
         return shortcut(key);
     }
 
