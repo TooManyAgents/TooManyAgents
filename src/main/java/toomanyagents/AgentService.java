@@ -1186,6 +1186,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                         } catch(Exception failure) { throw new CompletionException(failure); }
                     },disk);
                 }
+                case "world.ownFolder": {
+                    // An agent's folder apart from the world's shared one, starting empty.
+                    var agent=require(text(request,"agentId"));
+                    Path path=LocalState.root().resolve("own-folders").resolve(UUID.fromString(agent.id).toString());
+                    return CompletableFuture.supplyAsync(() -> {
+                        try { return object("path",Files.createDirectories(path).toString()); }
+                        catch(Exception failure) { throw new CompletionException(failure); }
+                    },disk);
+                }
                 case "world.project": {
                     synchronized(this) { if(instance.equals(connectedInstance)) worldProjectId=text(request,"projectId"); }
                     return CompletableFuture.completedFuture(new JsonObject());

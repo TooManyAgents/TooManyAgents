@@ -786,7 +786,7 @@ final class Composer {
 
     int chipWidth(Control control) {
         int label = control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null ? ProviderIcon.SIZE : font.width(control.label.get());
-        int mark = control.mark == Mark.PROJECT ? 9 : control.on != null ? 7 : 0;
+        int mark = control.mark == Mark.PROJECT || control.on != null ? 9 : 0;
         return (badged(control) ? KeyBadge.width(control.letter) + 4 : 0) + mark + label + (control == corner ? 3 + UP.length : 0);
     }
 
@@ -809,9 +809,12 @@ final class Composer {
 
     private boolean badged(Control control) { return keysShown() && keyable(control); }
 
-    /** Without the agent key a chip's badge is hidden and its space goes before the chip, so settings keep their places. */
+    /**
+     * A chip whose badge isn't drawn keeps its space before it, so settings keep their places with or without the agent
+     * key. A chip without a key, or locked, keeps a one-letter badge's space, so labels sit evenly apart.
+     */
     private int gapBefore(Control control) {
-        return 6 + (!keysShown() && keyable(control) ? KeyBadge.width(control.letter) + 4 : 0);
+        return 6 + (badged(control) ? 0 : KeyBadge.width(control.keyed() ? control.letter : "F") + 4);
     }
 
 
@@ -851,9 +854,15 @@ final class Composer {
             graphics.fill(at, y + 2, at + 6, y + 8, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16));
             at += 9;
         } else if (control.on != null) {
-            color = control.on.getAsBoolean() ? WHITE : MUTED;
-            graphics.fill(at, y + 3, at + 4, y + 7, color);
-            at += 7;
+            // A box, unlike the project's solid mark: hollow and dimmed with its label when off, with a filled centre when on.
+            boolean on = control.on.getAsBoolean();
+            if (!on) color = MUTED;
+            graphics.fill(at, y + 2, at + 6, y + 3, color);
+            graphics.fill(at, y + 7, at + 6, y + 8, color);
+            graphics.fill(at, y + 3, at + 1, y + 7, color);
+            graphics.fill(at + 5, y + 3, at + 6, y + 7, color);
+            if (on) graphics.fill(at + 2, y + 4, at + 4, y + 6, color);
+            at += 9;
         }
         if (control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
         else graphics.drawString(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);

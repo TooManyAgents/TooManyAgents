@@ -2,6 +2,7 @@ import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginCli
 import { isAbsolutePath, pathStyle } from "./paths.js";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftWorlds } from "./minecraft.js";
+import { worldWorkspace } from "./projects.js";
 import { ApiError, object, type Agent, type Json, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
 const text = (description: string) => ({
@@ -39,6 +40,11 @@ export function registerTmaCli(
     const { primaryHostId } = await bb.sdk.system.config();
     if (!primaryHostId) throw new PluginCliError("BB's local host is unavailable. Pass the text directly instead.");
     return { hostId: primaryHostId, cwd: ctx.cwd };
+  }
+  /** The machine of a world agent's environment when it is a folder of its own, not the world's shared folder. */
+  async function ownFolderHost(environmentId: string) {
+    const environment = await bb.sdk.environments.get({ environmentId });
+    return worldWorkspace(environment.path!) ? undefined : environment.hostId;
   }
   async function readTextFile(file: string, flag: string, ctx: PluginCliContext) {
     if (file === "-") throw new PluginCliError(`${flag} - is not supported by BB's plugin CLI. Use a file path or pass the text directly.`);
@@ -318,7 +324,7 @@ export function registerTmaCli(
             "new-environment": {
               type: "enum",
               values: ["personal", "worktree"],
-              description: "Create a BB environment.",
+              description: "Create a BB environment. In this world's project, worktree gives the agent a folder of its own instead of the world's shared folder.",
             },
             "base-branch": text("Starting Git ref for --new-environment worktree."),
             machine: {
@@ -460,6 +466,10 @@ export function registerTmaCli(
                 hostId: o.machine,
                 workspace: project.kind === "personal" ? { type: "personal" } : { type: "unmanaged", path: null },
               };
+            } else if (spawn.projectId === worlds.worldProjects.get(live.worldId) && caller.projectId === spawn.projectId) {
+              // A world agent working apart keeps the agents it spawns apart too, each in a folder of its own.
+              const own = await ownFolderHost(caller.environmentId!);
+              if (own) spawn.environment = { type: "host", hostId: own, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } };
             }
             const result = await agents.create(
               live,

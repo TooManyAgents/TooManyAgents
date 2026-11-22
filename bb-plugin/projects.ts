@@ -9,6 +9,11 @@ const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", 
 
 type Projects = Awaited<ReturnType<BbPluginApi["sdk"]["projects"]["list"]>>;
 
+/** Whether a folder is a world's shared workspace, which the game keeps beside every other world's. */
+export function worldWorkspace(path: string) {
+  return /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/]workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(path);
+}
+
 /** The world project's name. A joined world is named for its host, so it can't be mistaken for one of this player's worlds. */
 function worldProjectName(world: ObjectValue) {
   if (!world.joined) return `Too Many Agents: ${world.name}`;
@@ -277,6 +282,15 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const { primaryHostId } = await machines();
     if (own && machine && machine !== primaryHostId)
       throw new ApiError("world_agent_remote", "World agents run on this computer. Choose a project to use another machine.");
+    // The world's folder isn't a Git repository, so a world agent asked to work in a worktree gets a folder of its own
+    // instead. It asks for the worktree until its conversation starts, when ownFolder makes the folder.
+    if (own && (worktree || environment.type === "host" && environment.workspace.type === "managed-worktree")) {
+      // checkMachine refuses another machine, as for any world agent.
+      const hostId = environment.type === "host" ? environment.hostId : primaryHostId;
+      environment = { type: "host", hostId, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } };
+      await checkMachine(projectId, own, environment);
+      return { ...selection, projectId, environment };
+    }
     const project = await bb.sdk.projects.get({ projectId });
     if (project.kind === "personal" && environment.type === "project-default") {
       if (worktree) throw new ApiError("worktree_unavailable", "Choose a project to work in a worktree.");
@@ -320,6 +334,15 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return { ...selection, projectId, environment };
   }
 
+  /** A world agent that asked for a folder of its own starts in it. The game makes one per agent, so a retry reuses it. */
+  async function ownFolder(live: Session, agentId: string, selected: Partial<SpawnOptions>) {
+    const environment = selected.environment;
+    if (selected.projectId !== worlds.worldProjects.get(live.worldId) || environment?.type !== "host" || environment.workspace.type !== "managed-worktree")
+      return selected;
+    const folder = object(await worlds.callback(live, "world.ownFolder", { agentId }));
+    return { ...selected, environment: { ...environment, workspace: { type: "unmanaged" as const, path: string(folder.path, "folder path") } } };
+  }
+
   async function list(live: Session) {
     // Every world gets its project as soon as it connects. If that fails, "This world" stays as a placeholder
     // whose first spawn tries again.
@@ -338,9 +361,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
           project !== own &&
           project.kind !== "personal" &&
           // Other worlds' projects own a world workspace beside this one.
-          !project.sources.some((source) =>
-            /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/]workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(source.path),
-          ),
+          !project.sources.some((source) => worldWorkspace(source.path)),
       ),
       ...projects
         .filter((project) => project.kind === "personal")
@@ -382,6 +403,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, list, metadata, creationOptions, machineList, installedProviders, readyProviders, hostOf, create, configure };
+  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, readyProviders, hostOf, create, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;

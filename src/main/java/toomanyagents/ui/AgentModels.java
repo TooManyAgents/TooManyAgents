@@ -74,8 +74,18 @@ final class AgentModels {
 
     /** Fast is the first tier that isn't standard; pressing it again goes back to standard. */
     void toggleFast() {
-        String fast = serviceTiers().stream().map(tier -> text(tier, "id")).filter(id -> !id.equals("default")).findFirst().orElse("default");
-        serviceTier = serviceTier.equals("default") ? fast : "default";
+        String fast = text(fastTier(), "id");
+        serviceTier = serviceTier.equals("default") && !fast.isBlank() ? fast : "default";
+    }
+
+    /** What Fast does, in the provider's words when it gives some. */
+    String fastTip() {
+        String description = text(fastTier(), "description");
+        return description.isBlank() ? "Uses the provider's faster service tier." : description;
+    }
+
+    private JsonObject fastTier() {
+        return serviceTiers().stream().filter(tier -> !text(tier, "id").equals("default")).findFirst().orElseGet(JsonObject::new);
     }
 
     boolean hasSpeedChoices() { return serviceTiers().size() > 1; }

@@ -512,7 +512,6 @@ public final class AgentChatScreen extends Screen {
     private void readCreationProject(){
         creationProjectName="Choose project";
         String projectId=AgentModels.text(creationSettings,"projectId");
-        if (AgentModels.worldProject(access.projects(), projectId)) creationSettings.addProperty("worktree", false);
         for(var item:AgentModels.array(access.projects(),"projects")){
             var project=item.getAsJsonObject();
             if(AgentModels.text(project,"id").equals(projectId))creationProjectName=AgentModels.text(project,"name");
@@ -943,6 +942,11 @@ public final class AgentChatScreen extends Screen {
         var worktree = new Composer.Control("W", GLFW.GLFW_KEY_W, "Where").label(this::environmentLabel)
             .shown(() -> draft() && !worldDraft() && environmentChoice()).locked(() -> sending)
             .options(this::environmentOptions, this::selectEnvironment);
+        // World agents run on this computer, in the world's shared folder or, switched on, in an empty folder of their own.
+        var ownFolder = new Composer.Control("W", GLFW.GLFW_KEY_W, "Own folder").label(() -> "Own folder")
+            .tip(() -> "Use an isolated workspace instead of the shared world workspace")
+            .shown(this::worldDraft).locked(() -> sending)
+            .toggle(this::worktree, () -> creationSettings.addProperty("worktree", !worktree()));
         var approvals = new Composer.Control("A", GLFW.GLFW_KEY_A, "Approvals").locked(() -> !editable() || permissionModes().isEmpty())
             .label(() -> {
                 String mode = AgentModels.text(settings(), "permissionMode");
@@ -975,14 +979,14 @@ public final class AgentChatScreen extends Screen {
             .shown(() -> !models.efforts().isEmpty()).label(() -> Composer.capitalize(models.effort))
             .options(() -> models.efforts().stream().map(effort -> new Composer.Option(effort, Composer.capitalize(effort), 0, false, effort.equals(models.effort))).toList(),
                 effort -> { executionEdited = true; models.effort = effort; });
-        var fast = new Composer.Control("Fast").label(() -> "Fast").shown(models::hasSpeedChoices).locked(() -> !editable())
+        var fast = new Composer.Control("Fast").label(() -> "Fast").tip(models::fastTip).shown(models::hasSpeedChoices).locked(() -> !editable())
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
         // Changing the body's name, mob or game mode waits for its action to end.
         Supplier<String> busy = () -> actionWorking() ? "Stop " + nameOr("the agent") + " first." : "";
         var face = new Composer.Control("B", GLFW.GLFW_KEY_B, "Mob").locked(() -> !identityEditable() || mobs.isEmpty() || actionWorking()).tip(busy)
             .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
             .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob);
-        var result = new Composer(composer, List.of(project, worktree, approvals), List.of(provider, model, reasoning, fast), face,
+        var result = new Composer(composer, List.of(project, worktree, ownFolder, approvals), List.of(provider, model, reasoning, fast), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
         result.mode.locked(this::actionWorking).tip(busy);
@@ -1246,8 +1250,10 @@ public final class AgentChatScreen extends Screen {
                         if(models.model.isBlank()) models.model=AgentModels.text(options,"model");
                         if(models.effort.isBlank()) models.effort=AgentModels.text(options,"reasoningLevel");
                         if(!creationSettings.has("serviceTier") && options.has("serviceTier")) models.serviceTier=AgentModels.text(options,"serviceTier");
-                        if(!creationSettings.has("permissionMode") && options.has("permissionMode")) creationSettings.add("permissionMode",options.get("permissionMode"));
                     }
+                    // A spawn takes the project's approval mode with any provider, so the draft shows it whichever is chosen.
+                    String mode = AgentModels.text(options,"permissionMode");
+                    if(!creationSettings.has("permissionMode") && permissionModes().contains(mode)) creationSettings.addProperty("permissionMode",mode);
                 }
                 models.load(result);
                 mobs.clear();

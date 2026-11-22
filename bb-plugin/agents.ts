@@ -119,10 +119,10 @@ export function minecraftAgents(
       worlds.agentRecords.set(agent.agentId, agent);
       world ??= agent.minecraftAccess ? await projects.metadata(live).catch(() => undefined) : undefined;
       if (instructions && Array.isArray(request.input)) request.input = [gameText([instructions]), ...request.input];
-      const selection = await projects.selection(live, {
+      const selection = await projects.ownFolder(live, agent.agentId, await projects.selection(live, {
         ...agent.draft,
         ...request,
-      } as Partial<SpawnOptions>, undefined, undefined, world);
+      } as Partial<SpawnOptions>, undefined, undefined, world));
       await validateExecution(selection, (await projects.hostOf(selection.projectId!, selection.environment!)).id);
       const thread = await threads.start(live, agent.agentId, selection as SpawnOptions);
       await bb.storage.kv.delete(`instructions:${agent.agentId}`);

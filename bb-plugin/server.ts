@@ -6,7 +6,7 @@ import { registerTmaCli } from "./cli.js";
 import { minecraftWorlds } from "./minecraft.js";
 import { minecraftThreads } from "./threads.js";
 import { minecraftAgents } from "./agents.js";
-import { minecraftProjects } from "./projects.js";
+import { minecraftProjects, worldWorkspace } from "./projects.js";
 import { describe } from "./protocol.js";
 import { intro } from "./notices.js";
 import { gameSetup, loadDevelopment } from "./setup.js";
@@ -42,6 +42,8 @@ export default async function tma(bb: BbPluginApi) {
   const sharedWorld = names.rewrite(await readFile(new URL("./surface/shared-world.md", import.meta.url), "utf8"));
   const sharedWorldPlaying = names.rewrite(await readFile(new URL("./surface/shared-world-playing.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
+  // How to share the world's folder, for world agents that work in it rather than in a folder of their own.
+  const sharedFolder = names.rewrite(await readFile(new URL("./surface/shared-folder.md", import.meta.url), "utf8"));
   // How to play, stay alive and be company, for agents with the idle tool.
   const playingInstructions = names.rewrite(await readFile(new URL("./surface/playing.md", import.meta.url), "utf8"));
   // Java's error hints use canonical tool names. Successful results are world content; leave them as they are.
@@ -88,7 +90,7 @@ export default async function tma(bb: BbPluginApi) {
     });
   }
 
-  bb.agents.configure(({ pluginMetadata, project }) => {
+  bb.agents.configure(({ pluginMetadata, project, environment }) => {
     if (typeof pluginMetadata.worldId !== "string" || typeof pluginMetadata.agentId !== "string")
       return { tools: [], skills: [] };
     // Only agents in their world's own project act in Minecraft. Java checks every call again.
@@ -100,6 +102,7 @@ export default async function tma(bb: BbPluginApi) {
       instructions: [
         ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "", worlds.rules.get(pluginMetadata.worldId))] : []),
         instructions,
+        ...(access && (!environment.path || worldWorkspace(environment.path)) ? [sharedFolder] : []),
         ...(worlds.sharedWorlds.has(pluginMetadata.worldId) ? [sharedWorld, ...(access ? [sharedWorldPlaying] : [])] : []),
       ].join("\n\n"),
     };
