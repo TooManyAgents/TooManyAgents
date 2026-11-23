@@ -6,6 +6,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.animal.Rabbit;
 
 /** How fast a body moves on land and in the air, in blocks per second. Server thread only. */
@@ -14,6 +15,9 @@ final class Gait {
 
     /** A sprinting player. Only effects and gear move a body faster. */
     static final double SPRINT = 5.6;
+
+    // A walking player's movement speed attribute.
+    private static final double PLAYER_WALK = 0.1;
 
     // A mob's speed is both how fast it may go and how hard it pushes, so its pace goes with the square of it:
     // pace = 20 ticks * speed * speed / (1 - kept), where kept is the share of its motion a mob keeps each tick.
@@ -98,12 +102,25 @@ final class Gait {
 
     /**
      * Make the step a body's controls have just planned go at a pace. Their own speeds slow a turtle, frog,
-     * axolotl or cold strider to a crawl on land. Swimming keeps the mob's own speed.
+     * axolotl or cold strider to a crawl on land. Swimming keeps the mob's own speed, but a walking body is never
+     * weaker in water than a walking player.
      */
     static void set(Mob mob, double pace) {
-        if (mob.zza == 0 || mob.isInWater()) return;
+        if (mob.zza == 0) return;
+        if (mob.isInWater()) {
+            if (mob.getNavigation() instanceof GroundPathNavigation) wade(mob);
+            return;
+        }
         float speed = speed(mob, pace), climb = Math.signum(mob.yya);
         mob.setSpeed(speed);
         mob.setYya(climb * speed);
+    }
+
+    // In water a walker pushes with its input times 0.02, raised toward its speed by Depth Strider. A mob's input is
+    // its speed, far under a player's 0.98, so a current would hold it still. Its input rises to push as a player does.
+    private static void wade(Mob mob) {
+        double strider = mob.getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY) * (mob.onGround() ? 1 : 0.5);
+        double player = (0.02 + (PLAYER_WALK - 0.02) * strider) * 0.98, push = 0.02 + (mob.getSpeed() - 0.02) * strider;
+        mob.setZza((float) Math.min(1, Math.max(mob.zza, player / push)));
     }
 }
