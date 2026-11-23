@@ -98,13 +98,6 @@ interface Bot {
     entities?: boolean;   // false leaves out the entity boxes and their labels, except your own, for a clean look at a build; default true
     plan?: BuildTarget | Schematic | SchematicSource;   // draw a plan alone instead of the world, its lowest corner at 0,0,0 (a target's rotation and mirror apply; its origin doesn't). Without from it is shown whole, isometric from the southeast
   }): Promise<{ file: string; camera: { position: Vec3; direction: Vec3; up: Vec3; fov?: number; ortho?: number; width: number; height: number } }>;
-  reportBug(report: {   // rejects with BugReportsOff, BugReportLimit or BugReportFailed
-    attempted: string;          // what you did: the call and its arguments
-    result: string;             // what happened, including error.code and details
-    reason: string;             // why it's the API's fault: the type, doc line or Mineflayer behaviour you relied on
-    workaround: string | null;  // what you did instead, or null if you're blocked
-    repro?: string;             // the smallest script that shows it
-  }): Promise<{ id: string }>;
   findBlock(options: Parameters<Bot['findBlocks']>[0]): Block | null;   // nearest match, or null
 
   // Movement
@@ -243,6 +236,6 @@ Each reference adds types and notes for one area. Open one when a task needs it:
 - [packs.md](references/packs.md): Gamemaster only: changing the game itself with packs - recipes, loot, tags, functions, structures, worldgen.
 - [resourcepacks.md](references/resourcepacks.md): any mode: the game's textures, models and sounds - finding and saving them, and the resource packs of the player who spawned you.
 
-## Reporting API bugs
+## API bugs
 
-When this API has a bug or a rough edge, work around it, then report it with `bot.reportBug` in a script of its own and carry on. Report only once you understand it: the API contradicts its types or these docs, fails internally, or lacks something you needed. Your own mistakes and ordinary outcomes (unreachable targets, missing items, permission denials) are not bugs.
+When this API has a bug or a rough edge, work around it and carry on. A bug is the API contradicting its types or these docs, failing internally, or lacking something you needed. Your own mistakes and ordinary outcomes (unreachable targets, missing items, permission denials) are not bugs. If one is serious, such as one that blocks what you were asked to do, you can mention to the player who spawned you that bugs can be reported on GitHub, as your instructions say, and help if they want to report it.

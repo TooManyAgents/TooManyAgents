@@ -6,7 +6,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import toomanyagents.TooManyAgentsClientSettings;
 import toomanyagents.ui.AgentNameTags;
 import toomanyagents.ui.RodCasting;
 
@@ -16,6 +15,6 @@ abstract class MinecraftGlowMixin {
     @Inject(method = "shouldEntityAppearGlowing", at = @At("HEAD"), cancellable = true)
     private void armed(Entity entity, CallbackInfoReturnable<Boolean> info) {
         if (RodCasting.armed(entity)
-            || TooManyAgentsClientSettings.get().listenerGlow() && entity.getUUID().equals(AgentNameTags.listener())) info.setReturnValue(true);
+            || entity.getUUID().equals(AgentNameTags.listener())) info.setReturnValue(true);
     }
 }

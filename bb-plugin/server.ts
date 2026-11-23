@@ -9,7 +9,7 @@ import { minecraftAgents } from "./agents.js";
 import { minecraftProjects, worldWorkspace } from "./projects.js";
 import { describe } from "./protocol.js";
 import { intro } from "./notices.js";
-import { gameSetup, loadDevelopment } from "./setup.js";
+import { gameSetup, loadDevelopment, REPOSITORY } from "./setup.js";
 import { namespace } from "./stage-development.mjs";
 import { minecraftScripts } from "./scripts.js";
 import { screenTools } from "./screens.js";
@@ -21,10 +21,12 @@ export default async function tma(bb: BbPluginApi) {
   const projects = minecraftProjects(bb, worlds);
   const agents = minecraftAgents(bb, worlds, threads, projects);
   const development = await loadDevelopment(bb);
-  const scripts = minecraftScripts(bb, worlds, agents, development);
+  const scripts = minecraftScripts(bb, worlds, agents);
   const setup = gameSetup(bb, worlds, development);
   registerGameApi(bb, worlds, threads, agents, projects, setup.check, development, scripts.stopped);
   communicationNotices(bb, worlds);
+  // Not awaited: BB is still loading this plugin, and changing plugins waits for that.
+  void bbDefaults(bb).catch((error) => bb.log.warn(`Could not set BB's defaults: ${describe(error)}`));
 
   const tools = JSON.parse(
     await readFile(new URL("./surface/tools.json", import.meta.url), "utf8"),
@@ -41,7 +43,7 @@ export default async function tma(bb: BbPluginApi) {
   // Only agents in a world other players share, or have, need to know how to live with them; world agents also meet them in the world.
   const sharedWorld = names.rewrite(await readFile(new URL("./surface/shared-world.md", import.meta.url), "utf8"));
   const sharedWorldPlaying = names.rewrite(await readFile(new URL("./surface/shared-world-playing.md", import.meta.url), "utf8"));
-  const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8"));
+  const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8")).replaceAll("{repository}", REPOSITORY);
   // How to share the world's folder, for world agents that work in it rather than in a folder of their own.
   const sharedFolder = names.rewrite(await readFile(new URL("./surface/shared-folder.md", import.meta.url), "utf8"));
   // How to play, stay alive and be company, for agents with the idle tool.
@@ -107,4 +109,15 @@ export default async function tma(bb: BbPluginApi) {
       ].join("\n\n"),
     };
   });
+}
+
+/** How the BB the mod brings starts out, unlike a BB the player installed. */
+async function bbDefaults(bb: BbPluginApi) {
+  // It never sends usage telemetry (its supervisor sets BB_TELEMETRY=false), so its settings say so too.
+  const { generalSettings } = await bb.sdk.system.config();
+  if (generalSettings.telemetryEnabled) await bb.sdk.system.updateGeneralSettings({ ...generalSettings, telemetryEnabled: false });
+  // The game shows what needs the player, so BB's desktop and phone notifications start off. Only once, so they can be turned back on in BB.
+  if (await bb.storage.kv.get<boolean>("notificationsOff")) return;
+  await bb.sdk.plugins.disable({ pluginId: "push-notifications" });
+  await bb.storage.kv.set("notificationsOff", true);
 }

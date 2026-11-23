@@ -27,7 +27,7 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * A settings page as a vanilla container: a stone panel with a sunken list of rows, tabs down its left edge when it has
- * several, a search field when it has tabs, and Minecraft's Done under it. A row's description shows on hover, and a
+ * several, a search field when it has tabs, and Minecraft's Done under it. A row with a description has a question mark that shows it, and a
  * row with a default has a button that resets it. Subclasses describe their rows in build(); the form lays them out.
  */
 public abstract class SettingsFormScreen extends Screen {
@@ -41,6 +41,16 @@ public abstract class SettingsFormScreen extends Screen {
     @FunctionalInterface protected interface Controls {
         void place(int x, int width, int y);
         default int height(int width) { return 20; }
+        /** How much of the control column, from its right, this takes; the row's label can use the rest. */
+        default int width(int column) { return column; }
+    }
+
+    /** Controls that take only so much of the column's right side. */
+    private static Controls narrow(int used, Controls controls) {
+        return new Controls() {
+            @Override public void place(int x, int width, int y) { controls.place(x, width, y); }
+            @Override public int width(int column) { return Math.min(used, column); }
+        };
     }
 
     /** What a row's reset button restores; shown names the default, and the button is greyed out while it holds. */
@@ -52,11 +62,14 @@ public abstract class SettingsFormScreen extends Screen {
     private record Block(int height, Controls controls) implements Line {}
     private record Section(Panel.Tab tab, List<Line> lines) {}
     // A line where the list lays it out, in list coordinates.
+    private static final int HELP = 12;
+    private static final String[] QUESTION = {"..#####..", ".#.....#.", "#..###..#", "#....#..#", "#...#...#", "#.......#", "#...#...#", ".#.....#.", "..#####.."};
+    private static boolean explains(Row row) { return !row.description().isBlank() || !row.locked().isBlank(); }
     private record Placed(Line line, int offset, int height, boolean shaded, List<FormattedCharSequence> label, boolean cut) {}
     private record Widget(AbstractWidget widget, int offset) {}
 
     private static final int MARGIN = 8, FOOTER = 45, ROW = 24, MAX_HEIGHT = 280,
-        TEXT = 0xFFFFFF, NOTE = 0xE0E0E0, SHADE = 0x12FFFFFF, HOVER = 0x20FFFFFF;
+        TEXT = 0xFFFFFF, NOTE = 0xE0E0E0, SHADE = 0x12FFFFFF;
 
     private final Runnable back;
     // Set while closing on the way to something else, which runs instead of back.
@@ -104,6 +117,8 @@ public abstract class SettingsFormScreen extends Screen {
     protected int preferredControlWidth() { return 130; }
     /** The panel's title while there are no tabs. */
     protected String heading() { return title.getString(); }
+    /** Lighter text after a tab's title, such as a version. */
+    protected String titleNote(String title) { return ""; }
     /** The button under the panel, and what it does: Done closes, saving where the form saves on close. */
     protected String doneLabel() { return "Done"; }
     protected void done() { onClose(); }
@@ -123,7 +138,7 @@ public abstract class SettingsFormScreen extends Screen {
         add(new Row(label, description, locked, 0, controls, reset));
     }
     /** A row whose label follows a small colored square, like a status light. */
-    protected void status(String label, int light, Controls controls) { add(new Row(label, "", "", light, controls, null)); }
+    protected void status(String label, String description, int light, Controls controls) { add(new Row(label, description, "", light, controls, null)); }
     /** Widgets across the list's width, such as a text box, height tall. */
     protected void block(int height, Controls controls) { add(new Block(height, controls)); }
 
@@ -211,7 +226,9 @@ public abstract class SettingsFormScreen extends Screen {
             List<FormattedCharSequence> label = List.of();
             boolean cut = false;
             if (line instanceof Row r) {
-                int width = labelWidth - (r.light() != 0 ? 11 : 0);
+                // A label runs up to its own controls, so beside a checkbox it can use most of the row.
+                int room = r.controls() == null ? controlWidth : controlWidth - r.controls().width(controlWidth);
+                int width = labelWidth + room - (r.light() != 0 ? 11 : 0) - (explains(r) ? HELP : 0);
                 var parts = font.getSplitter().splitLines(r.label(), width, net.minecraft.network.chat.Style.EMPTY);
                 cut = parts.size() > 2;
                 label = cut ? shortened(r.label(), parts.getFirst().getString(), width) : font.split(Component.literal(r.label()), width);
@@ -321,7 +338,7 @@ public abstract class SettingsFormScreen extends Screen {
     // Controls
 
     protected Controls checkbox(boolean checked, Consumer<Boolean> change, boolean enabled) {
-        return (x, width, y) -> place(new Tick(x + width - 20, checked, change, enabled), y);
+        return narrow(20, (x, width, y) -> place(new Tick(x + width - 20, checked, change, enabled), y));
     }
 
     protected Controls button(String caption, Runnable run, boolean enabled) {
@@ -347,7 +364,7 @@ public abstract class SettingsFormScreen extends Screen {
 
     /** Text that can't be changed here; a long value keeps its end, which matters most for paths, and shows in full on hover. */
     protected Controls value(String value) {
-        return (x, width, y) -> place(new AbstractWidget(x, 0, width, 20, Component.literal(value)) {
+        return narrow(font.width(value), (x, width, y) -> place(new AbstractWidget(x, 0, width, 20, Component.literal(value)) {
             {
                 active = false;
                 if (font.width(value) > width) setTooltip(Tooltip.create(Component.literal(value)));
@@ -357,12 +374,12 @@ public abstract class SettingsFormScreen extends Screen {
                 g.drawString(font, shown, getRight() - font.width(shown), getY() + 6, NOTE);
             }
             @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
-        }, y);
+        }, y));
     }
 
     /** − value + at the control column's right. */
     protected Controls stepper(int value, int min, int max, int step, IntConsumer set, boolean enabled) {
-        return (x, width, y) -> new Stepper(font, value, min, max, step, set, enabled).at(x + width - Stepper.WIDTH, 0).widgets().forEach(w -> place(w, y));
+        return narrow(Stepper.WIDTH, (x, width, y) -> new Stepper(font, value, min, max, step, set, enabled).at(x + width - Stepper.WIDTH, 0).widgets().forEach(w -> place(w, y)));
     }
 
     /** A slider over min to max in steps, labeled by shown. Dragging sets the value once let go; arrow keys set it at once. */
@@ -510,7 +527,10 @@ public abstract class SettingsFormScreen extends Screen {
         Panel.frame(g, tabs, tab, panelX, panelY, panelWidth, panelHeight);
         String title = searching() ? "Search" : sections.size() > 1 ? sections.get(tab).tab().title() : heading();
         int titleWidth = (search != null ? search.getX() - 6 : panelX + panelWidth - 8) - panelX - 8;
-        g.drawString(font, font.plainSubstrByWidth(title, titleWidth), panelX + 8, panelY + 6, Panel.INK, false);
+        String shown = font.plainSubstrByWidth(title, titleWidth), note = searching() ? "" : titleNote(title);
+        g.drawString(font, shown, panelX + 8, panelY + 6, Panel.INK, false);
+        if (!note.isEmpty() && shown.equals(title))
+            g.drawString(font, font.plainSubstrByWidth(note, titleWidth - font.width(title) - 4), panelX + 8 + font.width(title) + 4, panelY + 6, 0x808080, false);
         if (search != null) Panel.field(g, search.getX() - 2, panelY + 4, search.getX() + search.getWidth() + 2, panelY + 15);
         Panel.recess(g, listX0, listY0, listX1, listY1);
         if (track) Panel.scrollbar(g, listX1 + 3, listY0, listY1, scrollerTop(), scrollerLength(), maxScroll() > 0);
@@ -534,10 +554,9 @@ public abstract class SettingsFormScreen extends Screen {
                 }
                 case Row r -> {
                     if (line.shaded()) g.fill(x0, top, x1, bottom, SHADE);
-                    boolean explains = !r.description().isBlank() || !r.locked().isBlank() || line.cut();
-                    // The explanation is the label's: it shows anywhere in the row up to where the label ends.
                     int labelEnd = labelX + (r.light() != 0 ? 11 : 0) + line.label().stream().mapToInt(font::width).max().orElse(0);
-                    if (over && explains && mouseX < labelEnd) { g.fill(x0, top, x1, bottom, HOVER); hovered = line; }
+                    // A cut label shows in full on hover, and a row that says more has a question mark after its label.
+                    if (over && line.cut() && mouseX < labelEnd) hovered = line;
                     int x = labelX;
                     if (r.light() != 0) {
                         int ly = top + (line.height() - 6) / 2;
@@ -547,6 +566,12 @@ public abstract class SettingsFormScreen extends Screen {
                     }
                     int ty = top + (line.height() - line.label().size() * 10 + 2) / 2;
                     for (int i = 0; i < line.label().size(); i++) g.drawString(font, line.label().get(i), x, ty + i * 10, r.locked().isBlank() ? TEXT : 0xD0D0D0);
+                    if (explains(r)) {
+                        int last = line.label().size() - 1, hx = x + font.width(line.label().get(last)) + 4, hy = ty + last * 10;
+                        boolean onHelp = over && mouseX >= hx - 2 && mouseX < hx + 9 && mouseY >= hy - 2 && mouseY < hy + 9;
+                        if (onHelp) hovered = line;
+                        Draw.pattern(g, QUESTION, hx, hy - 1, 1, onHelp ? 0xFFFFFFFF : 0xFF404040);
+                    }
                 }
                 case Block b -> {}
             }

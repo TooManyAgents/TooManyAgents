@@ -5,8 +5,11 @@ plugins {
 }
 
 group = 'toomanyagents'
-// The plugin manifest is the single release version for both halves.
-version = new groovy.json.JsonSlurper().parse(file('bb-plugin/package.json')).version
+// The plugin manifest holds the release version for both halves, and the mod's GitHub repository, which the mod
+// metadata, the in-game links, agents and releases all follow.
+def manifest = new groovy.json.JsonSlurper().parse(file('bb-plugin/package.json'))
+version = manifest.version
+def repository = manifest.repository
 base.archivesName = 'too-many-agents'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 

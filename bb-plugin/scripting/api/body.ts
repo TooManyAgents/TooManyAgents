@@ -70,14 +70,6 @@ export interface BodyAPI {
     entities?: boolean;   // false leaves out the entity boxes and their labels, except your own, for a clean look at a build; default true
     plan?: BuildTarget | Schematic | SchematicSource;   // draw a plan alone instead of the world, its lowest corner at 0,0,0 (a target's rotation and mirror apply; its origin doesn't). Without from it is shown whole, isometric from the southeast
   }): Promise<{ file: string; camera: { position: Vec3; direction: Vec3; up: Vec3; fov?: number; ortho?: number; width: number; height: number } }>;
-  /** rejects with BugReportsOff, BugReportLimit or BugReportFailed @core */
-  reportBug(report: {
-    attempted: string;          // what you did: the call and its arguments
-    result: string;             // what happened, including error.code and details
-    reason: string;             // why it's the API's fault: the type, doc line or Mineflayer behaviour you relied on
-    workaround: string | null;  // what you did instead, or null if you're blocked
-    repro?: string;             // the smallest script that shows it
-  }): Promise<{ id: string }>;
   settings: { mainHand: 'left' | 'right' };
   /** queued */
   setSettings(options: { mainHand: 'left' | 'right' }): void;

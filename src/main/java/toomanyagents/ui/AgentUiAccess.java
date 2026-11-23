@@ -28,6 +28,8 @@ public interface AgentUiAccess {
     /** Whether BB has an update, {@code bb}, ids of provider CLIs with an update, {@code providers}, and BB's updates page, {@code url}. */
     CompletableFuture<JsonObject> updates();
     CompletableFuture<JsonObject> backendConfig();
+    /** BB's own setting, shared with the BB app: a message to a working agent steers it, or queues behind its turn. */
+    CompletableFuture<?> setSteerOnEnter(boolean steer);
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
     JsonObject projects();
     /** What your agents take from every other player in this world: a Listen id; null until this world's records are loaded. */

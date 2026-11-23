@@ -165,7 +165,7 @@ function guestError(handle) {
   if (value.name === 'InternalError' && value.message === 'interrupted') {
     // Agent frames on the stack mean the agent's code (or its event listener) was running.
     if (loadingState && !/run-\d+\.js/.test(String(value.stack)))
-      return `StateLoadTooSlow: loading the observed world state took over ${stateSliceMs} ms of CPU. Run the script again; if it keeps happening, report it with bot.reportBug`;
+      return `StateLoadTooSlow: loading the observed world state took over ${stateSliceMs} ms of CPU. Run the script again.`;
     const what = loadingState ? `an event listener ran ${stateSliceMs} ms` : `code ran ${cpuSliceMs} ms`;
     return `CpuLimit: ${what} without awaiting. Do less work between awaits, e.g. a smaller findBlocks maxDistance or await bot.waitForTicks(1) inside long loops${scriptLocation(value.stack)}`;
   }

@@ -30,7 +30,7 @@ public final class TooManyAgentsClientSettings {
     private String inventoryAgents = "icons";
     private boolean sortByStatus;
     // Whether a thread's child threads start folded under it when its first one appears.
-    private boolean collapseNewChildThreads = true;
+    private boolean collapseNewChildThreads = false;
     // Which kinds of block and screen always show their names; the rest show them only while you look at them.
     private boolean stationNames, projectNames, screenNames;
     // Experimental: sharing your screens' pages and sound with nearby players, and seeing theirs. A hosting client's
@@ -47,7 +47,6 @@ public final class TooManyAgentsClientSettings {
     // The pen's color for drawing on screens, as #rrggbb; one no longer offered means the first.
     private String penColor = "";
     // Whether the agent hearing your voice glows.
-    private boolean listenerGlow = true;
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
     private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
     private String readAloud = "off";
@@ -56,8 +55,6 @@ public final class TooManyAgentsClientSettings {
     private boolean mobsByProvider;
     // Whether spawns may choose only from those mobs.
     private boolean onlySelectedMobs = true;
-    // Whether world agents may send scripting API bug reports to the developers.
-    private boolean sendBugReports = true;
     // Whether a Survival or Adventure agent whose turn ended is woken to carry on. The plugin reads it.
     // "off", or the highest game mode whose agents are woken to carry on.
     private String keepAgentsGoing = "survival_invulnerable";
@@ -102,7 +99,6 @@ public final class TooManyAgentsClientSettings {
             if (json.has("screenVolume")) screenVolume = Math.clamp(json.get("screenVolume").getAsInt(), 0, 100);
             if (json.has("screenDetail")) screenDetail = json.get("screenDetail").getAsString();
             if (json.has("penColor")) penColor = json.get("penColor").getAsString();
-            if (json.has("listenerGlow")) listenerGlow = json.get("listenerGlow").getAsBoolean();
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
             if (json.has("headsInChat")) headsInChat = json.get("headsInChat").getAsBoolean();
@@ -111,7 +107,6 @@ public final class TooManyAgentsClientSettings {
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
-            if (json.has("sendBugReports")) sendBugReports = json.get("sendBugReports").getAsBoolean();
             if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsString();
             if (json.get("defaultMobs") instanceof JsonArray saved) defaultMobs = saved;
             if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
@@ -165,8 +160,6 @@ public final class TooManyAgentsClientSettings {
     public void setScreenDetail(String detail) { screenDetail = detail; save(); }
     public String penColor() { return penColor; }
     public void setPenColor(String color) { penColor = color; save(); }
-    public boolean listenerGlow() { return listenerGlow; }
-    public void setListenerGlow(boolean glow) { listenerGlow = glow; save(); }
     public boolean speechBubbles() { return speechBubbles; }
     public void setSpeechBubbles(boolean shown) { speechBubbles = shown; save(); }
     public boolean repliesInChat() { return repliesInChat; }
@@ -191,8 +184,6 @@ public final class TooManyAgentsClientSettings {
     public void setMobsByProvider(boolean byProvider) { mobsByProvider = byProvider; save(); }
     public boolean onlySelectedMobs() { return onlySelectedMobs; }
     public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
-    public boolean sendBugReports() { return sendBugReports; }
-    public void setSendBugReports(boolean send) { sendBugReports = send; save(); }
     public String keepAgentsGoing() { return keepAgentsGoing; }
     public void setKeepAgentsGoing(String upTo) { keepAgentsGoing = upTo; save(); }
     public synchronized List<String> defaultMobs() { return defaultMobs == null ? StarterAgents.MOBS : strings(defaultMobs); }
@@ -266,7 +257,6 @@ public final class TooManyAgentsClientSettings {
         result.addProperty("screenVolume", screenVolume);
         result.addProperty("screenDetail", screenDetail);
         result.addProperty("penColor", penColor);
-        result.addProperty("listenerGlow", listenerGlow);
         result.addProperty("speechBubbles", speechBubbles);
         result.addProperty("repliesInChat", repliesInChat);
         result.addProperty("headsInChat", headsInChat);
@@ -274,7 +264,6 @@ public final class TooManyAgentsClientSettings {
         result.add("behaviors", behaviors.deepCopy());
         result.addProperty("mobsByProvider", mobsByProvider);
         result.addProperty("onlySelectedMobs", onlySelectedMobs);
-        result.addProperty("sendBugReports", sendBugReports);
         result.addProperty("keepAgentsGoing", keepAgentsGoing);
         if (defaultMobs != null) result.add("defaultMobs", defaultMobs.deepCopy());
         if (defaultNames != null) result.add("defaultNames", defaultNames.deepCopy());
@@ -310,7 +299,6 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("screenVolume", screenVolume);
             json.addProperty("screenDetail", screenDetail);
             json.addProperty("penColor", penColor);
-            json.addProperty("listenerGlow", listenerGlow);
             json.addProperty("speechBubbles", speechBubbles);
             json.addProperty("repliesInChat", repliesInChat);
             json.addProperty("headsInChat", headsInChat);
@@ -319,7 +307,6 @@ public final class TooManyAgentsClientSettings {
             json.add("projectsUsed", projectsUsed);
             json.addProperty("mobsByProvider", mobsByProvider);
             json.addProperty("onlySelectedMobs", onlySelectedMobs);
-            json.addProperty("sendBugReports", sendBugReports);
             json.addProperty("keepAgentsGoing", keepAgentsGoing);
             if (defaultMobs != null) json.add("defaultMobs", defaultMobs);
             if (defaultNames != null) json.add("defaultNames", defaultNames);

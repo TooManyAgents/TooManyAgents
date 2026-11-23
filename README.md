@@ -59,7 +59,7 @@ agent interface (G) before BB is ready takes you there.
 - It stops about half a minute after the last game closes. Turn on **Keep BB running**
   in Mod settings to leave it up, so agents keep working and stay reachable.
 - It is an ordinary BB. **Open BB…** opens it in the browser. To use the same agents in
-  the BB desktop app, add the **BB address** from Mod settings in the app's server list.
+  the BB desktop app, add the address it opens in the app's server list.
 - In a terminal, `~/.too-many-agents/bin/bb` is BB's CLI for this BB while it runs. A
   plain `bb` is the CLI of a BB you installed yourself and talks to that one. Agents
   in the game need neither: their own `bb` already reaches the mod's BB.
@@ -354,40 +354,6 @@ tools/fixtures/chat.py --client alpha --modern-font --expanded
 ```
 
 `tools/fixtures/files_view.py` builds a git repository with hostile preview files.
-
-### Bug reports
-
-World agents report scripting API bugs with `bot.reportBug`, unless the player
-turns off **Send API bug reports**. Released builds send them to the Worker in
-`bug-reports/`, which stores them in D1.
-
-Development clients never send reports anywhere. Every client started with
-`tools/dev` appends its agents' reports to `run/bug-reports.jsonl` in this
-checkout:
-
-```sh
-tail -f run/bug-reports.jsonl
-```
-
-To work on the Worker itself, run it locally:
-
-```sh
-cd bug-reports && npm install
-npx cf d1 migrations apply c9e89bee-0db9-4d2c-9245-57df6445bb84 --local --persist-to .cloudflare/state
-npx cf dev
-```
-
-Deploy with `npx cf deploy` from `bug-reports/`. Released builds' reports start
-as `new`; triage moves them to `confirmed`, `duplicate` (with `duplicate_of`),
-`not-a-bug` or `fixed` (with `fixed_in`), with an optional `note`:
-
-```sh
-npx cf d1 query c9e89bee-0db9-4d2c-9245-57df6445bb84 --sql "SELECT * FROM reports WHERE status = 'new' ORDER BY created_at"
-```
-
-```sh
-npx cf d1 query c9e89bee-0db9-4d2c-9245-57df6445bb84 --sql "UPDATE reports SET status = 'fixed', fixed_in = '0.4.0' WHERE id = '...'"
-```
 
 ## License
 

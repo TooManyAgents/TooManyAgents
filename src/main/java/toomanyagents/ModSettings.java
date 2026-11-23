@@ -76,67 +76,58 @@ public final class ModSettings {
 
     private static void chat(List<Setting> all) {
         all.add(toggle("repliesInChat", Section.CHAT, "Replies in chat",
-            "Your own agents' replies, questions and approvals in the game chat, with buttons to answer. Only your player sees them.",
+            "Show your agents' replies and questions in the game chat. Only you see this.",
             TooManyAgentsClientSettings::repliesInChat, TooManyAgentsClientSettings::setRepliesInChat));
-        all.add(toggle("showAgentCommunication", Section.CHAT, "Agent messages in chat",
-            "A short preview in the game chat when one of your agents privately messages another. Only your player sees it.",
+        all.add(toggle("showAgentCommunication", Section.CHAT, "Agent to agent messages in chat",
+            "Show private messages between agents in chat. Only you see this.",
             TooManyAgentsClientSettings::showAgentCommunication, TooManyAgentsClientSettings::setShowAgentCommunication));
         all.add(toggle("headsInChat", Section.CHAT, "Show agent heads in chat", "",
             TooManyAgentsClientSettings::headsInChat, TooManyAgentsClientSettings::setHeadsInChat));
-        all.add(choice("readAloud", Section.CHAT, "Read aloud",
-            "In the computer's voice. When you spoke: the agents your player talked to by voice answer aloud, and those nearby read out their questions.",
+        all.add(choice("readAloud", Section.CHAT, "Narrate replies",
+            "Agent replies are read aloud with the system narrator voice.",
             List.of(new Option("off", "Off"), new Option("spoken", "When you spoke"), new Option("nearby", "Always nearby")), false,
             TooManyAgentsClientSettings::readAloud, TooManyAgentsClientSettings::setReadAloud));
-        all.add(toggle("modernChatFont", Section.CHAT, "Modern chat font",
-            "A smooth sans-serif font in the chat, for easier reading. Does not apply anywhere else.",
+        all.add(toggle("modernChatFont", Section.CHAT, "Smooth chat font",
+            "A smooth sans-serif font in the chat interface, for easier reading.",
             TooManyAgentsClientSettings::modernChatFont, TooManyAgentsClientSettings::setModernChatFont));
         all.add(number("panelScaleStep", Section.CHAT, "Chat UI shrink",
-            "How many steps below the game's GUI scale the chat and sidebar draw. They never draw below scale 2.",
+            "How many steps below the game's GUI scale the chat interface draws.",
             new Range(0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, 1, steps -> steps == 0 ? "Off" : steps + (steps == 1 ? " step" : " steps")),
             TooManyAgentsClientSettings::panelScaleStep, TooManyAgentsClientSettings::setPanelScaleStep));
-        all.add(toggle("collapseNewChildThreads", Section.CHAT, "Collapse new child agents",
-            "Fold an agent's children under it when its first child appears.",
+        all.add(toggle("collapseNewChildThreads", Section.CHAT, "Collapse new child agents in sidebar", "",
             TooManyAgentsClientSettings::collapseNewChildThreads, TooManyAgentsClientSettings::setCollapseNewChildThreads));
     }
 
     private static void display(List<Setting> all) {
-        all.add(toggle("agentFaces", Section.DISPLAY, "Always show agent status bar",
-            "Agents on the left while playing. Holding " + agentKey() + " shows them either way.",
+        all.add(toggle("agentFaces", Section.DISPLAY, "Show agent status bar while playing", "",
             TooManyAgentsClientSettings::agentFaces, TooManyAgentsClientSettings::setAgentFaces));
-        all.add(choice("inventoryAgents", Section.DISPLAY, "Agents in inventory",
-            "What shows beside the inventory and these settings. Icons are the agents' faces: point at one for its actions, click it for its chat.",
-            List.of(new Option("off", "Off"), new Option("icons", "Icons"), new Option("full", "Full interface")), false,
+        all.add(choice("inventoryAgents", Section.DISPLAY, "Show agents in inventory", "",
+            List.of(new Option("off", "Off"), new Option("icons", "Status bar"), new Option("full", "Full interface")), false,
             TooManyAgentsClientSettings::inventoryAgents, TooManyAgentsClientSettings::setInventoryAgents));
-        all.add(toggle("speechBubbles", Section.DISPLAY, "Status on nametags", "What an agent is doing or saying, on its nametag.",
+        all.add(toggle("speechBubbles", Section.DISPLAY, "Agent replies above nametag", "",
             TooManyAgentsClientSettings::speechBubbles, TooManyAgentsClientSettings::setSpeechBubbles));
-        all.add(toggle("listenerGlow", Section.DISPLAY, "Highlight who hears you", "Outline the agent your player is talking to by voice.",
-            TooManyAgentsClientSettings::listenerGlow, TooManyAgentsClientSettings::setListenerGlow));
-        all.add(toggle("stationNames", Section.DISPLAY, "Always show station nametags", "Otherwise a station's name shows only while your player looks at it.",
+        all.add(toggle("stationNames", Section.DISPLAY, "Always show station nametags (vs hover)", "",
             TooManyAgentsClientSettings::stationNames, TooManyAgentsClientSettings::setStationNames));
-        all.add(toggle("projectNames", Section.DISPLAY, "Always show project nametags", "Otherwise a project block's name shows only while your player looks at it.",
+        all.add(toggle("projectNames", Section.DISPLAY, "Always show project nametags (vs hover)", "",
             TooManyAgentsClientSettings::projectNames, TooManyAgentsClientSettings::setProjectNames));
     }
 
     /** Only the player decides what of their screens leaves their machine, how much, and what others' load on it. */
     private static void screens(List<Setting> all) {
-        all.add(toggle("screenNames", Section.SCREENS, "Always show screen nametags", "Otherwise a screen's name shows only while your player looks at it.",
+        all.add(toggle("screenNames", Section.SCREENS, "Always show screen nametags (vs hover)", "",
             TooManyAgentsClientSettings::screenNames, TooManyAgentsClientSettings::setScreenNames));
-        all.add(number("screenVolume", Section.SCREENS, "Screen volume",
-            "Your screens' sound and the sound of screens shared with you. Minecraft's Master Volume applies too.",
+        all.add(number("screenVolume", Section.SCREENS, "Screen volume", "",
             new Range(0, 100, 5, percent -> percent + "%"), TooManyAgentsClientSettings::screenVolume, TooManyAgentsClientSettings::setScreenVolume));
-        all.add(choice("screenDetail", Section.SCREENS, "Screen detail",
-            "How sharply screens paint their pages; they lay out the same at every detail. An open page changes when its screen next opens it. High costs more than twice Medium on large screens.",
+        all.add(choice("screenDetail", Section.SCREENS, "Screen detail", "",
             List.of(new Option("low", "Low"), new Option("medium", "Medium"), new Option("high", "High")), false,
             TooManyAgentsClientSettings::screenDetail, TooManyAgentsClientSettings::setScreenDetail));
         boolean sharing = TooManyAgentsClientSettings.get().shareScreens();
-        all.add(setting("shareScreens", Section.SCREENS, "Screen sharing (experimental)",
-            "A share key on your screens shares a link to their page, or streams the page and its sound live, with players nearby; you see the screens others stream. Only in a world others can join.",
+        all.add(setting("shareScreens", Section.SCREENS, "Enable screen sharing (multiplayer)",
+            "Enables a share key on your screens to let others nearby load the same page or stream yours live.",
             new Toggle(), true, s -> new JsonPrimitive(s.shareScreens()), (s, v) -> s.setShareScreens(v.getAsBoolean())));
-        all.add(needsSharing(sharing, setting("loadSharedPages", Section.SCREENS, "Load pages others share",
-            "A screen another player shares as a link loads its page here, in a browser apart from your own logins. The site sees your IP address. Off: the screen shows only the address.",
+        all.add(needsSharing(sharing, setting("loadSharedPages", Section.SCREENS, "Load pages others share (multiplayer)", "",
             new Toggle(), true, s -> new JsonPrimitive(s.loadSharedPages()), (s, v) -> s.setLoadSharedPages(v.getAsBoolean()))));
-        all.add(needsSharing(sharing, setting("shareQuality", Section.SCREENS, "Sharing quality",
-            "How much each of your live screens sends: sharper, smoother pictures for players whose connection keeps up. The host may allow less. Hosting, it is the most any player's live screen sends through your world.",
+        all.add(needsSharing(sharing, setting("shareQuality", Section.SCREENS, "Sharing quality (multiplayer)", "",
             new Choice(List.of(new Option("low", "Low"), new Option("normal", "Normal"), new Option("high", "High"))), true,
             s -> new JsonPrimitive(s.shareQuality()), (s, v) -> s.setShareQuality(v.getAsString()))));
     }
@@ -144,7 +135,7 @@ public final class ModSettings {
     /** A sharing setting, locked while Screen sharing is off. */
     private static Setting needsSharing(boolean sharing, Setting s) {
         return sharing ? s : new Setting(s.key(), s.section(), s.label(), s.description(), s.kind(), s.value(), s.defaultValue(),
-            "Turn on Screen sharing to use this.", s.playerOnly(), s.applies(), s.set());
+            "Turn on screen sharing to use this.", s.playerOnly(), s.applies(), s.set());
     }
 
     private static void newAgents(List<Setting> all) {
@@ -184,11 +175,6 @@ public final class ModSettings {
         all.add(choice("keepAgentsGoing", Section.NEW_AGENTS, "Keep agents going",
             "When an agent playing this game mode or a lower one stops partway, wake it to carry on with what it was doing. It stays stopped once it says it is done, or when you stop it. Uses more tokens.",
             keepGoing, true, TooManyAgentsClientSettings::keepAgentsGoing, TooManyAgentsClientSettings::setKeepAgentsGoing));
-
-        // Only the player decides whether anything leaves their machine.
-        all.add(setting("sendBugReports", Section.NEW_AGENTS, "Send API bug reports",
-            "Let world agents send bugs they find in the scripting API to the developers. Only the agent's description of the bug is sent.",
-            new Toggle(), true, s -> new JsonPrimitive(s.sendBugReports()), (s, v) -> s.setSendBugReports(v.getAsBoolean())));
     }
 
     private static void mobsAndNames(List<Setting> all, Map<String, String> providers) {
@@ -247,12 +233,6 @@ public final class ModSettings {
     private static String byHost() {
         String host = Players.host("");
         return Players.setByHost() + " for every player's agents in this world" + (host.isBlank() ? "." : "; only " + host + " can change it.");
-    }
-
-    /** The agent key, named as the player has bound it. */
-    private static String agentKey() {
-        return Arrays.stream(Minecraft.getInstance().options.keyMappings).filter(k -> k.getName().equals("Agent key"))
-            .findFirst().map(k -> k.getTranslatedKeyMessage().getString()).orElse("the agent key");
     }
 
     // Agents' rows

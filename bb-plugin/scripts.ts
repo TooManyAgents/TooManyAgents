@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -7,7 +7,6 @@ import type { BbPluginApi, PluginAgentToolResult } from '@get-bb/plugin-sdk';
 import type { MinecraftWorlds } from './minecraft.js';
 import type { MinecraftAgents } from './agents.js';
 import { ApiError, object, describe, type Agent, type ObjectValue, type Session } from './protocol.js';
-import { MOD_VERSION, type Development } from './setup.js';
 import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';
@@ -28,27 +27,6 @@ const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If t
   + 'you have already said what there was to say, and it is not shown again.';
 const WORLD_BACK = 'The Minecraft world is connected again. Your last script may have been cut off partway: check where you are and what you hold, '
   + 'then carry on with what you were doing.';
-const BUG_REPORTS = 'https://reports.toomanyagents.net/bugs';
-const MAX_BUG_REPORTS = 3;
-// What an agent writes, with the endpoint's length limits. Only workaround may be null and only repro omitted.
-const REPORT_FIELDS = { attempted: 2000, result: 4000, reason: 2000, workaround: 2000, repro: 8000 } as const;
-
-/** Only the agent's own report fields, checked here because scripts can bypass bot.reportBug. */
-function bugReport(value: ObjectValue) {
-  const unknown = Object.keys(value).filter(key => !(key in REPORT_FIELDS));
-  if (unknown.length) throw new TypeError(`Unknown report fields: ${unknown.join(', ')}`);
-  const report: Record<string, string | null> = {};
-  for (const [key, max] of Object.entries(REPORT_FIELDS)) {
-    const field = value[key];
-    if (field == null && (key === 'repro' || (key === 'workaround' && field === null))) { report[key] = null; continue; }
-    if (typeof field !== 'string' || !field.trim())
-      throw new TypeError(`report.${key} must be a non-empty string${key === 'workaround' ? ', or null if you found none' : ''}`);
-    if (field.length > max) throw new TypeError(`report.${key} is longer than ${max} characters`);
-    report[key] = field;
-  }
-  return report;
-}
-
 // Scripts use files in the agent's working folder through BB, whose daemon refuses any real path outside it.
 async function workingFile(bb: BbPluginApi, threadId: string, path: unknown) {
   if (typeof path !== 'string' || !path) throw new Error('Expected a file path in your working folder');
@@ -249,9 +227,7 @@ const WAIT_MS = 4 * 60_000;
 const FAILING = 3;
 const duration = (ms: number) => ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`;
 
-const failed = (reason: string) => Object.assign(new Error(`Bug report not sent: ${reason}. Keep working.`), { code: 'BugReportFailed' });
-
-export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agents: MinecraftAgents, development: Development) {
+export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agents: MinecraftAgents) {
   // Each body's script context, by world session and agent: its turn's script or its idle script.
   const contexts = new Map<string, Context>();
   // A script minecraft_run started. It outlives the call that started it, and the turn.
@@ -281,8 +257,6 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   // Stopping the plugin ends every script context, also one still starting.
   const stopping = new AbortController();
   bb.onDispose(() => { stopping.abort(handover('Too Many Agents plugin stopped')); closeSpare(); });
-  // Each thread's sent reports, by what it attempted and what happened, so repeats aren't sent twice.
-  const bugReports = new Map<string, Map<string, string>>();
 
   /**
    * bot.agents(): the agents the world says this body can reach. This player's world agents get their BB threads; a
@@ -316,55 +290,6 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       }];
     });
     return rows.flat();
-  }
-
-  async function reportBug(value: ObjectValue, threadId: string, live: Session, agentId: string) {
-    const report = bugReport(value);
-    const sent = bugReports.get(threadId) ?? new Map<string, string>();
-    const key = `${report.attempted}\n${report.result}`;
-    if (sent.has(key)) return { id: sent.get(key) };
-    if (sent.size >= MAX_BUG_REPORTS)
-      throw Object.assign(new Error(`This conversation already sent ${MAX_BUG_REPORTS} bug reports. Keep working.`), { code: 'BugReportLimit' });
-    const settings = object(await worlds.callback(live, 'settings', { providers: {} })).settings as ObjectValue[];
-    if (settings.find(row => row.key === 'sendBugReports')?.value !== true)
-      throw Object.assign(new Error('The player turned off bug reports. Keep working.'), { code: 'BugReportsOff' });
-    const [thread, execution, agent] = await Promise.all([
-      bb.sdk.threads.get({ threadId }),
-      bb.sdk.threads.defaultExecutionOptions({ threadId }),
-      worlds.agents(live).then(all => all.find(row => row.agentId === agentId)),
-    ]);
-    const full = {
-      ...report, version: MOD_VERSION, provider: thread.providerId, model: execution?.model ?? null,
-      mode: agent?.settings.mode ?? null, mob: agent?.settings.mob ?? null,
-    };
-    const id = development ? await save(development.bugReports, full) : await send(full);
-    sent.set(key, id);
-    bugReports.set(threadId, sent);
-    return { id };
-  }
-
-  // A development client keeps its reports in the checkout, so they never reach the developers' endpoint.
-  // Each line is the row the endpoint keeps in D1 (bug-reports/migrations), so both are triaged the same way.
-  async function save(path: string, report: ObjectValue) {
-    const id = randomUUID();
-    const row = { id, created_at: new Date().toISOString().replace('T', ' ').slice(0, 19), ...report,
-      status: 'new', duplicate_of: null, fixed_in: null, note: null };
-    await appendFile(path, JSON.stringify(row) + '\n')
-      .catch(error => { throw failed(describe(error)); });
-    return id;
-  }
-
-  async function send(report: ObjectValue) {
-    const response = await fetch(BUG_REPORTS, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify(report),
-    }).catch(error => { throw failed(describe(error)); });
-    const reply = await response.json().catch(() => ({})) as { id?: string; error?: string; fields?: string[] };
-    if (!response.ok || !reply.id)
-      throw failed(`${reply.error ?? response.status}${reply.fields ? ` (${reply.fields.join(', ')})` : ''}`);
-    return reply.id;
   }
 
   type Context = Awaited<ReturnType<typeof open>>;
@@ -663,7 +588,6 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       const onRequest = async (operation: string, value: unknown, requestSignal: AbortSignal) => {
         if (terminalReadRejection) return waitForStreamAbort(requestSignal);
         const request = object(value);
-        if (operation === 'reportBug') return reportBug(request, threadId, live, agentId);
         if (operation === 'agents') return teammates(live, await call('agents', {}, requestSignal));
         if (operation === 'setReflex') {
           const { type } = request;

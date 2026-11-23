@@ -1413,8 +1413,9 @@ public final class AgentChatScreen extends Screen {
         String message = draft;
         var attachments = List.copyOf(images());
         String model = models.model, effort = models.effort, tier = models.serviceTier;
+        boolean steer = steering();
         sending = true;
-        note(draft() ? "Creating agent…" : working() ? steerOnEnter ? "Steering…" : "Queuing…" : "Sending…");
+        note(draft() ? "Creating agent…" : working() ? steer ? "Steering…" : "Queuing…" : "Sending…");
         controls.close();
         refreshButtons();
         if (draft()) {
@@ -1437,12 +1438,15 @@ public final class AgentChatScreen extends Screen {
                 note("Sending…");
                 rebuildWidgets();
                 if (created != null) created.accept(id);
-                deliver(message, model, effort, tier, attachments);
+                deliver(message, model, effort, tier, attachments, steer);
             }));
-        } else deliver(message, model, effort, tier, attachments);
+        } else deliver(message, model, effort, tier, attachments, steer);
     }
 
-    private void deliver(String message, String model, String effort, String tier, List<String> attachments) {
+    /** Whether a message to a working agent steers it: BB's setting, the other way while the agent key is held. BB's side chat always queues. */
+    private boolean steering() { return side == null && steerOnEnter != Composer.keys(); }
+
+    private void deliver(String message, String model, String effort, String tier, List<String> attachments, boolean steer) {
         var request = new JsonObject();
         var outgoing = mentions().outgoing(message);
         request.addProperty("text", AgentModels.text(outgoing, "text"));
@@ -1453,7 +1457,7 @@ public final class AgentChatScreen extends Screen {
             request.addProperty("serviceTier", tier);
             request.addProperty("permissionMode", AgentModels.text(settings(), "permissionMode"));
         }
-        request.addProperty("delivery", steerOnEnter ? "steer-if-active" : "queue");
+        request.addProperty("delivery", steer ? "steer-if-active" : "queue");
         var images = new com.google.gson.JsonArray();
         attachments.forEach(images::add);
         request.add("images", images);
@@ -2654,7 +2658,7 @@ public final class AgentChatScreen extends Screen {
     private void renderBar(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         String name = nameOr("your agent");
         String prompt = draft() ? "What should " + name + " do?" : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
-        String send = sending ? "sending…" : !hasDraft() ? "" : draft() ? "create" : working() ? steerOnEnter ? "steer" : "queue" : "send";
+        String send = sending ? "sending…" : !hasDraft() ? "" : draft() ? "create" : working() ? steering() ? "steer" : "queue" : "send";
         String message = composerFeedback();
         boolean error = feedback.isBlank() ? !message.isBlank() : feedbackError;
         controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);

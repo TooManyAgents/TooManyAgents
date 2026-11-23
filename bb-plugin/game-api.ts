@@ -204,6 +204,11 @@ export function registerGameApi(
         } as Args<Sdk["threads"]["queuedMessages"]["update"]>);
       case "system.config":
         return bb.sdk.system.config();
+      // BB's own setting, shared with the BB app: Enter steers a working agent, or queues behind its turn.
+      case "system.steerOnEnter": {
+        const { generalSettings } = await bb.sdk.system.config();
+        return bb.sdk.system.updateGeneralSettings({ ...generalSettings, steerActiveThreadOnEnter: data.steer === true });
+      }
       case "project.executionOptions": {
         const world = await projects.metadata(live());
         const id =

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Turns an extracted copy of the packaged plugin into one development client's
 // own plugin instance, in place:
-//   node stage-development.mjs <dir> <pluginId> <clientId> <bugReports>
+//   node stage-development.mjs <dir> <pluginId> <clientId>
 // Self-contained: the launcher runs a frozen copy of this file.
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -35,7 +35,7 @@ async function files(root, directory = "") {
   return found.sort();
 }
 
-async function stage(dir, pluginId, client, bugReports) {
+async function stage(dir, pluginId, client) {
   // BB derives the plugin id from the package name; keep it in that form.
   if (!/^tma(-[a-z0-9]+)+$/.test(pluginId ?? ""))
     throw new Error("pluginId must look like tma-dev-a.");
@@ -69,8 +69,7 @@ async function stage(dir, pluginId, client, bugReports) {
     if (path === "development.json") continue;
     hash.update(`${path}\0${createHash("sha256").update(await readFile(join(dir, path))).digest("hex")}\n`);
   }
-  // Agents' bug reports stay in this file in the checkout instead of going to the developers.
-  const development = { protocol: 1, pluginId, client, bugReports, fingerprint: hash.digest("hex") };
+  const development = { protocol: 1, pluginId, client, fingerprint: hash.digest("hex") };
   await writeFile(join(dir, "development.json"), JSON.stringify(development) + "\n");
   return development;
 }
@@ -82,8 +81,8 @@ function invokedDirectly() {
 }
 if (invokedDirectly()) {
   // No top-level await: BB bundles this file into its plugin server.
-  const [dir, pluginId, client, bugReports] = process.argv.slice(2);
-  (bugReports ? stage(dir, pluginId, client, bugReports) : Promise.reject(new Error("usage: node stage-development.mjs <dir> <pluginId> <clientId> <bugReports>")))
+  const [dir, pluginId, client] = process.argv.slice(2);
+  (client ? stage(dir, pluginId, client) : Promise.reject(new Error("usage: node stage-development.mjs <dir> <pluginId> <clientId>")))
     .then((development) => console.log(JSON.stringify(development)))
     .catch((error) => {
       console.error(error instanceof Error ? error.message : String(error));

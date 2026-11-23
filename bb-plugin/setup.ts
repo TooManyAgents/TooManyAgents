@@ -6,11 +6,12 @@ import { ApiError, describe, type ObjectValue } from "./protocol.js";
 import manifest from "./package.json" with { type: "json" };
 
 export const MOD_VERSION = manifest.version;
+export const REPOSITORY = manifest.repository;
 export function bbInstanceId(bb: BbPluginApi) {
   return createHash("sha256").update(bb.server.experimental_dataDir).digest("hex");
 }
 
-export type Development = { client: string; fingerprint: string; bugReports: string } | null;
+export type Development = { client: string; fingerprint: string } | null;
 
 /** A development client's plugin is a staged copy with development.json; the packaged `tma` plugin has none. */
 export async function loadDevelopment(bb: BbPluginApi): Promise<Development> {
@@ -22,10 +23,9 @@ export async function loadDevelopment(bb: BbPluginApi): Promise<Development> {
     if (bb.pluginId !== "tma") throw new Error("Install development plugins through tools/dev; this copy was not staged.");
     return null;
   }
-  if (data.pluginId !== bb.pluginId || typeof data.client !== "string" || typeof data.fingerprint !== "string"
-      || typeof data.bugReports !== "string")
+  if (data.pluginId !== bb.pluginId || typeof data.client !== "string" || typeof data.fingerprint !== "string")
     throw new Error("development.json was staged for another plugin.");
-  return { client: data.client, fingerprint: data.fingerprint, bugReports: data.bugReports };
+  return { client: data.client, fingerprint: data.fingerprint };
 }
 
 /** What a game asks this plugin before connecting, and before replacing it with another version. */

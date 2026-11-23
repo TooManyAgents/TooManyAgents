@@ -22,7 +22,7 @@ public final class BbSetup {
     /** RETRY: setup failed and the player can ask again. REPLACE: BB runs a newer mod's plugin, which only the player may replace. */
     public enum Action { NONE, RETRY, REPLACE }
     public record Connection(String instanceId, URI address, String pluginId, String developmentFingerprint) {}
-    public record View(String message, String address, String bbVersion, boolean ready, boolean busy, Action action) {}
+    public record View(String message, String address, boolean ready, boolean busy, Action action) {}
     private static final BbSetup INSTANCE = new BbSetup();
     public static BbSetup get() { return INSTANCE; }
     public static String version() {
@@ -42,7 +42,7 @@ public final class BbSetup {
     // Setup can block for a long while, on a slow first installation for one. The game's claim on BB must not wait for it.
     private final ScheduledExecutorService lease = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("minecraft-bb-lease").factory());
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
-    private volatile View view = new View("Starting BB…", "", "", false, true, Action.NONE);
+    private volatile View view = new View("Starting BB…", "", false, true, Action.NONE);
     private Action action = Action.NONE;
     private volatile String instanceId = "";
     private BbServer.Running bb;
@@ -221,7 +221,7 @@ public final class BbSetup {
 
     private void publish(String message, boolean ready, boolean busy) {
         if (!ready) synchronized (this) { connection = null; }
-        view = new View(message, bb == null ? "" : bb.address().toString(), bb == null ? "" : bb.version(), ready, busy, busy ? Action.NONE : action);
+        view = new View(message, bb == null ? "" : bb.address().toString(), ready, busy, busy ? Action.NONE : action);
     }
 
     private boolean healthy() {

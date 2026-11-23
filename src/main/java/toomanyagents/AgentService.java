@@ -648,6 +648,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     public CompletableFuture<JsonObject> backendStatus() { return rpc("backend.status",new JsonObject()).thenApply(value -> { var status=value.getAsJsonObject(); status.addProperty("connected",connected); status.addProperty("error",error); return status; }).exceptionally(failure -> object("connected",false,"error",message(failure))); }
     @Override public CompletableFuture<JsonObject> backendConfig() { return rpc("system.config",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
+    @Override public CompletableFuture<?> setSteerOnEnter(boolean steer) { return rpc("system.steerOnEnter",object("steer",steer)); }
     @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId) {
         return rpc("project.executionOptions",object("projectId",projectId)).thenApply(value -> value.isJsonObject()?value.getAsJsonObject():new JsonObject());
     }

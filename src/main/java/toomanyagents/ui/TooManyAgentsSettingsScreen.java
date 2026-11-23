@@ -44,6 +44,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private MultiLineEditBox names;
     // BB's providers and the world's mobs, once asked for.
     private JsonObject catalog;
+    // BB's own steer-or-queue setting, once asked for.
+    private Boolean steer;
 
     public TooManyAgentsSettingsScreen(AgentUiAccess access, Runnable back) {
         super(Component.literal("Too Many Agents settings"), back);
@@ -64,17 +66,26 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (catalog == null && access != null) {
             catalog = new JsonObject();
             access.catalog().thenAccept(result -> minecraft.execute(() -> { catalog = result; rebuildForm(); }));
+            access.backendConfig().thenAccept(config -> minecraft.execute(() -> {
+                steer = AgentModels.object(config, "generalSettings").get("steerActiveThreadOnEnter").getAsBoolean();
+                rebuildForm();
+            }));
         }
         var all = ModSettings.list(access, providers());
 
         tab(OVERVIEW, new ItemStack(Stations.STATION_ITEM.get()));
         bbConnection();
         keyBinds();
-        versions();
         row("Website", "", button("toomanyagents.net", () -> net.minecraft.Util.getPlatform().openUri("https://toomanyagents.net"), true));
         row("Source", "", button("GitHub", () -> net.minecraft.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("")), true));
 
         tab(CHAT, new ItemStack(Items.WRITABLE_BOOK));
+        if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
+            dropdown(steer ? "steer" : "queue", List.of(new Choice("steer", "Steer", true, ""), new Choice("queue", "Queue", true, "")), v -> {
+                steer = v.equals("steer");
+                access.setSteerOnEnter(steer);
+                rebuildForm();
+            }, true));
         settings(all, ModSettings.Section.CHAT);
 
         tab(DISPLAY, new ItemStack(Items.PAINTING));
@@ -200,14 +211,19 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     // Keys
 
     /** The mod's own keys, set here as in Minecraft's key binds. Escape unbinds. */
+    private static final List<String> KEYS = List.of("Agent key", "Open chat interface", "Talk to agent");
+
+    /** The mod's keys, those in KEYS first and in its order, then where speech is set up. */
     private void keyBinds() {
-        for (var key : minecraft.options.keyMappings) {
-            if (!key.getCategory().equals("Too Many Agents")) continue;
+        var keys = java.util.Arrays.stream(minecraft.options.keyMappings).filter(key -> key.getCategory().equals("Too Many Agents"))
+            .sorted(java.util.Comparator.comparingInt(key -> KEYS.contains(key.getName()) ? KEYS.indexOf(key.getName()) : KEYS.size())).toList();
+        for (var key : keys) {
             Component shown = key == listening
                 ? Component.literal("> ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.UNDERLINE)).append(" <").withStyle(ChatFormatting.YELLOW)
                 : key.getTranslatedKeyMessage();
             row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
-                    case "Agent key" -> "Hold and press a number to open that agent's chat, or scroll to one and let go. Hold and right-click a block to spawn an agent there. In the chats, hold it to use the lettered settings.";
+                    case "Agent key" -> "Modifier key for agent and chat interface shortcuts. Hold and right click to spawn an agent, left click to archive one.";
+                    case "Talk to agent" -> "Press or hold to speak to an agent that you are looking at or nearby. Uses the voice service chosen in BB.";
                     default -> "";
                 },
                 (x, width, y) -> place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(x, 0, width, 20).build(), y),
@@ -218,6 +234,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                     rebuildForm();
                 }));
         }
+        if (!bb.address().isBlank())
+            row("Speech settings", "", button("Open in BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(bb.address() + "/settings/ai-services")), true));
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
@@ -234,35 +252,30 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     /** The mod's own BB: how it is doing, whether it outlives the game, and where the BB desktop app finds it. */
     private void bbConnection() {
         // Green when connected, yellow while setup works, red when it needs attention.
-        status(bb.message(), bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555, switch (bb.action()) {
+        status(bb.message(), "BB (getbb.app) runs on your computer and works as middleware between the mod and different coding agents.",
+            bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555, switch (bb.action()) {
             case RETRY -> button("Try again", setup::retry, true);
             case REPLACE -> button("Use this mod's plugin", setup::replace, true);
             default -> bb.address().isBlank() ? null
                 : button("Open BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(bb.address())), true);
         });
-        row("Keep BB running", "BB stays up after Minecraft closes, so your agents stay reachable from BB's own apps. Otherwise it stops with the game.",
+        row("Keep BB running", "Keep the BB server running in the background after closing Minecraft so you can keep up with agents in the BB app.",
             checkbox(setup.keepRunning(), keep -> {
                 try { setup.keepRunning(keep); }
                 catch (java.io.IOException failure) { feedback = "Could not change Keep BB running: " + Errors.sentence(failure); }
                 rebuildForm();
             }, true));
-        if (!bb.address().isBlank())
-            row("BB address", "Add this as a server in the BB desktop app to use these agents there. Click to copy it.",
-                button(bb.address(), () -> { minecraft.keyboardHandler.setClipboard(bb.address()); feedback = "Copied BB's address."; }, true));
     }
 
     /** Screens show pages in a browser downloaded, about 150 MB, only when the player says so. */
     private void browser() {
         browser = toomanyagents.screens.Screens.browser();
-        String about = "Screens show pages in a browser of about 150 MB, downloaded only when you choose to.";
+        String about = "Screens use a chromium browser that gets downloaded if you choose to use them.";
         if (browser.download() == null) row("Browser", about, value(browser.state()));
         else row("Browser", about, button(browser.download(), () -> { toomanyagents.screens.Screens.downloadBrowser(); rebuildForm(); }, true));
     }
 
-    private void versions() {
-        row("Mod version", "", value(BbSetup.version()));
-        if (!bb.bbVersion().isBlank()) row("BB version", "The BB this mod brings and runs.", value(bb.bbVersion()));
-    }
+    @Override protected String titleNote(String title) { return title.equals(OVERVIEW) ? BbSetup.version() : ""; }
 
     @Override public void tick() {
         super.tick();

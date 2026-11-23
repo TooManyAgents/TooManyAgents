@@ -243,7 +243,6 @@ export function createBot(initial: InitialFrame) {
     },
 
     // The plugin checks the report; scripts can reach the bridge directly.
-    reportBug: report => request<{ id: string }>('reportBug', report),
 
     // The world says where the bodies are; the plugin adds their BB threads.
     async agents(): Promise<AgentInfo[]> {
@@ -280,7 +279,7 @@ export function createBot(initial: InitialFrame) {
       const { camera } = reply;
       return { file: reply.file, camera: { ...camera, position: vec(camera.position), direction: vec(camera.direction), up: vec(camera.up) } };
     },
-  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'reportBug' | 'agents' | 'setBehavior' | 'setReflex' | 'camera'>;
+  } satisfies Pick<Bot, 'stations' | 'projectBlocks' | 'configureProjectBlock' | 'agents' | 'setBehavior' | 'setReflex' | 'camera'>;
   Object.assign(bot, stationMethods);
 
   async function action(args: object) {
