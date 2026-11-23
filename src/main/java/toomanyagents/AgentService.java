@@ -353,7 +353,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public synchronized String otherPlayers() { return currentSession(loadedSession) ? otherPlayers : null; }
     @Override public synchronized void setOtherPlayers(String level) {
         if(!currentSession(loadedSession)) throw new IllegalStateException("world_session_changed");
-        if(!Listen.of(level).id.equals(level)) throw new IllegalArgumentException("Other players in this world takes none, talk or direct.");
+        if(!Listen.of(level).id.equals(level)) throw new IllegalArgumentException("Other players' access takes none, talk or direct.");
         otherPlayers=level;
         save();
     }

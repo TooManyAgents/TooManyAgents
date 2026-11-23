@@ -93,15 +93,15 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
         tab(AGENTS, new ItemStack(Items.ARMOR_STAND));
         settings(all, ModSettings.Section.AGENTS);
-        if (access != null) row("Archived agents", "", button("Open archive…", () -> minecraft.setScreen(new ArchiveScreen(access, backTo(this))), true));
+        if (access != null) row("Restore archived agents", "Restores agents as they were in the world. Their conversations stay in BB until you delete them there.", button("Open archive…", () -> minecraft.setScreen(new ArchiveScreen(access, backTo(this))), true));
 
         tab(PROJECT_AGENTS, new ItemStack(Items.CRAFTING_TABLE));
-        note("Project agents work in your projects' folders on your computer. Their body keeps you company in the world and can't be hurt. At a station they follow its behaviors instead of these.");
+        note("Project agents are regular coding agents that you can manage in the game. They can't be hurt and don't interact with the world outside of screens and scripted behaviors.");
         settings(all, ModSettings.Section.PROJECT_AGENTS);
         if (access != null) projects();
 
         tab(WORLD_AGENTS, new ItemStack(Items.GRASS_BLOCK));
-        note("World agents play the game in this world, in the project This world. What they can do, and whether they can die, follows their game mode.");
+        note("World agents see and play the game. In the project selector, choose This world to spawn one.");
         settings(all, ModSettings.Section.WORLD_AGENTS);
         if (access != null) {
             var workspace = access.worldWorkspace();
