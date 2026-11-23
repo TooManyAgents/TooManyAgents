@@ -60,6 +60,9 @@ public abstract class SettingsFormScreen extends Screen {
     private record Note(String text) implements Line {}
     private record Row(String label, String description, String locked, int light, Controls controls, Reset reset) implements Line {}
     private record Block(int height, Controls controls) implements Line {}
+    private record Heading(String text) implements Line {}
+    // A whole-width row that opens something: a color swatch, or a plus when color is 0, its name, and dim detail on the right.
+    private record Item(String name, String detail, int color, Runnable open) implements Line {}
     private record Section(Panel.Tab tab, List<Line> lines) {}
     // A line where the list lays it out, in list coordinates.
     private static final int HELP = 12;
@@ -69,7 +72,7 @@ public abstract class SettingsFormScreen extends Screen {
     private record Widget(AbstractWidget widget, int offset) {}
 
     private static final int MARGIN = 8, FOOTER = 45, ROW = 24, MAX_HEIGHT = 280,
-        TEXT = 0xFFFFFF, NOTE = 0xE0E0E0, SHADE = 0x12FFFFFF;
+        TEXT = 0xFFFFFF, MUTED = 0xD0D0D0, NOTE = 0xE0E0E0, SHADE = 0x12FFFFFF;
 
     private final Runnable back;
     // Set while closing on the way to something else, which runs instead of back.
@@ -119,6 +122,8 @@ public abstract class SettingsFormScreen extends Screen {
     protected String heading() { return title.getString(); }
     /** Lighter text after a tab's title, such as a version. */
     protected String titleNote(String title) { return ""; }
+    /** What the panel says while a tab is open; the tab's own title is its tooltip. */
+    protected String tabHeading(String tab) { return tab; }
     /** The button under the panel, and what it does: Done closes, saving where the form saves on close. */
     protected String doneLabel() { return "Done"; }
     protected void done() { onClose(); }
@@ -141,6 +146,10 @@ public abstract class SettingsFormScreen extends Screen {
     protected void status(String label, String description, int light, Controls controls) { add(new Row(label, description, "", light, controls, null)); }
     /** Widgets across the list's width, such as a text box, height tall. */
     protected void block(int height, Controls controls) { add(new Block(height, controls)); }
+    /** Starts a group of its own below a tab's settings, such as a list of things. */
+    protected void heading(String text) { add(new Heading(text)); }
+    /** One of a list's things, opened by clicking anywhere on it. Color 0 draws a plus, for making a new one. */
+    protected void item(String name, String detail, int color, Runnable open) { add(new Item(name, detail, color, open)); }
 
     private void add(Line line) {
         if (sections.isEmpty()) tab(heading(), ItemStack.EMPTY);
@@ -213,6 +222,8 @@ public abstract class SettingsFormScreen extends Screen {
             case Note n -> font.split(Component.literal(n.text()), noteWidth()).size() * 10 + 8;
             case Row r -> Math.max(ROW, r.controls() == null ? 0 : r.controls().height(controlWidth) + 4);
             case Block b -> b.height() + 6;
+            case Heading h -> 26;
+            case Item it -> 22;
         };
     }
 
@@ -262,6 +273,7 @@ public abstract class SettingsFormScreen extends Screen {
         for (var section : sections) {
             boolean keep = false;
             for (var line : section.lines()) {
+                if (line instanceof Heading) keep = false;
                 if (line instanceof Row row) {
                     String text = (row.label() + " " + row.description()).toLowerCase(Locale.ROOT);
                     keep = !row.label().isBlank() && java.util.Arrays.stream(words).allMatch(text::contains);
@@ -525,7 +537,7 @@ public abstract class SettingsFormScreen extends Screen {
         else renderTransparentBackground(g);
         var tabs = sections.stream().map(Section::tab).toList();
         Panel.frame(g, tabs, tab, panelX, panelY, panelWidth, panelHeight);
-        String title = searching() ? "Search" : sections.size() > 1 ? sections.get(tab).tab().title() : heading();
+        String title = searching() ? "Search" : sections.size() > 1 ? tabHeading(sections.get(tab).tab().title()) : heading();
         int titleWidth = (search != null ? search.getX() - 6 : panelX + panelWidth - 8) - panelX - 8;
         String shown = font.plainSubstrByWidth(title, titleWidth), note = searching() ? "" : titleNote(title);
         g.drawString(font, shown, panelX + 8, panelY + 6, Panel.INK, false);
@@ -565,7 +577,7 @@ public abstract class SettingsFormScreen extends Screen {
                         x += 11;
                     }
                     int ty = top + (line.height() - line.label().size() * 10 + 2) / 2;
-                    for (int i = 0; i < line.label().size(); i++) g.drawString(font, line.label().get(i), x, ty + i * 10, r.locked().isBlank() ? TEXT : 0xD0D0D0);
+                    for (int i = 0; i < line.label().size(); i++) g.drawString(font, line.label().get(i), x, ty + i * 10, r.locked().isBlank() ? TEXT : MUTED);
                     if (explains(r)) {
                         int last = line.label().size() - 1, hx = x + font.width(line.label().get(last)) + 4, hy = ty + last * 10;
                         boolean onHelp = over && mouseX >= hx - 2 && mouseX < hx + 9 && mouseY >= hy - 2 && mouseY < hy + 9;
@@ -574,6 +586,23 @@ public abstract class SettingsFormScreen extends Screen {
                     }
                 }
                 case Block b -> {}
+                case Heading h -> {
+                    g.drawString(font, h.text(), x0 + 5, bottom - 13, MUTED);
+                    g.fill(x0 + 5, bottom - 3, x1 - 5, bottom - 2, 0x40000000);
+                }
+                case Item it -> {
+                    if (over) g.fill(x0 + 2, top + 1, x1 - 2, bottom - 1, 0x30FFFFFF);
+                    int ty = top + (line.height() - 8) / 2;
+                    if (it.color() != 0) Draw.project(g, it.color(), labelX, ty + 1);
+                    else g.drawString(font, "+", labelX, ty, TEXT);
+                    int nameX = labelX + 11, arrow = x1 - 5 - font.width("›");
+                    String name = font.plainSubstrByWidth(it.name(), arrow - 8 - nameX);
+                    g.drawString(font, name, nameX, ty, TEXT);
+                    int detailX = nameX + font.width(name) + 8;
+                    String detail = font.plainSubstrByWidth(it.detail(), Math.max(0, arrow - 8 - detailX));
+                    g.drawString(font, detail, arrow - 8 - font.width(detail), ty, MUTED);
+                    g.drawString(font, "›", arrow, ty, over ? TEXT : MUTED);
+                }
             }
         }
         for (var w : widgets) if (w.widget().visible) w.widget().render(g, mouseX, mouseY, delta);
@@ -681,6 +710,15 @@ public abstract class SettingsFormScreen extends Screen {
             return true;
         }
         if (button == 0 && onScrollbar(x, y)) { grabScroller(y); return true; }
+        if (button == 0 && x >= listX0 && x < listX1 && y >= listY0 && y < listY1)
+            for (var line : placed) {
+                int top = listY0 + 1 + line.offset() - scroll;
+                if (line.line() instanceof Item it && y >= top && y < top + line.height()) {
+                    minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+                    it.open().run();
+                    return true;
+                }
+            }
         if (y < listY0 || y >= listY1) for (var w : widgets) w.widget().visible = false;
         try { return super.mouseClicked(x, y, button); } finally { layout(); }
     }

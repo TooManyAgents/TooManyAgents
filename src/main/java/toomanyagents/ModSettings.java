@@ -25,7 +25,7 @@ import toomanyagents.ui.Players;
  */
 public final class ModSettings {
     /** The settings screen's tabs these settings appear on. */
-    public enum Section { CHAT, DISPLAY, SCREENS, NEW_AGENTS, WORLD }
+    public enum Section { INTERFACE, SCREENS, AGENTS, PROJECT_AGENTS, WORLD_AGENTS }
 
     /** A choice's value; one that can't be chosen gives its reason. */
     public record Option(String id, String label, boolean enabled, String reason) {
@@ -68,47 +68,48 @@ public final class ModSettings {
         chat(all);
         display(all);
         screens(all);
-        newAgents(all);
         mobsAndNames(all, providers);
+        projectAgents(all);
+        worldAgents(all);
         world(all, access);
         return all;
     }
 
     private static void chat(List<Setting> all) {
-        all.add(toggle("repliesInChat", Section.CHAT, "Replies in chat",
+        all.add(toggle("repliesInChat", Section.INTERFACE, "Replies in chat",
             "Show your agents' replies and questions in the game chat. Only you see this.",
             TooManyAgentsClientSettings::repliesInChat, TooManyAgentsClientSettings::setRepliesInChat));
-        all.add(toggle("showAgentCommunication", Section.CHAT, "Agent to agent messages in chat",
+        all.add(toggle("showAgentCommunication", Section.INTERFACE, "Agent to agent messages in chat",
             "Show private messages between agents in chat. Only you see this.",
             TooManyAgentsClientSettings::showAgentCommunication, TooManyAgentsClientSettings::setShowAgentCommunication));
-        all.add(toggle("headsInChat", Section.CHAT, "Show agent heads in chat", "",
+        all.add(toggle("headsInChat", Section.INTERFACE, "Show agent heads in chat", "",
             TooManyAgentsClientSettings::headsInChat, TooManyAgentsClientSettings::setHeadsInChat));
-        all.add(choice("readAloud", Section.CHAT, "Narrate replies",
+        all.add(choice("readAloud", Section.INTERFACE, "Narrate replies",
             "Agent replies are read aloud with the system narrator voice.",
             List.of(new Option("off", "Off"), new Option("spoken", "When you spoke"), new Option("nearby", "Always nearby")), false,
             TooManyAgentsClientSettings::readAloud, TooManyAgentsClientSettings::setReadAloud));
-        all.add(toggle("modernChatFont", Section.CHAT, "Smooth chat font",
+        all.add(toggle("modernChatFont", Section.INTERFACE, "Smooth chat font",
             "A smooth sans-serif font in the chat interface, for easier reading.",
             TooManyAgentsClientSettings::modernChatFont, TooManyAgentsClientSettings::setModernChatFont));
-        all.add(number("panelScaleStep", Section.CHAT, "Chat UI shrink",
+        all.add(number("panelScaleStep", Section.INTERFACE, "Chat UI shrink",
             "How many steps below the game's GUI scale the chat interface draws.",
             new Range(0, TooManyAgentsClientSettings.MAX_PANEL_SCALE_STEP, 1, steps -> steps == 0 ? "Off" : steps + (steps == 1 ? " step" : " steps")),
             TooManyAgentsClientSettings::panelScaleStep, TooManyAgentsClientSettings::setPanelScaleStep));
-        all.add(toggle("collapseNewChildThreads", Section.CHAT, "Collapse new child agents in sidebar", "",
+        all.add(toggle("collapseNewChildThreads", Section.INTERFACE, "Collapse new child agents in sidebar", "",
             TooManyAgentsClientSettings::collapseNewChildThreads, TooManyAgentsClientSettings::setCollapseNewChildThreads));
     }
 
     private static void display(List<Setting> all) {
-        all.add(toggle("agentFaces", Section.DISPLAY, "Show agent status bar while playing", "",
+        all.add(toggle("agentFaces", Section.INTERFACE, "Show agent status bar while playing", "",
             TooManyAgentsClientSettings::agentFaces, TooManyAgentsClientSettings::setAgentFaces));
-        all.add(choice("inventoryAgents", Section.DISPLAY, "Show agents in inventory", "",
+        all.add(choice("inventoryAgents", Section.INTERFACE, "Show agents in inventory", "",
             List.of(new Option("off", "Off"), new Option("icons", "Status bar"), new Option("full", "Full interface")), false,
             TooManyAgentsClientSettings::inventoryAgents, TooManyAgentsClientSettings::setInventoryAgents));
-        all.add(toggle("speechBubbles", Section.DISPLAY, "Agent replies above nametag", "",
+        all.add(toggle("speechBubbles", Section.INTERFACE, "Agent replies above nametag", "",
             TooManyAgentsClientSettings::speechBubbles, TooManyAgentsClientSettings::setSpeechBubbles));
-        all.add(toggle("stationNames", Section.DISPLAY, "Always show station nametags (vs hover)", "",
+        all.add(toggle("stationNames", Section.INTERFACE, "Always show station nametags (vs hover)", "",
             TooManyAgentsClientSettings::stationNames, TooManyAgentsClientSettings::setStationNames));
-        all.add(toggle("projectNames", Section.DISPLAY, "Always show project nametags (vs hover)", "",
+        all.add(toggle("projectNames", Section.INTERFACE, "Always show project nametags (vs hover)", "",
             TooManyAgentsClientSettings::projectNames, TooManyAgentsClientSettings::setProjectNames));
     }
 
@@ -138,9 +139,8 @@ public final class ModSettings {
             "Turn on screen sharing to use this.", s.playerOnly(), s.applies(), s.set());
     }
 
-    private static void newAgents(List<Setting> all) {
-        all.add(choice("worldBehavior", Section.NEW_AGENTS, "World agent behavior",
-            "What new agents under the project \"This world\", who play the game, do between tasks.",
+    private static void worldAgents(List<Setting> all) {
+        all.add(choice("worldBehavior", Section.WORLD_AGENTS, "Between tasks", "",
             List.of(new Option("stand", "Stand"), new Option("wander", "Wander"), new Option("follow", "Follow me")), false,
             TooManyAgentsClientSettings::worldBehavior, TooManyAgentsClientSettings::setWorldBehavior));
         // Modes above the player's own are greyed out; the saved one shows by its name even where it can't be chosen.
@@ -150,12 +150,19 @@ public final class ModSettings {
         for (var mode : BodySettings.Mode.values())
             if (BodySettings.pickable(cap).contains(mode) || mode.id.equals(TooManyAgentsClientSettings.get().worldMode()))
                 modes.add(new Option(mode.id, mode.label, !mode.above(cap), BodySettings.aboveOwnMode(cap)));
-        all.add(choice("worldMode", Section.NEW_AGENTS, "World agent game mode",
-            "The game mode of new world agents. Match world gives them the one the world starts players in.", modes, true,
+        all.add(choice("worldMode", Section.WORLD_AGENTS, "Game mode", "Match world gives them the one the world starts players in.", modes, true,
             TooManyAgentsClientSettings::worldMode, TooManyAgentsClientSettings::setWorldMode));
+        var keepGoing = new ArrayList<Option>();
+        keepGoing.add(new Option("off", "Off"));
+        for (var mode : BodySettings.Mode.values()) keepGoing.add(new Option(mode.id, mode.label));
+        all.add(choice("keepAgentsGoing", Section.WORLD_AGENTS, "Keep agents going",
+            "Wake one in this game mode or a lower one that stops partway, until it says it is done or you stop it. Uses more tokens.",
+            keepGoing, true, TooManyAgentsClientSettings::keepAgentsGoing, TooManyAgentsClientSettings::setKeepAgentsGoing));
+    }
+
+    private static void projectAgents(List<Setting> all) {
         for (String[] state : STATES)
-            all.add(setting("behaviors." + state[0], Section.NEW_AGENTS, "Project agents " + state[1],
-                "What new agents in your projects, who don't play the game, do when " + state[1] + ". Agents at a station follow its behaviors instead.",
+            all.add(setting("behaviors." + state[0], Section.PROJECT_AGENTS, "When " + state[1], "",
                 new Choice(PROJECT_BEHAVIORS), false, s -> new JsonPrimitive(behavior(s.behaviors(), state[0])), (s, v) -> {
                     var behaviors = s.behaviors();
                     // Standing is no behavior.
@@ -168,29 +175,22 @@ public final class ModSettings {
                     }
                     s.setBehaviors(behaviors);
                 }));
-
-        var keepGoing = new ArrayList<Option>();
-        keepGoing.add(new Option("off", "Off"));
-        for (var mode : BodySettings.Mode.values()) keepGoing.add(new Option(mode.id, mode.label));
-        all.add(choice("keepAgentsGoing", Section.NEW_AGENTS, "Keep agents going",
-            "When an agent playing this game mode or a lower one stops partway, wake it to carry on with what it was doing. It stays stopped once it says it is done, or when you stop it. Uses more tokens.",
-            keepGoing, true, TooManyAgentsClientSettings::keepAgentsGoing, TooManyAgentsClientSettings::setKeepAgentsGoing));
     }
 
     private static void mobsAndNames(List<Setting> all, Map<String, String> providers) {
-        all.add(toggle("onlySelectedMobs", Section.NEW_AGENTS, "Choose only from selections",
-            "When spawning a new agent, only the selected mobs are offered. Agents spawning agents can choose only these too.",
+        all.add(toggle("onlySelectedMobs", Section.AGENTS, "Choose only from selections",
+            "Spawning offers only the selected mobs, to you and to agents spawning agents.",
             TooManyAgentsClientSettings::onlySelectedMobs, TooManyAgentsClientSettings::setOnlySelectedMobs));
-        all.add(toggle("mobsByProvider", Section.NEW_AGENTS, "Choose mobs by provider",
-            "Draw new agents' mobs from a list per provider instead of one list.",
+        all.add(toggle("mobsByProvider", Section.AGENTS, "Choose mobs by provider",
+            "A list of mobs per provider instead of one list.",
             TooManyAgentsClientSettings::mobsByProvider, TooManyAgentsClientSettings::setMobsByProvider));
         boolean byProvider = TooManyAgentsClientSettings.get().mobsByProvider();
-        all.add(mobs("defaultMobs", "Default mobs", "New agents get one of these at random unless you, their station or their parent choose a mob.",
+        all.add(mobs("defaultMobs", "Default mobs", "New agents get one at random unless you, their station or their parent pick one.",
             !byProvider, TooManyAgentsClientSettings::defaultMobs, TooManyAgentsClientSettings::setDefaultMobs));
         providers.forEach((id, name) -> all.add(mobs("providerMobs." + id, "Mobs for " + (name.isBlank() ? id : name),
-            "New agents on this provider get one of these at random, when mobs are chosen by provider, unless you, their station or their parent choose a mob.",
+            "New agents on this provider get one at random unless you, their station or their parent pick one.",
             byProvider, s -> s.providerMobs(id), (s, chosen) -> s.setProviderMobs(id, chosen))));
-        all.add(setting("defaultNames", Section.NEW_AGENTS, "Default names", "New agents get one of these at random unless they are given a name.",
+        all.add(setting("defaultNames", Section.AGENTS, "Default names", "New agents get one at random unless they are given a name.",
             new Names(), false, s -> strings(s.defaultNames()), (s, v) -> s.setDefaultNames(strings(v))));
     }
 
@@ -200,7 +200,7 @@ public final class ModSettings {
         String level = access == null ? null : access.otherPlayers();
         if (level != null) {
             var levels = Arrays.stream(Listen.values()).map(l -> new Option(l.id, l.label)).toList();
-            all.add(new Setting("otherPlayers", Section.WORLD, "Other players in this world",
+            all.add(new Setting("otherPlayers", Section.AGENTS, "Other players in this world",
                 "Whether your agents hear other players' chat, and answer their @mentions. " + Listen.summary(), new Choice(levels),
                 new JsonPrimitive(level), new JsonPrimitive(Listen.DEFAULT.id), "", !DevelopmentClient.enabled(), true,
                 v -> { access.setOtherPlayers(v.getAsString()); return done(); }));
@@ -209,24 +209,22 @@ public final class ModSettings {
         var rules = JsonState.obj(TooManyAgentsClient.worldInfo(), "rules");
         if (server == null && (!Players.guest() || rules.isEmpty())) return;
         String locked = server == null ? byHost() : "";
-        all.add(rule(AgentRules.WORKING_DISTANCE, "Agent working distance",
-            "How far around them agents that play the game keep the world loaded, see and act.",
+        var world = Section.WORLD_AGENTS;
+        all.add(rule(world, AgentRules.WORKING_DISTANCE, "Working distance", "How far around them they keep the world loaded, see and act.",
             new Range(16, 96, 16, blocks -> blocks / 16 + (blocks == 16 ? " chunk" : " chunks")), server, rules, locked));
-        all.add(rule(AgentRules.UNDO, "Undo creative agents' turns",
-            "Keep the blocks creative-mode world agents change in memory, so a turn can be undone from its chat. Survival agents keep what they mine, so their turns can't be undone. Forgotten when the agent is archived or the game closes.",
-            server, rules, locked));
-        all.add(rule(AgentRules.KEEP_INVENTORY, "Keep inventory", "Agents keep what they carry when they die.", server, rules, locked));
-        all.add(rule(AgentRules.RESPAWN_LIKE_PLAYERS, "Respawn at bed or world spawn",
-            "Where an agent comes back after it dies, as players do. Off: next to its player.", server, rules, locked));
-        all.add(rule(AgentRules.HOSTILES_HUNT, "Hostile mobs hunt agents", "Off: mobs leave agents alone until an agent hurts them.", server, rules, locked));
-        all.add(rule(AgentRules.PREVENT_XRAY, "Prevent agent x-ray",
-            "Survival and Adventure agents find caves, ore and buried things as players do, by getting to them. Off: they see it all through the ground.", server, rules, locked));
+        all.add(rule(world, AgentRules.UNDO, "Undo creative agents' turns",
+            "A creative agent's turn can be undone from its chat until it is archived or the game closes. Survival agents keep what they mine.", server, rules, locked));
+        all.add(rule(world, AgentRules.KEEP_INVENTORY, "Keep inventory", "", server, rules, locked));
+        all.add(rule(world, AgentRules.RESPAWN_LIKE_PLAYERS, "Respawn at bed or world spawn", "Off: next to its player.", server, rules, locked));
+        all.add(rule(world, AgentRules.HOSTILES_HUNT, "Hostile mobs hunt them", "Off: mobs leave them alone until hurt.", server, rules, locked));
+        all.add(rule(world, AgentRules.PREVENT_XRAY, "Prevent x-ray",
+            "Survival and Adventure agents find caves, ore and buried things by getting to them. Off: they see through the ground.", server, rules, locked));
         var most = new Range(1, 1024, 1, Integer::toString);
-        all.add(rule(AgentRules.BODIES, "Agents per player", "Agents in this world at once. Archived agents don't count.", most, server, rules, locked));
-        all.add(rule(AgentRules.STATIONS, "Stations per player", "Stations each player may place in this world.", most, server, rules, locked));
-        all.add(rule(AgentRules.SCREENS, "Screens per player", "Screens each player may place in this world.", most, server, rules, locked));
-        all.add(rule(AgentRules.ARCHIVED_BODIES, "Archived agents per player",
-            "Kept to bring back as they were. Past this, the oldest is forgotten and comes back as a new character.", most, server, rules, locked));
+        all.add(rule(Section.AGENTS, AgentRules.BODIES, "Agents per player", "Archived agents don't count.", most, server, rules, locked));
+        all.add(rule(Section.AGENTS, AgentRules.ARCHIVED_BODIES, "Archived agents per player",
+            "Past this, the oldest is forgotten and comes back as a new character.", most, server, rules, locked));
+        all.add(rule(Section.PROJECT_AGENTS, AgentRules.STATIONS, "Stations per player", "", most, server, rules, locked));
+        all.add(rule(Section.SCREENS, AgentRules.SCREENS, "Screens per player", "", most, server, rules, locked));
     }
 
     /** Why a guest can't change the host's settings. */
@@ -357,33 +355,31 @@ public final class ModSettings {
 
     private static Setting mobs(String key, String label, String description, boolean applies,
                                 Function<TooManyAgentsClientSettings, List<String>> get, BiConsumer<TooManyAgentsClientSettings, List<String>> set) {
-        return setting(key, Section.NEW_AGENTS, label, description, new Mobs(), false, applies,
+        return setting(key, Section.AGENTS, label, description, new Mobs(), false, applies,
             s -> strings(get.apply(s)), (s, v) -> set.accept(s, strings(v)));
     }
 
     /** A boolean gamerule: the hosting player's own, or as the world reports it to a guest. */
-    private static Setting rule(GameRules.Key<GameRules.BooleanValue> key, String label, String description,
+    private static Setting rule(Section section, GameRules.Key<GameRules.BooleanValue> key, String label, String description,
                                 net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
         String id = key.getId();
         boolean fallback = defaultRules().getBoolean(key);
         boolean value = server != null ? server.getGameRules().getBoolean(key) : rules.has(id) ? JsonState.flag(rules, id) : fallback;
-        return new Setting(id, Section.WORLD, label, gamerule(description, id), new Toggle(), new JsonPrimitive(value),
+        return new Setting(id, section, label, description, new Toggle(), new JsonPrimitive(value),
             new JsonPrimitive(fallback), locked, false, true,
             v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsBoolean(), server)));
     }
 
     /** A whole-number gamerule, as rule() above. */
-    private static Setting rule(GameRules.Key<GameRules.IntegerValue> key, String label, String description, Range kind,
+    private static Setting rule(Section section, GameRules.Key<GameRules.IntegerValue> key, String label, String description, Range kind,
                                 net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
         String id = key.getId();
         int fallback = defaultRules().getInt(key);
         int value = server != null ? server.getGameRules().getInt(key) : rules.has(id) ? rules.get(id).getAsInt() : fallback;
-        return new Setting(id, Section.WORLD, label, gamerule(description, id), kind, new JsonPrimitive(value),
+        return new Setting(id, section, label, description, kind, new JsonPrimitive(value),
             new JsonPrimitive(fallback), locked, false, true,
             v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsInt(), server)));
     }
-
-    private static String gamerule(String description, String id) { return description + " Saved with the world as the gamerule " + id + "."; }
 
     private static GameRules defaultRules() {
         if (defaultRules == null) defaultRules = new GameRules();

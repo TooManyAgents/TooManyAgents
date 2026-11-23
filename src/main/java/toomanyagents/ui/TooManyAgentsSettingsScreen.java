@@ -25,12 +25,11 @@ import toomanyagents.ModSettings;
 import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClient;
 import toomanyagents.TooManyAgentsClientSettings;
-import toomanyagents.stations.Stations;
 
-/** The mod's BB connection and links, installation-wide preferences, its keys and this world's agent rules. Each change saves at once. */
+/** The mod's BB connection and links, your preferences and keys, and this world's rules for agents, by tab. Each change saves at once. */
 public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
-    private static final String OVERVIEW = "Too Many Agents", CHAT = "Chat", DISPLAY = "Display", SCREENS = "Screens", NEW_AGENTS = "New agents",
-        WORLD = "This world";
+    private static final String OVERVIEW = "Overview", INTERFACE = "Interface", SCREENS = "Screens", AGENTS = "Agents",
+        PROJECT_AGENTS = "Project agents", WORLD_AGENTS = "World agents", NAME = "Too Many Agents";
     // The tab last looked at, for the next time these open.
     private static String lastTab = OVERVIEW;
     // Null outside a world.
@@ -73,42 +72,73 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }
         var all = ModSettings.list(access, providers());
 
-        tab(OVERVIEW, new ItemStack(Stations.STATION_ITEM.get()));
+        tab(OVERVIEW, new ItemStack(Items.COMPASS));
         bbConnection();
         keyBinds();
         row("Website", "", button("toomanyagents.net", () -> net.minecraft.Util.getPlatform().openUri("https://toomanyagents.net"), true));
         row("Source", "", button("GitHub", () -> net.minecraft.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("")), true));
 
-        tab(CHAT, new ItemStack(Items.WRITABLE_BOOK));
+        tab(INTERFACE, new ItemStack(Items.PAINTING));
         if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
             dropdown(steer ? "steer" : "queue", List.of(new Choice("steer", "Steer", true, ""), new Choice("queue", "Queue", true, "")), v -> {
                 steer = v.equals("steer");
                 access.setSteerOnEnter(steer);
                 rebuildForm();
             }, true));
-        settings(all, ModSettings.Section.CHAT);
-
-        tab(DISPLAY, new ItemStack(Items.PAINTING));
-        settings(all, ModSettings.Section.DISPLAY);
+        settings(all, ModSettings.Section.INTERFACE);
 
         tab(SCREENS, new ItemStack(toomanyagents.screens.Screens.ITEM.get()));
         browser();
         settings(all, ModSettings.Section.SCREENS);
 
-        tab(NEW_AGENTS, new ItemStack(Stations.SUMMONING_ROD.get()));
-        settings(all, ModSettings.Section.NEW_AGENTS);
+        tab(AGENTS, new ItemStack(Items.ARMOR_STAND));
+        settings(all, ModSettings.Section.AGENTS);
+        if (access != null) row("Archived agents", "", button("Open archive…", () -> minecraft.setScreen(new ArchiveScreen(access, backTo(this))), true));
 
+        tab(PROJECT_AGENTS, new ItemStack(Items.CRAFTING_TABLE));
+        note("Project agents work in your projects' folders on your computer. Their body keeps you company in the world and can't be hurt. At a station they follow its behaviors instead of these.");
+        settings(all, ModSettings.Section.PROJECT_AGENTS);
+        if (access != null) projects();
+
+        tab(WORLD_AGENTS, new ItemStack(Items.GRASS_BLOCK));
+        note("World agents play the game in this world, in the project This world. What they can do, and whether they can die, follows their game mode.");
+        settings(all, ModSettings.Section.WORLD_AGENTS);
         if (access != null) {
-            tab(WORLD, new ItemStack(Items.GRASS_BLOCK));
-            settings(all, ModSettings.Section.WORLD);
-            if (Players.guest() && all.stream().noneMatch(s -> s.section() == ModSettings.Section.WORLD && !s.locked().isBlank()))
-                note("Undoing creative agents' turns, agent working distance, keep inventory, respawn, hostile mobs and how many of each thing a player may have are "
-                    + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
-            row("Archived agents", "Bring back agents you have archived in this world.",
-                button("Open archive…", () -> minecraft.setScreen(new ArchiveScreen(access, backTo(this))), true));
+            var workspace = access.worldWorkspace();
+            if (workspace != null) row("World workspace", "The folder world agents share on this computer.", button("Open folder", () -> {
+                try { net.minecraft.Util.getPlatform().openPath(java.nio.file.Files.createDirectories(workspace)); }
+                catch (java.io.IOException failure) { feedback = "Could not open the world workspace: " + failure.getMessage(); rebuildForm(); }
+            }, true));
+            if (Players.guest() && all.stream().noneMatch(s -> s.section() == ModSettings.Section.WORLD_AGENTS && !s.locked().isBlank()))
+                note("Their rules in this world are " + (Players.host("").isBlank() ? "set by the server." : Players.host("") + "'s."));
         }
 
         if (feedback.isBlank()) feedback = settings.error();
+    }
+
+    /** Your projects, each opening its settings, and a new one. This world's and No project have none. */
+    private void projects() {
+        Runnable back = backTo(this);
+        heading("Projects");
+        for (var element : AgentModels.array(access.projects(), "projects")) {
+            var project = element.getAsJsonObject();
+            if (java.util.Set.of("world", "personal").contains(AgentModels.text(project, "kind"))) continue;
+            String id = AgentModels.text(project, "id");
+            item(AgentModels.text(project, "name"), folder(project), 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(project)),
+                () -> minecraft.setScreen(ProjectScreen.edit(access, id, back)));
+        }
+        item("New project", "", 0, () -> minecraft.setScreen(ProjectScreen.create(access, back)));
+    }
+
+    /** A project's folder on this computer, with the home folder as ~, or its first folder elsewhere. */
+    private static String folder(JsonObject project) {
+        String path = "";
+        for (var element : AgentModels.array(project, "folders")) {
+            var folder = element.getAsJsonObject();
+            if (path.isEmpty() || folder.has("local") && folder.get("local").getAsBoolean()) path = AgentModels.text(folder, "path");
+        }
+        String home = System.getProperty("user.home");
+        return !home.isEmpty() && path.startsWith(home) ? "~" + path.substring(home.length()) : path;
     }
 
     // Mod settings
@@ -275,7 +305,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         else row("Browser", about, button(browser.download(), () -> { toomanyagents.screens.Screens.downloadBrowser(); rebuildForm(); }, true));
     }
 
-    @Override protected String titleNote(String title) { return title.equals(OVERVIEW) ? BbSetup.version() : ""; }
+    @Override protected String tabHeading(String tab) { return tab.equals(OVERVIEW) ? NAME : tab; }
+    @Override protected String titleNote(String title) { return title.equals(NAME) ? BbSetup.version() : ""; }
 
     @Override public void tick() {
         super.tick();

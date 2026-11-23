@@ -84,13 +84,13 @@ public final class ProjectScreen extends SettingsFormScreen {
             return;
         }
         boolean creating=projectId.isBlank();
+        for(var folder:folders)folderRow(folder,!busy);
         row("Name","",(x,width,y)->{
             var field=place(new EditBox(font,x,0,width,20,Component.literal("Name")),y);
             field.setMaxLength(80);field.setValue(name);field.setResponder(v->name=v);field.setEditable(!busy);
             if(creating)setInitialFocus(field);
         });
-        row("Color","The project's color on its agents, blocks and screens.",new Swatches(!busy));
-        for(var folder:folders)folderRow(folder,!busy);
+        row("Color","",new Swatches(!busy));
         String url=text(project(),"url");
         if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->net.minecraft.Util.getPlatform().openUri(url),true));
     }
@@ -130,7 +130,7 @@ public final class ProjectScreen extends SettingsFormScreen {
     // This computer's folder is chosen with the native picker, from its button; other machines' change in BB.
     private void folderRow(Folder folder,boolean enabled){
         if(!folder.local){row(folder.machine,"This project's folder on that machine. Change it in BB.",value(folder.path.isBlank()?"None chosen":home(folder.path)));return;}
-        row("Folder","Where agents work on this computer.",button(folder.path.isBlank()?"Choose…":home(folder.path),()->chooseFolder(folder),enabled&&!choosing));
+        row("Folder","",button(folder.path.isBlank()?"Choose…":home(folder.path),()->chooseFolder(folder),enabled&&!choosing));
     }
     // Home folders read as ~ on any machine; the tooltip keeps the full path.
     static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}

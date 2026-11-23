@@ -21,6 +21,7 @@ public final class AgentRules {
     /** On: agents respawn at their bed or the world spawn, like players. Off: next to the player, ignoring beds. */
     public static final GameRules.Key<GameRules.BooleanValue> RESPAWN_LIKE_PLAYERS =
         GameRules.register("agentRespawnLikePlayers", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
+    /** On: hostile mobs hunt world agents as they hunt players. Bodies that can't be hurt, such as project agents', are never a target. */
     public static final GameRules.Key<GameRules.BooleanValue> HOSTILES_HUNT =
         GameRules.register("hostilesHuntAgents", GameRules.Category.MOBS, GameRules.BooleanValue.create(true));
     /** On: Survival and Adventure agents know the surface and the caves they are in, as players do; the rest of the ground is rock to them. Off: they see all of it. */

@@ -30,6 +30,8 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> backendConfig();
     /** BB's own setting, shared with the BB app: a message to a working agent steers it, or queues behind its turn. */
     CompletableFuture<?> setSteerOnEnter(boolean steer);
+    /** The folder world agents share on this computer; null until a world loads. */
+    java.nio.file.Path worldWorkspace();
     CompletableFuture<JsonObject> projectExecutionOptions(String projectId);
     JsonObject projects();
     /** What your agents take from every other player in this world: a Listen id; null until this world's records are loaded. */
