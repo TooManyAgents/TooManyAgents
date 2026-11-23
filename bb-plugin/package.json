@@ -18,7 +18,8 @@
         "dark": "./icons/logo.png"
       }
     },
-    "server": "./server.ts"
+    "server": "./server.ts",
+    "host": "./providers/antigravity/host.ts"
   },
   "keywords": [
     "bb-plugin"

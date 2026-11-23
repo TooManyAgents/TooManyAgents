@@ -3,6 +3,7 @@ import type { MinecraftWorlds } from "./minecraft.js";
 import { heldBy, type MinecraftThreads } from "./threads.js";
 import type { MinecraftProjects } from "./projects.js";
 import { changes } from "./notices.js";
+import { atMost, autoKey, cappedAtAcceptEdits, forBb, modesFor, sessionAuto, threadCapped } from "./session-auto.js";
 import {
   ApiError,
   describe,
@@ -50,7 +51,8 @@ export function minecraftAgents(
   }
 
   /** BB's own defaults for a project: the choices BB remembers there, else the default provider's default model. Without a project, just the latter. */
-  async function projectDefaults(projectId?: string): Promise<ObjectValue> {
+  /** fit: lower the mode to what the default provider offers; a spawn instead fits it to the provider it uses. */
+  async function projectDefaults(projectId?: string, fit = true): Promise<ObjectValue> {
     const saved = projectId ? await bb.sdk.projects.defaultExecutionOptions({ projectId }) : undefined;
     const configured = saved?.providerId || (await bb.sdk.system.config()).generalSettings.defaultProviderId;
     const catalog = await bb.sdk.system.executionOptions(configured ? { providerId: configured } : {});
@@ -58,17 +60,23 @@ export function minecraftAgents(
     if (!providerId) throw new ApiError("provider_unavailable", "No BB provider is available.");
     const model = [...catalog.models, ...catalog.selectedOnlyModels].find((row) => row.model === saved?.model)
       ?? catalog.models.find((row) => row.isDefault);
+    const provider = catalog.providers.find((row) => row.id === providerId);
+    const permissionMode = saved?.permissionMode || "auto";
     return {
       providerId,
       ...(saved?.model || model ? { model: saved?.model || model!.model } : {}),
       ...(saved?.reasoningLevel || model ? { reasoningLevel: saved?.reasoningLevel || model!.defaultReasoningEffort } : {}),
       serviceTier: saved?.serviceTier || "default",
-      permissionMode: saved?.permissionMode || "auto",
+      // One the provider lacks gives way to the closest with less access, never more.
+      permissionMode: (fit && provider && atMost(permissionMode, modesFor(providerId, provider.capabilities.permissionModes, catalog))) || permissionMode,
     };
   }
 
-  /** Catch invalid pinned or explicit models before a station is claimed. BB remains authoritative at start. */
-  async function validateExecution(choices: Partial<SpawnOptions>, hostId: string) {
+  /**
+   * Catch invalid pinned or explicit models before a station is claimed. BB remains authoritative at start.
+   * askedMode: the caller chose the permission mode. Otherwise one the provider lacks gives way to the closest with less access.
+   */
+  async function validateExecution(choices: Partial<SpawnOptions>, hostId: string, askedMode: boolean) {
     if (!choices.providerId) return;
     const catalog = await bb.sdk.system.executionOptions({
       providerId: choices.providerId,
@@ -89,8 +97,15 @@ export function minecraftAgents(
     const tiers = model.supportedServiceTiers ?? provider.serviceTiers ?? [];
     if (choices.serviceTier && choices.serviceTier !== "default" && !tiers.some((row) => row.id === choices.serviceTier))
       throw new ApiError("invalid_service_tier", "The model does not support this service tier.");
-    if (choices.permissionMode && !provider.capabilities.permissionModes.includes(choices.permissionMode))
-      throw new ApiError("invalid_permission_mode", "The provider does not support this permission mode.");
+    const modes = modesFor(provider.id, provider.capabilities.permissionModes, catalog);
+    if (choices.permissionMode && !modes.includes(choices.permissionMode)) {
+      const lower = askedMode ? undefined : atMost(choices.permissionMode, modes);
+      if (!lower) throw new ApiError("invalid_permission_mode", "The provider does not support this permission mode.");
+      choices.permissionMode = lower as SpawnOptions["permissionMode"];
+    }
+    // BB holds each machine to its ceiling, but not an agent's own auto mode.
+    if (choices.permissionMode === "auto" && sessionAuto(provider.id) && await cappedAtAcceptEdits(bb, hostId))
+      choices.permissionMode = "accept-edits";
   }
 
   /** known: the world's metadata, when the caller has just read it. */
@@ -124,7 +139,7 @@ export function minecraftAgents(
         ...agent.draft,
         ...request,
       } as Partial<SpawnOptions>, undefined, undefined, world));
-      await validateExecution(selection, (await projects.hostOf(selection.projectId!, selection.environment!)).id);
+      await validateExecution(selection, (await projects.hostOf(selection.projectId!, selection.environment!)).id, !!request.permissionMode);
       const thread = await threads.start(live, agent.agentId, selection as SpawnOptions);
       await bb.storage.kv.delete(`instructions:${agent.agentId}`);
       return thread;
@@ -175,10 +190,11 @@ export function minecraftAgents(
     const stationReady = !atStation?.providerId || ready.includes(atStation.providerId as string);
     for (const key of executionFields)
       if (!choices[key] && atStation?.[key] && (stationReady || choices.providerId === atStation.providerId)) choices[key] = atStation[key] as never;
+    const askedMode = !!choices.permissionMode;
     if (choices.providerId && !ready.includes(choices.providerId))
       throw new ApiError("provider_not_set_up", `${choices.providerId} isn't set up on ${host.name}. Choose another provider, or sign in to it there.`);
     if (!inherits) {
-      const defaults = await projectDefaults(selected.projectId);
+      const defaults = await projectDefaults(selected.projectId, false);
       if (!choices.providerId && !ready.includes(defaults.providerId as string)) {
         if (!ready.length) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
         choices.providerId = ready[0];
@@ -191,7 +207,7 @@ export function minecraftAgents(
     }
     if (atStation && settings.behaviors === undefined) settings.behaviors = atStation.behaviors;
     // Validate a child's explicit choices without filling its blanks.
-    await validateExecution((inherits ? { ...choices } : choices) as Partial<SpawnOptions>, host.id);
+    await validateExecution((inherits ? { ...choices } : choices) as Partial<SpawnOptions>, host.id, askedMode);
     const args = {
       settings,
       projectId: selected.projectId,
@@ -248,12 +264,22 @@ export function minecraftAgents(
     for (const key of ["model", "reasoningLevel", "serviceTier", "permissionMode"])
       if (message[key]) send[key] = message[key];
     if (!agent.threadId) return start(live, agent, send);
-    const sent = await inOrder(agent, () => withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
-      bb.sdk.threads.send({
-        ...prepared,
-        threadId: agent.threadId,
-      } as Args<Sdk["threads"]["send"]>),
-    )));
+    const threadId = agent.threadId;
+    const sent = await inOrder(agent, async () => {
+      // Approve for me may be the agent's own mode rather than BB's (session-auto.ts).
+      const thread = typeof send.permissionMode === "string" ? await bb.sdk.threads.get({ threadId }) : undefined;
+      if (thread && typeof send.permissionMode === "string" && sessionAuto(thread.providerId)) {
+        if (send.permissionMode === "auto" && await threadCapped(bb, thread)) send.permissionMode = "accept-edits";
+        const bbMode = forBb(thread.providerId, send.permissionMode);
+        send.permissionMode = bbMode.permissionMode;
+        if (bbMode.sessionOptions) {
+          await bb.sdk.threads.update({ threadId, sessionOptions: bbMode.sessionOptions });
+          await (bbMode.auto ? bb.storage.kv.set(autoKey(threadId), true) : bb.storage.kv.delete(autoKey(threadId)));
+        }
+      }
+      return withWaiting(agent, input, () => threads.withImages(agent.projectId, send, (prepared) =>
+        bb.sdk.threads.send({ ...prepared, threadId } as Args<Sdk["threads"]["send"]>)));
+    });
     // A queued message isn't shown to the agent until its turn ends.
     if (send.mode !== "queue-if-active") for (const listener of messageListeners) listener(agent.threadId);
     return sent;
@@ -306,7 +332,10 @@ export function minecraftAgents(
       await bb.storage.kv.set(key, [...(waiting ? [waiting] : []), ...texts].join("\n\n"));
     });
   }
-  bb.events.on("thread.deleted", ({ thread }) => bb.storage.kv.delete(`notice:${thread.id}`));
+  bb.events.on("thread.deleted", async ({ thread }) => {
+    await bb.storage.kv.delete(`notice:${thread.id}`);
+    await bb.storage.kv.delete(autoKey(thread.id));
+  });
 
   /** self: the agent changed itself, so it needs no notice. */
   async function settings(live: Session, agent: Agent, request: ObjectValue, self = false) {

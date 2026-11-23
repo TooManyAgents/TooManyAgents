@@ -13,8 +13,11 @@ import { gameSetup, loadDevelopment, REPOSITORY } from "./setup.js";
 import { namespace } from "./stage-development.mjs";
 import { minecraftScripts } from "./scripts.js";
 import { screenTools } from "./screens.js";
+import { registerAntigravity } from "./providers/antigravity/index.js";
+import { approveGameTools } from "./session-auto.js";
 
 export default async function tma(bb: BbPluginApi) {
+  registerAntigravity(bb);
   const worlds = minecraftWorlds(bb);
   const screen = screenTools(bb, worlds);
   const threads = minecraftThreads(bb, worlds);
@@ -38,6 +41,7 @@ export default async function tma(bb: BbPluginApi) {
   }>;
   // Java always receives canonical tool names; agents see this instance's names.
   const names = namespace(bb.pluginId, tools.map((tool) => tool.name));
+  approveGameTools(bb, new Set(tools.map((tool) => names.tool(tool.name))));
   registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
   const instructions = names.rewrite(await readFile(new URL("./surface/agent-instructions.md", import.meta.url), "utf8"));
   // Only agents in a world other players share, or have, need to know how to live with them; world agents also meet them in the world.

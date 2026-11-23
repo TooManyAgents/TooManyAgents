@@ -10,6 +10,7 @@ import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
 import { capped } from "./notices.js";
+import { modesFor } from "./session-auto.js";
 import {
   ApiError,
   PROTOCOL,
@@ -100,11 +101,15 @@ export function registerGameApi(
     switch (op) {
       // A draft's choices: only providers installed on its machine are available.
       case "catalog": {
-        const catalog = await bb.sdk.providers.models(
+        const listed = await bb.sdk.providers.models(
           optional(data, "providerId", "hostId", "environmentId") as Args<
             Sdk["providers"]["models"]
           >,
         );
+        // Approve for me, for a provider whose agent reviews its own actions (session-auto.ts).
+        const catalog = { ...listed, providers: listed.providers.map((row) => row.id !== data.providerId ? row : {
+          ...row, capabilities: { ...row.capabilities, permissionModes: modesFor(row.id, row.capabilities.permissionModes, listed) },
+        } as typeof row) };
         if (data.environmentId) return catalog;
         const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : (await bb.sdk.system.config()).primaryHostId;
         const installed = hostId ? await projects.installedProviders(hostId).catch(() => null) : null;
