@@ -1,7 +1,6 @@
 import type { Bot, Window } from './api/index.js';
+import type { Context, NativeSlot } from './inventory.js';
 
-type NativeSlot = { slot: number; inventorySlot: number; itemKey?: string | null };
-type Context = { window: Window; id: number; generation: number; clicks: number };
 export interface InventoryIO {
   requireValue(test: unknown, code: string, message: string): asserts test;
   assertReady(): void;
@@ -17,8 +16,8 @@ export interface InventoryIO {
   click(ctx: Context, slot: number, button?: number, mode?: number): Promise<void>;
   send(args: object): Promise<unknown>;
 }
-// io is the existing inventory module's private queue/action helpers, not a new
-// queue. Native edits and snapshots own all Item components and acknowledgements.
+// io is the inventory module's private queue and action helpers.
+// Native edits and snapshots own all Item components and acknowledgements.
 export function installBooks(bot: Bot, io: InventoryIO) {
   const requireValue: InventoryIO['requireValue'] = io.requireValue;
   function validate(slot: number, pages: string[], title: string | null, signing: boolean) {
@@ -127,7 +126,7 @@ export function installBooks(bot: Bot, io: InventoryIO) {
 
   const writeBook: Bot['writeBook'] = async (slot, pages) => { await write(slot, pages, null, false); };
   // PC1.21.1 sends no author; the native editing player supplies its identity.
-  const signBook: Bot['signBook'] = async (slot, pages, author, title) => { await write(slot, pages, title, true); };
+  const signBook: Bot['signBook'] = async (slot, pages, _author, title) => { await write(slot, pages, title, true); };
   Object.assign(bot, { writeBook, signBook });
   return { writeBook, signBook };
 }

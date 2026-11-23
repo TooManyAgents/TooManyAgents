@@ -553,8 +553,9 @@ final class RemoteWorld implements World {
     }
 
     public CompletableFuture<Void> say(String body, String text, long askedAgo, String session) {
-        return request("say", args("body", body, "text", text, "askedAgo", askedAgo, "session", session), REQUEST_MILLIS, done -> null);
+        return done("say", args("body", body, "text", text, "askedAgo", askedAgo, "session", session));
     }
+
     @Override
     public CompletableFuture<Boolean> tell(String body, String text, String session) {
         return request("tell", args("body", body, "text", text, "session", session), REQUEST_MILLIS, JsonElement::getAsBoolean);

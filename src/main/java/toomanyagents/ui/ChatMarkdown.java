@@ -21,8 +21,9 @@ import org.commonmark.parser.Parser;
 
 /** CommonMark supplies syntax; Minecraft supplies glyphs, measurements and interaction. */
 final class ChatMarkdown {
-    static final int LINE_HEIGHT = 12, QUOTE_BAR = 0xFF5C5C5C;
-    static final Style CODE = Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
+    static final int LINE_HEIGHT = 12;
+    private static final int QUOTE_BAR = 0xFF5C5C5C;
+    private static final Style CODE = Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
     private static final Parser PARSER = Parser.builder().extensions(List.of(
         TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
 
@@ -85,7 +86,7 @@ final class ChatMarkdown {
 
     static final class Panel {
         final int first, inset, width;
-        final String label, source;
+        final String source;
         /** A visualization card: "fence" when source is the page itself, "file" for workspace:FILE or thread-storage:FILE. */
         String visual = "";
         final List<Integer> columns = new ArrayList<>();
@@ -93,8 +94,8 @@ final class ChatMarkdown {
         int headerEnd;
         boolean table() { return !columns.isEmpty(); }
         int end, contentWidth, scroll;
-        Panel(int first, int inset, int width, String label, String source) {
-            this.first = first; this.inset = inset; this.width = width; this.label = label; this.source = source;
+        Panel(int first, int inset, int width, String source) {
+            this.first = first; this.inset = inset; this.width = width; this.source = source;
         }
         int maxScroll() { return Math.max(0, contentWidth - width + 12); }
     }
@@ -130,7 +131,7 @@ final class ChatMarkdown {
      * Ends a quote at the first line without a marker, as BB does, rather than continuing it lazily as CommonMark
      * would: "> quoted" then "reply" becomes a quote followed by a reply.
      */
-    static String endQuotes(String source) {
+    private static String endQuotes(String source) {
         var result = new StringBuilder();
         String fence = null;
         boolean quoted = false;
@@ -182,25 +183,25 @@ final class ChatMarkdown {
             } else if (!code.getLiteral().isBlank()) {
                 var title = TITLE.matcher(code.getLiteral());
                 visual("fence", code.getLiteral(), title.find() ? title.group(1).strip() : "", inset);
-            } else code(code.getLiteral(), "inline-vis", inset);
+            } else code(code.getLiteral(), inset);
         } else if (node instanceof FencedCodeBlock code) {
             boolean diagram = code.getInfo().strip().equalsIgnoreCase("mermaid") && code.getClosingFenceLength() != null;
             if (diagram && images.rendered("mermaid", code.getLiteral())) {
                 // The panel hugs the diagram, keeping room for Copy, and scrolls when the diagram is wider than the chat.
                 int available = Math.max(40, width - inset);
                 int fitted = Math.clamp(images.size("mermaid", code.getLiteral(), available, maxImageHeight).width(), Math.min(140, available), available);
-                var panel = new Panel(rows.size(), inset, fitted, "diagram", code.getLiteral());
+                var panel = new Panel(rows.size(), inset, fitted, code.getLiteral());
                 panels.add(panel);
                 rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
                 media("mermaid", code.getLiteral(), "Mermaid diagram", inset, panel);
                 panel.end = rows.size();
                 rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), 0, "", null)); // media rows have no text for gap() to see
             } else {
-                code(code.getLiteral(), "code", inset);
+                code(code.getLiteral(), inset);
                 if (diagram) media("mermaid", code.getLiteral(), "Mermaid diagram", inset, null);
             }
         } else if (node instanceof IndentedCodeBlock code) {
-            code(code.getLiteral(), "code", inset);
+            code(code.getLiteral(), inset);
         } else if (node instanceof BulletList || node instanceof OrderedList) {
             int ordinal = node instanceof OrderedList ordered ? ordered.getMarkerStartNumber() : 0;
             for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
@@ -314,7 +315,7 @@ final class ChatMarkdown {
 
     /** One row naming the visualization; the chat draws its screen button beside it. */
     private void visual(String kind, String source, String name, int inset) {
-        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), "visualization", source);
+        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), source);
         panel.visual = kind;
         panels.add(panel);
         String label = name.isBlank() ? "Visualization" : "Visualization - " + name;
@@ -337,8 +338,8 @@ final class ChatMarkdown {
         return result.toString();
     }
 
-    private void code(String source, String language, int inset) {
-        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), language.isBlank() ? "code" : language, source);
+    private void code(String source, int inset) {
+        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), source);
         panels.add(panel);
         rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "", panel));
         String[] lines = source.split("\n", -1);
@@ -375,7 +376,7 @@ final class ChatMarkdown {
             }
             source.append('\n');
         }
-        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), "table", source.toString());
+        var panel = new Panel(rows.size(), inset, Math.max(40, width - inset), source.toString());
         panels.add(panel);
         int x = 0;
         for (int columnWidth : widths) { panel.columns.add(x); x += columnWidth; }

@@ -52,7 +52,7 @@ public class UnstitchSource extends Source {
         if (regions == null || regions.isEmpty()) return;
         textures.load(resource, resource -> {
             Path file = getFile(root, resource);
-            return loadTexture(resource, file);
+            return loadTexture(file);
         });
     }
 
@@ -73,7 +73,7 @@ public class UnstitchSource extends Source {
             if (!textureFilter.test(region.sprite)) continue;
             try {
                 BufferedImage regionImage = image.getSubimage((int) (region.x * fX), (int) (region.y * fY), (int) (region.width * fX), (int) (region.height * fY));
-                textures.put(region.sprite, Texture.from(region.sprite, regionImage, texture.getAnimation()));
+                textures.put(region.sprite, Texture.from(regionImage));
             } catch (RasterFormatException e) {
                 Logger.global.logDebug("Failed to unstitch %s into %s because defined region is out of image-bounds: %s".formatted(resource, region.sprite, e));
             }
@@ -125,59 +125,8 @@ public class UnstitchSource extends Source {
             return result;
         }
 
-        public Key getSprite() {
-            return this.sprite;
-        }
-
-        public double getX() {
-            return this.x;
-        }
-
-        public double getY() {
-            return this.y;
-        }
-
-        public double getWidth() {
-            return this.width;
-        }
-
-        public double getHeight() {
-            return this.height;
-        }
-
         private Region() {
         }
-
-        public Region(final Key sprite, final double x, final double y, final double width, final double height) {
-            this.sprite = sprite;
-            this.x = x;
-            this.y = y;
-            this.width = width;
-            this.height = height;
-        }
-    }
-
-    public Key getResource() {
-        return this.resource;
-    }
-
-    public double getDivisorX() {
-        return this.divisorX;
-    }
-
-    public double getDivisorY() {
-        return this.divisorY;
-    }
-
-    public Set<Region> getRegions() {
-        return this.regions;
-    }
-
-    public UnstitchSource(final Key resource, final double divisorX, final double divisorY, final Set<Region> regions) {
-        this.resource = resource;
-        this.divisorX = divisorX;
-        this.divisorY = divisorY;
-        this.regions = regions;
     }
 
     private UnstitchSource() {

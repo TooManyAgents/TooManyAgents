@@ -33,7 +33,6 @@ public final class TrustWarning extends WarningScreen {
 
     private final String world, secret;
     private final Runnable proceed;
-    private boolean decided;
 
     private TrustWarning(String world, String secret, Runnable proceed) {
         super(TITLE, MESSAGE, TITLE.copy().append("\n").append(MESSAGE));
@@ -82,13 +81,11 @@ public final class TrustWarning extends WarningScreen {
     @Override protected Layout addFooterButtons() {
         var buttons = LinearLayout.horizontal().spacing(8);
         buttons.addChild(Button.builder(CommonComponents.GUI_PROCEED, button -> {
-            decided = true;
             accept(world, secret);
             minecraft.setScreen(null);
             proceed.run();
         }).build());
         buttons.addChild(Button.builder(CommonComponents.GUI_DISCONNECT, button -> {
-            decided = true;
             if (minecraft.level != null) minecraft.level.disconnect();
             minecraft.disconnect();
             minecraft.setScreen(new JoinMultiplayerScreen(new TitleScreen()));

@@ -43,7 +43,6 @@ final class WorldCopy implements World {
      * and x; below the world where nothing was copied. Everything above is air. Null for plans.
      */
     int[] tops;
-    private final toomanyagents.bluemap.world.DimensionType dimension;
     // Biomes are resolved while meshing, once BlueMap's data is loaded.
     private volatile DataPack data;
 
@@ -55,16 +54,6 @@ final class WorldCopy implements World {
         columns = new Column[chunksX * chunksZ];
         this.minY = minY;
         this.sections = sections;
-        var type = level.dimensionType();
-        dimension = new toomanyagents.bluemap.world.DimensionType() {
-            @Override public boolean hasSkylight() { return type.hasSkyLight(); }
-            @Override public boolean hasCeiling() { return type.hasCeiling(); }
-            @Override public float getAmbientLight() { return type.ambientLight(); }
-            @Override public int getMinY() { return type.minY(); }
-            @Override public int getHeight() { return type.height(); }
-            @Override public Long getFixedTime() { return type.fixedTime().isPresent() ? type.fixedTime().getAsLong() : null; }
-            @Override public double getCoordinateScale() { return type.coordinateScale(); }
-        };
     }
 
     // Turn ground the body hasn't seen into rock, section by section; run off the server thread before drawing.
@@ -272,7 +261,6 @@ final class WorldCopy implements World {
 
     }
 
-    @Override public toomanyagents.bluemap.world.DimensionType getDimensionType() { return dimension; }
     @Override public Chunk getChunkAtBlock(int x, int z) { return getChunk(x >> 4, z >> 4); }
     @Override public Chunk getChunk(int x, int z) {
         Chunk column = column(x, z);

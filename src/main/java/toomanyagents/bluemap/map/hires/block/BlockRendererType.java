@@ -27,32 +27,11 @@ package toomanyagents.bluemap.map.hires.block;
 import toomanyagents.bluemap.util.Key;
 import toomanyagents.bluemap.util.Keyed;
 import toomanyagents.bluemap.util.Registry;
-import toomanyagents.bluemap.world.BlockState;
 
 public interface BlockRendererType extends Keyed, BlockRendererFactory {
     BlockRendererType DEFAULT = new Impl(Key.bluemap("default"), ResourceModelRenderer::new);
     BlockRendererType LIQUID = new Impl(Key.bluemap("liquid"), LiquidModelRenderer::new);
-    BlockRendererType MISSING = new Impl(Key.bluemap("missing"), MissingModelRenderer::new);
-    Registry<BlockRendererType> REGISTRY = new Registry<>(DEFAULT, LIQUID, MISSING);
-
-    /**
-     * If the loaded resourcepack does not have any resources for this blockState, this method will be called.
-     * If this method returns true, this renderer will be used to render the block instead of rendering the default
-     * black-purple "missing block" model.
-     * When rendering, the provided "variant" will always be bluemaps default "missing-block" resource.
-     *
-     * <p>
-     *     This can (and should only then) be used to provide a way of rendering blocks that are completely dynamically
-     *     created by a mod, and there is no way to provide static block-state resources that point at the correct renderer.
-     * </p>
-     *
-     * @param blockState The {@link BlockState} that was not found in the loaded resources.
-     * @return true if this renderer-type can render the provided {@link BlockState} despite missing resources.
-     */
-    default boolean isFallbackFor(BlockState blockState) {
-        return false;
-    }
-
+    Registry<BlockRendererType> REGISTRY = new Registry<>(DEFAULT, LIQUID);
 
     class Impl implements BlockRendererType {
         private final Key key;

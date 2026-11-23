@@ -15,7 +15,7 @@ public final class Errors {
 
     private static final Logger LOG = LogUtils.getLogger();
     /** The sentence for a failure that has none of its own. */
-    public static final String UNKNOWN = "Something went wrong.";
+    private static final String UNKNOWN = "Something went wrong.";
     public static final String NOT_CONNECTED = "Minecraft isn't connected to BB yet.";
     public static final String BB_RESTARTED = "BB restarted, so that may not have happened.";
     private static final String OUTCOME_UNKNOWN = "The world didn't answer, so that may not have happened.";

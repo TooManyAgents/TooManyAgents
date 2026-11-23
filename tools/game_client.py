@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
@@ -49,6 +48,3 @@ class GameClient:
         if path == '/v1/state' and result.get('pid') and result['pid'] != self.info.get('pid'):
             raise ValueError('Connection descriptor belongs to another game process.')
         return result
-
-    def redact(self, value):
-        return str(value).replace(self.token, '[redacted]')

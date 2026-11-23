@@ -25,17 +25,13 @@
 package toomanyagents.bluemap.resources.pack.datapack;
 
 import toomanyagents.bluemap.logger.Logger;
-import toomanyagents.bluemap.resources.DefaultBlockstatesConfig;
 import toomanyagents.bluemap.resources.ResourcePath;
 import toomanyagents.bluemap.resources.adapter.ResourcesGson;
 import toomanyagents.bluemap.resources.pack.Pack;
 import toomanyagents.bluemap.resources.pack.PackVersion;
 import toomanyagents.bluemap.resources.pack.ResourcePool;
 import toomanyagents.bluemap.resources.pack.datapack.biome.DatapackBiome;
-import toomanyagents.bluemap.resources.pack.datapack.dimension.DimensionTypeData;
 import toomanyagents.bluemap.util.Key;
-import toomanyagents.bluemap.world.BlockState;
-import toomanyagents.bluemap.world.DimensionType;
 import toomanyagents.bluemap.world.biome.Biome;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,20 +43,7 @@ import java.util.stream.Stream;
 
 public class DataPack extends Pack {
 
-    public static final Key DIMENSION_OVERWORLD = new Key("minecraft", "overworld");
-    public static final Key DIMENSION_THE_NETHER = new Key("minecraft", "the_nether");
-    public static final Key DIMENSION_THE_END = new Key("minecraft", "the_end");
-
-    public static final Key DIMENSION_TYPE_OVERWORLD = new Key("minecraft", "overworld");
-    public static final Key DIMENSION_TYPE_OVERWORLD_CAVES = new Key("minecraft", "overworld_caves");
-    public static final Key DIMENSION_TYPE_THE_NETHER = new Key("minecraft", "the_nether");
-    public static final Key DIMENSION_TYPE_THE_END = new Key("minecraft", "the_end");
-
-    private final ResourcePool<DimensionType> dimensionTypes = new ResourcePool<>();
     private final ResourcePool<Biome> biomes = new ResourcePool<>();
-
-    private final DefaultBlockstatesConfig defaultBlockstatesConfig = new DefaultBlockstatesConfig();
-
 
     public DataPack(PackVersion packVersion) {
         super(packVersion);
@@ -75,9 +58,6 @@ public class DataPack extends Pack {
             loadResources(root);
         }
 
-        Logger.global.logDebug("Baking datapack...");
-        bake();
-
         Logger.global.logDebug("Datapack loaded.");
     }
 
@@ -86,23 +66,6 @@ public class DataPack extends Pack {
     }
 
     private void loadPath(Path root) {
-        try (Stream<Path> namespaces = list(root.resolve("data"))) {
-            namespaces
-                    .map(path -> path.resolve("dimension_type"))
-                    .filter(Files::isDirectory)
-                    .flatMap(DataPack::walk)
-                    .filter(path -> path.getFileName().toString().endsWith(".json"))
-                    .filter(Files::isRegularFile)
-                    .forEach(file -> dimensionTypes.load(
-                            new ResourcePath<>(root.relativize(file), 1, 3),
-                            key -> {
-                                try (BufferedReader reader = Files.newBufferedReader(file)) {
-                                    return ResourcesGson.INSTANCE.fromJson(reader, DimensionTypeData.class);
-                                }
-                            }
-                    ));
-        }
-
         try (Stream<Path> namespaces = list(root.resolve("data"))) {
             namespaces
                     .map(path -> path.resolve("worldgen").resolve("biome"))
@@ -119,39 +82,10 @@ public class DataPack extends Pack {
                             }
                     ));
         }
-
-        try (Stream<Path> namespaces = list(root.resolve("data"))) {
-            namespaces
-                    .map(path -> path.resolve("defaultBlockstates.json"))
-                    .filter(Files::isRegularFile)
-                    .forEach(file -> {
-                        try {
-                            defaultBlockstatesConfig.load(file);
-                        } catch (Exception ex) {
-                            Logger.global.logDebug("Failed to parse resource-file '" + file + "': " + ex);
-                        }
-                    });
-        }
-    }
-
-    public void bake() {
-        dimensionTypes.putIfAbsent(DIMENSION_TYPE_OVERWORLD, DimensionType.OVERWORLD);
-        dimensionTypes.putIfAbsent(DIMENSION_TYPE_OVERWORLD_CAVES, DimensionType.OVERWORLD_CAVES);
-        dimensionTypes.putIfAbsent(DIMENSION_TYPE_THE_NETHER, DimensionType.NETHER);
-        dimensionTypes.putIfAbsent(DIMENSION_TYPE_THE_END, DimensionType.END);
-
-    }
-
-    public @Nullable DimensionType getDimensionType(Key dimensionTypeId) {
-        return dimensionTypes.get(dimensionTypeId);
     }
 
     public @Nullable Biome getBiome(Key biomeId) {
         return biomes.get(biomeId);
-    }
-
-    public @Nullable BlockState getDefaultBlockState(Key blockId) {
-        return defaultBlockstatesConfig.get(blockId);
     }
 
 }

@@ -3,11 +3,9 @@
 import argparse
 import base64
 import json
-import os
 from pathlib import Path
 import sys
 import urllib.error
-import urllib.request
 from urllib.parse import quote
 from game_client import GameClient, game_directory
 
@@ -63,7 +61,7 @@ def main():
     cancel.add_argument('message_id')
     for action, help_text in (
         ('remove', 'Remove the NPC body; keep the conversation'),
-        ('archive', 'Archive the agent and its BB thread; requires BB for bound agents'),
+        ('archive', 'Remove the NPC body and archive its BB thread; requires BB for bound agents'),
         ('conversation-archive', 'Archive the agent and its BB thread; requires BB for bound agents'),
         ('conversation-restore', 'Restore the agent and unarchive its BB thread'),
         ('inventory', 'Inspect body inventory'),
@@ -114,7 +112,7 @@ def main():
                 data = json.loads(args.json)
         elif args.action == 'catalog':
             path += '/' + args.action
-            if args.action == 'catalog' and args.provider:
+            if args.provider:
                 path += '/' + args.provider
         elif args.action == 'dev':
             path = '/v1/dev'
@@ -164,8 +162,7 @@ def main():
             elif args.action == 'send':
                 path += '/message'
                 data = {'text': args.text, 'delivery': args.delivery}
-                if args.service_tier is not None:
-                    if args.service_tier: data['serviceTier'] = args.service_tier
+                if args.service_tier: data['serviceTier'] = args.service_tier
                 if args.model is not None:
                     data['model'] = args.model
                 if args.reasoning_level is not None:
@@ -205,7 +202,8 @@ def main():
                 target = Path(args.game_dir) / 'too-many-agents' / filename
                 target.write_bytes(base64.b64decode(image.split(',', 1)[1], validate=True))
                 result['path'] = str(target.resolve())
-            result.pop('imageDataUrl')  # Keep the saved PNG's path and metadata readable.
+            # The image data would bury the path and metadata.
+            result.pop('imageDataUrl')
         print(redact(json.dumps(result, indent=2), token))
     except urllib.error.HTTPError as error:
         response = error.read().decode(errors='replace')

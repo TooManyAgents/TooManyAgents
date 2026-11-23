@@ -69,45 +69,6 @@ public class Color {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    public Color add(Color color) {
-        if (color.a < 1f && !color.premultiplied){
-            throw new IllegalArgumentException("Can only add premultiplied colors with alpha!");
-        }
-
-        premultiplied();
-
-        this.r += color.r;
-        this.g += color.g;
-        this.b += color.b;
-        this.a += color.a;
-
-        return this;
-    }
-
-    public Color div(int divisor) {
-        premultiplied();
-
-        float p = 1f / divisor;
-        this.r *= p;
-        this.g *= p;
-        this.b *= p;
-        this.a *= p;
-
-        return this;
-    }
-
-    public Color multiply(Color color) {
-        if (color.premultiplied) premultiplied();
-        else straight();
-
-        this.r *= color.r;
-        this.g *= color.g;
-        this.b *= color.b;
-        this.a *= color.a;
-
-        return this;
-    }
-
     public Color overlay(Color color) {
         if (color.a < 1f && !color.premultiplied) throw new IllegalArgumentException("Can only overlay premultiplied colors with alpha!");
 
@@ -118,35 +79,6 @@ public class Color {
         this.r = p * this.r + color.r;
         this.g = p * this.g + color.g;
         this.b = p * this.b + color.b;
-
-        return this;
-    }
-
-    public Color underlay(Color color) {
-        if (color.a < 1f && !color.premultiplied) throw new IllegalArgumentException("Can only underlay premultiplied colors with alpha!");
-
-        premultiplied();
-
-        float p = 1 - a;
-        this.a = p * color.a + this.a;
-        this.r = p * color.r + this.r;
-        this.g = p * color.g + this.g;
-        this.b = p * color.b + this.b;
-
-        return this;
-    }
-
-    public Color flatten() {
-        if (this.a == 1f) return this;
-
-        if (premultiplied && this.a > 0f) {
-            float m = 1f / this.a;
-            this.r *= m;
-            this.g *= m;
-            this.b *= m;
-        }
-
-        this.a = 1f;
 
         return this;
     }
@@ -196,17 +128,6 @@ public class Color {
         int color = Integer.parseInt(val);
         if ((color & 0xFF000000) == 0) color |= 0xFF000000; // assume full alpha if not present
         return set(color);
-    }
-
-    @Override
-    public String toString() {
-        return "Color{" +
-               "r=" + r + " (" + (int) (r * 255) + ")" +
-               ", g=" + g + " (" + (int) (g * 255) + ")" +
-               ", b=" + b + " (" + (int) (b * 255) + ")" +
-               ", a=" + a + " (" + (int) (a * 255) + ")" +
-               ", premultiplied=" + premultiplied +
-               '}';
     }
 
 }

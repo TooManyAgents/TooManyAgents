@@ -248,9 +248,10 @@ public final class BbSetup {
         return result;
     }
 
-    private static int compareVersions(String a, String b) {
-        if (!a.matches("\\d+\\.\\d+\\.\\d+") || !b.matches("\\d+\\.\\d+\\.\\d+")) return 1;
-        var left = a.split("\\."); var right = b.split("\\.");
+    // The build makes every version x.y.z, so an installed plugin with any other version isn't a newer one of ours.
+    private static int compareVersions(String installed, String ours) {
+        if (!installed.matches("\\d+\\.\\d+\\.\\d+")) return -1;
+        var left = installed.split("\\."); var right = ours.split("\\.");
         for (int i = 0; i < 3; i++) { int n = new java.math.BigInteger(left[i]).compareTo(new java.math.BigInteger(right[i])); if (n != 0) return n; }
         return 0;
     }

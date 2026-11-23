@@ -30,7 +30,6 @@ import toomanyagents.bluemap.map.hires.RenderSettings;
 import toomanyagents.bluemap.map.hires.TileModelView;
 import toomanyagents.bluemap.resources.pack.resourcepack.ResourcePack;
 import toomanyagents.bluemap.resources.pack.resourcepack.blockstate.Variant;
-import toomanyagents.bluemap.util.math.Color;
 import toomanyagents.bluemap.world.BlockState;
 import toomanyagents.bluemap.world.block.BlockNeighborhood;
 
@@ -51,13 +50,8 @@ public class BlockStateModelRenderer {
         this.blockRenderers = new LoadingCache<>(type -> type.create(resourcePack, textureGallery, renderSettings));
     }
 
-    public void render(BlockNeighborhood block, TileModelView blockModel, Color blockColor) {
-        render(block, block.getBlockState(), blockModel, blockColor);
-    }
-
-    private final Color waterloggedColor = new Color();
-    public void render(BlockNeighborhood block, BlockState blockState, TileModelView tileModel, Color blockColor) {
-        blockColor.set(0, 0, 0, 0, true);
+    public void render(BlockNeighborhood block, TileModelView tileModel) {
+        BlockState blockState = block.getBlockState();
 
         //shortcut for air
         if (blockState.isAir()) return;
@@ -65,45 +59,30 @@ public class BlockStateModelRenderer {
         int modelStart = tileModel.getStart();
 
         // render block
-        renderModel(block, blockState, tileModel.initialize(), blockColor);
+        renderModel(block, blockState, tileModel.initialize());
 
         // add water if block is waterlogged
         if (blockState.isWaterlogged() || block.getProperties().isAlwaysWaterlogged()) {
-            waterloggedColor.set(0f, 0f, 0f, 0f, true);
-            renderModel(block, BlockState.WATER, tileModel.initialize(), waterloggedColor);
-            blockColor.set(waterloggedColor.overlay(blockColor.premultiplied()));
+            renderModel(block, BlockState.WATER, tileModel.initialize());
         }
 
         tileModel.initialize(modelStart);
     }
 
-    private final Color variantColor = new Color();
-    private void renderModel(BlockNeighborhood block, BlockState blockState, TileModelView tileModel, Color blockColor) {
+    private void renderModel(BlockNeighborhood block, BlockState blockState, TileModelView tileModel) {
         int modelStart = tileModel.getStart();
 
         var stateResource = resourcePack.getBlockState(blockState);
         if (stateResource == null) return;
 
-        float blockColorOpacity = 0;
         variants.clear();
         stateResource.forEach(blockState, block.getX(), block.getY(), block.getZ(), addVariant);
 
         //noinspection ForLoopReplaceableByForEach
         for (int i = 0; i < variants.size(); i++) {
-            variantColor.set(0f, 0f, 0f, 0f, true);
-
             Variant variant = variants.get(i);
             blockRenderers.get(variant.getRenderer())
-                    .render(block, variant, tileModel.initialize(), variantColor);
-
-            if (variantColor.a > blockColorOpacity)
-                blockColorOpacity = variantColor.a;
-            blockColor.add(variantColor.premultiplied());
-        }
-
-        if (blockColor.a > 0) {
-            blockColor.flatten().straight();
-            blockColor.a = blockColorOpacity;
+                    .render(block, variant, tileModel.initialize());
         }
 
         tileModel.initialize(modelStart);

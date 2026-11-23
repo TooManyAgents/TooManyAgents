@@ -72,7 +72,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     enum Conversation { ACTIVE, ARCHIVED, DELETED }
 
     private static final class Agent {
-        String id, name, bbInstanceId="", projectId="", threadId="", parentThreadId="", startNonce="";
+        String id, name, bbInstanceId="", projectId="", threadId="", startNonce="";
         GameAccess.Body body;
         // Where the body first stood, however it was spawned.
         GameAccess.SpawnPoint spawnPoint;
@@ -312,7 +312,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         notice(id,text);
     }
 
-    /** Tells an agent what happened to it in the game.get(). */
+    /** Tells an agent what happened to it in the game. */
     private synchronized void notice(String id,String text) {
         var notice=notices.computeIfAbsent(id,key -> new JsonObject());
         notice.addProperty("text",notice.has("text") ? text(notice,"text")+"\n"+text : text);
@@ -735,10 +735,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return rpc("agent.create",object("request",request)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
     }
 
-    /**
-     * Creates and saves a physical body. BB choices are opaque draft data owned by the plugin. A world agent's own
-     * project gives Minecraft access; any other project is a project agent's, which may start at one of its stations.
-     */
     /** Where a summoning rod's cast landed or an agent asked for, or null to spawn where the player looks or in front of the agent. */
     private static net.minecraft.core.BlockPos spawnAt(JsonObject request) {
         if(!(request.get("spawnAt") instanceof JsonObject at)) return null;
@@ -746,6 +742,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         catch(RuntimeException malformed) { return null; }
     }
 
+    /**
+     * Creates and saves a physical body. BB choices are opaque draft data owned by the plugin. A world agent's own
+     * project gives Minecraft access; any other project is a project agent's, which may start at one of its stations.
+     */
     private CompletableFuture<Agent> createBody(JsonObject request,Agent caller,String session,World.Scope scope,long expiresAt) {
         String id=UUID.randomUUID().toString(), stationId=text(request,"stationId"), requestedProject=text(request,"projectId");
         // "world" names this world's project only in requests; the plugin normally resolves it first.
@@ -830,8 +830,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private CompletableFuture<Void> bind(String id,String threadId,String nonce,String session,String instance) {
         var agent=agents.get(id);
-        if(!currentSession(session) || agent==null || !agent.bbInstanceId.isBlank() && !agent.bbInstanceId.equals(instance)) return CompletableFuture.completedFuture(null);
-        if(!currentSession(session) || agent==null || !agent.threadId.isBlank() || nonce.isBlank() || !agent.startNonce.equals(nonce)) return CompletableFuture.completedFuture(null);
+        if(!currentSession(session) || agent==null || !agent.bbInstanceId.isBlank() && !agent.bbInstanceId.equals(instance)
+            || !agent.threadId.isBlank() || nonce.isBlank() || !agent.startNonce.equals(nonce)) return CompletableFuture.completedFuture(null);
         agent.bbInstanceId=instance; agent.threadId=threadId; agent.startNonce=""; agent.spawn=new JsonObject();
         return save();
     }
@@ -1035,7 +1035,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 localScreenScopes.add(requestId);
                 return game.get().screen(scope,screenCaller(agent),tool,arguments,Long.MAX_VALUE).whenComplete((done,failure) -> screenFinished(requestId,scope));
             }
-            return AgentSurface.call(minecraftAccess(agent),game.get(),agent.body,loadedSession,null,tool,arguments);
+            return AgentSurface.call(minecraftAccess(agent),game.get(),agent.body,loadedSession,tool,arguments);
         });
     }
 
@@ -1090,9 +1090,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var result = terminal("terminal.describe", object("terminalId", terminalId), "");
         return result == null ? failed(Errors.NOT_CONNECTED) : result;
     }
-    /** Terminal transport is called only by the native screen adapter; agent access is a read-only lookup. */
     synchronized boolean bbConnected() { return connected; }
 
+    /** Terminal transport is called only by the native screen adapter; agent access is a read-only lookup. */
     synchronized CompletableFuture<JsonObject> terminal(String op, JsonObject args, String owner) {
         if (!connected) return null;
         if (!Set.of("terminal.create", "terminal.access", "terminal.output", "terminal.input", "terminal.resize", "terminal.describe",
@@ -1136,11 +1136,6 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(targetAgent!=null && !op.equals("body.bind") && !targetAgent.bbInstanceId.equals(instance)) return failed("This agent belongs to another BB.");
             long expiresAt=GameAccess.gameDeadline(request.get("expiresAt").getAsLong());
             switch(op) {
-                case "body.parent": {
-                    var child=require(text(request,"agentId"));
-                    if(child.threadId.equals(text(request,"threadId"))) child.parentThreadId=text(request,"parentThreadId");
-                    return CompletableFuture.completedFuture(new JsonObject());
-                }
                 case "agents": {
                     var rows=new JsonArray();
                     for(var a:agents.values()) if(!a.deleted() && a.bbInstanceId.equals(instance)) rows.add(bodyRecord(a));
@@ -1301,7 +1296,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             };
             return work.whenComplete((done,failure) -> { synchronized(this) {
                 if(scopes.remove(requestId)!=null) scope.close("tool_finished"); scopeAgents.remove(requestId);
-                var scriptId=scopeScripts.remove(requestId);
+                scopeScripts.remove(requestId);
                 // A script that couldn't begin leaves the body with whichever script had it.
                 if(failure!=null && scriptOperation.equals("begin")) {
                     if(marked==null) idleScripts.remove(actor,script); else idleScripts.put(actor,marked);
@@ -1369,7 +1364,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         // A thread that stops, is archived or loses its connection gives up its screens at once.
         var holder=agentId==null?null:agents.get(agentId);
-        if (!reason.equals("thread_not_active")) {
+        if (!turnEnded) {
             if(agentId==null) game.get().releaseScreenLeases(null,loadedSession);
             else if(holder!=null && !holder.threadId.isBlank()) game.get().releaseScreenLeases(holder.threadId,loadedSession);
         }

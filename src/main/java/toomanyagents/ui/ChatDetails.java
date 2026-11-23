@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import static toomanyagents.ui.AgentModels.number;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -205,7 +206,7 @@ final class ChatDetails {
         x0 = screenWidth - Math.round(RAIL + (full - RAIL) * e);
         int x1 = screenWidth;
         hits.clear();
-        // Docked, the edge runs from the screen's top to its bottom, past the chat's margins.
+        // A full-height column's edge runs from the screen's top to its bottom, past the chat's margins.
         int top = 0, base = bottom;
         if (fullHeight.getAsBoolean()) {
             var pose = g.pose().last().pose();
@@ -327,8 +328,8 @@ final class ChatDetails {
             y += ROW;
         }
         String branch = AgentModels.text(environment, "branchName");
-        if (flag(environment, "isGitRepo") && !branch.isBlank()) {
-            if (flag(environment, "isWorktree")) Draw.worktree(g, x - 1, y - 1, 1, PAST);
+        if (AgentModels.flag(environment, "isGitRepo") && !branch.isBlank()) {
+            if (AgentModels.flag(environment, "isWorktree")) Draw.worktree(g, x - 1, y - 1, 1, PAST);
             else Draw.pattern(g, BRANCH, x, y, 1, PAST);
             text(g, Draw.ellipsis(branch, x1 - at), at, y, SOFT);
             y += ROW;
@@ -527,7 +528,7 @@ final class ChatDetails {
         return AgentModels.object(AgentModels.object(state.get(), "environment"), "changes");
     }
 
-    private boolean worldAgent() { return flag(state.get(), "minecraftAccess"); }
+    private boolean worldAgent() { return AgentModels.flag(state.get(), "minecraftAccess"); }
 
     private List<JsonObject> todos() {
         var items = new ArrayList<JsonObject>();
@@ -588,14 +589,6 @@ final class ChatDetails {
 
     private void text(GuiGraphics g, String text, int x, int y, int color) { g.drawString(font, text, x, y, color, false); }
 
-    private static long number(JsonObject value, String key) {
-        var field = value.get(key);
-        return field != null && field.isJsonPrimitive() && field.getAsJsonPrimitive().isNumber() ? field.getAsLong() : 0;
-    }
-
-    private static boolean flag(JsonObject object, String key) {
-        return object.has(key) && !object.get(key).isJsonNull() && object.get(key).getAsBoolean();
-    }
 
     private static float ease(float t) { return t < 0.5F ? 4 * t * t * t : 1 - (float) Math.pow(-2 * t + 2, 3) / 2; }
 }

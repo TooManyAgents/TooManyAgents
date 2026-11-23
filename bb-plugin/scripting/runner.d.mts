@@ -1,4 +1,4 @@
-export type ScriptOutcome = {
+type ScriptOutcome = {
   requests: number; completedRequests: number; elapsedMs: number; logs: string[];
   pending: string[];
 };

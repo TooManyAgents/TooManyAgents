@@ -33,7 +33,6 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
     public static final int PLAYER_START = 41;
     public static final int PLAYER_X = 0;
     public static final int PLAYER_Y = 107;
-    public final int entityId;
     public final String agentId;
     private final BooleanSupplier valid;
     private final Runnable save;
@@ -46,7 +45,6 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
 
     AgentInventoryMenu(int id, Inventory player, Container agent, int entityId, String agentId, BooleanSupplier valid, Runnable save, ContainerData vitals) {
         super(TYPE.get(), id);
-        this.entityId = entityId;
         this.agentId = agentId;
         this.valid = valid;
         this.save = save;
@@ -68,9 +66,8 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
             addSlot(new Slot(inventory, index, 8 + index % 9 * 18, slotY));
         }
         for (int index = 36; index < 40; index++) {
-            EquipmentSlot equipment = switch (index) { case 36 -> EquipmentSlot.FEET; case 37 -> EquipmentSlot.LEGS;
+            EquipmentSlot armor = switch (index) { case 36 -> EquipmentSlot.FEET; case 37 -> EquipmentSlot.LEGS;
                 case 38 -> EquipmentSlot.CHEST; default -> EquipmentSlot.HEAD; };
-            final EquipmentSlot armor = equipment;
             ResourceLocation icon = switch (armor) {
                 case FEET -> InventoryMenu.EMPTY_ARMOR_SLOT_BOOTS;
                 case LEGS -> InventoryMenu.EMPTY_ARMOR_SLOT_LEGGINGS;

@@ -66,7 +66,7 @@ function sectionOrder (a: Section, b: Section) {
  *
  * Rays fail on unknown cells before the result. Geometry uses world-view's
  * bounded collision-shape raycast, including its documented upstream fixes.
- * Eye origin is observed eyeHeight, not a guessed player size or body height.
+ * Eye origin is the observed eyePosition, not a guessed player size or body height.
  */
 export function installWorldQueries (bot: Bot, { getBlock, getLoadedBounds, Block, stateAt, sectionStates }: QuerySources) {
   const observedWorld = createWorldView(position => {
@@ -212,7 +212,7 @@ export function installWorldQueries (bot: Bot, { getBlock, getLoadedBounds, Bloc
       if (entities.length > MAX_ENTITIES) throw new RangeError('World query exceeds 65536 entities')
       // Reuse the existing ray/AABB intersection with the actual eye and range.
       let iterator: RaycastIterator | undefined
-      observedWorld.raycast(eye, direction, maxDistance, (block, iter) => { iterator = iter; return true })
+      observedWorld.raycast(eye, direction, maxDistance, (_block, iter) => { iterator = iter; return true })
       if (!iterator) throw new Error('World query could not initialize ray iterator')
       let target: Entity | null = null, nearest = maxDistance
       for (const entity of entities) {

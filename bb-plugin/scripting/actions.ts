@@ -28,8 +28,8 @@ type ActionDeps = {
   digTime: (block: Block, held: number | null, creative: boolean, water: boolean, airborne: boolean, enchants: { name?: string; lvl: number }[], effects: Entity['effects']) => number;
   snapshot: () => { session: string; hands: { blockInteractionRange: number; mode: string } };
   enqueueControl: (args: object) => void;
-  drainControls?: () => Promise<void>;
-  isKnownActionError?: (error: unknown) => boolean;
+  drainControls: () => Promise<void>;
+  isKnownActionError: (error: unknown) => boolean;
   emit: (event: string, error: Error) => void;
 };
 const axes = ['x', 'y', 'z'] as const;
@@ -59,9 +59,10 @@ function forceValue(force: boolean | 'ignore' | undefined) {
   return force ?? false;
 }
 
-export function installActions(bot: Bot, { request, waitForActionState, action, digTime, snapshot, enqueueControl, drainControls = async () => {}, isKnownActionError = () => false, emit }: ActionDeps) {
+export function installActions(bot: Bot, { request, waitForActionState, action, digTime, snapshot, enqueueControl, drainControls, isKnownActionError, emit }: ActionDeps) {
   const session = snapshot().session;
-  let activeDig: Active | undefined, activeConsume: Active | undefined, activeFishing: Active | undefined, targetOwner: Active | undefined, poisoned: unknown, controlFailure: unknown;
+  const running: Partial<Record<NativeAction['kind'], Active>> = {};
+  let targetOwner: Active | undefined, poisoned: unknown, controlFailure: unknown;
   const stops = new Set<Promise<void>>();
   bot.targetDigBlock = null;
   // A control the game refused is reported once, at the next call, so a script can catch it and go on.
@@ -113,19 +114,16 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     const names = bot.nativeRegistries?.['minecraft:enchantment'];
     return (value?.enchantments ?? []).map(entry => ({ name: names?.[entry.id], lvl: entry.level }));
   }
-  const botDigTime: Bot['digTime'] = block => {
-    need(block && Number.isInteger(block.stateId), 'InvalidBlock', 'digTime requires a Block');
-    const held = bot.heldItem, helmet = bot.inventory.slots[5];
-    return digTime(block, held?.type ?? null, bot.game.gameMode === 'creative',
-      ['water','flowing_water'].includes(bot.blockAt(eyes())?.name ?? ''), !bot.entity.onGround,
-      [...miningEnchants(held), ...miningEnchants(helmet)], bot.entity.effects);
-  };
   // How long this block takes to mine holding that item, or the bare hand.
   function timeWith(block: Block, item: Item | null) {
     return digTime(block, item?.type ?? null, bot.game.gameMode === 'creative',
       ['water','flowing_water'].includes(bot.blockAt(eyes())?.name ?? ''), !bot.entity.onGround,
       [...miningEnchants(item), ...miningEnchants(bot.inventory.slots[5])], bot.entity.effects);
   }
+  const botDigTime: Bot['digTime'] = block => {
+    need(block && Number.isInteger(block.stateId), 'InvalidBlock', 'digTime requires a Block');
+    return timeWith(block, bot.heldItem);
+  };
   // The fastest tool to mine this block with that still drops it, or the bare hand.
   const tool: Bot['tool'] = {
     equipForBlock: async (block, options = {}) => {
@@ -163,8 +161,51 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     // while the independent terminal wait is pending.
     active.control = native('cancelAction', { id: active.id }).catch(error => { active.controlError = error; });
   }
+  // Mining, eating and fishing each run as one native action; a new one of the same kind cancels and follows the last.
+  type NativeAction = {
+    kind: 'mine' | 'consume' | 'fish'; noun: string; aborted: [code: string, message: string]; failed: string;
+    start?: (active: Active) => Promise<object>; verify?: () => void; cleanup?: (active: Active) => void;
+  };
+  function nativeAction({ kind, noun, aborted, failed, start, verify, cleanup }: NativeAction) {
+    const previous = running[kind];
+    cancel(previous);
+    const active: Active = { id: null, terminal: false, cancelRequested: false, control: null, done: Promise.resolve() };
+    running[kind] = active;
+    active.done = (async () => {
+      try {
+        if (previous) await previous.done.catch(() => {});
+        ready(); await drainControls(); ready();
+        if (active.cancelRequested) throw failure(...aborted);
+        const started = await native('startAction', { type: kind, ...await start?.(active) });
+        if (typeof started?.id !== 'string' || !started.id) {
+          poisoned = failure('InvalidNativeReply', `Native ${noun} start did not return an action ID`); throw poisoned;
+        }
+        active.id = started.id;
+        if (active.cancelRequested) sendCancel(active);
+        const result = await native('awaitAction', { id: active.id });
+        if (typeof result?.status !== 'string' || !Number.isSafeInteger(result.sequence) || result.sequence < 0) {
+          poisoned = failure('InvalidNativeReply', `Native ${noun} wait did not return a terminal sequence`); throw poisoned;
+        }
+        active.terminal = true;
+        await active.control;
+        ready();
+        try { await waitForActionState(result); }
+        catch (error) { poisoned = error; throw error; }
+        ready();
+        if (active.controlError && result.status !== 'completed') throw active.controlError;
+        if (result.status === 'cancelled' || (active.cancelRequested && result.status !== 'completed')) throw failure(...aborted);
+        need(result.status === 'completed', failed, `Native ${noun} failed: ${result.detail ?? result.status}`, result.detail);
+        verify?.();
+      } finally {
+        active.terminal = true;
+        cleanup?.(active);
+        if (running[kind] === active) running[kind] = undefined;
+      }
+    })();
+    return active.done;
+  }
   const stopDigging: Bot['stopDigging'] = () => {
-    const active = activeDig;
+    const active = running.mine;
     if (!active || active.terminal || active.stopTracked) return;
     active.stopTracked = true; cancel(active);
     const stopped = active.done.catch(error => {
@@ -175,20 +216,14 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   };
   // Java mines a face the body can see. Mineflayer's third digFace argument is accepted and ignored.
   const dig: Bot['dig'] = (block, forceLook) => {
-    let target, force;
+    let target: ReturnType<typeof observed>, force: ReturnType<typeof forceValue>;
     try {
       ready(); target = observed(block); force = forceValue(forceLook);
       need(bot.digTime(block) !== Infinity, 'UnbreakableBlock', `dig time for ${block.name} is Infinity`);
     } catch (error) { return Promise.reject(error); }
-    const previous = activeDig;
-    cancel(previous);
-    const active: Active = { id: null, terminal: false, cancelRequested: false, control: null, done: Promise.resolve() };
-    activeDig = active;
-    active.done = (async () => {
-      try {
-        if (previous) await previous.done.catch(() => {});
-        ready(); await drainControls(); ready();
-        if (active.cancelRequested) throw failure('DiggingAborted', 'Digging aborted');
+    return nativeAction({
+      kind: 'mine', noun: 'digging', aborted: ['DiggingAborted', 'Digging aborted'], failed: 'NativeDigFailed',
+      async start(active) {
         // A held item that doesn't help with this block, like a sword on stone, gives way to the best tool.
         const held = bot.heldItem;
         if (!held || !block.canHarvest(held.type) || timeWith(block, held) >= timeWith(block, null)) {
@@ -197,35 +232,14 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
         }
         target = observed(block);
         targetOwner = active; bot.targetDigBlock = block;
-        const started = await native('startAction', { type: 'mine', ...target, forceLook: force });
-        if (typeof started?.id !== 'string' || !started.id) {
-          poisoned = failure('InvalidNativeReply', 'Native mine start did not return an action ID'); throw poisoned;
-        }
-        active.id = started.id;
-        if (active.cancelRequested) sendCancel(active);
-        const result = await native('awaitAction', { id: active.id });
-        if (typeof result?.status !== 'string' || !Number.isSafeInteger(result.sequence) || result.sequence < 0) {
-          poisoned = failure('InvalidNativeReply', 'Native mine wait did not return a sequenced terminal result'); throw poisoned;
-        }
-        active.terminal = true;
-        await active.control;
-        ready();
-        try { await waitForActionState(result); }
-        catch (error) { poisoned = error; throw error; }
-        ready();
-        if (active.controlError && result.status !== 'completed') throw active.controlError;
-        if (result.status === 'cancelled' || (active.cancelRequested && result.status !== 'completed'))
-          throw failure('DiggingAborted', 'Digging aborted');
-        need(result.status === 'completed', 'NativeDigFailed', `Native digging failed: ${result.detail ?? result.status}`, result.detail);
+        return { ...target, forceLook: force };
+      },
+      verify() {
         const after = bot.blockAt(target.position);
         need(after && after.stateId !== target.expectedStateId, 'DigNotVerified', 'Native dig did not expose a changed target block');
-      } finally {
-        active.terminal = true;
-        if (targetOwner === active) { targetOwner = undefined; bot.targetDigBlock = null; }
-        if (activeDig === active) activeDig = undefined;
-      }
-    })();
-    return active.done;
+      },
+      cleanup(active) { if (targetOwner === active) { targetOwner = undefined; bot.targetDigBlock = null; } },
+    });
   };
   const look: Bot['look'] = async (yaw, pitch, force = false) => {
     need(Number.isFinite(yaw) && Number.isFinite(pitch) && pitch >= -Math.PI / 2 && pitch <= Math.PI / 2,
@@ -323,47 +337,15 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   };
   const activateItem: Bot['activateItem'] = (offhand = false) => { control({ type: 'use', offhand: !!offhand }); };
   const deactivateItem: Bot['deactivateItem'] = () => {
-    if (!activeConsume || activeConsume.terminal) { control({ type: 'release' }); return; }
-    const active = activeConsume;
+    const active = running.consume;
+    if (!active || active.terminal) { control({ type: 'release' }); return; }
     cancel(active);
     const stopped = active.done.catch(error => { if (error.code !== 'ConsumptionAborted') throw error; });
     stops.add(stopped);
     stopped.then(() => stops.delete(stopped), error => { stops.delete(stopped); controlFailure = error; });
   };
-  const consume: Bot['consume'] = () => {
-    const previous = activeConsume;
-    cancel(previous);
-    const active: Active = { id: null, terminal: false, cancelRequested: false, control: null, done: Promise.resolve() };
-    activeConsume = active;
-    active.done = (async () => {
-      try {
-        if (previous) await previous.done.catch(() => {});
-        ready(); await drainControls(); ready();
-        if (active.cancelRequested) throw failure('ConsumptionAborted', 'Consumption aborted');
-        const started = await native('startAction', { type: 'consume' });
-        if (typeof started?.id !== 'string' || !started.id) {
-          poisoned = failure('InvalidNativeReply', 'Native consumption start did not return an action ID'); throw poisoned;
-        }
-        active.id = started.id;
-        if (active.cancelRequested) sendCancel(active);
-        const result = await native('awaitAction', { id: active.id });
-        if (!Number.isSafeInteger(result?.sequence) || result.sequence < 0 || typeof result.status !== 'string') {
-          poisoned = failure('InvalidNativeReply', 'Native consumption wait did not return a terminal sequence'); throw poisoned;
-        }
-        active.terminal = true;
-        await active.control;
-        try { await waitForActionState(result); } catch (error) { poisoned = error; throw error; }
-        ready();
-        if (active.controlError && result.status !== 'completed') throw active.controlError;
-        if (active.cancelRequested && result.status !== 'completed') throw failure('ConsumptionAborted', 'Consumption aborted');
-        need(result.status === 'completed', 'ConsumptionFailed', `Native consumption failed: ${result.detail ?? result.status}`, result.detail);
-      } finally {
-        active.terminal = true;
-        if (activeConsume === active) activeConsume = undefined;
-      }
-    })();
-    return active.done;
-  };
+  const consume: Bot['consume'] = () =>
+    nativeAction({ kind: 'consume', noun: 'consumption', aborted: ['ConsumptionAborted', 'Consumption aborted'], failed: 'ConsumptionFailed' });
   const startFlying: Bot['creative']['startFlying'] = () => { control({ type: 'creative_flying', state: true }); };
   const elytraFly: Bot['elytraFly'] = async () => { await perform({ type: 'elytra_fly' }); };
   const stopFlying: Bot['creative']['stopFlying'] = () => { control({ type: 'creative_flying', state: false }); };
@@ -461,7 +443,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     const { feedback, results } = result.result!;
     return { feedback, results };
   };
-  const tabComplete: Bot['tabComplete'] = async (text, assumeCommand = false, sendBlockInSight = true, timeout = 5000) => {
+  const tabComplete: Bot['tabComplete'] = async (text, _assumeCommand, _sendBlockInSight, timeout = 5000) => {
     need(typeof text === 'string' && text.length <= 4096, 'InvalidCompletionText', 'Completion text must be a string of at most 4096 characters');
     need(Number.isInteger(timeout) && timeout > 0 && timeout <= 300000, 'InvalidTimeout', 'Completion timeout must be 1..300000ms');
     // Minecraft 1.21.1 sends only text; the other arguments are legacy fields.
@@ -518,40 +500,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     await perform({ type: 'wake' });
     need(!bot.entity.isSleeping, 'WakeRejected', 'You are still asleep');
   };
-  const fish: Bot['fish'] = () => {
-    const previous = activeFishing;
-    cancel(previous);
-    const active: Active = { id: null, terminal: false, cancelRequested: false, control: null, done: Promise.resolve() };
-    activeFishing = active;
-    active.done = (async () => {
-      try {
-        if (previous) await previous.done.catch(() => {});
-        ready(); await drainControls(); ready();
-        if (active.cancelRequested) throw failure('FishingAborted', 'Fishing cancelled');
-        const started = await native('startAction', { type: 'fish' });
-        if (typeof started?.id !== 'string' || !started.id) {
-          poisoned = failure('InvalidNativeReply', 'Native fishing start did not return an action ID'); throw poisoned;
-        }
-        active.id = started.id;
-        if (active.cancelRequested) sendCancel(active);
-        const result = await native('awaitAction', { id: active.id });
-        if (!Number.isSafeInteger(result?.sequence) || result.sequence < 0 || typeof result.status !== 'string') {
-          poisoned = failure('InvalidNativeReply', 'Native fishing wait did not return a terminal sequence'); throw poisoned;
-        }
-        active.terminal = true;
-        await active.control;
-        try { await waitForActionState(result); } catch (error) { poisoned = error; throw error; }
-        ready();
-        if (active.controlError && result.status !== 'completed') throw active.controlError;
-        if (active.cancelRequested && result.status !== 'completed') throw failure('FishingAborted', 'Fishing cancelled');
-        need(result.status === 'completed', 'FishingFailed', `Native fishing failed: ${result.detail ?? result.status}`, result.detail);
-      } finally {
-        active.terminal = true;
-        if (activeFishing === active) activeFishing = undefined;
-      }
-    })();
-    return active.done;
-  };
+  const fish: Bot['fish'] = () =>
+    nativeAction({ kind: 'fish', noun: 'fishing', aborted: ['FishingAborted', 'Fishing cancelled'], failed: 'FishingFailed' });
   const heldControls = { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false };
   const setSettings: Bot['setSettings'] = options => {
     need(options !== null && typeof options === 'object' && !Array.isArray(options),

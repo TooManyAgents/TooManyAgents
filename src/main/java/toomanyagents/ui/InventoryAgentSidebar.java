@@ -20,7 +20,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 /**
  * This world's agents beside the chat. Faces keep their places whether open or collapsed, and the HUD's face strip
  * uses the same places; opening fills the headers' empty room and slides each face's name and task out beside it.
- * Drawn at the game's own GUI scale from the screen's corner so the faces sit exactly where the strip draws them;
+ * Drawn at the faces' scale from the screen's corner so the faces sit exactly where the strip draws them;
  * its text, task titles included, matches the chat's size. Collapsed, the face under the pointer slides its own row
  * out over whatever is beside it; as the inventory's icons it stays collapsed. The host owns input routing.
  */
@@ -120,9 +120,9 @@ public final class InventoryAgentSidebar extends Screen {
 
     /** How much of the pane shows: the rail when collapsed, the whole width when open. */
     int visibleWidth() { return Math.round(lerp(RAIL, width, ease(open))); }
-    /** Whether the sidebar is opening or open, as opposed to closing or closed. */
     /** Whether this is the inventory's faces alone, which never open into the full sidebar. */
     boolean icons() { return icons; }
+    /** Whether the sidebar is opening or open, as opposed to closing or closed. */
     boolean opening() { return !icons && !TooManyAgentsClientSettings.get().sidebarCollapsed(); }
     float openness() { return ease(open); }
     /** Whether the pointer still belongs to the sidebar: open, its edge's grip reaches just past it; collapsed, so does a face's slid-out row. */
@@ -185,8 +185,8 @@ public final class InventoryAgentSidebar extends Screen {
         var visible = new ArrayList<JsonObject>();
         for (var value : access.list()) {
             var agent = value.getAsJsonObject();
-            // Only this world's active agents; archived ones live in Mod settings → Archive.
-            if (text(agent, "conversation").equals("archived") || !flag(agent, "currentWorld") || text(agent, "bodyState").equals("removed")) continue;
+            // Only this world's active agents; archived ones are restored from the settings' Agents tab.
+            if (text(agent, "conversation").equals("archived") || !AgentModels.flag(agent, "currentWorld") || text(agent, "bodyState").equals("removed")) continue;
             visible.add(agent);
         }
         groups = AgentOrder.groups(visible, projects, TooManyAgentsClientSettings.get().sortByStatus());
@@ -325,7 +325,7 @@ public final class InventoryAgentSidebar extends Screen {
     // --- text, at the chat's size
 
     // Text at the panels' size, within a pane at the faces' scale.
-    private static float type() { return InventoryAgents.textScale() / InventoryAgents.faceScale(); }
+    private static float type() { return InventoryAgents.panelScale() / InventoryAgents.faceScale(); }
 
     private void label(GuiGraphics g, String text, float x, float y, int color, float scale, boolean shadow) {
         g.pose().pushPose();
@@ -467,7 +467,7 @@ public final class InventoryAgentSidebar extends Screen {
 
         // In the project's color, as the agent's nametag shows it.
         int project = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
-        fitted(g, AgentModels.task(agent), AgentModels.fullTask(agent), right - x, x, top + 8 * type + 2, alpha(project, alpha), type, false, mouseX, mouseY);
+        fitted(g, AgentUiAccess.task(agent), AgentModels.fullTask(agent), right - x, x, top + 8 * type + 2, alpha(project, alpha), type, false, mouseX, mouseY);
     }
 
     /** Hovering an open sidebar's face says where it works: the color is the project, the tag names it. */
@@ -493,7 +493,7 @@ public final class InventoryAgentSidebar extends Screen {
         for (var each : rows) {
             var agent = each.agent();
             int icon = ProviderIcon.textureFor(text(agent, "providerId")) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type());
-            need = Math.max(need, EDGE + CELL + 5 + Math.min(each.depth(), 3) * 6 + Math.max(width(text(agent, "name")) + icon + ACTIONS, width(AgentModels.task(agent))) + 8);
+            need = Math.max(need, EDGE + CELL + 5 + Math.min(each.depth(), 3) * 6 + Math.max(width(text(agent, "name")) + icon + ACTIONS, width(AgentUiAccess.task(agent))) + 8);
         }
         popped = row.id();
         poppedY = y;
@@ -506,7 +506,7 @@ public final class InventoryAgentSidebar extends Screen {
         g.pose().popPose();
     }
 
-    /** Settings, usage, any updates, sort and issues, spread evenly across the footer. */
+    /** Settings, usage, any updates and sort spread evenly across the footer, and About at its end. */
     private void footer(GuiGraphics g, int w, float alpha, int mouseX, int mouseY) {
         int y = height - 12;
         g.fill(0, height - 19, w - 1, height - 18, alpha(0x14FFFFFF, alpha));
@@ -680,9 +680,6 @@ public final class InventoryAgentSidebar extends Screen {
     private static int alpha(int color, float amount) { return Math.max(4, Math.round((color >>> 24) * Math.clamp(amount, 0, 1))) << 24 | color & 0xFFFFFF; }
     private static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     private static String text(JsonObject object, String key) { return AgentModels.text(object, key); }
-    private static boolean flag(JsonObject object, String key) {
-        return object.has(key) && !object.get(key).isJsonNull() && object.get(key).getAsBoolean();
-    }
 
     @Override public boolean isPauseScreen() { return false; }
     @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {}

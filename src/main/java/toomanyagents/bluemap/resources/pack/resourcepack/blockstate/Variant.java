@@ -43,29 +43,6 @@ public class Variant {
     private transient boolean transformed;
     private transient MatrixM4f transformMatrix;
 
-    public Variant(ResourcePath<Model> model) {
-        this.model = model;
-        init();
-    }
-
-    public Variant(ResourcePath<Model> model, float x, float y, float z) {
-        this.model = model;
-        this.x = x;
-        this.y = y;
-        this.z = z;
-        init();
-    }
-
-    public Variant(ResourcePath<Model> model, float x, float y, float z, boolean uvlock, double weight) {
-        this.model = model;
-        this.x = x;
-        this.y = y;
-        this.z = z;
-        this.uvlock = uvlock;
-        this.weight = weight;
-        init();
-    }
-
     @PostDeserialize
     private void init() {
         this.transformed = x != 0 || y != 0 || z != 0;
@@ -78,18 +55,6 @@ public class Variant {
 
     public ResourcePath<Model> getModel() {
         return this.model;
-    }
-
-    public float getX() {
-        return this.x;
-    }
-
-    public float getY() {
-        return this.y;
-    }
-
-    public float getZ() {
-        return this.z;
     }
 
     public boolean isUvlock() {
@@ -109,9 +74,5 @@ public class Variant {
     }
 
     private Variant() {
-    }
-
-    public void setRenderer(final BlockRendererType renderer) {
-        this.renderer = renderer;
     }
 }

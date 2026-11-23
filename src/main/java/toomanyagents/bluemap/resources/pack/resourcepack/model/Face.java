@@ -40,21 +40,6 @@ public class Face {
     private int rotation = 0;
     private int tintindex = -1;
 
-    public Face(TextureVariable texture) {
-        this.texture = texture;
-    }
-
-    public Face(Vector4f uv, TextureVariable texture) {
-        this.uv = uv;
-        this.texture = texture;
-    }
-
-    public Face(Vector4f uv, TextureVariable texture, Direction cullface) {
-        this.uv = uv;
-        this.texture = texture;
-        this.cullface = cullface;
-    }
-
     private Face(Face copyFrom) {
         this.uv = copyFrom.uv;
         this.texture = copyFrom.texture.copy();
@@ -76,14 +61,6 @@ public class Face {
     }
 
     private Face() {
-    }
-
-    public Face(final Vector4f uv, final TextureVariable texture, final Direction cullface, final int rotation, final int tintindex) {
-        this.uv = uv;
-        this.texture = texture;
-        this.cullface = cullface;
-        this.rotation = rotation;
-        this.tintindex = tintindex;
     }
 
     public Vector4f getUv() {

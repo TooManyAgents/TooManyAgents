@@ -296,7 +296,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                     : AgentModels.text(stationMachine(), "name") + " is offline. Reconnect it in BB, or choose another machine.")));
             } else addRenderableWidget(occupantButton(agent, right, topPos + 7, half)).active = ready;
         }
-        var project = addRenderableWidget(new Button(leftPos + 7, projectY(), station() ? half : inner(), 20, Component.literal("Project"), b -> open(false), n -> n.get()) {
+        var project = addRenderableWidget(new Button(leftPos + 7, projectY(), station() ? half : inner(), 20, Component.literal("Project"), b -> toggleDropdown(false), n -> n.get()) {
             @Override public void renderString(GuiGraphics g, Font font, int color) {
                 var choice = current();
                 int x = getX() + 6, y = getY() + (getHeight() - 8) / 2;
@@ -311,7 +311,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         else if (!agent.isBlank() && !projectId.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
         if (station()) {
             // Where the station's agents run: a machine, and its checkout or a worktree.
-            var where = addRenderableWidget(new Button(right, projectY(), half, 20, Component.literal("Where"), b -> open(true), n -> n.get()) {
+            var where = addRenderableWidget(new Button(right, projectY(), half, 20, Component.literal("Where"), b -> toggleDropdown(true), n -> n.get()) {
                 @Override public void renderString(GuiGraphics g, Font font, int color) {
                     int x = getX() + 6, ty = getY() + (getHeight() - 8) / 2;
                     g.drawString(font, font.plainSubstrByWidth(whereLabel(), getX() + getWidth() - 16 - x), x, ty, machineOffline() ? 0xFFFF9A9A : color);
@@ -398,7 +398,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             else if (player != null) player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
         }));
     }
-    private void open(boolean machine) {
+    private void toggleDropdown(boolean machine) {
         choosing = !(choosing && choosingMachine == machine);
         choosingMachine = machine; scroll = 0;
     }
@@ -433,7 +433,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             busy = false;
             if (error == null) {
                 projectId = AgentModels.text(result, "projectId");
-                projectMissing = result.has("projectMissing") && result.get("projectMissing").getAsBoolean();
+                projectMissing = AgentModels.flag(result, "projectMissing");
             }
             if (minecraft.screen == this) rebuildWidgets();
             if (error != null) say(Errors.sentence(error), leftPos + 7, projectY() + 20);
@@ -472,7 +472,6 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         else super.renderTooltip(g, x, y);
     }
 
-    // A dark list over the container, as tall as the screen allows.
     private int dropdownX() { return leftPos + 7; }
     /** The project button's top: under the title, or under a station's name. */
     private int projectY() { return topPos + (station() ? 30 : 17); }
@@ -482,6 +481,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (x < rx || x >= rx + inner() || y < ry + 1 || y >= ry + 1 + visibleRows() * ROW) return -1;
         return scroll + (int) ((y - ry - 1) / ROW);
     }
+    /** A dark list over the container, as tall as the screen allows. */
     private void dropdown(GuiGraphics g, int mx, int my) {
         var rows = rows();
         int x = dropdownX(), y = dropdownY(), shown = visibleRows(), hovered = rowAt(mx, my);

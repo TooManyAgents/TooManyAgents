@@ -9,6 +9,8 @@ group = 'toomanyagents'
 // metadata, the in-game links, agents and releases all follow.
 def manifest = new groovy.json.JsonSlurper().parse(file('bb-plugin/package.json'))
 version = manifest.version
+// The mod compares plugin versions as x.y.z.
+if (!(version ==~ /\d+\.\d+\.\d+/)) throw new GradleException("bb-plugin/package.json version must be x.y.z, not ${version}.")
 def repository = manifest.repository
 base.archivesName = 'too-many-agents'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)

@@ -109,7 +109,7 @@ public final class AgentInteractions {
         return result;
     }
 
-    static String approvalDetails(JsonObject interaction) {
+    private static String approvalDetails(JsonObject interaction) {
         var payload = AgentModels.object(interaction, "payload");
         var subject = AgentModels.object(payload, "subject");
         var parts = new ArrayList<String>();

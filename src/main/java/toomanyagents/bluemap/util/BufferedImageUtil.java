@@ -30,41 +30,29 @@ import org.jetbrains.annotations.Nullable;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.image.RenderedImage;
+import java.util.function.Predicate;
 
 public class BufferedImageUtil {
 
-    public static boolean halfTransparent(BufferedImage image){
-        if (image.getTransparency() == Transparency.OPAQUE || image.getTransparency() == Transparency.BITMASK)
-            return false;
-
-        Color color = new Color();
-        float[] buffer = null;
-        boolean useWorkaround = shouldUseWorkaround(image);
-        for (int x = 0; x < image.getWidth(); x++){
-            for (int y = 0; y < image.getHeight(); y++){
-                buffer = readPixel(image, x, y, color, buffer, useWorkaround);
-                if (color.a > 0f && color.a < 1f) return true;
-            }
-        }
-        return false;
+    public static boolean transparent(BufferedImage image) {
+        return image.getTransparency() != Transparency.OPAQUE && anyPixel(image, color -> color.a < 1f);
     }
 
-    public static Color averageColor(BufferedImage image) {
-        Color average = new Color();
+    public static boolean halfTransparent(BufferedImage image) {
+        return image.getTransparency() == Transparency.TRANSLUCENT && anyPixel(image, color -> color.a > 0f && color.a < 1f);
+    }
+
+    private static boolean anyPixel(BufferedImage image, Predicate<Color> test) {
         Color color = new Color();
         float[] buffer = null;
-        int count = 0;
         boolean useWorkaround = shouldUseWorkaround(image);
         for (int x = 0; x < image.getWidth(); x++) {
             for (int y = 0; y < image.getHeight(); y++) {
                 buffer = readPixel(image, x, y, color, buffer, useWorkaround);
-
-                count++;
-                average.add(color.premultiplied());
+                if (test.test(color)) return true;
             }
         }
-        average.div(count);
-        return average;
+        return false;
     }
 
     public static Color readPixel(BufferedImage image, int x, int y, @Nullable Color target) {

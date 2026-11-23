@@ -55,7 +55,6 @@ export function gameSetup(bb: BbPluginApi, worlds: MinecraftWorlds, development:
   });
   return {
     check(data: ObjectValue) {
-      if (data.op === "hello") return;
       if (data.bbInstanceId !== instanceId)
         throw new ApiError("bb_instance_changed", "This request belongs to a different BB instance.");
       if (data.modVersion !== MOD_VERSION)

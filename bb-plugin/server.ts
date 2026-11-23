@@ -23,7 +23,7 @@ export default async function tma(bb: BbPluginApi) {
   const development = await loadDevelopment(bb);
   const scripts = minecraftScripts(bb, worlds, agents);
   const setup = gameSetup(bb, worlds, development);
-  registerGameApi(bb, worlds, threads, agents, projects, setup.check, development, scripts.stopped);
+  registerGameApi(bb, worlds, threads, agents, projects, setup.check, scripts.stopped);
   communicationNotices(bb, worlds);
   // Not awaited: BB is still loading this plugin, and changing plugins waits for that.
   void bbDefaults(bb).catch((error) => bb.log.warn(`Could not set BB's defaults: ${describe(error)}`));

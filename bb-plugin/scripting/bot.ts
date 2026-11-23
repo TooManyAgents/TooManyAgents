@@ -11,7 +11,6 @@ import { Vec3 } from 'vec3';
 import data from 'minecraft-version-data';
 import { createBlockClass } from './blocks.js';
 import { createItemClass, fromNotch } from './items.js';
-import { createWorldView } from './world-view.js';
 import { decodeItemTransport } from 'minecraft-item-transport';
 import { EventEmitter } from 'events';
 import { createRecipeFactory, installRecipeQueries } from './recipes.js';
@@ -35,6 +34,8 @@ const entityFields = ['uuid', 'width', 'height', 'onGround', 'eyePosition', 'ali
   'isInWater', 'isInLava', 'crouching', 'elytraFlying',
   'health', 'mainHand', 'isSleeping', 'airSupply', 'maxAirSupply', 'attributes', 'agent'] as const;
 const metadataKeys = new WeakMap<ObservedEntity, Set<number>>();
+// Native inventory slot (hotbar 0-8, main 9-35, armor 36-39, offhand 40) to inventory window slot.
+const windowSlot = (slot: number) => slot < 9 ? slot + 36 : slot === 40 ? 45 : slot < 36 ? slot : 44 - slot;
 
 // Keep sparse initial values and actual resets without inventing native defaults.
 function mergeEntityMetadata(entity: ObservedEntity, frames: MetadataFrame[] | undefined) {
@@ -74,7 +75,7 @@ export function createBot(initial: InitialFrame) {
   const Particle = createParticleClass(registry);
   const Item = createItemClass(registry);
   const ChatMessage = createChatMessageClass(registry);
-  const Entity = createEntityClass(registry, { Item, ChatMessage });
+  const Entity = createEntityClass({ Item, ChatMessage });
   const recipeFactory = createRecipeFactory(registry, initial.recipes);
   const { createWindow } = createWindowFactory();
   const windowKeys = new WeakMap<Window, (string | null)[] & { generation?: number; carried?: string }>();
@@ -93,7 +94,7 @@ export function createBot(initial: InitialFrame) {
     if (!entry) return null;
     const stack = fromNotch(Item, decodeItemTransport(entry.item));
     if (stack && entry.slot !== undefined)
-      stack.slot = entry.slot < 9 ? entry.slot + 36 : entry.slot === 40 ? 45 : entry.slot < 36 ? entry.slot : 44 - entry.slot;
+      stack.slot = windowSlot(entry.slot);
     return stack;
   };
   // Listeners run with this === bot, Emission stays private.
@@ -199,10 +200,8 @@ export function createBot(initial: InitialFrame) {
   const scoreboards = installScoreboards(bot, ChatMessage);
   const bossBars = installBossBars(bot, ChatMessage);
   const columns = installColumns(bot, ChunkColumn);
-  // Internal block reads and raycasts use the observed column cache.
-  const world = createWorldView(position => columns.getBlock(position));
   const blockEvents = installBlockEvents(bot, registry.instruments);
-  const worldMethods = installWorldQueries(bot, { getBlock: world.getBlock, Block, sectionStates: columns.sectionStates,
+  const worldMethods = installWorldQueries(bot, { getBlock: columns.getBlock, Block, sectionStates: columns.sectionStates,
     // The same source as blockAt, by native state ID; -1 when unknown.
     stateAt: columns.stateId,
     getLoadedBounds() {
@@ -241,8 +240,6 @@ export function createBot(initial: InitialFrame) {
         await new Promise<void>(resolve => { stateWaits.add({ revision: result.revision, resolve }); });
       return stationRow(result.block);
     },
-
-    // The plugin checks the report; scripts can reach the bridge directly.
 
     // The world says where the bodies are; the plugin adds their BB threads.
     async agents(): Promise<AgentInfo[]> {
@@ -445,10 +442,7 @@ export function createBot(initial: InitialFrame) {
     bot.quickBarSlot = inventory.selection() ?? next.hands.selected;
     const menu = next.hands.menu;
     const inventorySlots: (StackObservation | null)[] = Array.from({ length: 46 }, () => null);
-    for (const entry of next.hands.inventory) {
-      const slot = entry.slot < 9 ? entry.slot + 36 : entry.slot === 40 ? 45 : entry.slot < 36 ? entry.slot : 44 - entry.slot;
-      inventorySlots[slot] = entry;
-    }
+    for (const entry of next.hands.inventory) inventorySlots[windowSlot(entry.slot)] = entry;
     if (menu.type === 'minecraft:inventory') {
       for (const entry of menu.slots) inventorySlots[entry.slot] = entry;
     }

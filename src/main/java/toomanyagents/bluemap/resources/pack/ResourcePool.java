@@ -30,7 +30,6 @@ import toomanyagents.bluemap.util.Key;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.BinaryOperator;
-import java.util.function.Function;
 
 public class ResourcePool<T> {
 
@@ -45,17 +44,8 @@ public class ResourcePool<T> {
         resources.put(key, value);
     }
 
-    public void putIfAbsent(Key key, T value) {
-        Objects.requireNonNull(key, "key can not be null");
-        resources.putIfAbsent(key, value);
-    }
-
     public boolean containsKey(Key key) {
         return resources.containsKey(key);
-    }
-
-    public void remove(Key key) {
-        resources.remove(key);
     }
 
     public Collection<T> values() {
@@ -64,10 +54,6 @@ public class ResourcePool<T> {
 
     public Set<Map.Entry<Key, T>> entrySet() {
         return resources.entrySet();
-    }
-
-    public Set<Key> keySet() {
-        return resources.keySet();
     }
 
     public void load(Key path, Loader<T> loader) {

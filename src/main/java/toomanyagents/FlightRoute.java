@@ -733,10 +733,10 @@ final class FlightRoute {
         return cells;
     }
 
-    // What a block state does to the box, worked out once per state: SOLID_CELL, LOW_CELL, TALL_CELL and WALLED as
-    // in Cells, with the sides it is at, or PLACED for one whose shape depends on where it is or what touches it.
     // How far a body keeps from a door, ladder or the like it stands beside.
     private static final double GAP = 0.01;
+    // What a block state does to the box, worked out once per state: SOLID_CELL, LOW_CELL, TALL_CELL and WALLED as
+    // in Cells, with the sides it is at, or PLACED for one whose shape depends on where it is or what touches it.
     private static final int SOLID_CELL = 1, LOW_CELL = 2, TALL_CELL = 4, PLACED = 8, WALLED = 16,
         WEST = 32, EAST = 64, NORTH = 128, SOUTH = 256;
     private final Reference2IntOpenHashMap<BlockState> kinds = new Reference2IntOpenHashMap<>();

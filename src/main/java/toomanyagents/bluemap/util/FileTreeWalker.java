@@ -50,7 +50,6 @@ class FileTreeWalker implements Closeable {
         private final Object key;
         private final DirectoryStream<Path> stream;
         private final Iterator<Path> iterator;
-        private boolean skipped;
 
         DirectoryNode(Path dir, Object key, DirectoryStream<Path> stream) {
             this.dir = dir;
@@ -73,14 +72,6 @@ class FileTreeWalker implements Closeable {
 
         Iterator<Path> iterator() {
             return iterator;
-        }
-
-        void skip() {
-            skipped = true;
-        }
-
-        boolean skipped() {
-            return skipped;
         }
     }
 
@@ -132,10 +123,6 @@ class FileTreeWalker implements Closeable {
 
         Path file() {
             return file;
-        }
-
-        BasicFileAttributes attributes() {
-            return attrs;
         }
 
         IOException ioeException() {
@@ -312,15 +299,13 @@ class FileTreeWalker implements Closeable {
             IOException ioe = null;
 
             // get next entry in the directory
-            if (!top.skipped()) {
-                Iterator<Path> iterator = top.iterator();
-                try {
-                    if (iterator.hasNext()) {
-                        entry = iterator.next();
-                    }
-                } catch (DirectoryIteratorException x) {
-                    ioe = x.getCause();
+            Iterator<Path> iterator = top.iterator();
+            try {
+                if (iterator.hasNext()) {
+                    entry = iterator.next();
                 }
+            } catch (DirectoryIteratorException x) {
+                ioe = x.getCause();
             }
 
             // no next entry so close and pop directory,
@@ -361,16 +346,6 @@ class FileTreeWalker implements Closeable {
             try {
                 node.stream().close();
             } catch (IOException ignore) { }
-        }
-    }
-
-    /**
-     * Skips the remaining entries in the directory at the top of the stack.
-     * This method is a no-op if the stack is empty or the walker is closed.
-     */
-    void skipRemainingSiblings() {
-        if (!stack.isEmpty()) {
-            stack.peek().skip();
         }
     }
 

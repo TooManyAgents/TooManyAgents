@@ -40,9 +40,6 @@ public class Block implements BlockAccess {
     private final LightData lightData = new LightData(-1, -1);
     @Nullable
     private Biome biome;
-    private boolean isBlockEntitySet;
-    @Nullable
-    private BlockEntity blockEntity;
 
     public Block(World world, int x, int y, int z) {
         this.world = world;
@@ -62,8 +59,6 @@ public class Block implements BlockAccess {
         this.blockState = null;
         this.lightData.set(-1, -1);
         this.biome = null;
-        this.isBlockEntitySet = false;
-        this.blockEntity = null;
     }
 
     @Override
@@ -95,16 +90,6 @@ public class Block implements BlockAccess {
     }
 
     @Override
-    @Nullable
-    public BlockEntity getBlockEntity() {
-        if (!isBlockEntitySet) {
-            blockEntity = getChunk().getBlockEntity(x, y, z);
-            isBlockEntitySet = true;
-        }
-        return blockEntity;
-    }
-
-    @Override
     public boolean hasOceanFloorY() {
         return getChunk().hasOceanFloorHeights();
     }
@@ -112,10 +97,6 @@ public class Block implements BlockAccess {
     @Override
     public int getOceanFloorY() {
         return getChunk().getOceanFloorY(x, z);
-    }
-
-    public World getWorld() {
-        return this.world;
     }
 
     public int getX() {

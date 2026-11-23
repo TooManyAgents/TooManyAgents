@@ -246,7 +246,7 @@ public final class ScreenDiagnostics {
             result.addProperty("joinedWorld", GuestScreens.world() == null ? "" : GuestScreens.world());
             result.add("guestScreens", own);
         }
-        // Records carried by screen items in the player's inventory.
+        // Screen items in the player's inventory.
         var items = new JsonArray();
         if (mc.player != null) {
             var inventory = mc.player.getInventory();

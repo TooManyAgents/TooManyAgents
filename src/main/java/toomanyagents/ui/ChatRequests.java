@@ -219,8 +219,7 @@ final class ChatRequests {
             editor.setY(y);
             if (editor.getValue().isEmpty() && !focused) graphics.drawString(font, "Write an answer", x0 + PAD + 6, y + 5, Composer.DIM, false);
             editor.render(graphics, mouseX, mouseY, 0);
-            int top = y;
-            if (editable) hits.add(new Hit(x0 + PAD, top, x1 - PAD, top + editor.getHeight(), () -> { focused = true; editor.setFocused(true); }));
+            if (editable) hits.add(new Hit(x0 + PAD, y, x1 - PAD, y + editor.getHeight(), () -> { focused = true; editor.setFocused(true); }));
             y += editor.getHeight() + 2;
         }
         if (!footer(request)) return;

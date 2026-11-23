@@ -311,12 +311,6 @@ public final class FileRepository {
         return new Refs(List.copyOf(names), partial);
     }
 
-    public boolean ignored(String path, boolean directory) throws IOException {
-        path = checkedPath(path);
-        var budget = new Budget();
-        return new Policy(config(budget), budget).ignored(path, directory);
-    }
-
     /** One tree scan reuses its parsed ignore rules instead of reopening Git metadata for every entry. */
     public TreeRules treeRules() throws IOException {
         var budget = new Budget();
@@ -875,25 +869,21 @@ public final class FileRepository {
         return size;
     }
 
+    /** A Git rule file in the viewed folder, or null when there is none. */
     private byte[] workingOptional(String path, Budget budget) throws IOException {
         watches.accept(new FileWatchInput(scope, path, false, FileWatchInput.Kind.RULES));
-        try { return workingBytes(path, ConfinedFiles.MAX_BYTES, budget); }
-        catch (NoSuchFileException missing) { return null; }
-    }
-
-    private byte[] workingBytes(String path, int limit, Budget budget) throws IOException {
         try (var channel = ConfinedFiles.channel(scope, path)) {
-            if (channel.size() > limit) throw new Limit("File exceeds the 16 MB comparison limit");
+            if (channel.size() > ConfinedFiles.MAX_BYTES) throw new Limit("Git rule file exceeds 2 MB");
             var out = new ByteArrayOutputStream();
             var buffer = ByteBuffer.allocate(64 * 1024);
             int count;
             while ((count = channel.read(buffer)) >= 0) {
                 budget.bytes(count);
-                if (out.size() + count > limit) throw new Limit("File exceeds the comparison limit");
+                if (out.size() + count > ConfinedFiles.MAX_BYTES) throw new Limit("Git rule file exceeds 2 MB");
                 out.write(buffer.array(), 0, count); buffer.clear();
             }
             return out.toByteArray();
-        }
+        } catch (NoSuchFileException missing) { return null; }
     }
 
     private static List<String> parents(String path) {

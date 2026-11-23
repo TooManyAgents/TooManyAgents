@@ -52,10 +52,6 @@ class BlockStateMapping<T> {
         return true;
     }
 
-    public BlockState getBlockState(){
-        return blockState;
-    }
-
     public T getMapping(){
         return mapping;
     }

@@ -24,10 +24,8 @@
  */
 package toomanyagents.bluemap.world;
 
-/** What the camera's meshing reads from a world: its dimension and its chunks. */
+/** What the camera's meshing reads from a world: its chunks. */
 public interface World {
-
-    DimensionType getDimensionType();
 
     /**
      * Returns the {@link Chunk} on the specified block-position

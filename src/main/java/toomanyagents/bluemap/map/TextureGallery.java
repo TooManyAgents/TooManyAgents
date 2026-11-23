@@ -36,64 +36,31 @@ import java.util.Map;
 
 public class TextureGallery {
 
-    private final Map<Key, TextureMapping> textureMappings;
+    private final Map<Key, Integer> textureIds = new HashMap<>();
     private int nextId;
-
-    public TextureGallery() {
-        this.textureMappings = new HashMap<>();
-        this.nextId = 0;
-    }
 
     public int get(@Nullable Key textureResourcePath) {
         if (textureResourcePath == null) textureResourcePath = ResourcePack.MISSING_TEXTURE;
-        TextureMapping mapping = textureMappings.get(textureResourcePath);
-        return mapping != null ? mapping.getId() : 0;
+        Integer id = textureIds.get(textureResourcePath);
+        return id != null ? id : 0;
     }
 
-    public synchronized void put(Key key, Texture texture) {
-        textureMappings.compute(key, (r, mapping) -> {
-            if (mapping == null)
-                return new TextureMapping(nextId++, texture);
-            else if (texture != null) mapping.setTexture(texture);
-            return mapping;
-        });
+    private void put(Key key) {
+        textureIds.computeIfAbsent(key, k -> nextId++);
     }
 
     public synchronized void put(ResourcePool<Texture> texturePool) {
-        this.put(ResourcePack.MISSING_TEXTURE, ResourcePack.MISSING_TEXTURE.getResource()); // put this first
+        this.put(ResourcePack.MISSING_TEXTURE); // put this first
         texturePool.entrySet()
                 .stream()
                 .sorted(Comparator
                         .comparing((Map.Entry<Key, Texture> entry) ->  {
                             Texture texture = entry.getValue();
-                            return texture != null && texture.getColorPremultiplied().a < 1f;
+                            return texture != null && texture.isTransparent();
                         })
                         .thenComparing(entry -> entry.getKey().getFormatted())
                 )
-                .forEach(entry -> put(entry.getKey(), entry.getValue()));
-    }
-
-    static class TextureMapping {
-        private final int id;
-        private @Nullable Texture texture;
-
-        public TextureMapping(int id, @Nullable Texture texture) {
-            this.id = id;
-            this.texture = texture;
-        }
-
-        public int getId() {
-            return id;
-        }
-
-        public @Nullable Texture getTexture() {
-            return texture;
-        }
-
-        public void setTexture(@Nullable Texture texture) {
-            this.texture = texture;
-        }
-
+                .forEach(entry -> put(entry.getKey()));
     }
 
 }

@@ -12,11 +12,11 @@ import net.minecraft.sounds.SoundEvents;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * A screen opened in front of you, over the dimmed world like a crafting table: the page in a stone panel drawn on the
- * GUI's pixel grid, with the game's own buttons and text field for its bar. ScreenInput takes the page's input.
+ * A screen opened in front of you, over the dimmed world like a crafting table: the page in the game's own panel, with
+ * the game's own buttons and text field for its bar. ScreenInput takes the page's input.
  */
 final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
-    /** The panel's margin, the title's row above the page, the gap above the bar and the bar's height, in GUI pixels. */
+    /** The panel's margin, the title's row above the page, the gap above the bar, the bar's height and a key's width, in GUI pixels. */
     private static final int PAD = 7, TITLE = 17, GAP = 4, BAR = 20, KEY = 20;
     private static final ResourceLocation BUTTON = ResourceLocation.withDefaultNamespace("widget/button"),
         BUTTON_HOVERED = ResourceLocation.withDefaultNamespace("widget/button_highlighted"),
@@ -129,7 +129,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         pose.popPose();
     }
 
-    /** Swatches are as tall as six fit over the page, up to most of a key. */
+    /** Swatches are as tall as lets every color fit over the page, up to most of a key. */
     private int swatchSize() { return Math.clamp((wellBottom - wellTop - 6) / ScreenDrawing.COLORS.size() - 3, 4, KEY - 6); }
     private int swatchTop(int index) { return wellBottom - 4 - (index + 1) * (swatchSize() + 3); }
 

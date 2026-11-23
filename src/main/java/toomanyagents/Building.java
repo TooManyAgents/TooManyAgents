@@ -37,11 +37,7 @@ final class Building {
 
     /** Counts of each kind of difference, a few examples of each, and the materials still needed. */
     static JsonObject diff(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Inventory inventory) {
-        var size = placement.size(plan);
-        var top = placement.origin().getY() + size.getY() - 1;
-        if (placement.origin().getY() < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
-            throw new IllegalStateException("build_outside_world: it spans y " + placement.origin().getY() + " to " + top
-                + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
+        var size = requireInsideWorld(level, plan, placement);
         int cells = 0, done = 0, missing = 0, wrong = 0, conflicts = 0, floating = 0, unloaded = 0;
         var toFill = new HashSet<BlockPos>();
         var examples = new JsonObject();
@@ -98,6 +94,16 @@ final class Building {
         result.add("materials", materials);
         result.add("examples", examples);
         return result;
+    }
+
+    /** The placed plan's size, once it is known to fit between the world's lowest and highest blocks. */
+    private static BlockPos requireInsideWorld(ServerLevel level, Schematic plan, Schematic.Placement placement) {
+        var size = placement.size(plan);
+        int bottom = placement.origin().getY(), top = bottom + size.getY() - 1;
+        if (bottom < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
+            throw new IllegalStateException("build_outside_world: it spans y " + bottom + " to " + top
+                + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
+        return size;
     }
 
     /**
@@ -187,10 +193,7 @@ final class Building {
             this.creative = hands.mode().creative;
             this.gameMaster = creative && gameMaster;
             if (clear == Clear.ALL && !creative) throw new IllegalStateException("survival_cannot_clear: dig what's in the way first (bot.dig), then build");
-            var size = placement.size(plan);
-            int top = placement.origin().getY() + size.getY() - 1;
-            if (placement.origin().getY() < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
-                throw new IllegalStateException("build_outside_world: it spans y " + placement.origin().getY() + " to " + top);
+            requireInsideWorld(level, plan, placement);
             for (int y = 0; y < plan.sizeY; y++) for (int z = 0; z < plan.sizeZ; z++) for (int x = 0; x < plan.sizeX; x++) {
                 int index = plan.index(x, y, z);
                 var planned = plan.at(index);
@@ -247,7 +250,7 @@ final class Building {
                 && !toomanyagents.wards.Wards.locked(level, pos);
         }
 
-        /** Whether a cell is ready to place now and its eyes are in reach; places it too when asked. Up a tower, any layer goes. */
+        /** The lowest cell ready to place now within reach of the eyes, or null; places it too when asked. Up a tower, any layer goes. */
         BlockPos inReach(Vec3 eye, double range, boolean place, boolean anyLayer) {
             int r = (int) Math.ceil(range);
             BlockPos best = null;
@@ -298,8 +301,6 @@ final class Building {
             return false;
         }
 
-        // Why a cell can't be placed yet, or null when it can. Picking cells passes the builder as
-        // except: it can move out of a cell, so its own body only stops the placing itself.
         // What stands where want would go, other than except; null when nothing does.
         private Entity occupant(BlockPos pos, BlockState want, Entity except) {
             for (var box : want.getCollisionShape(level, pos).toAabbs()) {
@@ -309,7 +310,9 @@ final class Building {
             return null;
         }
 
-        // held: items counted so far in this pass over the cells, which never changes the inventory.
+        // Why a cell can't be placed yet, or null when it can. Picking cells passes the builder as except: it can move
+        // out of a cell, so its own body only stops the placing itself. held: items counted so far in this pass over
+        // the cells, which never changes the inventory.
         private String ready(BlockPos pos, BlockState want, Entity except, Map<Item, Integer> held) {
             var have = level.getBlockState(pos);
             if (matches(want, have)) return null;

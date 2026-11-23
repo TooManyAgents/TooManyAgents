@@ -18,7 +18,7 @@ public final class ArchiveScreen extends SettingsFormScreen {
         int count = 0;
         for (var value : access.list()) {
             var agent = value.getAsJsonObject();
-            if (!AgentModels.text(agent, "conversation").equals("archived") || !flag(agent, "currentWorld")) continue;
+            if (!AgentModels.text(agent, "conversation").equals("archived") || !AgentModels.flag(agent, "currentWorld")) continue;
             String title = AgentModels.text(agent, "taskTitle");
             String id = AgentModels.text(agent, "id");
             row(AgentModels.text(agent, "name") + (title.isBlank() ? "" : " - " + title), "", button("Restore", () -> restore(id), !busy));
@@ -36,9 +36,5 @@ public final class ArchiveScreen extends SettingsFormScreen {
             feedback = failure == null ? "" : Errors.couldNot("restore", failure);
             rebuildForm();
         }));
-    }
-
-    private static boolean flag(com.google.gson.JsonObject agent, String key) {
-        return agent.has(key) && agent.get(key).isJsonPrimitive() && agent.get(key).getAsBoolean();
     }
 }

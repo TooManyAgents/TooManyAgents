@@ -4,7 +4,7 @@ Nothing happens while the player is away, and that is longer than any one script
 return without the model running all along.
 Scored by diamonds the player ends up holding; turns and tokens show what the wait cost.
 """
-import _grade, _site
+import _site
 
 mode = 'survival'
 # Positions were chosen by hand in this seed's terrain, in this Minecraft version.

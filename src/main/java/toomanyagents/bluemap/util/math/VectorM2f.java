@@ -24,7 +24,6 @@
  */
 package toomanyagents.bluemap.util.math;
 
-import com.flowpowered.math.GenericMath;
 import com.flowpowered.math.TrigMath;
 
 public class VectorM2f {
@@ -57,13 +56,6 @@ public class VectorM2f {
                 t.m00 * x + t.m01 * y + t.m02,
                 t.m10 * x + t.m11 * y + t.m12
         );
-    }
-
-    public VectorM2f normalize() {
-        final float length = length();
-        x /= length;
-        y /= length;
-        return this;
     }
 
     public float length() {

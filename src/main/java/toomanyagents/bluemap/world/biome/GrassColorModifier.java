@@ -61,9 +61,5 @@ public interface GrassColorModifier extends Keyed, ColorModifier {
         public Key getKey() {
             return this.key;
         }
-
-        public ColorModifier getModifier() {
-            return this.modifier;
-        }
     }
 }

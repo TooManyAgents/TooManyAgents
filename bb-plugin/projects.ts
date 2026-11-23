@@ -3,8 +3,7 @@ import { z } from "zod";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { ApiError, describe, object, string, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
-/** BB project/workspace choices; the game stores computer-local world project bindings. */
-// Minecraft dye names. "No project" is always white and the world's own project black.
+// Minecraft dye names. This world's own project is always white and "No project" light gray.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
 
 type Projects = Awaited<ReturnType<BbPluginApi["sdk"]["projects"]["list"]>>;

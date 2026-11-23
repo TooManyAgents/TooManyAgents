@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import toomanyagents.AgentHands;
 
-/** FakePlayer drops these packets; observe only our own body recipient. */
+/** FakePlayer drops the packets sent to it; an agent's hands observe theirs first. */
 @Mixin(targets = "net.neoforged.neoforge.common.util.FakePlayer$FakePlayerNetHandler", remap = false)
 abstract class FakePlayerPresentationMixin {
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"))

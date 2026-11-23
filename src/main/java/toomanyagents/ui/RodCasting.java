@@ -228,7 +228,7 @@ public final class RodCasting {
             CASTS.put(nonce, spawn);
             while (CASTS.size() > 16) CASTS.remove(CASTS.keySet().iterator().next());
         }
-        var message = new com.google.gson.JsonObject();
+        var message = new JsonObject();
         message.addProperty("hand", hand.name());
         message.addProperty("nonce", nonce);
         toomanyagents.GuestLink.publish("castRod", message);
@@ -322,7 +322,7 @@ public final class RodCasting {
             player.displayClientMessage(Component.literal("Archived " + name), true);
             agents.get().archiveConversation(id, true).whenComplete((unused, error) -> {
                 if (error == null) return;
-                com.mojang.logging.LogUtils.getLogger().warn("Could not archive {}", id, error);
+                LOG.warn("Could not archive {}", id, error);
                 client.execute(() -> player.displayClientMessage(Component.literal("Could not archive " + name + "."), true));
             });
         }

@@ -48,35 +48,6 @@ public class Model {
     private transient boolean culling = false;
     private transient boolean occluding = false;
 
-    public Model(Map<String, TextureVariable> textures) {
-        this.textures.putAll(textures);
-    }
-
-    public Model(Element @Nullable ... elements) {
-        this.elements = elements;
-    }
-
-    public Model(Map<String, TextureVariable> textures, Element @Nullable ... elements) {
-        this.textures.putAll(textures);
-        this.elements = elements;
-    }
-
-    public Model(Map<String, TextureVariable> textures, Element @Nullable [] elements, boolean ambientocclusion) {
-        this.textures.putAll(textures);
-        this.elements = elements;
-    }
-
-    public Model(@Nullable ResourcePath<Model> parent, Map<String, TextureVariable> textures) {
-        this.parent = parent;
-        this.textures.putAll(textures);
-    }
-
-    public Model(@Nullable ResourcePath<Model> parent, Map<String, TextureVariable> textures, Element @Nullable [] elements, boolean ambientocclusion) {
-        this.parent = parent;
-        this.textures.putAll(textures);
-        this.elements = elements;
-    }
-
     public synchronized void optimize(ResourcePool<Texture> texturePool) {
         for (var variable : this.textures.values()) {
             variable.optimize(texturePool);
@@ -161,7 +132,7 @@ public class Model {
                         break;
                     }
                     Texture texture = textureResourcePath.getResource(texturePool::get);
-                    if (texture == null || texture.getColorStraight().a < 1) {
+                    if (texture == null || texture.isTransparent()) {
                         culling = false;
                         break;
                     }
@@ -177,11 +148,6 @@ public class Model {
     }
 
     private Model() {
-    }
-
-    @Nullable
-    public ResourcePath<Model> getParent() {
-        return this.parent;
     }
 
     public Map<String, TextureVariable> getTextures() {

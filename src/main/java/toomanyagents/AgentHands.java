@@ -653,11 +653,7 @@ public final class AgentHands extends FakePlayer {
     }
 
     JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse) {
-        return useBlock(pos, face, secondaryUse, null);
-    }
-
-    JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse, Vec3 cursorPos) {
-        return useBlock(pos, face, secondaryUse, cursorPos, InteractionHand.MAIN_HAND, null, InteractionHand.MAIN_HAND, true);
+        return useBlock(pos, face, secondaryUse, null, InteractionHand.MAIN_HAND, null, InteractionHand.MAIN_HAND, true);
     }
 
     JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse, Vec3 cursorPos,
@@ -721,8 +717,6 @@ public final class AgentHands extends FakePlayer {
         body.setSharedFlag(7, true);
         return status("elytra_started");
     }
-
-    JsonObject useHeld() { return useHeld(InteractionHand.MAIN_HAND); }
 
     JsonObject useHeld(InteractionHand hand) {
         syncBody();
@@ -1184,8 +1178,6 @@ public final class AgentHands extends FakePlayer {
         }
         return best;
     }
-
-    JsonObject interact(Entity target) { return interact(target, null); }
 
     JsonObject interact(Entity target, Vec3 localHit) {
         syncBody();
@@ -1802,10 +1794,6 @@ public final class AgentHands extends FakePlayer {
         menu.add("carried", item(containerMenu.getCarried()));
         result.add("menu", menu);
         return result;
-    }
-
-    JsonObject scriptSnapshot(ScriptItems items) {
-        return scriptSnapshot(items, false);
     }
 
     JsonObject scriptSnapshot(ScriptItems items, boolean terminalDeath) {

@@ -18,16 +18,15 @@ export type ValidBlock = RawBlock & { type: number; stateId: number; hardness: n
 
 // Registry data is bundled at build time. Required fields: blocksArray,
 // blockCollisionShapes, materials, effectsByName,
-// enchantmentsByName, language (minecraft-data 3.117.0, PC 1.21.1).
-// Constructors preserve upstream defaults, not observed world values. The
-// caller supplies position (the bundled Vec3), light, skyLight and typed entity
-// NBT from snapshots, and passes the observed biome ID to the constructor.
+// enchantmentsByName, language (minecraft-data, PC 1.21.1).
+// Blocks are made from a state ID and the observed biome ID. The caller
+// supplies position (the bundled Vec3), light, skyLight and typed entity
+// NBT from snapshots.
 // setSignText only mutates this object's NBT; it does not edit the world.
 export function createBlockClass (registry: BlockRegistry) {
   for (const field of ['blocksArray', 'blockCollisionShapes', 'materials', 'effectsByName', 'enchantmentsByName', 'language'] as const) {
     if (registry[field] == null) throw new Error(`Block registry is missing ${field}`)
   }
-  const blocks = Object.fromEntries(registry.blocksArray.map(block => [block.id, block]))
   const blocksByStateId: RegistryBlock[] = []
   for (const block of registry.blocksArray) {
     for (let id = block.minStateId; id <= block.maxStateId; id++) blocksByStateId[id] = block
@@ -104,24 +103,18 @@ export function createBlockClass (registry: BlockRegistry) {
     declare drops?: unknown[];
     declare isWaterlogged: boolean | undefined;
     declare entity?: Dynamic;
-    constructor (type: number | undefined, biomeId: number, metadata: number, stateId?: number) {
-      this.type = type
-      this.#metadata = metadata ?? 0
+    constructor (stateId: number, biomeId: number) {
+      this.type = undefined
+      this.#metadata = 0
       this.light = 0
       this.skyLight = 0
       this.biome = Biome(biomeId)
       this.position = null
       this.stateId = stateId
 
-      if (stateId === undefined && type !== undefined) {
-        const b = blocks[type]
-        // Make sure the block is actually valid and metadata is within valid bounds
-        this.stateId = b === undefined ? null : Math.min(b.minStateId + metadata, b.maxStateId)
-      }
-
-      const blockEnum = blocksByStateId[this.stateId as number]
+      const blockEnum = blocksByStateId[stateId]
       if (blockEnum) {
-        this.#metadata = (this.stateId as number) - blockEnum.minStateId
+        this.#metadata = stateId - blockEnum.minStateId
         this.type = blockEnum.id
         this.name = blockEnum.name
         this.hardness = blockEnum.hardness
@@ -133,14 +126,6 @@ export function createBlockClass (registry: BlockRegistry) {
           } else {
             // Default to shape 0
             this.shapes = blockEnum.stateShapes[0]
-          }
-        } else if (blockEnum.variations) {
-          const variations = blockEnum.variations
-          for (const i in variations) {
-            if (variations[i].metadata === metadata) {
-              this.displayName = variations[i].displayName
-              this.shapes = (variations[i] as typeof variations[number] & { shapes: number[][] }).shapes
-            }
           }
         }
         this.boundingBox = blockEnum.boundingBox
@@ -177,7 +162,7 @@ export function createBlockClass (registry: BlockRegistry) {
     }
 
     static fromStateId (stateId: number, biomeId: number) {
-      return new Block(undefined, biomeId, 0, stateId)
+      return new Block(stateId, biomeId)
     }
 
     get blockEntity () {
@@ -392,7 +377,6 @@ class SignChatMessage {
       this.extra = json.extra.map((entry: Dynamic) => new SignChatMessage(entry))
     }
     // Upstream validates events even though plain text does not display them.
-    if (json.color && !chatColors.includes(json.color)) json.color.match(/#[a-fA-F\d]{6}/)
     if (typeof json.clickEvent === 'object' && typeof json.clickEvent.action !== 'string') {
       throw new Error('ClickEvent action missing in ChatMessage')
     }
@@ -425,12 +409,6 @@ class SignChatMessage {
     return message.replace(/§[0-9a-flnmokr]/g, '').replace(/\0/g, '').slice(0, 4096)
   }
 }
-
-const chatColors = [
-  'black', 'dark_blue', 'dark_green', 'dark_aqua', 'dark_red', 'dark_purple',
-  'gold', 'gray', 'dark_gray', 'blue', 'green', 'aqua', 'red', 'light_purple',
-  'yellow', 'white', 'obfuscated', 'bold', 'strikethrough', 'underlined', 'italic', 'reset'
-]
 
 function sanitizeChat (obj: Dynamic): Dynamic {
   if (Array.isArray(obj)) return obj.map(sanitizeChat)

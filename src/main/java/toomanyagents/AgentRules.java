@@ -14,7 +14,7 @@ import net.minecraft.world.InteractionResult;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
-/** Per-world rules for agents' survival, kept with the world's own game rules. */
+/** Per-world rules for agents, kept with the world's own game rules. */
 public final class AgentRules {
     public static final GameRules.Key<GameRules.BooleanValue> KEEP_INVENTORY =
         GameRules.register("agentKeepInventory", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
@@ -27,14 +27,12 @@ public final class AgentRules {
     /** On: Survival and Adventure agents know the surface and the caves they are in, as players do; the rest of the ground is rock to them. Off: they see all of it. */
     public static final GameRules.Key<GameRules.BooleanValue> PREVENT_XRAY =
         GameRules.register("preventAgentXray", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
-    private static final int DEFAULT_WORKING_DISTANCE = 48;
-    private static final boolean DEFAULT_UNDO = true;
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
     public static final GameRules.Key<GameRules.IntegerValue> WORKING_DISTANCE =
-        number("agentWorkingDistance", DEFAULT_WORKING_DISTANCE, blocks -> Math.clamp(blocks / 16 * 16, 16, 96));
+        number("agentWorkingDistance", 48, blocks -> Math.clamp(blocks / 16 * 16, 16, 96));
     /** Whether the blocks creative agents change are kept in memory, so a turn can be undone. */
     public static final GameRules.Key<GameRules.BooleanValue> UNDO =
-        GameRules.register("undoAgentEdits", GameRules.Category.MISC, GameRules.BooleanValue.create(DEFAULT_UNDO));
+        GameRules.register("undoAgentEdits", GameRules.Category.MISC, GameRules.BooleanValue.create(true));
 
     /** The most of each of these one player may have in this world, the same for every player: 1 to 1024. */
     private static final IntUnaryOperator PER_PLAYER = most -> Math.clamp(most, 1, 1024);

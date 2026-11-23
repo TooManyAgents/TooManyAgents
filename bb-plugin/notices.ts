@@ -23,7 +23,7 @@ const ALIVE = "Staying alive is up to you, and you have everything it takes: you
  * What an agent's game mode means for how it plays: what playing is for, what it can see, what can hurt it and what
  * dying costs. Only what applies to this agent, by its mode and its world's rules, where those are known.
  */
-export function playing(settings: ObjectValue, spawner = "the player who spawned you", rules?: Record<string, unknown>) {
+function playing(settings: ObjectValue, spawner = "the player who spawned you", rules?: Record<string, unknown>) {
   const id = String(settings.mode ?? "survival");
   const mortal = id === "adventure" || id === "survival", creative = !mortal && id !== "survival_invulnerable";
   if (creative) return "On your own, Creative is making things for their own sake.";

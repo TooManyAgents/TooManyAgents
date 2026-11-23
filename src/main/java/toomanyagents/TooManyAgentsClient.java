@@ -341,14 +341,6 @@ public final class TooManyAgentsClient {
         return object.get(key).getAsString();
     }
 
-    private static boolean flag(JsonObject object, String key) {
-        if (!object.has(key)) return false;
-        if (!object.get(key).isJsonPrimitive() || !object.getAsJsonPrimitive(key).isBoolean()) {
-            throw new IllegalArgumentException(key + "_must_be_a_boolean");
-        }
-        return object.get(key).getAsBoolean();
-    }
-
     /** The integrated server's own view for tools/game: its player and what is near them. Server thread. */
     private void serverSnapshot(ServerTickEvent.Post event) {
         String current = TooManyAgents.session();

@@ -72,22 +72,6 @@ public class VectorM3f {
         );
     }
 
-    public VectorM3f transform(MatrixM3f t) {
-        return set(
-                t.m00 * x + t.m01 * y + t.m02 * z,
-                t.m10 * x + t.m11 * y + t.m12 * z,
-                t.m20 * x + t.m21 * y + t.m22 * z
-        );
-    }
-
-    public VectorM3f transform(MatrixM4f t) {
-        return set(
-                t.m00 * x + t.m01 * y + t.m02 * z + t.m03,
-                t.m10 * x + t.m11 * y + t.m12 * z + t.m13,
-                t.m20 * x + t.m21 * y + t.m22 * z + t.m23
-        );
-    }
-
     public VectorM3f rotateAndScale(MatrixM4f t) {
         return set(
                 t.m00 * x + t.m01 * y + t.m02 * z,
@@ -126,9 +110,4 @@ public class VectorM3f {
     public float max() {
         return Math.max(x, Math.max(y, z));
     }
-
-    public float min() {
-        return Math.min(x, Math.min(y, z));
-    }
-
 }

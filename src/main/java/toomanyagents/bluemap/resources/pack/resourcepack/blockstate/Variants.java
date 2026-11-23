@@ -52,13 +52,6 @@ public class Variants {
         return defaultVariant;
     }
 
-    public void forEach(Consumer<Variant> consumer) {
-        for (VariantSet variant : variants) {
-            variant.forEach(consumer);
-        }
-        if (defaultVariant != null) defaultVariant.forEach(consumer);
-    }
-
     public void forEach(BlockState blockState, int x, int y, int z, Consumer<Variant> consumer) {
         for (VariantSet variant : variants) {
             if (variant.getCondition().matches(blockState)) {
@@ -135,11 +128,6 @@ public class Variants {
             }
             return condition;
         }
-    }
-
-    public Variants(final VariantSet[] variants, @Nullable final VariantSet defaultVariant) {
-        this.variants = variants;
-        this.defaultVariant = defaultVariant;
     }
 
     private Variants() {

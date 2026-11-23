@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import static toomanyagents.ui.AgentModels.number;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
 import java.util.ArrayList;
@@ -12,9 +13,7 @@ import java.util.function.Supplier;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -161,7 +160,7 @@ public final class AgentChatScreen extends Screen {
     }
     private record Disclosure(AbstractWidget button, int line) {}
     private record MessageBubble(int firstLine, int endLine, int inset, int width) {}
-    private List<MessageBubble> messageBubbles = new ArrayList<>();
+    private final List<MessageBubble> messageBubbles = new ArrayList<>();
     private final List<Disclosure> disclosures = new ArrayList<>();
     private JsonObject transcript = new JsonObject();
     private String transcriptTag = "", transcriptThread = "";
@@ -196,7 +195,7 @@ public final class AgentChatScreen extends Screen {
     private record ShimmerLine(String verb, FormattedCharSequence rest) {}
     private final java.util.Map<Integer, ShimmerLine> shimmerLines = new java.util.HashMap<>();
     private static final int TIMELINE = 0x9A9A9A, TIMELINE_PAST = 0x6C6C6C, TIMELINE_HOVER = 0xD2D2D2, DETAIL = 0x8E8E8E, INDENT = 10;
-    private List<Button> attachmentControls = new ArrayList<>();
+    private final List<Button> attachmentControls = new ArrayList<>();
     private ChatQueue queue;
     private int queueHeight, requestsHeight;
     private ChatRequests requests;
@@ -284,7 +283,6 @@ public final class AgentChatScreen extends Screen {
         }
         return new TextPosition(last,lineText(lines.get(last)).length());
     }
-
 
     private static String lineText(Line line) {
         var text=new StringBuilder();
@@ -459,16 +457,12 @@ public final class AgentChatScreen extends Screen {
         graphics.fill(x+lineWidthAt(line,from),y-1,x+lineWidthAt(line,to),y+font.lineHeight+1,0xB05A7EAA);
     }
 
-
     public AgentChatScreen(AgentUiAccess access, String agentId) {
         super(Component.literal("Agent chat"));
         this.access = access;
         this.agentId = agentId;
         state = access.snapshot(agentId);
-        models.model = AgentModels.text(draft() ? state : AgentModels.settings(state), "model");
-        models.effort = AgentModels.text(draft() ? state : AgentModels.settings(state), "reasoningLevel");
-        String serviceTier = AgentModels.text(draft() ? state : AgentModels.settings(state), "serviceTier");
-        models.serviceTier = serviceTier.isBlank() ? "default" : serviceTier;
+        readExecution();
     }
 
     private AgentChatScreen(SideChatAccess access, String agentId, String anchor, AgentChatScreen host, Runnable close) {
@@ -503,9 +497,15 @@ public final class AgentChatScreen extends Screen {
         if (!this.creationSettings.has("worktree")) this.creationSettings.addProperty("worktree", false);
         if (!this.creationSettings.has("stationId")) toomanyagents.TooManyAgentsClientSettings.get().addSpawnDefaults(this.creationSettings);
         state = this.creationSettings;
-        models.model = AgentModels.text(draft() ? state : AgentModels.settings(state), "model");
-        models.effort = AgentModels.text(draft() ? state : AgentModels.settings(state), "reasoningLevel");
-        String tier = AgentModels.text(draft() ? state : AgentModels.settings(state), "serviceTier");
+        readExecution();
+    }
+
+    /** The model, reasoning and speed a new chat starts with: the draft's, or the agent's saved settings. */
+    private void readExecution() {
+        var source = draft() ? state : AgentModels.settings(state);
+        models.model = AgentModels.text(source, "model");
+        models.effort = AgentModels.text(source, "reasoningLevel");
+        String tier = AgentModels.text(source, "serviceTier");
         models.serviceTier = tier.isBlank() ? "default" : tier;
     }
 
@@ -697,7 +697,7 @@ public final class AgentChatScreen extends Screen {
         return this;
     }
 
-    public boolean docked() { return dockParent != null; }
+    private boolean docked() { return dockParent != null; }
 
     /** Over the world, only the composer and what waits on it shows: requests, the queue and attachments. */
     private boolean composerOnly() { return dockParent instanceof AgentComposerScreen; }
@@ -722,7 +722,7 @@ public final class AgentChatScreen extends Screen {
         int gui = (int) minecraft.getWindow().getGuiScale();
         return docked() ? InventoryAgents.panelGuiScale(gui, toomanyagents.TooManyAgentsClientSettings.get().panelScaleStep()) : gui;
     }
-    public Screen returnScreen() { return docked() ? dockParent : this; }
+    private Screen returnScreen() { return docked() ? dockParent : this; }
 
     /** True while Esc belongs to the chat: a list, the name being edited, another field, or the side chat, which gives the keyboard back. */
     public boolean consumesEscape() { return sideTyping() || controls != null && (controls.busy() || mentions().open()) || queue().focused() || requests().focused(); }
@@ -1116,10 +1116,7 @@ public final class AgentChatScreen extends Screen {
         }));
     }
 
-    private List<String> images() {
-        if(draftImages==null)draftImages=new ArrayList<>();
-        return draftImages;
-    }
+    private List<String> images() { return draftImages; }
 
     boolean hasDraft() { return !draft.isBlank() || !images().isEmpty(); }
 
@@ -1371,7 +1368,7 @@ public final class AgentChatScreen extends Screen {
         refreshButtons();
     }
 
-    /** Set when this screen archives its agent; ClientControls clears the selection and reopens the list. */
+    /** The agent whose open chat was just archived, here or from the sidebar; ClientControls clears the selection and reopens the list. */
     public static volatile String archived;
 
     private boolean working() {
@@ -1569,7 +1566,7 @@ public final class AgentChatScreen extends Screen {
 
     public void inventoryResult(CompletableFuture<Void> operation) { finish("open the inventory", operation, () -> {}); }
 
-    public boolean hasMinecraftInventory() {
+    private boolean hasMinecraftInventory() {
         return !draft() && availableHere() && state.has("minecraftAccess") && state.get("minecraftAccess").getAsBoolean();
     }
 
@@ -1694,10 +1691,6 @@ public final class AgentChatScreen extends Screen {
     private void disclosure(String label,Runnable action) { disclosure(label,action,0); }
 
     private void disclosure(String label,Runnable action,int inset) {
-        disclosure(label,action,inset,false);
-    }
-
-    private void disclosure(String label,Runnable action,int inset,boolean running) {
         int line=lines.size();
         int labelWidth=Math.min(font.width(label),contentWidth-24-inset);
         // Keep native keyboard and narration support, with text-only rendering.
@@ -1705,12 +1698,7 @@ public final class AgentChatScreen extends Screen {
             Component.literal(label),b->action.run(),narration->narration.get()) {
             @Override protected void renderWidget(GuiGraphics graphics,int mouseX,int mouseY,float partialTick) {
                 int color=isHoveredOrFocused()?0xEEEEEE:0x999999;
-                String text=font.plainSubstrByWidth(getMessage().getString(),getWidth());
-                if(!running || !working()) {
-                    graphics.drawString(font,text,getX(),getY(),color, ChatFont.shadow(font));
-                    return;
-                }
-                drawShimmer(graphics,text,getX(),getY(),isHoveredOrFocused());
+                graphics.drawString(font,font.plainSubstrByWidth(getMessage().getString(),getWidth()),getX(),getY(),color, ChatFont.shadow(font));
             }
         });
         disclosures.add(new Disclosure(button,line));
@@ -1748,7 +1736,6 @@ public final class AgentChatScreen extends Screen {
                 end==text.length() && !copy.endsWith("\n")?copy+"\n":copy));
         });
     }
-
 
     private void markdown(String text, int color, long replyVersion, int inset, int wrapWidth) {
         appendMarkdown(ChatMarkdown.layout(font,textPixels(),text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
@@ -2036,7 +2023,6 @@ public final class AgentChatScreen extends Screen {
         if(!hovered.equals(actionHover)){actionHover=hovered;actionHoverSince=now;}
         return !hovered.isEmpty() && now-actionHoverSince>=300?hovered:"";
     }
-
 
     /** Queues a side chat reply in the agent's own conversation, from this side chat. */
     private void sendToMain(String text) {
@@ -2564,7 +2550,6 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void renderChat(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if(messageBubbles==null || attachmentControls==null)rebuildTranscript();
         if (composerOnly()) {
             super.render(graphics, mouseX, mouseY, partialTick);
             // Framed, so the identity and settings read over a bright world: as dark as vanilla chat, with a border
@@ -2705,7 +2690,7 @@ public final class AgentChatScreen extends Screen {
         renderTooltip(graphics, tooltip, mouseX, mouseY);
     }
 
-    static void contextRing(GuiGraphics graphics, int x, int y, double fraction, int used, int rest) {
+    private static void contextRing(GuiGraphics graphics, int x, int y, double fraction, int used, int rest) {
         for (int py = 0; py < CONTEXT_RING.length; py++) for (int px = 0; px < CONTEXT_RING.length; px++) {
             if (CONTEXT_RING[py].charAt(px) != '#') continue;
             double angle = Math.atan2(px - 3.5, 3.5 - py);
@@ -2714,10 +2699,6 @@ public final class AgentChatScreen extends Screen {
         }
     }
 
-    private static long number(JsonObject value, String key) {
-        var field = value.get(key);
-        return field != null && field.isJsonPrimitive() && field.getAsJsonPrimitive().isNumber() ? field.getAsLong() : 0;
-    }
 
     private static String tokens(long count) {
         if (count >= 1_000_000) return String.format(java.util.Locale.ROOT, "%.1fM", count / 1_000_000.0).replace(".0M", "M");

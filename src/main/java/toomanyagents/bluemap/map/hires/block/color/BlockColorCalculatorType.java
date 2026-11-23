@@ -56,19 +56,5 @@ public interface BlockColorCalculatorType extends Keyed, BlockColorCalculatorFac
         public toomanyagents.bluemap.map.hires.block.color.BlockColorCalculator create(final toomanyagents.bluemap.resources.pack.resourcepack.ResourcePack resourcePack) {
             return this.colorCalculatorFactory.create(resourcePack);
         }
-
-        public toomanyagents.bluemap.map.hires.block.color.BlockColorCalculatorFactory withBiomeOverlay(final java.util.function.Function<toomanyagents.bluemap.world.biome.Biome, toomanyagents.bluemap.util.math.Color> biomeOverlayFunction) {
-            return this.colorCalculatorFactory.withBiomeOverlay(biomeOverlayFunction);
-        }
-
-        public toomanyagents.bluemap.map.hires.block.color.BlockColorCalculatorFactory withBiomeColorModifier(final java.util.function.Function<toomanyagents.bluemap.world.biome.Biome, toomanyagents.bluemap.world.biome.ColorModifier> biomeColorModifierFunction) {
-            return this.colorCalculatorFactory.withBiomeColorModifier(biomeColorModifierFunction);
-        }
-
-
-
-        public toomanyagents.bluemap.map.hires.block.color.BlockColorCalculatorFactory with(final java.util.function.UnaryOperator<toomanyagents.bluemap.map.hires.block.color.BlockColorCalculatorFactory> blockColorCalculatorFactory) {
-            return this.colorCalculatorFactory.with(blockColorCalculatorFactory);
-        }
     }
 }

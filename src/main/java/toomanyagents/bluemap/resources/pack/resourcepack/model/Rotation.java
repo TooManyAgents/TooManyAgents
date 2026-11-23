@@ -48,23 +48,6 @@ public class Rotation {
     private boolean rescale = false;
     private transient MatrixM4f matrix;
 
-    public Rotation(Vector3f origin, Axis axis, float angle, boolean rescale) {
-        this.origin = origin;
-        this.axis = axis;
-        this.angle = angle;
-        this.rescale = rescale;
-        init();
-    }
-
-    public Rotation(Vector3f origin, float x, float y, float z, boolean rescale) {
-        this.origin = origin;
-        this.x = x;
-        this.y = y;
-        this.z = z;
-        this.rescale = rescale;
-        init();
-    }
-
     @PostDeserialize
     private void init() {
         // angle/axis notation takes precedence
@@ -97,10 +80,6 @@ public class Rotation {
     private Rotation() {
     }
 
-    public Vector3f getOrigin() {
-        return this.origin;
-    }
-
     public float getX() {
         return this.x;
     }
@@ -111,18 +90,6 @@ public class Rotation {
 
     public float getZ() {
         return this.z;
-    }
-
-    public Axis getAxis() {
-        return this.axis;
-    }
-
-    public float getAngle() {
-        return this.angle;
-    }
-
-    public boolean isRescale() {
-        return this.rescale;
     }
 
     public MatrixM4f getMatrix() {

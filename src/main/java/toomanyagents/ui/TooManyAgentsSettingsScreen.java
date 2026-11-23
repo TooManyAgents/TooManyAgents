@@ -80,7 +80,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
         tab(INTERFACE, new ItemStack(Items.PAINTING));
         if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
-            dropdown(steer ? "steer" : "queue", List.of(new Choice("steer", "Steer", true, ""), new Choice("queue", "Queue", true, "")), v -> {
+            dropdown(steer ? "steer" : "queue", List.of(new Choice("steer", "Steer"), new Choice("queue", "Queue")), v -> {
                 steer = v.equals("steer");
                 access.setSteerOnEnter(steer);
                 rebuildForm();

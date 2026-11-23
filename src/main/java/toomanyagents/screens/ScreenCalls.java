@@ -396,7 +396,6 @@ public final class ScreenCalls {
         }).completeOnTimeout(home, 5, TimeUnit.SECONDS);
     }
 
-
     @FunctionalInterface
     public interface TerminalRpc {
         CompletableFuture<JsonObject> call(String op, JsonObject args, String owner);
@@ -721,6 +720,6 @@ public final class ScreenCalls {
 
     private static ScreenError idle(String id) { return new ScreenError("unavailable", "Screen " + id + " is idle. Open a page on it first."); }
     private static ScreenError notLoaded(String id) {
-        return new ScreenError("unavailable", "Screen " + id + " isn't loaded on your player's client: it's out of range, or in another dimension.");
+        return new ScreenError("unavailable", "Screen " + id + " can't be shown: your player isn't in a world.");
     }
 }

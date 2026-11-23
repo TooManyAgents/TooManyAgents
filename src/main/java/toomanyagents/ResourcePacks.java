@@ -83,14 +83,14 @@ final class ResourcePacks {
             });
             case "assetFiles" -> disk(() -> assetFiles(JsonState.text(args, "pattern"), JsonState.obj(args, "next")));
             case "put" -> disk(() -> {
-                String name = name(args);
+                String name = Packs.name(args);
                 if (!args.has("upload")) sweep();
                 return put(name, args, alive);
             });
-            case "apply" -> apply(name(args), agent, JsonState.text(args, "upload"));
+            case "apply" -> apply(Packs.name(args), agent, JsonState.text(args, "upload"));
             case "list" -> disk(ResourcePacks::sweep).thenCompose(swept -> client(ResourcePacks::list));
             case "enable", "disable" -> {
-                String name = name(args);
+                String name = Packs.name(args);
                 yield disk(ResourcePacks::sweep).thenCompose(swept -> client(() -> {
                     var mc = Minecraft.getInstance();
                     var folder = mc.getResourcePackDirectory().resolve(name);
@@ -98,7 +98,7 @@ final class ResourcePacks {
                     if (!Packs.ours(folder)) throw notOurs(name);
                     var repo = mc.getResourcePackRepository();
                     repo.reload();
-                    if (!repo.isAvailable(id(name))) throw error("resourcepack_invalid: the game doesn't list " + name + " as a resource pack; " + META + ".");
+                    if (!repo.isAvailable(Packs.id(name))) throw error("resourcepack_invalid: the game doesn't list " + name + " as a resource pack; " + META + ".");
                     return null;
                 })).thenCompose(ignored -> change(name, action.equals("enable")));
             }
@@ -307,7 +307,7 @@ final class ResourcePacks {
             }
             var repo = mc.getResourcePackRepository();
             repo.reload();
-            if (!repo.isAvailable(id(name))) {
+            if (!repo.isAvailable(Packs.id(name))) {
                 putBack(target, old, replacing);
                 repo.reload();
                 throw error("resourcepack_invalid: the game doesn't list it as a resource pack, so nothing was installed: its pack.mcmeta isn't one the game reads; " + META + ".");
@@ -352,7 +352,7 @@ final class ResourcePacks {
      * come back without ours, and the agent is told.
      */
     private static CompletableFuture<JsonObject> change(String name, boolean on) {
-        String id = id(name);
+        String id = Packs.id(name);
         var mc = Minecraft.getInstance();
         var claimed = new boolean[1];
         return client(() -> {
@@ -419,16 +419,6 @@ final class ResourcePacks {
         try (var entries = Files.list(folder)) { if (entries.findAny().isEmpty()) Files.delete(folder); }
         catch (IOException ignored) { /* Left for next time. */ }
     }
-
-    private static String name(JsonObject args) {
-        String name = JsonState.text(args, "name");
-        if (!Packs.validName(name))
-            throw error("invalid_pack_name: a pack's name is 1-64 of a-z 0-9 _ - ., starts with a letter or digit, doesn't end in . or .zip"
-                + " and isn't a name Windows keeps for itself, like con or nul.");
-        return name;
-    }
-
-    private static String id(String name) { return "file/" + name; }
 
     private static IllegalStateException notOurs(String name) {
         return error("pack_not_ours: " + name + " is a resource pack this mod didn't install, so agents leave it alone. Choose another name.");

@@ -1,8 +1,8 @@
 import type { Bot, Recipe as RecipeAPI, RecipeItem as RecipeItemAPI } from './api/index.js';
 
 type EnumItem = number | null | { id: number; metadata?: number | null; count?: number };
-type RawRecipe = { result: Exclude<EnumItem, null>; inShape?: EnumItem[][]; outShape?: EnumItem[][]; ingredients?: EnumItem[] };
-type RecipeRegistry = { itemsByName: Record<string, { id: number }>; items?: Record<number, { name: string; variations?: { metadata: number }[] }> };
+type RawRecipe = { result: Exclude<EnumItem, null>; inShape?: EnumItem[][]; ingredients?: EnumItem[] };
+type RecipeRegistry = { itemsByName: Record<string, { id: number }>; items?: Record<number, { name: string }> };
 
 /** A crafting recipe as the server lists it: full item ids; each cell or ingredient lists the items it accepts. Rows top first, null for an empty cell. */
 export type ServerRecipe = { id: string; result: { item: string; count: number } } & (
@@ -50,18 +50,10 @@ function recipeTable(list: ServerRecipe[], itemsByName: RecipeRegistry['itemsByN
 // The game's own recipes, from the server: what this world's packs add, change or remove is in them.
 // No runtime imports, native actions, inventory mutation or recipe-book lookup.
 //
-// Explicit corrections to upstream source defects:
-// - Factories retain their own registry instead of overwriting module globals.
-// - find checks result.metadata rather than the misspelled `meta` presence test;
-//   numeric result enums remain metadata wildcards instead of throwing.
-// - Deltas use the supplied outShape, not a second copy of inShape.
-//
-// Other upstream quirks remain: arrays passed to RecipeItem.fromEnum are treated
-// as objects (the upstream `typeof === 'array'` branch is unreachable); falsy
-// enum counts become 1; shape/ingredient consumption is one item per cell;
-// zero deltas remain. Queries check net deltas, not ordered ingredient use, so
-// synthetic recipes with returned ingredients may still need an initial seed.
-// The server sends no remainders (outShape), even for cake's buckets.
+// Upstream quirks remain: shape/ingredient consumption is one item per cell;
+// zero deltas remain. Queries check net deltas, not ordered ingredient use.
+// The server sends no remainders, so outShape is always null, even for cake's buckets.
+// Recipes carry no metadata, so every metadata argument matches.
 export function createRecipeFactory(registry: RecipeRegistry, server: ServerRecipe[]) {
   // Converted lazily, each result item's recipes on the first query for it: a script that never crafts does no recipe work.
   let list = server, byResult: Map<string, ServerRecipe[]> | undefined;
@@ -108,20 +100,13 @@ export function createRecipeFactory(registry: RecipeRegistry, server: ServerReci
     constructor(recipe: RawRecipe) {
       this.result = RecipeItem.fromEnum(recipe.result);
       this.inShape = recipe.inShape ? reformatShape(recipe.inShape) : null;
-      this.outShape = recipe.outShape ? reformatShape(recipe.outShape) : null;
+      this.outShape = null;
       this.ingredients = recipe.ingredients ? reformatIngredients(recipe.ingredients) : null;
       this.delta = computeDelta(this);
       this.requiresTable = computeRequiresTable(this);
     }
-    static find(itemType: number | string, metadata: number | null): Recipe[] {
-      const results: Recipe[] = [];
-      recipesOf(Number(itemType)).forEach(recipe => {
-        const result = recipe.result;
-        if (metadata == null || typeof result === 'number' || result.metadata == null || result.metadata === metadata) {
-          results.push(new Recipe(recipe));
-        }
-      });
-      return results;
+    static find(itemType: number | string): Recipe[] {
+      return recipesOf(Number(itemType)).map(recipe => new Recipe(recipe));
     }
   }
 
@@ -141,7 +126,6 @@ export function createRecipeFactory(registry: RecipeRegistry, server: ServerReci
   function computeDelta(recipe: RecipeAPI) {
     const delta: RecipeItem[] = [];
     if (recipe.inShape) applyShape(recipe.inShape, -1);
-    if (recipe.outShape) applyShape(recipe.outShape, 1);
     if (recipe.ingredients) {
       for (const item of recipe.ingredients) add(RecipeItem.clone(item));
     }
@@ -171,26 +155,12 @@ export function createRecipeFactory(registry: RecipeRegistry, server: ServerReci
     }
   }
 
-  function normalizeMetadata(item: RecipeItem) {
-    if (item.metadata == null || item.id === -1) return item;
-    if (item.metadata >= 32767) {
-      item.metadata = null;
-      return item;
-    }
-    const itemData = items[item.id];
-    if (itemData && itemData.variations) {
-      const validMetadata = itemData.variations.map(v => v.metadata);
-      if (validMetadata.indexOf(item.metadata) === -1) item.metadata = null;
-    }
-    return item;
-  }
-
   function reformatShape(shape: EnumItem[][]) {
     const out = new Array(shape.length);
     for (let y = 0; y < shape.length; ++y) {
       const row = shape[y];
       const outRow = out[y] = new Array(row.length);
-      for (let x = 0; x < outRow.length; ++x) outRow[x] = normalizeMetadata(RecipeItem.fromEnum(row[x]));
+      for (let x = 0; x < outRow.length; ++x) outRow[x] = RecipeItem.fromEnum(row[x]);
     }
     return out;
   }
@@ -198,7 +168,7 @@ export function createRecipeFactory(registry: RecipeRegistry, server: ServerReci
   function reformatIngredients(ingredients: EnumItem[]) {
     const out = new Array(ingredients.length);
     for (let i = 0; i < out.length; ++i) {
-      const item = normalizeMetadata(RecipeItem.fromEnum(ingredients[i]));
+      const item = RecipeItem.fromEnum(ingredients[i]);
       item.count = -1;
       out[i] = item;
     }
@@ -226,18 +196,18 @@ export function installRecipeQueries(bot: Bot, { Recipe }: ReturnType<typeof cre
     return item.id;
   }
 
-  function recipesFor(type: number | string, metadata: number | null, minResultCount: number | null, craftingTable: Parameters<Bot['recipesFor']>[3]) {
+  function recipesFor(type: number | string, _metadata: number | null, minResultCount: number | null, craftingTable: Parameters<Bot['recipesFor']>[3]) {
     minResultCount = minResultCount ?? 1;
     const results: RecipeAPI[] = [];
-    Recipe.find(itemType(type), metadata).forEach(recipe => {
+    Recipe.find(itemType(type)).forEach(recipe => {
       if (requirementsMetForRecipe(recipe, minResultCount, craftingTable)) results.push(recipe);
     });
     return results;
   }
 
-  function recipesAll(type: number | string, metadata: number | null, craftingTable: Parameters<Bot['recipesAll']>[2]) {
+  function recipesAll(type: number | string, _metadata: number | null, craftingTable: Parameters<Bot['recipesAll']>[2]) {
     const results: RecipeAPI[] = [];
-    Recipe.find(itemType(type), metadata).forEach(recipe => {
+    Recipe.find(itemType(type)).forEach(recipe => {
       if (!recipe.requiresTable || craftingTable) results.push(recipe);
     });
     return results;

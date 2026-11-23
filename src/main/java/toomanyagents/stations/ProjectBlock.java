@@ -29,7 +29,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** A marker for a BB project, tinted its color. It confines nothing and nothing reads its position. */
+/** A marker for a BB project, tinted its color. It confines nothing. */
 public final class ProjectBlock extends BaseEntityBlock {
     private static final MapCodec<ProjectBlock> CODEC = simpleCodec(ProjectBlock::new);
 

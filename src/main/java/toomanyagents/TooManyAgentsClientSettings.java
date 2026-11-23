@@ -46,7 +46,6 @@ public final class TooManyAgentsClientSettings {
     private String screenDetail = "medium";
     // The pen's color for drawing on screens, as #rrggbb; one no longer offered means the first.
     private String penColor = "";
-    // Whether the agent hearing your voice glows.
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
     private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
     private String readAloud = "off";
@@ -55,8 +54,7 @@ public final class TooManyAgentsClientSettings {
     private boolean mobsByProvider;
     // Whether spawns may choose only from those mobs.
     private boolean onlySelectedMobs = true;
-    // Whether a Survival or Adventure agent whose turn ended is woken to carry on. The plugin reads it.
-    // "off", or the highest game mode whose agents are woken to carry on.
+    // "off", or the highest game mode whose agents are woken to carry on when their turn ends. The plugin reads it.
     private String keepAgentsGoing = "survival_invulnerable";
     private JsonArray defaultMobs;
     private JsonArray defaultNames;
@@ -234,45 +232,6 @@ public final class TooManyAgentsClientSettings {
         if (!request.has("mode")) request.addProperty("mode", newWorldMode());
     }
     public String error() { return error; }
-
-    public JsonObject snapshot() {
-        var result = new JsonObject();
-        result.addProperty("showAgentCommunication", showAgentCommunication);
-        result.addProperty("sidebarCollapsed", sidebarCollapsed);
-        result.addProperty("detailsCollapsed", detailsCollapsed);
-        result.addProperty("sidebarWidth", sidebarWidth);
-        result.addProperty("detailsWidth", detailsWidth);
-        result.addProperty("panelScaleStep", panelScaleStep);
-        result.addProperty("agentFaces", agentFaces);
-        result.addProperty("inventoryAgents", inventoryAgents);
-        result.addProperty("modernChatFont", modernChatFont);
-        result.addProperty("sortByStatus", sortByStatus);
-        result.addProperty("collapseNewChildThreads", collapseNewChildThreads);
-        result.addProperty("stationNames", stationNames);
-        result.addProperty("projectNames", projectNames);
-        result.addProperty("screenNames", screenNames);
-        result.addProperty("shareScreens", shareScreens);
-        result.addProperty("loadSharedPages", loadSharedPages);
-        result.addProperty("shareQuality", shareQuality);
-        result.addProperty("screenVolume", screenVolume);
-        result.addProperty("screenDetail", screenDetail);
-        result.addProperty("penColor", penColor);
-        result.addProperty("speechBubbles", speechBubbles);
-        result.addProperty("repliesInChat", repliesInChat);
-        result.addProperty("headsInChat", headsInChat);
-        result.addProperty("readAloud", readAloud);
-        result.add("behaviors", behaviors.deepCopy());
-        result.addProperty("mobsByProvider", mobsByProvider);
-        result.addProperty("onlySelectedMobs", onlySelectedMobs);
-        result.addProperty("keepAgentsGoing", keepAgentsGoing);
-        if (defaultMobs != null) result.add("defaultMobs", defaultMobs.deepCopy());
-        if (defaultNames != null) result.add("defaultNames", defaultNames.deepCopy());
-        result.add("providerMobs", providerMobs.deepCopy());
-        result.addProperty("worldBehavior", worldBehavior);
-        result.addProperty("worldMode", worldMode);
-        result.addProperty("error", error);
-        return result;
-    }
 
     private synchronized void save() {
         if (path == null) return;

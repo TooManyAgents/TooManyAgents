@@ -26,7 +26,6 @@ package toomanyagents.bluemap.world.block;
 
 import toomanyagents.bluemap.map.hires.RenderSettings;
 import toomanyagents.bluemap.resources.pack.resourcepack.ResourcePack;
-import toomanyagents.bluemap.world.DimensionType;
 
 public class BlockNeighborhood extends ExtendedBlock {
 
@@ -38,8 +37,8 @@ public class BlockNeighborhood extends ExtendedBlock {
 
     private int thisIndex = -1;
 
-    public BlockNeighborhood(BlockAccess blockAccess, ResourcePack resourcePack, RenderSettings renderSettings, DimensionType dimensionType) {
-        super(blockAccess, resourcePack, renderSettings, dimensionType);
+    public BlockNeighborhood(BlockAccess blockAccess, ResourcePack resourcePack, RenderSettings renderSettings) {
+        super(blockAccess, resourcePack, renderSettings);
 
         this.neighborhood = new ExtendedBlock[DIAMETER * DIAMETER * DIAMETER];
     }

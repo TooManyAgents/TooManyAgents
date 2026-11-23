@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import toomanyagents.screens.ScreenInput;
 
-/** In typing mode, keys and text go to the screen instead of moving the player. */
+/** Esc ends agent locating or the area view before the game sees it, and in typing mode text goes to the screen. */
 @Mixin(KeyboardHandler.class)
 abstract class ScreenTypingMixin {
     @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)

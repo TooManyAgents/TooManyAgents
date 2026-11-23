@@ -40,20 +40,6 @@ public class BlockProperties {
         this.cullingIdentical = Tristate.UNDEFINED;
     }
 
-    public BlockProperties(
-            Tristate culling,
-            Tristate occluding,
-            Tristate alwaysWaterlogged,
-            Tristate randomOffset,
-            Tristate cullingIdentical
-    ) {
-        this.culling = culling;
-        this.occluding = occluding;
-        this.alwaysWaterlogged = alwaysWaterlogged;
-        this.randomOffset = randomOffset;
-        this.cullingIdentical = cullingIdentical;
-    }
-
     public boolean isCulling() {
         return culling.getOr(false);
     }
@@ -72,16 +58,6 @@ public class BlockProperties {
 
     public boolean getCullingIdentical() {
         return cullingIdentical.getOr(false);
-    }
-
-    public Builder toBuilder() {
-        return new BlockProperties(
-                culling,
-                occluding,
-                alwaysWaterlogged,
-                randomOffset,
-                cullingIdentical
-        ).new Builder();
     }
 
     public static Builder builder() {
@@ -135,19 +111,6 @@ public class BlockProperties {
         public Tristate isOccluding() {
             return occluding;
         }
-
-        public Tristate isAlwaysWaterlogged() {
-            return alwaysWaterlogged;
-        }
-
-        public Tristate isRandomOffset() {
-            return randomOffset;
-        }
-
-        public Tristate isCullingIdentical() {
-            return cullingIdentical;
-        }
-
     }
 
     @Override

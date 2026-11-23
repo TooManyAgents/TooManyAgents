@@ -33,12 +33,9 @@ public final class Logger {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
     private final Set<String> logged = ConcurrentHashMap.newKeySet();
 
-    public void logError(String message, Throwable throwable) { LOG.error(message, throwable); }
-    public void logWarning(String message) { LOG.warn(message); }
     public void logInfo(String message) { LOG.info(message); }
     public void logDebug(String message) { LOG.debug(message); }
     public void noFloodWarning(String key, String message) { if (logged.add(key)) LOG.warn(message); }
-    public void noFloodWarning(String message) { noFloodWarning(message, message); }
     public void noFloodDebug(String key, String message) { if (logged.add(key)) LOG.debug(message); }
     public void noFloodDebug(String message) { noFloodDebug(message, message); }
 }

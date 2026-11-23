@@ -89,7 +89,7 @@ final class AgentReplies {
             String now = addressed ? kind + "\n" + (!tag.interaction().isEmpty() ? tag.interaction() : reply.isEmpty() ? tag.speechText() : reply) : "";
             // Working in between forgets nothing: a reply shown again after a turn that added nothing isn't announced twice.
             String before = addressed ? said.put(id, now) : now;
-            if (addressed && !now.equals(before) && wantedSince(agent) >= joined) announce(entry.getKey(), id, tag);
+            if (addressed && !now.equals(before) && wantedSince(agent) >= joined) announce(agents, entry.getKey(), id, tag);
             boolean error = JsonState.text(agent, "status").equals("error");
             if (!error) stopped.remove(id);
             else if (stopped.add(id) && inChat && wantedSince(agent) >= joined)
@@ -104,13 +104,12 @@ final class AgentReplies {
         return Math.max(JsonState.time(agent, "latestAttentionAt"), waiting == null ? 0 : JsonState.time(waiting, "createdAt"));
     }
 
-    private void announce(UUID body, String agentId, AgentNameTags.NameTag tag) {
+    private void announce(AgentService agents, UUID body, String agentId, AgentNameTags.NameTag tag) {
         var settings = TooManyAgentsClientSettings.get();
         String kind = tag.speechKind(), text = tag.speechText();
         Long asked = kind.equals("reply") ? mentioned.remove(agentId) : null;
-        var agents = service.get();
         // Asked in chat, answered in chat: the world says it to everyone who hears this agent, you included.
-        if (asked != null && agents != null) agents.say(body.toString(), text, System.currentTimeMillis() - asked).exceptionally(failure -> null);
+        if (asked != null) agents.say(body.toString(), text, System.currentTimeMillis() - asked).exceptionally(failure -> null);
         else if (settings.repliesInChat())
             AgentChatLines.said(agents, new AgentChatLines.Who(agentId, tag.name(), tag.projectColor(), JsonState.text(agents.snapshot(agentId), "mob")), text, tag.speechMore(), tag.interaction());
         boolean answer = kind.equals("reply") && spokenTo.remove(agentId);

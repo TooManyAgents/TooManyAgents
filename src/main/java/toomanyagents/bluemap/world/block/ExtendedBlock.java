@@ -38,17 +38,15 @@ public class ExtendedBlock implements BlockAccess {
     private BlockAccess blockAccess;
     private ResourcePack resourcePack;
     private RenderSettings renderSettings;
-    private DimensionType dimensionType;
     @Nullable
     private BlockProperties properties;
     private boolean isCaveCalculated;
     private boolean isCave;
 
-    public ExtendedBlock(BlockAccess blockAccess, ResourcePack resourcePack, RenderSettings renderSettings, DimensionType dimensionType) {
+    public ExtendedBlock(BlockAccess blockAccess, ResourcePack resourcePack, RenderSettings renderSettings) {
         this.blockAccess = Objects.requireNonNull(blockAccess);
         this.resourcePack = Objects.requireNonNull(resourcePack);
         this.renderSettings = Objects.requireNonNull(renderSettings);
-        this.dimensionType = Objects.requireNonNull(dimensionType);
     }
 
     @Override
@@ -64,7 +62,7 @@ public class ExtendedBlock implements BlockAccess {
 
     @Override
     public ExtendedBlock copy() {
-        return new ExtendedBlock(blockAccess.copy(), resourcePack, renderSettings, dimensionType);
+        return new ExtendedBlock(blockAccess.copy(), resourcePack, renderSettings);
     }
 
     protected void copyFrom(ExtendedBlock extendedBlock) {
@@ -74,7 +72,6 @@ public class ExtendedBlock implements BlockAccess {
         this.blockAccess = extendedBlock.blockAccess;
         this.resourcePack = extendedBlock.resourcePack;
         this.renderSettings = extendedBlock.renderSettings;
-        this.dimensionType = extendedBlock.dimensionType;
         this.properties = extendedBlock.properties;
         this.isCaveCalculated = extendedBlock.isCaveCalculated;
         this.isCave = extendedBlock.isCave;
@@ -93,12 +90,6 @@ public class ExtendedBlock implements BlockAccess {
     @Override
     public Biome getBiome() {
         return blockAccess.getBiome();
-    }
-
-    @Override
-    @Nullable
-    public BlockEntity getBlockEntity() {
-        return blockAccess.getBlockEntity();
     }
 
     @Override
@@ -137,18 +128,6 @@ public class ExtendedBlock implements BlockAccess {
 
     public int getZ() {
         return this.z;
-    }
-
-    public ResourcePack getResourcePack() {
-        return this.resourcePack;
-    }
-
-    public RenderSettings getRenderSettings() {
-        return this.renderSettings;
-    }
-
-    public DimensionType getDimensionType() {
-        return this.dimensionType;
     }
 
 }

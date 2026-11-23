@@ -48,10 +48,8 @@ public final class ModSettings {
     public record Setting(String key, Section section, String label, String description, Kind kind,
                           JsonElement value, JsonElement defaultValue, String locked, boolean playerOnly, boolean applies,
                           Function<JsonElement, CompletableFuture<?>> set) {
-        public boolean isDefault() { return value.equals(defaultValue); }
         /** Changes it; a world's gamerule changes on its server thread, so this completes once it has. */
         public CompletableFuture<?> change(JsonElement next) { return set.apply(next); }
-        public CompletableFuture<?> reset() { return change(defaultValue); }
     }
 
     private static final List<Option> PROJECT_BEHAVIORS = List.of(new Option("stand", "Stand"), new Option("wander", "Wander"),

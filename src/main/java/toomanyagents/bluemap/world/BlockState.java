@@ -39,14 +39,12 @@ import static toomanyagents.bluemap.util.StringUtil.intern;
  */
 public class BlockState {
 
-    private static final Key MISSING_ID = Key.bluemap("missing");
     private static final Key AIR_ID = Key.minecraft("air");
     private static final Key CAVE_AIR_ID = Key.minecraft("cave_air");
     private static final Key VOID_AIR_ID = Key.minecraft("void_air");
     private static final Key WATER_ID = Key.minecraft("water");
 
     public static final BlockState AIR = new BlockState(AIR_ID);
-    public static final BlockState MISSING = new BlockState(MISSING_ID);
     public static final BlockState WATER = new BlockState(WATER_ID);
 
     private boolean hashed;

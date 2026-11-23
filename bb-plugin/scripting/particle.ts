@@ -5,13 +5,13 @@ interface Packet {
 }
 import { Vec3 } from 'vec3';
 
-export function createParticleClass(registry: { particles: Registry['particles']; particlesByName: Registry['particles'] }) {
+export function createParticleClass(registry: { particles: Registry['particles'] }) {
   return class Particle implements ParticleAPI {
     declare name: string;
     id: number; position: Vec3; offset: Vec3; count: number; movementSpeed: number; longDistanceRender: boolean;
     constructor(id: number, position: Vec3, offset: Vec3, count = 1, movementSpeed = 0, longDistanceRender = false) {
       this.id = id;
-      Object.assign(this, registry.particles[id] || registry.particlesByName[id]);
+      Object.assign(this, registry.particles[id]);
       this.position = position;
       this.offset = offset;
       this.count = count;

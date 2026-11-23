@@ -256,7 +256,6 @@ final class ScreenBezel {
     /** A view's cached vein masks, rebuilt when its size or field layout changes. */
     static final class Veins {
         private final String layout;
-        private final DynamicTexture[] textures = new DynamicTexture[2];
         private final ResourceLocation[] ids = new ResourceLocation[2];
 
         private Veins(String layout) { this.layout = layout; }
@@ -294,10 +293,8 @@ final class ScreenBezel {
                     int gray = Math.round((0.75F + 0.25F * CRACK[(r % 16) * 16 + c % 16]) * 255), a = Math.round(alpha[r * w + c] * 255);
                     image.setPixelRGBA(c, r, a << 24 | gray << 16 | gray << 8 | gray);
                 }
-            var texture = new DynamicTexture(image);
             var id = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
-            view.veins.textures[state] = texture;
+            Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
             view.veins.ids[state] = id;
         }
         var out = buffers.getBuffer(RenderType.text(view.veins.ids[state]));
@@ -326,7 +323,7 @@ final class ScreenBezel {
 
     /**
      * Each bezel texel's vein alpha, row 0 at the top: a cosine falloff from every corner, wobbling along the edges,
-     * with a few faint patches mid-edge, all modulated by the crack tile. Ported from the design's reference.
+     * with a few faint patches mid-edge, all modulated by the crack tile.
      */
     static float[] mask(int w, int h, boolean locked, boolean[] glass) {
         double reach = (locked ? 0.62 : 0.34) * Math.min(w, h);

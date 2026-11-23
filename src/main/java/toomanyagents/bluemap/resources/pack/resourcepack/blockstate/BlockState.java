@@ -32,14 +32,6 @@ public class BlockState {
     private Variants variants = null;
     private Multipart multipart = null;
 
-    public BlockState(Variants variants) {
-        this.variants = variants;
-    }
-
-    public BlockState(Multipart multipart) {
-        this.multipart = multipart;
-    }
-
     @Nullable
     public Variants getVariants() {
         return variants;
@@ -48,11 +40,6 @@ public class BlockState {
     @Nullable
     public Multipart getMultipart() {
         return multipart;
-    }
-
-    public void forEach(Consumer<Variant> consumer) {
-        if (variants != null) variants.forEach(consumer);
-        if (multipart != null) multipart.forEach(consumer);
     }
 
     public void forEach(toomanyagents.bluemap.world.BlockState blockState, int x, int y, int z, Consumer<Variant> consumer) {

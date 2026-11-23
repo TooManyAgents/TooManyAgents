@@ -92,7 +92,6 @@ final class GameAccess {
     private volatile PublishedWorld publishedWorld;
     private volatile JsonObject worldInfo = new JsonObject();
     private static final String OWNER = "too_many_agents_owner";
-    /** Gives one of an owner's agents what another player said to it: by agent id, from whom, their name, and what they said. */
     /**
      * Who addressed one of an owner's agents: a player, or one of a player's agents (agent is its id, blank for the
      * player). reply: that agent answering the addressed agent's own mention of it.
@@ -776,14 +775,10 @@ final class GameAccess {
         return name.isBlank() ? "This server's operator" : name;
     }
 
-    private boolean worldMatches(String saved, String current) {
-        return Objects.equals(saved,current);
-    }
-
     boolean belongsToCurrentWorld(Body body) {
         var current = publishedWorld;
         return body != null && current != null && current.session() != null && server.get() != null
-            && Objects.equals(current.session(), worldSession.get()) && worldMatches(body.world(),current.path());
+            && Objects.equals(current.session(), worldSession.get()) && Objects.equals(body.world(),current.path());
     }
 
     /** Inspect existing hands only: opening a view never creates or changes an action controller. */
@@ -1203,11 +1198,6 @@ final class GameAccess {
                         : DevelopmentChecks.sounds(controller.hands);
                 }
                 case "save" -> { current.saveEverything(false,true,true); yield new JsonObject(); }
-                case "station" -> {
-                    // Match native edits when a project arrives before the next server tick.
-                    stationCatalog(current);
-                    yield toomanyagents.stations.StationDevelopment.run(human, request);
-                }
                 default -> throw error("unknown_development_action");
             };
         });
@@ -1849,7 +1839,7 @@ final class GameAccess {
     }
 
     private CompletableFuture<Void> prepareBody(MinecraftServer current, Body ref, int radius, BooleanSupplier valid) {
-        if (ref == null || !worldMatches(ref.world(), world(current))) throw error("character_world_mismatch");
+        if (ref == null || !Objects.equals(ref.world(), world(current))) throw error("character_world_mismatch");
         var level = current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(ref.dimension())));
         if (level == null) throw error("character_dimension_unavailable");
         var id = UUID.fromString(ref.entityUuid());
@@ -1857,7 +1847,7 @@ final class GameAccess {
         var locations = AgentLocations.get(current);
         var location = locations.entries.get(id);
         if (entity == null && deaths.get(id) instanceof Death death) throw ScriptRequestRejection.bodyDead(death.notice());
-        if (entity == null && (location == null || !worldMatches(location.world(), world(current))
+        if (entity == null && (location == null || !Objects.equals(location.world(), world(current))
             || !location.dimension().equals(ref.dimension()))) throw ScriptRequestRejection.bodyUnavailable();
         String owner = ownerKey(entity == null ? location.owner() : ownerId(entity));
         var ready = RemoteChunks.get(current).prepare(level, entity == null ? location.center() : entity.blockPosition(), radius, owner, valid);
@@ -2672,7 +2662,7 @@ final class GameAccess {
     }
 
     private ServerLevel savedBodyLevel(MinecraftServer current, Body ref) {
-        if (!worldMatches(ref.world(),world(current))) throw error("character_world_mismatch");
+        if (!Objects.equals(ref.world(),world(current))) throw error("character_world_mismatch");
         var level = current.getLevel(ResourceKey.create(Registries.DIMENSION,ResourceLocation.parse(ref.dimension())));
         if (level == null) throw error("character_dimension_unavailable");
         return level;
@@ -2683,14 +2673,14 @@ final class GameAccess {
         AgentEdits.forget(agentId);
         var ready = knownRemoved ? CompletableFuture.<Void>completedFuture(null) : prepareBody(ref, expectedSession, null, Long.MAX_VALUE, 0);
         return ready.thenCompose(ignored -> schedule(expectedSession, current -> {
-            if (ref == null || !worldMatches(ref.world(), world(current))) throw error("character_world_mismatch");
+            if (ref == null || !Objects.equals(ref.world(), world(current))) throw error("character_world_mismatch");
             var bodies = new ArrayList<Mob>();
             for (var level : current.getAllLevels()) for (var mob : tagged(level)) {
                 if (!mob.isRemoved() && AgentRules.isAgent(mob)
                     && agentId.equals(mob.getPersistentData().getString("too_many_agents_agent"))
                     && actor != null && actor.equals(ownerId(mob))
                     && (mob.getPersistentData().getString("too_many_agents_world").isBlank()
-                        || worldMatches(mob.getPersistentData().getString("too_many_agents_world"),world(current)))) bodies.add(mob);
+                        || Objects.equals(mob.getPersistentData().getString("too_many_agents_world"),world(current)))) bodies.add(mob);
             }
             if (bodies.isEmpty() && !knownRemoved) throw error("character_missing_or_unloaded");
             for (var mob : bodies) removeBody(mob, current);
@@ -3177,7 +3167,7 @@ final class GameAccess {
     /** The acting player's message to another player's agent, by body. False when its owner's agents don't answer them. */
     CompletableFuture<Boolean> tell(UUID actor, String body, String text, String expectedSession) {
         return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
-            if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
+            requireChatLine(text);
             var speaker = player(current, actor);
             var id = UUID.fromString(body);
             Mob mob = null;
@@ -3350,6 +3340,11 @@ final class GameAccess {
         owner.told.accept(toAgent, new Speaker(from, speaker.getName().getString(), fromAgent, answers), text);
     }
 
+    // A line a player could send in chat: 1 to 256 characters, with no control characters or formatting codes.
+    private static void requireChatLine(String text) {
+        if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
+    }
+
     /** An agent's line in chat. Like its speech above its name, it reaches its owner and the players its owner lets hear it. */
     private void chat(Mob mob, String text) {
         var current = mob.getServer();
@@ -3372,7 +3367,7 @@ final class GameAccess {
      */
     CompletableFuture<Void> say(UUID actor, String body, String text, long askedAgo, String expectedSession) {
         return schedule(expectedSession, Long.MAX_VALUE, true, current -> {
-            if (text.isBlank() || text.length() > 256 || text.codePoints().anyMatch(c -> c < 32 || c == 127 || c == 167)) throw error("invalid_chat_message");
+            requireChatLine(text);
             var id = UUID.fromString(body);
             for (var level : current.getAllLevels())
                 if (level.getEntity(id) instanceof Mob mob && AgentRules.isAgent(mob) && actor.equals(ownerId(mob))) {

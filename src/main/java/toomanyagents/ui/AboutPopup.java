@@ -15,7 +15,7 @@ import toomanyagents.TooManyAgents;
 /** The mod's name and version, and its GitHub links: report a bug, request a feature, star it. */
 final class AboutPopup {
     private static final int WHITE = Composer.WHITE, SOFT = Composer.SOFT, DIM = Composer.DIM, ROW = Composer.ROW;
-    static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
+    private static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
     private static final String[] BULB = {"...###...", "..#...#..", ".#.....#.", ".#.....#.", ".#.....#.", "..#...#..", "...###...", "...###...", "....#...."};
     private static final String[] STAR = {"....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".##...##.", "#.......#"};
     private record Link(String[] icon, String label, String page) {}

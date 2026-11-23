@@ -85,9 +85,9 @@ final class AgentActions {
     private double liftScale;
     // approach: the cell being walked to, and cells that turned out not to work.
     private BlockPos approachCell;
+    private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
     // approach: the side of the block underfoot to step to the edge of, when no spot has the face in view.
     private Direction edgeFace;
-    private final Set<BlockPos> approachRejected = new java.util.HashSet<>();
     // Any flight: the route being planned or flown.
     private final Flight flight;
     private String scriptId, lastScriptId;
@@ -143,11 +143,11 @@ final class AgentActions {
         ambient = new AmbientBehavior(mob);
     }
 
-    // A world turn owns ambient motion from its first physical work until BB shows the turn finished.
-    // The time is compared with BB's read times, so BB must share this machine's clock, as the local bridge does.
     // When this body last spoke in chat.
     long spokeAt;
 
+    // A world turn owns ambient motion from its first physical work until BB shows the turn finished.
+    // The time is compared with BB's read times, so BB must share this machine's clock, as the local bridge does.
     void holdBehavior() { holds.put(agentId(), System.currentTimeMillis()); }
     /** When the latest physical work began; a finished turn must be read after it. */
     long heldSince() { return holds.getOrDefault(agentId(), 0L); }
@@ -164,7 +164,6 @@ final class AgentActions {
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
     /** Whether that script still has its lease, now. */
     boolean holdsScript(String id) { expireScript(); return controlsScript(id); }
-    /** Whether the script has the body. A turn's script always does; an idle script that only waits leaves it to the agent's behavior until it acts. */
     // In mob ticks: when a script last had an action running, last attacked something itself, and was last stopped for an attack.
     private int actedAt = -1000, foughtAt = -1000, interruptedAt = -1000;
     private boolean fightsItself() { return mob.tickCount - foughtAt < 100; }
@@ -192,6 +191,7 @@ final class AgentActions {
             attacker.getName().getString().toLowerCase(java.util.Locale.ROOT), mob.getHealth(), mob.getMaxHealth(), reflex), null);
     }
 
+    /** Whether the script has the body. A turn's script always does; an idle script that only waits leaves it to the agent's behavior until it acts. */
     boolean drivesBody() {
         return scripted() && (!idleScript || pinned || busy() || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight);
     }

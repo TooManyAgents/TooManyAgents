@@ -3,7 +3,7 @@ package toomanyagents.screens;
 import com.google.gson.JsonObject;
 import org.lwjgl.glfw.GLFW;
 
-/** Chromium input avoids JCEF's incomplete AWT translation (notably modifiers on macOS). */
+/** Keys go to Chromium through DevTools, since JCEF's AWT key translation is incomplete (notably modifiers on macOS). */
 final class ScreenKeys {
     private ScreenKeys() {}
 

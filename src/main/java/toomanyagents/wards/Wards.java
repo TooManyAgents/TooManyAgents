@@ -51,7 +51,7 @@ public final class Wards extends SavedData {
 
     public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;
     /** A new ward's area: its width across, and how far it reaches up and down. */
-    public static final int DEFAULT_SIZE = 33, DEFAULT_REACH = 16;
+    private static final int DEFAULT_SIZE = 33, DEFAULT_REACH = 16;
     private static final String FILE = "too_many_agents_wards";
 
     /** A ward and its area: size blocks across centered on the block, and up and down blocks from its layer. */

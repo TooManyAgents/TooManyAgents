@@ -18,7 +18,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -69,7 +68,7 @@ final class CameraCapture {
         thread.setDaemon(true);
         return thread;
     });
-    // Images waiting, by the player whose agent asked (blank: the host). Each player may hold their share of MAX_WAITING.
+    // Images waiting, by the player whose agent asked. Each player may hold their share of MAX_WAITING.
     private static final java.util.Map<String, Integer> WAITING = new java.util.HashMap<>();
     private static boolean warmed;
     private record Resources(ResourcePack pack, DataPack data, RenderSettings settings, Raster.Texture[] atlas, ThreadLocal<BlockStateModelRenderer> blocks,
@@ -138,7 +137,6 @@ final class CameraCapture {
             return new Vec3(size.getX(), size.getY(), size.getZ());
         }
     }
-
 
     private static CompletableFuture<Resources> resources;
 
@@ -248,7 +246,6 @@ final class CameraCapture {
             var frustum = new FrustumIntersection(projection(view, near, (float) corner.length() + 1).mul(camera));
             world = WorldCopy.of(level, cx - radius, cz - radius, cx + radius, cz + radius, frustum, eye, sight);
             far = world.reach(eye) + 1;
-            // Whose agent looks.
             UUID viewer = body == null ? null : AgentHands.owner(body);
             // Without entities, the body still marks itself; nor are there creatures where it takes the ground for rock.
             for (var entity : level.getEntities((Entity) null, range, e -> (view.entities() || e == body) && !e.isInvisible() && !e.isSpectator())) {
@@ -333,17 +330,16 @@ final class CameraCapture {
         }
         var meshes = sections.parallelStream().map(section -> {
             var seenBits = world.column(section[0], section[1]).seen[section[2]];
-            var block = new BlockNeighborhood(new Block(world, 0, 0, 0), resources.pack(), resources.settings(), world.getDimensionType());
+            var block = new BlockNeighborhood(new Block(world, 0, 0, 0), resources.pack(), resources.settings());
             var renderer = resources.blocks().get();
             var model = new ArrayTileModel(256);
             var tile = new TileModelView(model);
-            var color = new toomanyagents.bluemap.util.math.Color();
             int x0 = section[0] * 16, y0 = world.minY + section[2] * 16, z0 = section[1] * 16;
             for (int word = 0; word < 64; word++) for (long bits = seenBits.get(word); bits != 0; bits &= bits - 1) {
                 int index = word << 6 | Long.numberOfTrailingZeros(bits);
                 int x = x0 + (index & 15), y = y0 + (index >> 8), z = z0 + (index >> 4 & 15);
                 block.set(x, y, z);
-                renderer.render(block, tile.initialize(), color);
+                renderer.render(block, tile.initialize());
                 tile.translate(x - baseX, y - baseY, z - baseZ);
             }
             return model;
@@ -615,7 +611,6 @@ final class CameraCapture {
             pack.loadResources(roots);
             var data = new DataPack(new PackVersion(version.getPackVersion(PackType.SERVER_DATA), 0));
             data.loadResources(roots);
-            data.bake();
             var gallery = new TextureGallery();
             gallery.put(pack.getTextures());
             var textures = new ArrayList<Raster.Texture>();

@@ -95,10 +95,10 @@ final class ChatQueue {
     private int rowHeight() { return font.lineHeight + 9; }
 
     /** Takes the agent's current queue and the room it may use; returns the height it will draw. */
-    int layout(Font font, JsonArray queued, boolean canSteer, int width, int budget) {
+    int layout(Font font, JsonArray all, boolean canSteer, int width, int budget) {
         this.font = font;
         var players = new JsonArray();
-        for (var item : queued)
+        for (var item : all)
             if (AgentModels.array(item.getAsJsonObject(), "content").asList().stream().anyMatch(ChatQueue::players)) players.add(item);
         this.queued = withSaves(players);
         this.canSteer = canSteer;

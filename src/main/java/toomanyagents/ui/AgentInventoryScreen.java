@@ -42,7 +42,6 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
             : (height - imageHeight) / 2;
         inventoryPositioned = true;
         previousHeight = height;
-
     }
 
     @Override public void onClose() {
@@ -50,8 +49,8 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         InventoryAgents.leaveContainer();
         back.run();
     }
-    public int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
-    public int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
+    private int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
+    private int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
@@ -116,7 +115,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
 
-    public JsonObject playerInventoryBounds() {
+    private JsonObject playerInventoryBounds() {
         var result = new JsonObject();
         result.addProperty("x", playerInventoryLeft());
         result.addProperty("y", playerInventoryTop());

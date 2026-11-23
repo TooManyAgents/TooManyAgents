@@ -154,11 +154,6 @@ public class TextureVariable {
         }
     }
 
-    @Nullable
-    public String getReferenceName() {
-        return this.referenceName;
-    }
-
     public ResourcePath<Texture> getTexturePath() {
         return this.texturePath;
     }

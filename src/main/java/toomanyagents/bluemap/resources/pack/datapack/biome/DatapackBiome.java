@@ -75,18 +75,6 @@ public class DatapackBiome implements Biome {
         private Effects effects = new Effects();
         private float temperature = Biome.DEFAULT.getTemperature();
         private float downfall = Biome.DEFAULT.getDownfall();
-
-        public Effects getEffects() {
-            return this.effects;
-        }
-
-        public float getTemperature() {
-            return this.temperature;
-        }
-
-        public float getDownfall() {
-            return this.downfall;
-        }
     }
 
 
@@ -102,26 +90,6 @@ public class DatapackBiome implements Biome {
         private void init() {
             waterColor.a = 1.0F;
         }
-
-        public Color getWaterColor() {
-            return this.waterColor;
-        }
-
-        public Color getFoliageColor() {
-            return this.foliageColor;
-        }
-
-        public Color getDryFoliageColor() {
-            return this.dryFoliageColor;
-        }
-
-        public Color getGrassColor() {
-            return this.grassColor;
-        }
-
-        public GrassColorModifier getGrassColorModifier() {
-            return this.grassColorModifier;
-        }
     }
 
     public DatapackBiome(final Key key, final Data data) {
@@ -131,9 +99,5 @@ public class DatapackBiome implements Biome {
 
     public Key getKey() {
         return this.key;
-    }
-
-    public Data getData() {
-        return this.data;
     }
 }

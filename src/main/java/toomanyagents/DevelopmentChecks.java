@@ -25,7 +25,7 @@ import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 
-/** An opt-in native experiment in the disposable development world, independent of Codex. */
+/** An opt-in native experiment in the disposable development world, run without any agent. */
 final class DevelopmentChecks {
     private static final org.slf4j.Logger LOGGING = com.mojang.logging.LogUtils.getLogger();
     private static final BlockPos BASE = new BlockPos(24, -60, 24);

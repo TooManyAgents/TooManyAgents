@@ -161,7 +161,7 @@ function finiteVector (vector: Vec3) {
  * behind-origin/out-of-range intersections, and handle parallel axes explicitly.
  * This retains upstream cell traversal, not native shape clipping: shapes that
  * extend into adjacent cells are tested only when their owning cell is visited.
- * Native column delivery is installed separately (columns.mjs).
+ * Native column delivery is installed separately (columns.ts).
  */
 export function createWorldView (lookup: (position: Vec3) => RayBlock | null) {
   if (typeof lookup !== 'function') throw new TypeError('World view requires a synchronous block lookup')

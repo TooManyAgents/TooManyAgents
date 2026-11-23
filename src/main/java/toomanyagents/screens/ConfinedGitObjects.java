@@ -152,8 +152,7 @@ final class ConfinedGitObjects extends DfsObjDatabase {
         }
         SeekableByteChannel channel = ConfinedFiles.channel(git, "objects/pack/" + name, true);
         try {
-            long max = extension == PackExt.INDEX ? MAX_INDEX_BYTES : 1024L * 1024 * 1024;
-            if (channel.size() > max) throw new Limit("Git pack exceeds the read limit");
+            if (channel.size() > 1024L * 1024 * 1024) throw new Limit("Git pack exceeds the read limit");
             return new ReadableChannel() {
                 @Override public int read(ByteBuffer target) throws IOException {
                     budget.step(); int count = channel.read(target); if (count > 0) budget.bytes(count); return count;

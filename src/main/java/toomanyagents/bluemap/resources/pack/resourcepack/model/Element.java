@@ -26,20 +26,11 @@ package toomanyagents.bluemap.resources.pack.resourcepack.model;
 
 import com.flowpowered.math.vector.Vector3f;
 import com.flowpowered.math.vector.Vector4f;
-import com.google.gson.Gson;
-import com.google.gson.annotations.JsonAdapter;
-import com.google.gson.reflect.TypeToken;
-import com.google.gson.stream.JsonReader;
-import toomanyagents.bluemap.resources.ResourcePath;
-import toomanyagents.bluemap.resources.adapter.AbstractTypeAdapterFactory;
 import toomanyagents.bluemap.resources.adapter.PostDeserialize;
 import toomanyagents.bluemap.resources.pack.ResourcePool;
-import toomanyagents.bluemap.resources.pack.resourcepack.ResourcePack;
 import toomanyagents.bluemap.resources.pack.resourcepack.texture.Texture;
 import toomanyagents.bluemap.util.Direction;
-import java.io.IOException;
 import java.util.EnumMap;
-import java.util.Map;
 
 @SuppressWarnings({"FieldMayBeFinal", "FieldCanBeLocal", "unused"})
 public class Element {
@@ -48,41 +39,12 @@ public class Element {
     private Vector3f from = FULL_BLOCK_MIN;
     private Vector3f to = FULL_BLOCK_MAX;
     private Rotation rotation = Rotation.ZERO;
-    private boolean shade = true;
-    private int lightEmission = 0;
     private EnumMap<Direction, Face> faces = new EnumMap<>(Direction.class);
-
-    public Element(Vector3f from, Vector3f to, Map<Direction, Face> faces) {
-        this.from = from;
-        this.to = to;
-        this.faces.putAll(faces);
-        init();
-    }
-
-    public Element(Vector3f from, Vector3f to, Rotation rotation, Map<Direction, Face> faces) {
-        this.from = from;
-        this.to = to;
-        this.rotation = rotation;
-        this.faces.putAll(faces);
-        init();
-    }
-
-    public Element(Vector3f from, Vector3f to, Rotation rotation, boolean shade, int lightEmission, Map<Direction, Face> faces) {
-        this.from = from;
-        this.to = to;
-        this.rotation = rotation;
-        this.shade = shade;
-        this.lightEmission = lightEmission;
-        this.faces.putAll(faces);
-        init();
-    }
 
     private Element(Element copyFrom) {
         this.from = copyFrom.from;
         this.to = copyFrom.to;
         this.rotation = copyFrom.rotation;
-        this.shade = copyFrom.shade;
-        this.lightEmission = copyFrom.lightEmission;
         copyFrom.faces.forEach((direction, face) -> this.faces.put(direction, face.copy()));
     }
 
@@ -133,14 +95,6 @@ public class Element {
 
     public Rotation getRotation() {
         return this.rotation;
-    }
-
-    public boolean isShade() {
-        return this.shade;
-    }
-
-    public int getLightEmission() {
-        return this.lightEmission;
     }
 
     public EnumMap<Direction, Face> getFaces() {

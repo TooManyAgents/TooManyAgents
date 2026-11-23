@@ -8,10 +8,10 @@ type ItemRegistry = {
   enchantmentsByName: Record<string, { name: string }>;
 };
 
-// Plain build-time minecraft-data 3.117.0 fields: itemsArray and
+// Plain build-time minecraft-data fields: itemsArray and
 // enchantmentsByName. No host dependencies or guest module loader.
 //
-// Native observations enter through Item.fromNotch with the 1.21.1 decoded Slot
+// Native observations enter through fromNotch with the 1.21.1 decoded Slot
 // shape: { itemId, itemCount, components: [{ type, data }],
 // removeComponents: [{ type }] }. Component types are protocol names without
 // "minecraft:"; data must have the protocol-decoded shape (including typed NBT,
@@ -45,14 +45,13 @@ export function createItemClass (registry: ItemRegistry) {
     declare stackSize: number;
     declare maxDurability?: number;
     declare slot?: number;
-    constructor (type: number | string | null, count: number, metadata?: Dynamic, nbt?: Dynamic, stackId?: Dynamic, sentByServer?: boolean) {
+    constructor (type: number | string | null, count: number, metadata?: Dynamic, nbt?: Dynamic) {
       if (type == null) return
       // Names work wherever ids do.
       if (typeof type === 'string') type = ids[type.replace(/^minecraft:/, '')] ?? (() => { throw new TypeError(`Unknown item ${type}`) })()
 
+      // Upstream also takes (type, count, nbt).
       if (metadata instanceof Object) {
-        sentByServer = stackId
-        stackId = nbt
         nbt = metadata
         metadata = 0
       }
@@ -72,12 +71,6 @@ export function createItemClass (registry: ItemRegistry) {
         this.displayName = itemEnum.displayName
         this.stackSize = itemEnum.stackSize
         this.maxDurability = itemEnum.maxDurability
-
-        if ('variations' in itemEnum) {
-          const variation = (itemEnum.variations as { metadata: number; displayName: string }[]).find((item) => item.metadata === metadata)
-          if (variation) this.displayName = variation.displayName
-        }
-
       } else {
         this.name = 'unknown'
         this.displayName = 'unknown'
@@ -264,7 +257,7 @@ function simplify (data: Dynamic): Dynamic {
   return transform(data.value, data.type)
 }
 
-export function toNotch (item: InstanceType<ReturnType<typeof createItemClass>> | null, serverAuthoritative = true) {
+export function toNotch (item: InstanceType<ReturnType<typeof createItemClass>> | null) {
       // Upstream evaluates this even in component versions. Preserve malformed
       // NBT errors instead of silently accepting input that upstream rejects.
       if (item && item.nbt) Object.keys(item.nbt.value)
@@ -283,8 +276,7 @@ export function toNotch (item: InstanceType<ReturnType<typeof createItemClass>> 
 export function fromNotch (Item: ReturnType<typeof createItemClass>, networkItem: Dynamic) {
       if (networkItem.present === false) return null
       if (networkItem.itemCount === 0) return null
-      // This argument order deliberately matches prismarine-item 1.18.0.
-      const item = new Item(networkItem.itemId, networkItem.itemCount, null, null, true)
+      const item = new Item(networkItem.itemId, networkItem.itemCount)
       item.components = networkItem.components
       item.removedComponents = networkItem.removeComponents
       item.componentMap = new Map()

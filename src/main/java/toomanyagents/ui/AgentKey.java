@@ -95,8 +95,6 @@ public final class AgentKey {
         return alt ? Minecraft.ON_OSX ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
     }
 
-    // --- input
-
     private boolean key(long window, int code, int scanCode, int action) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().getWindow() || !playing()) return false;
@@ -191,8 +189,6 @@ public final class AgentKey {
         if (Minecraft.getInstance().level == null || access.get() == null) { choosing = null; held = false; }
         avatars.choosing(choosing, held);
     }
-
-    // --- diagnostics
 
     /** Whether the agent key is held in game. */
     static boolean held() { return instance != null && instance.held; }

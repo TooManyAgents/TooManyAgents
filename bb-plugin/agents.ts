@@ -15,6 +15,7 @@ import {
   type Session,
   type Sdk,
   type SpawnOptions,
+  working,
 } from "./protocol.js";
 
 // The UI sends character choices alongside BB choices; keep that translation out of Java.
@@ -298,8 +299,7 @@ export function minecraftAgents(
   async function quietNotice(agent: Agent, texts: string[]) {
     if (!agent.threadId || !texts.length) return;
     const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
-    // As the game counts a turn as running.
-    if (["active", "pending", "starting", "stopping"].includes(status)) return notice(agent, texts, "steer-if-active");
+    if (working(status)) return notice(agent, texts, "steer-if-active");
     const key = `notice:${agent.threadId}`;
     return inOrder(agent, async () => {
       const waiting = await bb.storage.kv.get<string>(key);

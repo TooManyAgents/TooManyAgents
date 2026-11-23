@@ -36,9 +36,9 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
  * host keeps who watches and what each is owed, never the page. Sound goes the same way to the players listening, as
  * the owner's page records it: the host passes it on as it comes and keeps none. A screen shared as a link instead sends
  * only its page's address, once each time it changes, and each viewer's own game loads the page (ScreenLink). Live
- * sharing passes only through a host that relays it, within the host's level; a link always does. This is the wire and the host's end, on the
- * server thread; the owner's end is ScreenShare and a viewer's ScreenPicture, ScreenHearing and ScreenLink, on their
- * clients.
+ * sharing passes only through a host that relays it, within the host's level; a link always does. This is the wire
+ * and the host's end, on the server thread; the owner's end is ScreenShare and a viewer's ScreenPicture, ScreenHearing
+ * and ScreenLink, on their clients.
  */
 public final class ScreenStream {
     /** What a message says. */

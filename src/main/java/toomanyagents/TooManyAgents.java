@@ -40,7 +40,7 @@ public final class TooManyAgents {
     public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return tag.getInt("format") > SAVE_FORMAT; }
     public static final String NEWER_FORMAT = "A newer version of Too Many Agents saved this world's agents. Update the mod to use them here.";
 
-    /** The mod's GitHub repository, such as "owner/name". It is set once, in gradle.properties. */
+    /** The mod's GitHub repository, such as "owner/name". It is set once, in bb-plugin/package.json. */
     public static String repository() {
         var info = net.neoforged.fml.ModList.get().getModContainerById("too_many_agents").orElseThrow().getModInfo();
         return String.valueOf(info.getModProperties().get("repository"));

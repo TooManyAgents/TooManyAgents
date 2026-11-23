@@ -33,7 +33,6 @@ import toomanyagents.bluemap.world.biome.Biome;
 import toomanyagents.bluemap.world.biome.ColorModifier;
 
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 
 public interface BlockColorCalculatorFactory {
 
@@ -45,12 +44,6 @@ public interface BlockColorCalculatorFactory {
 
     default BlockColorCalculatorFactory withBiomeColorModifier(Function<Biome, ColorModifier> biomeColorModifierFunction) {
         return resourcePack -> new BiomeColorModifierBlockColorCalculator(this.create(resourcePack), biomeColorModifierFunction);
-    }
-
-
-
-    default BlockColorCalculatorFactory with(UnaryOperator<BlockColorCalculatorFactory> blockColorCalculatorFactory) {
-        return blockColorCalculatorFactory.apply(this);
     }
 
     static BlockColorCalculatorFactory fixed(Color color) {

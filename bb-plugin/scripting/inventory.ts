@@ -43,13 +43,12 @@ type Dependencies = {
   snapshot(): { hands: { menu: Menu; selected: number } };
   decodeItem(entry: StackObservation | null): Stack | null;
   Item: ItemClass;
-  assertActive?: () => void;
-  isKnownActionError?: (error: unknown) => boolean;
+  assertActive: () => void;
+  isKnownActionError: (error: unknown) => boolean;
 };
 import { emitWindow } from './windows.js';
 import { installCreativeInventory } from './creative.js';
 import { installBooks } from './books.js';
-// Every mutation is native and authoritative; never call Window.acceptClick.
 import { Vec3 } from 'vec3';
 import { installSpecializedWindows } from './specialized-windows.js';
 
@@ -77,7 +76,7 @@ const stuck = (item: Stack) => `${item.count} ${item.name} is left on the cursor
 const matches = (item: Stack | null | undefined, type: number, metadata?: number | null, nbt?: unknown) => item && item.type === type &&
   (metadata == null || item.metadata === metadata) && (nbt == null || sameData(item.nbt, nbt));
 
-export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item, assertActive = () => {}, isKnownActionError = () => false }: Dependencies) {
+export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item, assertActive, isKnownActionError }: Dependencies) {
   const menus = new WeakMap<Window, { id: number; generation: number }>(), closed = new WeakSet<Window>();
   let tail: Promise<void> = Promise.resolve(), poisoned: unknown, controlFailure: unknown, order = 0, pendingSelection: { slot: number; ticket: number } | undefined, nextQuickBarSlot = 0;
   const controls = new Set<Promise<void>>();

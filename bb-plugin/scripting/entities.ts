@@ -4,7 +4,7 @@ import type { createChatMessageClass } from './chat.js';
 import { fromNotch } from './items.js'
 import { Vec3 } from 'vec3'
 
-export function createEntityClass (_registry: object, { Item, ChatMessage }: { Item: ItemClass; ChatMessage: ReturnType<typeof createChatMessageClass> }) {
+export function createEntityClass ({ Item, ChatMessage }: { Item: ItemClass; ChatMessage: ReturnType<typeof createChatMessageClass> }) {
   class Entity implements PublicEntity {
     id: number; position: Vec3; velocity: Vec3; yaw: number; pitch: number;
     width: number; height: number; onGround: boolean; isValid: boolean;
@@ -47,9 +47,7 @@ export function createEntityClass (_registry: object, { Item, ChatMessage }: { I
     }
 
     getDroppedItem () {
-      if (this.name !== 'item' && this.name !== 'Item' && this.name !== 'item_stack') {
-        return null // not a dropped item
-      }
+      if (this.name !== 'item') return null
       return fromNotch(Item, this.metadata[8])
     }
   }
@@ -57,10 +55,4 @@ export function createEntityClass (_registry: object, { Item, ChatMessage }: { I
   // Preserve the public constructor name through bundling.
   Object.defineProperty(Entity, 'name', { value: 'Entity' })
   return Entity
-}
-function printMobTypeWarning () {
-  (console.trace ?? console.warn ?? console.log)?.call(console, 'Warning: entity.mobType is deprecated. Use entity.displayName instead')
-}
-function printObjectTypeWarning () {
-  (console.trace ?? console.warn ?? console.log)?.call(console, 'Warning: entity.objectType is deprecated. Use entity.displayName instead')
 }

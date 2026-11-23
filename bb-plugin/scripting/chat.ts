@@ -1,7 +1,6 @@
 // Source quirks retained: getText can throw for numeric text / absent `with`;
 // toHTML throws for nonzero numeric text; append does not synchronize json and
 // thus clone; toMotd mutates/inherits styles even when the child says false.
-// Builder.fromNetwork fills an upstream declaration gap, tested independently.
 // debug's host-environment logging is omitted; explicit warnings are preserved
 // via console.warn or the guest's console.log. VM CPU/memory bounds also apply
 // to SNBT parsing; upstream's render depth/length limits are retained.
@@ -10,7 +9,7 @@ import type { ChatMessage as PublicChatMessage } from './api/index.js'
 import mojangson from 'mojangson'
 
 type ChatTree = any // Minecraft chat and NBT are open-ended recursive values.
-type ChatRegistry = { language: Record<string, string>; chatFormattingById: Record<number, { formatString: string; parameters: string[] }> }
+type ChatRegistry = { language: Record<string, string> }
 // Debug namespaces have no host environment in the guest. Explicit warnings
 // still use the available guest console.
 const debug = (..._args: unknown[]) => {}
@@ -564,18 +563,6 @@ export function createChatMessageClass (registry: ChatRegistry) {
         }
       }
     }
-
-    // 1.19 applies chat formatting on the client side. A format string is provided like in C printf
-    // syntax, including positional arguments which we poll from the supplied parameters map.
-    // For example,
-    //  printf("<%s> %s" /* fmt string */, [sender], [content])
-    static fromNetwork (type: number, params: Record<string, unknown>) {
-      const format = getValueSafely(registry.chatFormattingById, type)
-      if (format == null) {
-        throw new Error('unknown chat format code: ' + type) // Server may be attempting to send a chat message before sending a login codec, which is not allowed
-      }
-      return new ChatMessage({ translate: format.formatString, with: format.parameters.map((p: string) => getValueSafely(params, p, '')) })
-    }
   }
 
   // Bundlers may rename local classes; keep the public constructor names.
@@ -595,7 +582,7 @@ function uuidFromIntArray (arr: number[]) {
   })
   return words.join('')
 }
-export function processNbtMessage (input: unknown) {
+function processNbtMessage (input: unknown) {
   const msg: ChatTree = input
   if (!msg || msg.type === 'end') return null
   const simplified = nbt.simplify(msg)
@@ -845,17 +832,6 @@ function createMessageBuilder (registry: ChatRegistry) {
 
     toString () {
       return JSON.stringify(this)
-    }
-
-    // Declared by upstream, but absent from 1.13.0's source. Match the
-    // component constructed by ChatMessage.fromNetwork without stringifying it.
-    static fromNetwork (type: number, params: Record<string, unknown>) {
-      const format = getValueSafely(registry.chatFormattingById, type)
-      if (format == null) throw new Error('unknown chat format code: ' + type)
-      const builder = new MessageBuilder()
-      builder.translate = format.formatString
-      builder.with = format.parameters.map((p: string) => getValueSafely(params, p, ''))
-      return builder
     }
 
     static fromString (str: string, { colorSeparator = '&' } = {}) {

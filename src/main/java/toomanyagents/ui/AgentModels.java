@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared model picker state for the two native screens. */
+/** Model picker state for the screens that choose a model, and helpers for reading BB's JSON. */
 final class AgentModels {
     private final List<JsonObject> models = new ArrayList<>();
     String model = "";
@@ -90,32 +90,18 @@ final class AgentModels {
 
     boolean hasSpeedChoices() { return serviceTiers().size() > 1; }
 
-    String speedLabel() {
-        String name = text(selectedTier(), "label");
-        return name.isBlank() ? speedLabel(serviceTier) : name;
-    }
-
-    static String speedLabel(String tier) {
-        return tier.equals("priority") || tier.equals("fast") ? "Fast" : tier.isBlank() || tier.equals("default") ? "Standard" : tier;
-    }
-
     void normalize() {
         normalizeEffort();
         if (serviceTiers().stream().noneMatch(item -> text(item, "id").equals(serviceTier))) serviceTier = "default";
     }
 
-    private JsonObject selectedTier() {
-        return serviceTiers().stream().filter(item -> text(item, "id").equals(serviceTier)).findFirst().orElseGet(JsonObject::new);
-    }
-
-    List<JsonObject> serviceTiers() {
+    private List<JsonObject> serviceTiers() {
         var result = new ArrayList<JsonObject>();
         for (var item : array(selected(), "supportedServiceTiers")) if (item.isJsonObject()) result.add(item.getAsJsonObject());
         // BB catalogs list optional tiers; standard execution is always available.
         if (result.stream().noneMatch(item -> text(item, "id").equals("default"))) {
             var standard = new JsonObject();
             standard.addProperty("id", "default");
-            standard.addProperty("label", "Standard");
             result.addFirst(standard);
         }
         return result;
@@ -148,8 +134,6 @@ final class AgentModels {
         return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
     }
 
-    static String task(JsonObject agent) { return AgentUiAccess.task(agent); }
-
     /** The task line in full: a held turn's whole reason, as "Waiting - concurrency-limit: 10 of 10 running ...". */
     static String fullTask(JsonObject agent) {
         String held = text(agent, "heldBy");
@@ -165,7 +149,6 @@ final class AgentModels {
     static JsonObject provider(JsonObject object) {
         return object.has("provider") && object.get("provider").isJsonObject() ? object.getAsJsonObject("provider") : new JsonObject();
     }
-
 
     static JsonObject object(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonObject() ? object.getAsJsonObject(key) : new JsonObject();
@@ -186,6 +169,11 @@ final class AgentModels {
 
     static boolean flag(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonPrimitive() && object.get(key).getAsBoolean();
+    }
+
+    static long number(JsonObject object, String key) {
+        var value = object.get(key);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber() ? value.getAsLong() : 0;
     }
 
     static String lastSeen(JsonObject machine) {

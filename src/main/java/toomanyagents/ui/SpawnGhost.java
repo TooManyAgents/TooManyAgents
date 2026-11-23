@@ -95,7 +95,7 @@ public final class SpawnGhost {
             if (AgentModels.text(draft, "name").isBlank()) {
                 var taken = new java.util.HashSet<String>();
                 for (var agent : access.worldAgents()) taken.add(AgentModels.text(agent.getAsJsonObject(), "name"));
-                draft.addProperty("name", toomanyagents.TooManyAgentsClientSettings.get().newName(taken));
+                draft.addProperty("name", TooManyAgentsClientSettings.get().newName(taken));
             }
             // A station's pinned mob, else the provider's; either gives way to an allowed one, as in the composer.
             String mob = AgentModels.text(draft, "mob");

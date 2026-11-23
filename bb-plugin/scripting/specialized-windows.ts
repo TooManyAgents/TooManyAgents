@@ -11,7 +11,7 @@ type FurnaceMetrics = Pick<Furnace, 'fuel' | 'fuelSeconds' | 'progress' | 'progr
 type FurnaceMethods = Omit<Furnace, keyof Window | keyof FurnaceMetrics>;
 type State = { ready: boolean; properties?: number[] };
 
-export type Offer = {
+type Offer = {
   baseCostA: StackObservation | Item | null; costA: StackObservation | Item | null; costB: StackObservation | Item | null; result: StackObservation | Item | null;
   outOfStock: boolean; uses: number; maxUses: number; demand: number; specialPrice: number;
   priceMultiplier: number; xp: number; rewardExp: boolean;
@@ -41,7 +41,7 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
   const furnaceType = (type: string) => ['minecraft:furnace', 'minecraft:blast_furnace', 'minecraft:smoker'].some(t => type.startsWith(t));
   const enchantType = (type: string) => type.startsWith('minecraft:enchant');
   const anvilType = (type: string) => /^minecraft:(?:(?:chipped_|damaged_)?anvil)$/.test(type);
-  const merchantType = (type: string) => type === 'minecraft:merchant' || type === 'minecraft:villager';
+  const merchantType = (type: string) => type === 'minecraft:merchant';
   const request = (ctx: Context, type: string, fields: Record<string, unknown>) => ({ type, menuId: ctx.id, generation: ctx.generation, ...fields });
   async function command(ctx: Context, type: string, fields: Record<string, unknown>) { check(ctx); await send(request(ctx, type, fields)); check(ctx); }
   async function store(ctx: Context) { await storeCursor(ctx, ctx.window.inventoryStart, ctx.window.inventoryEnd); }
@@ -172,7 +172,7 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
         checkedItem(ctx, first); if (second) checkedItem(ctx, second);
         await withCleanup(ctx, [0, 1], async () => {
           await clear(ctx, [0, 1]);
-          // Keep caller order; Item.anvil's component/cost prediction is incomplete.
+          // Keep caller order: the anvil itself decides the result and its cost.
           await putExact(ctx, 0, first); if (second) await putExact(ctx, 1, second);
           await command(ctx, 'anvil_name', { name: name ?? '' });
           need(window.slots[2], 'AnvilResultUnavailable', 'The anvil makes nothing from these items and name: they don\'t combine, or it would cost 40 levels or more (Too Expensive!)');
@@ -259,8 +259,7 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
     return open<EnchantmentTable>(block, enchantType, 'an enchantment table');
   };
   const openVillager: Bot['openVillager'] = entity => {
-    const type = bot.registry.entitiesByName?.villager?.id ?? bot.registry.entitiesByName?.Villager?.id;
-    try { need(type != null && entity?.name === 'villager', 'InvalidEntity', 'Expected a villager entity'); }
+    try { need(entity?.name === 'villager', 'InvalidEntity', 'Expected a villager entity'); }
     catch (error) { return Promise.reject(error); }
     return bot.openEntity(entity).then(window => {
       need(merchantType(window.type), 'UnexpectedWindow', 'Expected a merchant window');

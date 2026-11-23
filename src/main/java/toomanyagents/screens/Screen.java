@@ -45,7 +45,10 @@ public record Screen(String id, String name, String url, String openedBy, long r
         Codec.STRING.optionalFieldOf("name", "").forGetter(Screen::name)
     ).apply(instance, (id, name) -> new Screen(id, name, "", ""))));
 
-    /** Where a page may load: in a web page, in one of the mod's own pages, either, or nowhere. */
+    /**
+     * Where a page may load: in a web browser, in a built-in one, in either (about:), or nowhere. Nowhere covers file:
+     * and every scheme not listed, such as chrome: and devtools:.
+     */
     enum Place { WEB, BUILTIN, EITHER, NOWHERE }
 
     static Place place(String url) {

@@ -1,7 +1,7 @@
 // A screen is a place in the world, so its sound is too. Everything this frame plays goes through one gain and one
 // pan, which the game sets from where the player stands. Media that Web Audio can't take is turned down by its
-// volume alone, so it fades with distance but stays centered. While other players listen to a shared screen, what
-// goes through each gain is recorded for them as it is before it, so this player's own gain doesn't reach them.
+// volume alone, so it fades with distance but stays centered. While other players listen to a shared screen, each mix
+// is recorded for them before its gain, so this player's own gain doesn't reach them.
 (() => {
   if (window.__screenAudio) return;
   window.__screenAudio = true;

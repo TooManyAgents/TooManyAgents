@@ -80,7 +80,7 @@ public final class AgentLocator {
     /** An agent with a body in this world, not archived. */
     static boolean locatable(JsonObject agent) {
         return !AgentModels.object(agent, "body").isEmpty() && !AgentModels.text(agent, "bodyState").equals("removed")
-            && flag(agent, "currentWorld") && !AgentModels.text(agent, "conversation").equals("archived");
+            && AgentModels.flag(agent, "currentWorld") && !AgentModels.text(agent, "conversation").equals("archived");
     }
 
     private void tick(ClientTickEvent.Post event) {
@@ -99,8 +99,6 @@ public final class AgentLocator {
         try { return Minecraft.getInstance().level.getEntities().get(UUID.fromString(AgentModels.text(AgentModels.object(agent, "body"), "entityUuid"))); }
         catch (IllegalArgumentException unknown) { return null; }
     }
-
-    // --- where it is
 
     private void renderLevel(RenderLevelStageEvent event) {
         if (target == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
@@ -125,8 +123,6 @@ public final class AgentLocator {
         double y = position.has("y") ? position.get("y").getAsDouble() : camera.y;
         return new Vec3(position.get("x").getAsDouble(), y, position.get("z").getAsDouble());
     }
-
-    // --- drawing
 
     private void render(GuiGraphics graphics) {
         var client = Minecraft.getInstance();
@@ -182,10 +178,6 @@ public final class AgentLocator {
             case "minecraft:the_end" -> "the End";
             default -> ResourceLocation.parse(dimension).getPath().replace('_', ' ');
         };
-    }
-
-    private static boolean flag(JsonObject object, String key) {
-        return object.has(key) && object.get(key).isJsonPrimitive() && object.get(key).getAsBoolean();
     }
 
     public static JsonObject diagnostics() {

@@ -29,14 +29,10 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class Registry<T extends Keyed> {
-    public static final Set<Registry<?>> REGISTRIES = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private final ConcurrentHashMap<Key, T> entries = new ConcurrentHashMap<>();
-    private final Set<Key> keys = Collections.unmodifiableSet(entries.keySet());
-    private final Collection<T> values = Collections.unmodifiableCollection(entries.values());
 
     @SafeVarargs
     public Registry(T... defaultEntries) {
-        REGISTRIES.add(this);
         for (T entry : defaultEntries) register(entry);
     }
 
@@ -44,11 +40,10 @@ public class Registry<T extends Keyed> {
      * Registers a new entry, only if there is no entry with the same key registered already.
      * Does nothing otherwise.
      * @param entry The new entry to be added to this registry
-     * @return true if the entry has been added, false if there is already an entry with the same key registered
      */
-    public boolean register(T entry) {
+    private void register(T entry) {
         Objects.requireNonNull(entry, "registry entry can not be null");
-        return entries.putIfAbsent(entry.getKey(), entry) != null;
+        entries.putIfAbsent(entry.getKey(), entry);
     }
 
     /**
@@ -59,22 +54,5 @@ public class Registry<T extends Keyed> {
     @Nullable
     public T get(Key key) {
         return entries.get(key);
-    }
-
-    /**
-     * Returns an unmodifiable set of all keys this registry contains entries for
-     */
-    public Set<Key> keys() {
-        return keys;
-    }
-
-    /**
-     * Returns an unmodifiable collection of entries in this registry
-     */
-    public Collection<T> values() {
-        return values;
-    }
-
-    public Registry() {
     }
 }

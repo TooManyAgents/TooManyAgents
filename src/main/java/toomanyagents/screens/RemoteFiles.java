@@ -1,5 +1,7 @@
 package toomanyagents.screens;
 
+import static toomanyagents.screens.ScreenTools.text;
+
 import com.google.gson.*;
 import java.io.IOException;
 import java.net.URI;
@@ -256,10 +258,6 @@ final class RemoteFiles {
         var side = value.getAsJsonObject().deepCopy();
         if (!side.has("tooLarge")) side.addProperty("tooLarge", false);
         return side;
-    }
-
-    private static String text(JsonObject object, String key) {
-        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
     }
 
     private static boolean flag(JsonObject object, String key) {

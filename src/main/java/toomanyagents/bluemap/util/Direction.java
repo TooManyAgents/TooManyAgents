@@ -25,31 +25,12 @@
 package toomanyagents.bluemap.util;
 
 import com.flowpowered.math.vector.Vector3i;
-import toomanyagents.bluemap.util.math.Axis;
 import java.util.Objects;
 
 public enum Direction {
-    UP(0, 1, 0, Axis.Y), DOWN(0, -1, 0, Axis.Y), NORTH(0, 0, -1, Axis.Z), SOUTH(0, 0, 1, Axis.Z), WEST(-1, 0, 0, Axis.X), EAST(1, 0, 0, Axis.X);
+    UP(0, 1, 0), DOWN(0, -1, 0), NORTH(0, 0, -1), SOUTH(0, 0, 1), WEST(-1, 0, 0), EAST(1, 0, 0);
 
     static {
-        UP.opposite = DOWN;
-        DOWN.opposite = UP;
-        NORTH.opposite = SOUTH;
-        SOUTH.opposite = NORTH;
-        WEST.opposite = EAST;
-        EAST.opposite = WEST;
-        UP.left = UP;
-        DOWN.left = DOWN;
-        NORTH.left = WEST;
-        SOUTH.left = EAST;
-        WEST.left = SOUTH;
-        EAST.left = NORTH;
-        UP.right = UP;
-        DOWN.right = DOWN;
-        NORTH.right = EAST;
-        SOUTH.right = WEST;
-        WEST.right = NORTH;
-        EAST.right = SOUTH;
         UP.localUp = NORTH;
         DOWN.localUp = SOUTH;
         NORTH.localUp = UP;
@@ -59,16 +40,10 @@ public enum Direction {
     }
 
     private final Vector3i dir;
-    private final Axis axis;
-    private Direction opposite;
-    private Direction left;
-    private Direction right;
     private Direction localUp;
 
-    Direction(int x, int y, int z, Axis axis) {
+    Direction(int x, int y, int z) {
         this.dir = new Vector3i(x, y, z);
-        this.axis = axis;
-        this.opposite = null;
     }
 
     public Vector3i toVector() {
@@ -78,22 +53,6 @@ public enum Direction {
     public static Direction fromString(String name) {
         Objects.requireNonNull(name);
         return valueOf(name.toUpperCase());
-    }
-
-    public Axis getAxis() {
-        return this.axis;
-    }
-
-    public Direction getOpposite() {
-        return this.opposite;
-    }
-
-    public Direction getLeft() {
-        return this.left;
-    }
-
-    public Direction getRight() {
-        return this.right;
     }
 
     public Direction getLocalUp() {

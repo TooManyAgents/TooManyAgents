@@ -59,11 +59,11 @@ final class ScriptColumns {
     JsonObject snapshot(ServerLevel level, Mob body, int radius, GroundSight sight) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("columns_require_server_thread");
         if (level != this.level) { sent.clear(); blocks.clear(); light.clear(); this.level = level; }
-        // What the body's space has just reached is a change like any other: the rock it was taken for turns out to be
-        // something else. Before any chunk is written, so a new chunk has it too.
         // A script's first look is a fresh one: the ground may have changed while nothing was watching.
         if (sight != this.sight && sight != null) sight.changed();
         this.sight = sight;
+        // What the body's space has just reached is a change like any other: the rock it was taken for turns out to be
+        // something else. Before any chunk is written, so a new chunk has it too.
         if (sight != null) blocks.addAll(sight.look(level, body));
         var center = body.blockPosition();
         var wanted = new ArrayList<ChunkPos>();

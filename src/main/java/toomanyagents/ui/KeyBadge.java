@@ -19,7 +19,7 @@ final class KeyBadge {
 
     static float scale() { return scale((int) Minecraft.getInstance().getWindow().getGuiScale()); }
 
-    private static float scale(int gui) { return Math.max(Math.min(gui, 2), gui - 1) / (float) gui; }
+    private static float scale(int gui) { return InventoryAgents.panelGuiScale(gui, 1) / (float) gui; }
 
     /** Width in GUI units, rounded up. */
     static int width(String label) { return (int) Math.ceil((labelWidth(label) + 4) * scale()); }

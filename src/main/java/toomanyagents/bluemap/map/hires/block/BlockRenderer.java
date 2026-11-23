@@ -26,14 +26,12 @@ package toomanyagents.bluemap.map.hires.block;
 
 import toomanyagents.bluemap.map.hires.TileModelView;
 import toomanyagents.bluemap.resources.pack.resourcepack.blockstate.Variant;
-import toomanyagents.bluemap.util.math.Color;
 import toomanyagents.bluemap.world.block.BlockNeighborhood;
 
 public interface BlockRenderer {
 
     /**
-     * Renders the given blocks (block-state-)variant into the given tileModel, and sets the given blockColor to the
-     * color that represents the rendered block.
+     * Renders the given blocks (block-state-)variant into the given tileModel.
      * <p>
      *  <b>Implementation Note:</b><br>
      *  This method is guaranteed to be called only on <b>one thread per BlockRenderer instance</b>, so you can use this
@@ -44,8 +42,7 @@ public interface BlockRenderer {
      * @param block The block information that should be rendered.
      * @param variant The block-state variant that should be rendered.
      * @param tileModel The model(-view) where the block should be rendered to.
-     * @param blockColor The color that should be set to the color that represents the rendered block.
      */
-    void render(BlockNeighborhood block, Variant variant, TileModelView tileModel, Color blockColor);
+    void render(BlockNeighborhood block, Variant variant, TileModelView tileModel);
 
 }

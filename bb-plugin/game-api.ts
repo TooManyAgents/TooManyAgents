@@ -9,7 +9,6 @@ import { composerSuggestions } from "./composer.js";
 import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
-import { MOD_VERSION, type Development } from "./setup.js";
 import { capped } from "./notices.js";
 import {
   ApiError,
@@ -21,6 +20,7 @@ import {
   optional,
   string,
   uuid,
+  working,
   type Args,
   type ObjectValue,
   type Sdk,
@@ -51,7 +51,6 @@ export function registerGameApi(
   agents: MinecraftAgents,
   projects: MinecraftProjects,
   checkVersion: (data: ObjectValue) => void,
-  development: Development,
   stopScript: (threadId: string) => Promise<void>,
 ) {
   const chat = chatAssets(bb);
@@ -99,14 +98,6 @@ export function registerGameApi(
       return data;
     };
     switch (op) {
-      case "hello":
-        return {
-          protocol: PROTOCOL,
-          pluginId: bb.pluginId,
-          pluginVersion: MOD_VERSION,
-          development,
-          runtimeVersion: (await bb.sdk.system.version()).currentVersion,
-        };
       // A draft's choices: only providers installed on its machine are available.
       case "catalog": {
         const catalog = await bb.sdk.providers.models(
@@ -153,7 +144,7 @@ export function registerGameApi(
           executionOptions,
           interactions,
           queuedMessages,
-          canSteer: ["active", "pending", "starting", "stopping"].includes(side.status),
+          canSteer: working(side.status),
           latestAttentionAt: side.latestAttentionAt,
           conversationArchived: side.archivedAt != null,
         };

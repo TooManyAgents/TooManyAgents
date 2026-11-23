@@ -271,7 +271,7 @@ public final class DevelopmentClient {
         open(DevelopmentWorld.NAME, null, false);
     }
 
-    /** Opens a guarded world, creating it if missing; only the eval world takes a seed. A plain new world is survival with cheats off. */
+    /** Opens a guarded world, creating it if missing; only a new eval or survival world takes a seed. A plain new world is survival with cheats off. */
     static void open(String name, Long seed, boolean plain) {
         if (!DevelopmentWorld.ENABLED || !DevelopmentWorld.guarded(name))
             throw new IllegalStateException("Only the development and eval worlds may be opened");

@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -64,10 +65,11 @@ public abstract class SettingsFormScreen extends Screen {
     // A whole-width row that opens something: a color swatch, or a plus when color is 0, its name, and dim detail on the right.
     private record Item(String name, String detail, int color, Runnable open) implements Line {}
     private record Section(Panel.Tab tab, List<Line> lines) {}
-    // A line where the list lays it out, in list coordinates.
+    // The room a row's question mark takes after its label.
     private static final int HELP = 12;
     private static final String[] QUESTION = {"..#####..", ".#.....#.", "#..###..#", "#....#..#", "#...#...#", "#.......#", "#...#...#", ".#.....#.", "..#####.."};
     private static boolean explains(Row row) { return !row.description().isBlank() || !row.locked().isBlank(); }
+    // A line where the list lays it out, in list coordinates.
     private record Placed(Line line, int offset, int height, boolean shaded, List<FormattedCharSequence> label, boolean cut) {}
     private record Widget(AbstractWidget widget, int offset) {}
 
@@ -136,6 +138,15 @@ public abstract class SettingsFormScreen extends Screen {
     protected void tab(String title, ItemStack icon) { sections.add(new Section(new Panel.Tab(title, icon), new ArrayList<>())); }
     /** Explanation that runs the list's width. */
     protected void note(String text) { add(new Note(text)); }
+    /** Asks the host whether a world that changed location is the moved original or a separate copy. */
+    protected void locationChoice(JsonObject world, boolean busy, Consumer<String> resolve) {
+        boolean unreadable = world.has("locationUnreadable") && world.get("locationUnreadable").getAsBoolean();
+        note(unreadable ? "This world's location record can't be read. Open it as a separate copy, or restore the record and reopen it."
+            : "Is this the original world in a new location, or a separate copy?");
+        row("Original save", "", button("Moved original", () -> resolve.accept("move"), !busy && !unreadable));
+        row("Copied save", "", button("Separate copy", () -> resolve.accept("copy"), !busy));
+        note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
+    }
     protected void row(String label, String description, Controls controls) { row(label, description, "", controls, null); }
     protected void row(String label, String description, Controls controls, Reset reset) { row(label, description, "", controls, reset); }
     /** A row this player can't change here says why, after its description. Controls may be null for a label alone. */
@@ -357,23 +368,6 @@ public abstract class SettingsFormScreen extends Screen {
         return (x, width, y) -> place(Button.builder(Component.literal(caption), b -> run.run()).bounds(x, 0, width, 20).build(), y).active = enabled;
     }
 
-    /** Two buttons side by side. */
-    protected Controls buttons(String first, Runnable a, String second, Runnable b, boolean enabled) {
-        return (x, width, y) -> {
-            int half = (width - 4) / 2;
-            place(Button.builder(Component.literal(first), button -> a.run()).bounds(x, 0, half, 20).build(), y).active = enabled;
-            place(Button.builder(Component.literal(second), button -> b.run()).bounds(x + half + 4, 0, width - half - 4, 20).build(), y).active = enabled;
-        };
-    }
-
-    protected Controls field(String value, int limit, Consumer<String> change, boolean enabled) {
-        return (x, width, y) -> {
-            var box = new EditBox(font, x, 0, width, 20, Component.empty());
-            box.setMaxLength(limit); box.setValue(value); box.setResponder(change); box.setEditable(enabled);
-            place(box, y);
-        };
-    }
-
     /** Text that can't be changed here; a long value keeps its end, which matters most for paths, and shows in full on hover. */
     protected Controls value(String value) {
         return narrow(font.width(value), (x, width, y) -> place(new AbstractWidget(x, 0, width, 20, Component.literal(value)) {
@@ -473,7 +467,6 @@ public abstract class SettingsFormScreen extends Screen {
         };
     }
 
-    /** A curved arrow back to the start, on a vanilla button. */
     /** Vanilla's checkbox at its sprites' own 20 pixels, where vanilla shrinks it to the font, so it lines up with the reset button. */
     private static final class Tick extends AbstractButton {
         private static final ResourceLocation BOX = ResourceLocation.withDefaultNamespace("widget/checkbox"),
@@ -507,6 +500,7 @@ public abstract class SettingsFormScreen extends Screen {
         }
     }
 
+    /** A curved arrow back to the start, on a vanilla button. */
     private final class ResetButton extends Button {
         private static final String[] ARROW = {"..#......", ".##......", "#######..", ".##....#.", "..#.....#", "........#", ".......#.", "..#####.."};
 

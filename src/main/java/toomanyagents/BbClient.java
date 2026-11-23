@@ -7,11 +7,11 @@ import java.util.Set;
 import java.util.concurrent.*;
 import toomanyagents.ui.Errors;
 
-/** The plugin is the only agent backend. Requests with unknown outcomes are never retried. */
+/** Calls to this mod's BB plugin. Requests with unknown outcomes are never retried. */
 final class BbClient implements AutoCloseable {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
     private static final String NOT_ANSWERING = "BB isn't answering.";
-    private static final Set<String> QUICK = Set.of("backend.status","hello");
+    private static final Set<String> QUICK = Set.of("backend.status");
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
 
     CompletableFuture<JsonElement> call(JsonObject request) {

@@ -529,7 +529,7 @@ class Supervisor:
             if self.game:
                 self.say(f'Supervisor stopped; Minecraft (pid {self.game.pid}) keeps running. '
                          'tools/dev start reattaches.', phase='detached')
-            elif self.status.get('phase') not in ('exited',):
+            elif self.status.get('phase') != 'exited':
                 self.say('Stopped.', phase='stopped')
             return 0
         finally:

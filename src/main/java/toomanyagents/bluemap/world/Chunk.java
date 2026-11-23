@@ -25,7 +25,6 @@
 package toomanyagents.bluemap.world;
 
 import toomanyagents.bluemap.world.biome.Biome;
-import org.jetbrains.annotations.Nullable;
 
 public interface Chunk {
 
@@ -48,7 +47,4 @@ public interface Chunk {
     }
 
     default int getOceanFloorY(int x, int z) { return 0; }
-
-    default @Nullable BlockEntity getBlockEntity(int x, int y, int z) { return null; }
-
 }

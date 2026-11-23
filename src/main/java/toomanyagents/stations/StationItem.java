@@ -17,14 +17,6 @@ public final class StationItem extends BlockItem {
         super(block, properties);
     }
 
-    /** An item carrying a station's settings, never its id or occupant, as owner's. */
-    public static ItemStack stack(Station station, java.util.UUID owner) {
-        var stack = new ItemStack(Stations.STATION_ITEM.get());
-        stack.set(Stations.STATION_DATA.get(), station.settings());
-        if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
-        return stack;
-    }
-
     /**
      * Resolve the portable item reference after loading an inventory, and when BB availability changes. Every tick, a
      * holder who doesn't own the item's settings is left only what every player sees of them (owned).

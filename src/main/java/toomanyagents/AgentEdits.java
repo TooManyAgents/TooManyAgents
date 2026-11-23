@@ -119,7 +119,7 @@ public final class AgentEdits {
         dirty = true;
     }
 
-    /** Explosions an agent set off leave its locked blocks standing. */
+    /** Explosions an agent set off leave warded blocks standing. */
     static void explosion(ExplosionEvent.Detonate event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         String owner = owner(event.getExplosion().getIndirectSourceEntity());

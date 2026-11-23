@@ -285,11 +285,11 @@ final class ChatInput extends MultiLineEditBox {
         for (int i = 0; i < lines.size(); i++, y += 9) {
             int begin = lines.get(i)[0], end = lines.get(i)[1];
             if (!withinContentAreaTopBottom(y, y + 9)) continue;
-            graphics.drawString(font, text.substring(begin, end), x, y, TEXT, true);
+            graphics.drawString(font, text.substring(begin, end), x, y, TEXT, ChatFont.shadow(font));
             if (blink && cursor >= begin && cursor <= end) {
                 float at = x + width(text.substring(begin, cursor));
                 if (cursor < text.length()) fill(graphics, null, at, y - 1, at + 1, y + 10, CURSOR);
-                else graphics.drawString(font, "_", at, y, CURSOR, true);
+                else graphics.drawString(font, "_", at, y, CURSOR, ChatFont.shadow(font));
             }
             if (selectFrom < selectTo && selectFrom <= end && selectTo >= begin) {
                 float from = x + width(text.substring(begin, Math.max(selectFrom, begin)));

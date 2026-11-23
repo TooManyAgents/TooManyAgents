@@ -10,12 +10,10 @@ final class ProviderIcon {
 
     private ProviderIcon() {}
 
-    /** Draws the mark for a provider id; y is the top of the text it sits beside. Returns the width drawn. */
-    static int render(GuiGraphics g, String providerId, int x, int textY) {
+    /** Draws the mark for a provider id; textY is the top of the text it sits beside. */
+    static void render(GuiGraphics g, String providerId, int x, int textY) {
         ResourceLocation icon = textureFor(providerId);
-        if (icon == null) return 0;
-        draw(g, icon, x, textY - 1);
-        return SIZE;
+        if (icon != null) draw(g, icon, x, textY - 1);
     }
 
     static void draw(GuiGraphics g, ResourceLocation icon, int x, int y) {

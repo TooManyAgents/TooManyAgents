@@ -35,7 +35,6 @@ public final class BodyFishingHook extends FishingHook {
         setOwner(hands);
         var origin = body.getEyePosition().add(body.getLookAngle().scale(0.3));
         setPos(origin.x, origin.y, origin.z);
-        // Use Minecraft's projectile launch and subsequent FishingHook physics.
         shootFromRotation(hands, hands.getXRot(), hands.getYRot(), 0, 1.1F, 0.5F);
     }
 

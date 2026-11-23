@@ -368,11 +368,7 @@ final class ScreenIndex extends SavedData {
 
     private Screen content(String id) {
         if (!(contents.get(id) instanceof JsonObject saved)) return Screen.BLANK;
-        return new Screen(id, "", text(saved, "url"), text(saved, "openedBy"));
-    }
-
-    private static String text(JsonObject row, String key) {
-        return row.get(key) != null && row.get(key).isJsonPrimitive() ? row.get(key).getAsString() : "";
+        return new Screen(id, "", ScreenTools.text(saved, "url"), ScreenTools.text(saved, "openedBy"));
     }
 
     /**

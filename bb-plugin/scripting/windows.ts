@@ -13,7 +13,6 @@ function assert (value: unknown, message: string): asserts value {
   error.generatedMessage = false
   throw error
 }
-assert.ok = assert
 assert.notStrictEqual = (actual: unknown, expected: unknown) => {
   if (actual !== expected) return
   const error: Error & { code?: string; actual?: unknown; expected?: unknown; operator?: string; generatedMessage?: boolean } = new Error('Expected "actual" to be strictly unequal to: null')
@@ -32,8 +31,8 @@ export function emitWindow(window: object, event: string, ...args: unknown[]) {
   emitters.get(window)!.emit(event, ...args);
 }
 export function createWindowFactory () {
-  class Window<Type extends string | number> {
-    type: Type; title: WindowAPI['title']; slots: (Item | null)[]; inventoryStart: number; inventoryEnd: number;
+  class Window {
+    type: string; title: WindowAPI['title']; slots: (Item | null)[]; inventoryStart: number; inventoryEnd: number;
     hotbarStart: number; craftingResultSlot: number; selectedItem: Item | null;
     declare close: WindowAPI['close'];
     declare deposit: WindowAPI['deposit'];
@@ -53,7 +52,7 @@ export function createWindowFactory () {
     on(event: 'updateSlot' | 'close' | 'ready', listener: Function) { return this.#listen('on', event, listener); }
     once(event: 'updateSlot' | 'close' | 'ready', listener: Function) { return this.#listen('once', event, listener); }
     off(event: 'updateSlot' | 'close' | 'ready', listener: Function) { return this.#listen('off', event, listener); }
-    constructor (type: Type, title: WindowAPI['title'], slotCount: number,
+    constructor (type: string, title: WindowAPI['title'], slotCount: number,
       inventorySlotsRange = { start: 27, end: 62 },
       craftingResultSlot = -1) {
       emitters.set(this, new EventEmitter())
@@ -70,16 +69,14 @@ export function createWindowFactory () {
     }
 
 
-    #findItemRange (start: number, end: number, itemType: number, metadata?: number | null, notFull?: boolean, nbt?: unknown, withoutCraftResultSlot = false) {
+    #findItemRange (start: number, end: number, itemType: number, metadata?: number | null, notFull?: boolean) {
       assert.notStrictEqual(itemType, null)
       for (let i = start; i < end; ++i) {
         const item = this.slots[i]
         if (
           item && itemType === item.type &&
           (metadata == null || metadata === item.metadata) &&
-          (!notFull || item.count < item.stackSize) &&
-          (nbt == null || JSON.stringify(nbt) === JSON.stringify(item.nbt)) &&
-          !(item.slot === this.craftingResultSlot && withoutCraftResultSlot)) {
+          (!notFull || item.count < item.stackSize)) {
           return item
         }
       }
@@ -183,67 +180,47 @@ export function createWindowFactory () {
     }
   }
 
+  // Fails to compile if this class drifts from the Window type scripts are documented against.
   type Assert<T extends true> = T
-  type WindowImplementsAPI = Assert<Window<string> extends WindowAPI ? true : false>
+  type WindowImplementsAPI = Assert<Window extends WindowAPI ? true : false>
 
   // Corrected from PC1.21.1 CrafterMenu.addSlots, LecternMenu's constructor,
   // and SmithingMenu.createInputSlotDefinitions. The crafter preview remains
   // in slots[45], outside player inventory, and is not a takeable result.
-  const windows: Record<string, { type: number; inventory: { start: number; end: number }; slots: number; craft: number; requireConfirmation: boolean; key?: string | number }> = {}
-  let protocolId = -1
-  windows['minecraft:inventory'] = { type: protocolId++, inventory: { start: 9, end: 44 }, slots: 46, craft: 0, requireConfirmation: true }
-  windows['minecraft:generic_9x1'] = { type: protocolId++, inventory: { start: 1 * 9, end: 1 * 9 + 35 }, slots: 1 * 9 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:generic_9x2'] = { type: protocolId++, inventory: { start: 2 * 9, end: 2 * 9 + 35 }, slots: 2 * 9 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:generic_9x3'] = { type: protocolId++, inventory: { start: 3 * 9, end: 3 * 9 + 35 }, slots: 3 * 9 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:generic_9x4'] = { type: protocolId++, inventory: { start: 4 * 9, end: 4 * 9 + 35 }, slots: 4 * 9 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:generic_9x5'] = { type: protocolId++, inventory: { start: 5 * 9, end: 5 * 9 + 35 }, slots: 5 * 9 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:generic_9x6'] = { type: protocolId++, inventory: { start: 6 * 9, end: 6 * 9 + 35 }, slots: 6 * 9 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:generic_3x3'] = { type: protocolId++, inventory: { start: 3 * 3, end: 3 * 3 + 35 }, slots: 3 * 3 + 36, craft: -1, requireConfirmation: true }
-  windows['minecraft:crafter_3x3'] = { type: protocolId++, inventory: { start: 9, end: 44 }, slots: 46, craft: -1, requireConfirmation: true }
-  windows['minecraft:anvil'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:beacon'] = { type: protocolId++, inventory: { start: 1, end: 36 }, slots: 37, craft: -1, requireConfirmation: true }
-  windows['minecraft:blast_furnace'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:brewing_stand'] = { type: protocolId++, inventory: { start: 5, end: 40 }, slots: 41, craft: -1, requireConfirmation: true }
-  windows['minecraft:crafting'] = { type: protocolId++, inventory: { start: 10, end: 45 }, slots: 46, craft: 0, requireConfirmation: true }
-  windows['minecraft:enchantment'] = { type: protocolId++, inventory: { start: 2, end: 37 }, slots: 38, craft: -1, requireConfirmation: true }
-  windows['minecraft:furnace'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:grindstone'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:hopper'] = { type: protocolId++, inventory: { start: 5, end: 40 }, slots: 41, craft: -1, requireConfirmation: true }
-  windows['minecraft:lectern'] = { type: protocolId++, inventory: { start: 1, end: 0 }, slots: 1, craft: -1, requireConfirmation: true }
-  windows['minecraft:loom'] = { type: protocolId++, inventory: { start: 4, end: 39 }, slots: 40, craft: 3, requireConfirmation: true }
-  windows['minecraft:merchant'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:shulker_box'] = { type: protocolId++, inventory: { start: 27, end: 62 }, slots: 63, craft: -1, requireConfirmation: true }
-  windows['minecraft:smithing'] = { type: protocolId++, inventory: { start: 4, end: 39 }, slots: 40, craft: 3, requireConfirmation: true }
-  windows['minecraft:smoker'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:cartography'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
-  windows['minecraft:stonecutter'] = { type: protocolId++, inventory: { start: 2, end: 37 }, slots: 38, craft: 1, requireConfirmation: true }
+  const windows: Record<string, { inventory: { start: number; end: number }; slots: number; craft: number }> = {}
+  windows['minecraft:inventory'] = { inventory: { start: 9, end: 44 }, slots: 46, craft: 0 }
+  windows['minecraft:generic_9x1'] = { inventory: { start: 1 * 9, end: 1 * 9 + 35 }, slots: 1 * 9 + 36, craft: -1 }
+  windows['minecraft:generic_9x2'] = { inventory: { start: 2 * 9, end: 2 * 9 + 35 }, slots: 2 * 9 + 36, craft: -1 }
+  windows['minecraft:generic_9x3'] = { inventory: { start: 3 * 9, end: 3 * 9 + 35 }, slots: 3 * 9 + 36, craft: -1 }
+  windows['minecraft:generic_9x4'] = { inventory: { start: 4 * 9, end: 4 * 9 + 35 }, slots: 4 * 9 + 36, craft: -1 }
+  windows['minecraft:generic_9x5'] = { inventory: { start: 5 * 9, end: 5 * 9 + 35 }, slots: 5 * 9 + 36, craft: -1 }
+  windows['minecraft:generic_9x6'] = { inventory: { start: 6 * 9, end: 6 * 9 + 35 }, slots: 6 * 9 + 36, craft: -1 }
+  windows['minecraft:generic_3x3'] = { inventory: { start: 3 * 3, end: 3 * 3 + 35 }, slots: 3 * 3 + 36, craft: -1 }
+  windows['minecraft:crafter_3x3'] = { inventory: { start: 9, end: 44 }, slots: 46, craft: -1 }
+  windows['minecraft:anvil'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:beacon'] = { inventory: { start: 1, end: 36 }, slots: 37, craft: -1 }
+  windows['minecraft:blast_furnace'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:brewing_stand'] = { inventory: { start: 5, end: 40 }, slots: 41, craft: -1 }
+  windows['minecraft:crafting'] = { inventory: { start: 10, end: 45 }, slots: 46, craft: 0 }
+  windows['minecraft:enchantment'] = { inventory: { start: 2, end: 37 }, slots: 38, craft: -1 }
+  windows['minecraft:furnace'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:grindstone'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:hopper'] = { inventory: { start: 5, end: 40 }, slots: 41, craft: -1 }
+  windows['minecraft:lectern'] = { inventory: { start: 1, end: 0 }, slots: 1, craft: -1 }
+  windows['minecraft:loom'] = { inventory: { start: 4, end: 39 }, slots: 40, craft: 3 }
+  windows['minecraft:merchant'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:shulker_box'] = { inventory: { start: 27, end: 62 }, slots: 63, craft: -1 }
+  windows['minecraft:smithing'] = { inventory: { start: 4, end: 39 }, slots: 40, craft: 3 }
+  windows['minecraft:smoker'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:cartography'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:stonecutter'] = { inventory: { start: 2, end: 37 }, slots: 38, craft: 1 }
 
-  const windowByType = new Map<number, (typeof windows)[string]>()
-  for (const key of Object.keys(windows)) {
-    const win = windows[key]
-    if (win) {
-      windowByType.set(win.type, win)
-      win.key = key
-    }
+  // A menu this table doesn't list, such as a mod's, is a container followed by the player inventory.
+  function createWindow(type: string, title: WindowAPI['title'], slotCount?: number) {
+    const winData = windows[type] ?? (slotCount === undefined ? undefined
+      : { inventory: { start: slotCount, end: slotCount + 35 }, slots: slotCount + 36, craft: -1 })
+    if (!winData) return null
+    return new Window(type, title, winData.slots, winData.inventory, winData.craft)
   }
-
-  function createWindow(type: string, title: WindowAPI['title'], slotCount?: number): Window<string> | null
-  function createWindow(type: number, title: WindowAPI['title'], slotCount?: number): Window<string | number> | null
-  function createWindow(type: string | number, title: WindowAPI['title'], slotCount: number | undefined = undefined): Window<string | number> | null {
-      let winData: { type: string | number; key?: string | number; inventory: { start: number; end: number }; slots: number; craft: number; requireConfirmation: boolean } | undefined = (typeof type === 'number' ? windowByType.get(type) : windows[type])
-      if (!winData) {
-        if (slotCount === undefined) return null
-        winData = {
-          type,
-          key: type,
-          inventory: { start: slotCount, end: slotCount + 35 },
-          slots: slotCount + 36,
-          craft: -1,
-          requireConfirmation: type !== 'minecraft:container'
-        }
-      }
-      slotCount = winData.slots
-      return new Window(winData.key!, title, slotCount, winData.inventory, winData.craft)
-    }
-  return { createWindow, Window, windows }
+  return { createWindow }
 }

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { BbPluginApi, PluginAgentToolResult } from '@get-bb/plugin-sdk';
 import type { MinecraftWorlds } from './minecraft.js';
 import type { MinecraftAgents } from './agents.js';
-import { ApiError, object, describe, type Agent, type ObjectValue, type Session } from './protocol.js';
+import { ApiError, object, describe, working, type Agent, type ObjectValue, type Session } from './protocol.js';
 import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';
@@ -227,6 +227,112 @@ const WAIT_MS = 4 * 60_000;
 const FAILING = 3;
 const duration = (ms: number) => ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`;
 
+// Decodes a snapshot's native item and metadata wires in place.
+// Repeated equipment/menu/stream copies usually contain identical bytes.
+// Bound both entry count and retained bytes for large books or nested items.
+function snapshotDecoder(registries: unknown) {
+  const decodeItem = createItemDecoder(registries), decodeMetadata = createMetadataDecoder(registries);
+  const itemCache = new Map<string, { value: ReturnType<typeof encodeItemTransport>; bytes: number; key: string }>();
+  let itemCacheBytes = 0;
+  return (snapshot: Record<string, unknown>) => {
+    const hands = object(snapshot.hands), menu = object(hands.menu);
+    const entries = [...hands.inventory as unknown[], ...Object.values(object(hands.equipment)),
+      ...menu.slots as unknown[], menu.carried];
+    if (menu.merchant) {
+      for (const value of object(menu.merchant).offers as unknown[]) {
+        const offer = object(value);
+        entries.push(offer.baseCostA, offer.costA, offer.costB, offer.result);
+      }
+    }
+    const eventEntities = ((snapshot.entityEvents ?? []) as unknown[])
+      .flatMap(value => object(value).entities as unknown[]);
+    const observedEntities = [snapshot.body, ...snapshot.entities as unknown[], ...eventEntities];
+    if (observedEntities.length > 1024) throw new Error('Metadata observation count exceeds bounds');
+    let metadataBytes = 0;
+    for (const value of observedEntities) {
+      const entity = object(value);
+      const wire = entity.metadataWire;
+      if (typeof wire !== 'string') throw new Error('Missing native entity metadata wire');
+      metadataBytes += wire.length / 4 * 3 - (wire.endsWith('==') ? 2 : wire.endsWith('=') ? 1 : 0);
+      if (metadataBytes > 2 * 1024 * 1024) throw new Error('Metadata snapshot exceeds 2 MiB');
+      entity.rawMetadata = decodeMetadata(wire, entity.metadataNonDefaults);
+      delete entity.metadataWire;
+      delete entity.metadataNonDefaults;
+      if (entity.equipment) entries.push(...entity.equipment as unknown[]);
+      if (entity.droppedItem) entries.push(entity.droppedItem);
+    }
+    for (const value of entries) {
+      const entry = object(value);
+      if (typeof entry.wire !== 'string') throw new Error('Native item wire is missing');
+      const wire = entry.wire;
+      let cached = itemCache.get(wire);
+      if (!cached) {
+        const value = encodeItemTransport(decodeItem(wire));
+        const bytes = Buffer.byteLength(wire) + Buffer.byteLength(JSON.stringify(value));
+        cached = { value, bytes, key: createHash('sha256').update(wire).digest('hex') };
+        if (bytes <= 8 * 1024 * 1024) {
+          while (itemCache.size >= 128 || itemCacheBytes + bytes > 8 * 1024 * 1024) {
+            const oldest = itemCache.keys().next().value!;
+            itemCacheBytes -= itemCache.get(oldest)!.bytes;
+            itemCache.delete(oldest);
+          }
+          itemCache.set(wire, cached);
+          itemCacheBytes += bytes;
+        }
+      }
+      entry.item = cached.value;
+      entry.itemKey = cached.key;
+      delete entry.wire;
+    }
+    // Preserve the existing native pre-pickup capture (notably Fox, which
+    // empties DATA_ITEM before take). Current entity observations still win
+    // in guest hydration; never apply this capture to a current snapshot.
+    for (const value of (snapshot.entityEvents ?? []) as unknown[]) {
+      const event = object(value);
+      if (event.name !== 'playerCollect') continue;
+      for (const value of event.entities as unknown[]) {
+        const entity = object(value);
+        if (entity.id !== event.cause || !entity.droppedItem) continue;
+        const slot = decodeItemTransport(object(entity.droppedItem).item) as { itemCount: number };
+        if (!(slot.itemCount > 0)) continue;
+        const metadata = entity.rawMetadata as ReturnType<typeof decodeMetadata>;
+        const entries = decodeItemTransport(metadata.values) as { key: number; type: string; value: unknown }[];
+        const item = entries.find(entry => entry.key === 8 && entry.type === 'item_stack');
+        if (!item) throw new Error('Collected item lacks native Item metadata');
+        item.value = slot;
+        metadata.values = encodeItemTransport(entries);
+        if (!metadata.nonDefaultKeys.includes(item.key)) metadata.nonDefaultKeys.push(item.key);
+      }
+    }
+    return snapshot;
+  };
+}
+
+// Most of a frame repeats the one before. Only changes cross into the sandbox:
+// unchanged sections are named, and an unchanged entity is just its id.
+function frameChanges() {
+  let sentSections = new Map<string, string>(), sentEntities = new Map<unknown, string>();
+  return (frame: Record<string, unknown>) => {
+    const sections = new Map<string, string>(), entities = new Map<unknown, string>();
+    const unchanged: string[] = [], changed: Record<string, unknown> = { unchanged };
+    for (const [key, value] of Object.entries(frame)) {
+      if (key === 'entities') continue;
+      const json = JSON.stringify(value);
+      sections.set(key, json);
+      if (sentSections.get(key) === json) unchanged.push(key);
+      else changed[key] = value;
+    }
+    changed.entities = (frame.entities as unknown[]).map(value => {
+      const entity = object(value), json = JSON.stringify(entity);
+      entities.set(entity.id, json);
+      return sentEntities.get(entity.id) === json ? entity.id : entity;
+    });
+    sentSections = sections;
+    sentEntities = entities;
+    return changed;
+  };
+}
+
 export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agents: MinecraftAgents) {
   // Each body's script context, by world session and agent: its turn's script or its idle script.
   const contexts = new Map<string, Context>();
@@ -278,12 +384,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       const agent = all.find(row => row.agentId === body.id);
       const thread = agent?.threadId ? threads.get(agent.threadId) : undefined;
       if (!agent || !thread || thread.archivedAt != null) return [];
-      const working = ['active', 'pending', 'starting', 'stopping'].includes(thread.status);
-      const asking = !working && thread.hasPendingInteraction;
+      const busy = working(thread.status);
+      const asking = !busy && thread.hasPendingInteraction;
       const parent = thread.parentThreadId ? byThread.get(thread.parentThreadId) : undefined;
       return [{
         id: agent.agentId, name: agent.name, owner: body.owner, threadId: agent.threadId,
-        status: working ? 'working' : asking ? 'waiting' : 'idle',
+        status: busy ? 'working' : asking ? 'waiting' : 'idle',
         task: thread.title ?? thread.titleFallback ?? '',
         ...(parent ? { parent } : {}),
         ...seen,
@@ -390,109 +496,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       began = true;
       // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn.
       const initial = await call('begin', { timeoutMs, idle }, AbortSignal.any([signal, toolSignal]));
-      const decodeItem = createItemDecoder(initial.itemRegistries);
-      const decodeMetadata = createMetadataDecoder(initial.itemRegistries);
       const encodeItem = createItemEncoder(initial.itemRegistries);
-      // Repeated equipment/menu/stream copies usually contain identical bytes.
-      // Bound both entry count and retained bytes for large books or nested items.
-      const itemCache = new Map<string, { value: ReturnType<typeof encodeItemTransport>; bytes: number; key: string }>();
-      let itemCacheBytes = 0;
-      const prepareSnapshot = (snapshot: Record<string, unknown>) => {
-        observeAction(object(snapshot.action));
-        const hands = object(snapshot.hands), menu = object(hands.menu);
-        const entries = [...hands.inventory as unknown[], ...Object.values(object(hands.equipment)),
-          ...menu.slots as unknown[], menu.carried];
-        if (menu.merchant) {
-          for (const value of object(menu.merchant).offers as unknown[]) {
-            const offer = object(value);
-            entries.push(offer.baseCostA, offer.costA, offer.costB, offer.result);
-          }
-        }
-        const eventEntities = ((snapshot.entityEvents ?? []) as unknown[])
-          .flatMap(value => object(value).entities as unknown[]);
-        const observedEntities = [snapshot.body, ...snapshot.entities as unknown[], ...eventEntities];
-        if (observedEntities.length > 1024) throw new Error('Metadata observation count exceeds bounds');
-        let metadataBytes = 0;
-        for (const value of observedEntities) {
-          const entity = object(value);
-          const wire = entity.metadataWire;
-          if (typeof wire !== 'string') throw new Error('Missing native entity metadata wire');
-          metadataBytes += wire.length / 4 * 3 - (wire.endsWith('==') ? 2 : wire.endsWith('=') ? 1 : 0);
-          if (metadataBytes > 2 * 1024 * 1024) throw new Error('Metadata snapshot exceeds 2 MiB');
-          entity.rawMetadata = decodeMetadata(wire, entity.metadataNonDefaults);
-          delete entity.metadataWire;
-          delete entity.metadataNonDefaults;
-          if (entity.equipment) entries.push(...entity.equipment as unknown[]);
-          if (entity.droppedItem) entries.push(entity.droppedItem);
-        }
-        for (const value of entries) {
-          const entry = object(value);
-          if (typeof entry.wire !== 'string') throw new Error('Native item wire is missing');
-          const wire = entry.wire;
-          let cached = itemCache.get(wire);
-          if (!cached) {
-            const value = encodeItemTransport(decodeItem(wire));
-            const bytes = Buffer.byteLength(wire) + Buffer.byteLength(JSON.stringify(value));
-            cached = { value, bytes, key: createHash('sha256').update(wire).digest('hex') };
-            if (bytes <= 8 * 1024 * 1024) {
-              while (itemCache.size >= 128 || itemCacheBytes + bytes > 8 * 1024 * 1024) {
-                const oldest = itemCache.keys().next().value!;
-                itemCacheBytes -= itemCache.get(oldest)!.bytes;
-                itemCache.delete(oldest);
-              }
-              itemCache.set(wire, cached);
-              itemCacheBytes += bytes;
-            }
-          }
-          entry.item = cached.value;
-          entry.itemKey = cached.key;
-          delete entry.wire;
-        }
-        // Preserve the existing native pre-pickup capture (notably Fox, which
-        // empties DATA_ITEM before take). Current entity observations still win
-        // in guest hydration; never apply this capture to a current snapshot.
-        for (const value of (snapshot.entityEvents ?? []) as unknown[]) {
-          const event = object(value);
-          if (event.name !== 'playerCollect') continue;
-          for (const value of event.entities as unknown[]) {
-            const entity = object(value);
-            if (entity.id !== event.cause || !entity.droppedItem) continue;
-            const slot = decodeItemTransport(object(entity.droppedItem).item) as { itemCount: number };
-            if (!(slot.itemCount > 0)) continue;
-            const metadata = entity.rawMetadata as ReturnType<typeof decodeMetadata>;
-            const entries = decodeItemTransport(metadata.values) as { key: number; type: string; value: unknown }[];
-            const item = entries.find(entry => entry.key === 8 && entry.type === 'item_stack');
-            if (!item) throw new Error('Collected item lacks native Item metadata');
-            item.value = slot;
-            metadata.values = encodeItemTransport(entries);
-            if (!metadata.nonDefaultKeys.includes(item.key)) metadata.nonDefaultKeys.push(item.key);
-          }
-        }
-        return snapshot;
-      };
+      const decoded = snapshotDecoder(initial.itemRegistries);
+      const prepareSnapshot = (snapshot: Record<string, unknown>) => { observeAction(object(snapshot.action)); return decoded(snapshot); };
       prepareSnapshot(initial);
-      // Most of a frame repeats the one before. Only changes cross into the sandbox:
-      // unchanged sections are named, and an unchanged entity is just its id.
-      let sentSections = new Map<string, string>(), sentEntities = new Map<unknown, string>();
-      const changes = (frame: Record<string, unknown>) => {
-        const sections = new Map<string, string>(), entities = new Map<unknown, string>();
-        const unchanged: string[] = [], changed: Record<string, unknown> = { unchanged };
-        for (const [key, value] of Object.entries(frame)) {
-          if (key === 'entities') continue;
-          const json = JSON.stringify(value);
-          sections.set(key, json);
-          if (sentSections.get(key) === json) unchanged.push(key);
-          else changed[key] = value;
-        }
-        changed.entities = (frame.entities as unknown[]).map(value => {
-          const entity = object(value), json = JSON.stringify(entity);
-          entities.set(entity.id, json);
-          return sentEntities.get(entity.id) === json ? entity.id : entity;
-        });
-        sentSections = sections;
-        sentEntities = entities;
-        return changed;
-      };
+      const changes = frameChanges();
       heartbeat = (async () => {
         try {
           while (!signal.aborted && !terminalReadRejection) {
@@ -773,7 +781,6 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   // By world session and agent, like contexts.
   const idleScripts = new Map<string, IdleScript>();
   const QUICK_STOP_MS = 30_000, QUICK_STOPS = 3;
-  const WORKING = ['active', 'pending', 'starting', 'stopping'];
   bb.events.on('thread.idle', ({ thread }) => {
     for (const state of idleScripts.values()) if (state.threadId === thread.id && !state.off) state.stopped = undefined;
     for (const [key, run] of runs) if (run.report && run.agent.threadId === thread.id) void tellEnded(run, key);
@@ -859,7 +866,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
 
   async function startIdleScript(live: Session, agent: Agent, key: string, state: IdleScript) {
     // A turn's work comes first, even before its first script.
-    if (WORKING.includes((await bb.sdk.threads.get({ threadId: agent.threadId })).status)) return;
+    if (working((await bb.sdk.threads.get({ threadId: agent.threadId })).status)) return;
     let source: string;
     let imports: ScriptImports;
     try {
@@ -1117,7 +1124,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         runs.delete(key);
         return await agents.quietNotice(run.agent, [run.report.said]);
       }
-      if (WORKING.includes((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread()) return;
+      if (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread()) return;
       runs.delete(key);
       await agents.notice(run.agent, [run.report.said], 'queue-if-active');
     } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script ended: ${describe(error)}`); }
@@ -1126,7 +1133,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   // A script whose actions keep failing, with its agent's turn over: the agent is woken once to look, and the script goes on.
   async function tellFailing(run: Run) {
     try {
-      if (WORKING.includes((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || run.report || run.toldFailing) return;
+      if (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || run.report || run.toldFailing) return;
       run.toldFailing = true;
       run.shown = run.failures;
       const action = run.context?.actions.at(-1);
@@ -1143,7 +1150,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     }
     // A stopped turn leaves the idle script as it is: the player stopped the turn, and its next Stop is for the script.
     const status = await bb.sdk.threads.get({ threadId }).then(thread => thread.status, () => 'unknown');
-    if (status === 'unknown' || WORKING.includes(status)) return;
+    if (status === 'unknown' || working(status)) return;
     for (const [key, state] of idleScripts) {
       if (state.threadId !== threadId || !state.context && !state.opening) continue;
       state.off = true;

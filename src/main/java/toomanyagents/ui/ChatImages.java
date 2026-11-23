@@ -126,8 +126,6 @@ final class ChatImages implements AutoCloseable {
         }
     }
 
-    long textureBytes() { return textureBytes; }
-    int size() { return images.size(); }
     static JsonObject resources() {
         var result=new JsonObject();result.addProperty("textures",liveTextures);result.addProperty("bytes",liveBytes);result.addProperty("pending",pending);return result;
     }
@@ -156,7 +154,6 @@ final class ChatImages implements AutoCloseable {
         graphics.blit(image.texture, x, y, size, size, 0, 0, image.width, image.height, image.width, image.height);
     }
 
-    /** An image this can't draw, with the reason the player reads. */
     /** Why an image isn't shown: its own reason, or the plugin's, or BB's, which say what failed. */
     private static String reason(Throwable failure) {
         if (!(Errors.cause(failure) instanceof Errors.Told)) com.mojang.logging.LogUtils.getLogger().warn("Could not load a chat image", failure);

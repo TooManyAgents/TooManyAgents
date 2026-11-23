@@ -53,10 +53,7 @@ public class ResourcesGson {
                 .registerTypeAdapter(Axis.class, new AxisAdapter())
                 .registerTypeAdapter(Color.class, new ColorAdapter())
                 .registerTypeAdapter(Direction.class, new DirectionAdapter())
-                .registerTypeAdapter(Vector2i.class, new Vector2iAdapter())
-                .registerTypeAdapter(Vector3d.class, new Vector3dAdapter())
                 .registerTypeAdapter(Vector3f.class, new Vector3fAdapter())
-                .registerTypeAdapter(Vector4d.class, new Vector4dAdapter())
                 .registerTypeAdapter(Vector4f.class, new Vector4fAdapter())
                 .registerTypeAdapter(
                         new TypeToken<EnumMap<Direction, Face>>(){}.getType(),

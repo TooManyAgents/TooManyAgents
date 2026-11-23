@@ -102,8 +102,7 @@ function fireTimer(id) {
     } else result.value.dispose();
   } catch (error) { failure = { message: String(error.message ?? error), fatal: true }; }
   finally { callback.dispose(); for (const arg of args) arg.dispose(); }
-  if (!timer.repeat || failure) clearGuestTimer(id);
-  else if (timers.has(id)) armTimer(id, timer, timer.delay);
+  clearGuestTimer(id);
   // An interrupted callback may have left the bot half-updated; any other error was the agent's own.
   if (failure?.fatal) end({ type: 'error', message: failure.message });
   else {
@@ -112,26 +111,21 @@ function fireTimer(id) {
   }
 }
 
-for (const [name, repeat] of [['setTimeout', false]]) {
-  const fn = vm.newFunction(name, (callback, delay, ...args) => {
-    if (vm.typeof(callback) !== 'function') throw new TypeError('Timer callback must be a function');
-    if (timers.size >= 1024) throw new Error('Guest timer limit exceeded');
-    const milliseconds = delay ? vm.getNumber(delay) : 0;
-    const id = ++nextTimer;
-    const timer = { callback: callback.dup(), args: args.map(arg => arg.dup()), repeat,
-      delay: Number.isFinite(milliseconds) && milliseconds >= 1 && milliseconds <= 2147483647 ? Math.trunc(milliseconds) : 1 };
-    timers.set(id, timer);
-    armTimer(id, timer, timer.delay);
-    return vm.newNumber(id);
-  });
-  vm.setProp(vm.global, name, fn);
-  fn.dispose();
-}
-for (const name of ['clearTimeout']) {
-  const fn = vm.newFunction(name, id => { if (id) clearGuestTimer(vm.getNumber(id)); });
-  vm.setProp(vm.global, name, fn);
-  fn.dispose();
-}
+const setTimeoutFunction = vm.newFunction('setTimeout', (callback, delay, ...args) => {
+  if (vm.typeof(callback) !== 'function') throw new TypeError('Timer callback must be a function');
+  if (timers.size >= 1024) throw new Error('Guest timer limit exceeded');
+  const milliseconds = delay ? vm.getNumber(delay) : 0;
+  const id = ++nextTimer;
+  const timer = { callback: callback.dup(), args: args.map(arg => arg.dup()) };
+  timers.set(id, timer);
+  armTimer(id, timer, Number.isFinite(milliseconds) && milliseconds >= 1 && milliseconds <= 2147483647 ? Math.trunc(milliseconds) : 1);
+  return vm.newNumber(id);
+});
+vm.setProp(vm.global, 'setTimeout', setTimeoutFunction);
+setTimeoutFunction.dispose();
+const clearTimeoutFunction = vm.newFunction('clearTimeout', id => { if (id) clearGuestTimer(vm.getNumber(id)); });
+vm.setProp(vm.global, 'clearTimeout', clearTimeoutFunction);
+clearTimeoutFunction.dispose();
 
 function end(message) {
   if (ended) return;

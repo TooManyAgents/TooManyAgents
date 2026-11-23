@@ -47,6 +47,9 @@ export function notFound(error: unknown): boolean {
   return error instanceof Error && "status" in error && error.status === 404;
 }
 
+/** A thread whose turn is under way, as BB and the game count one. */
+export const working = (status: string) => ["active", "pending", "starting", "stopping"].includes(status);
+
 export const PROTOCOL = 3;
 // Room for a few minutes of recorded speech.
 export const MAX_BODY_BYTES = 16 * 1024 * 1024;

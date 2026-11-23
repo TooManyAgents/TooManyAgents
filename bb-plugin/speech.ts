@@ -9,14 +9,14 @@ export type Speech = { kind: "working" | "reply"; text: string; id?: string } | 
  */
 export function agentSpeech(bb: BbPluginApi) {
   // Each thread's latest top-level assistant message in its latest turn, read incrementally.
-  type Reply = { text: string; replyId: number; completedAt: number };
+  type Reply = { text: string; replyId: number };
   const said = new Map<string, Reply & { seq: number; ended: boolean; before?: Reply }>();
 
   async function latestMessage(threadId: string) {
     let known = said.get(threadId);
     if (!known) {
       const [start] = await bb.sdk.threads.events.list({ threadId, types: ["turn/started"], order: "desc", limit: "1" });
-      known = { seq: start ? start.seq - 1 : 0, text: "", ended: false, replyId: 0, completedAt: 0 };
+      known = { seq: start ? start.seq - 1 : 0, text: "", ended: false, replyId: 0 };
     }
     for (;;) {
       const events = await bb.sdk.threads.events.list({
@@ -28,16 +28,13 @@ export function agentSpeech(bb: BbPluginApi) {
       for (const event of events) {
         known.seq = event.seq;
         if (event.type === "turn/started") {
-          known.before = { text: known.text, replyId: known.replyId, completedAt: known.completedAt };
-          Object.assign(known, { text: "", ended: false, replyId: 0, completedAt: 0 });
+          known.before = { text: known.text, replyId: known.replyId };
+          Object.assign(known, { text: "", ended: false, replyId: 0 });
         } else if (event.type === "turn/completed") {
           known.ended = true;
           // Woken to carry on, an agent with nothing more answers "done": its reply is still the one before.
           if (event.data.status === "completed" && /^\W*done\W*$/i.test(known.text) && known.before) Object.assign(known, known.before);
-          else {
-            known.replyId = event.data.status === "completed" ? event.seq : 0;
-            known.completedAt = event.createdAt;
-          }
+          else known.replyId = event.data.status === "completed" ? event.seq : 0;
         }
         else if (event.type === "item/completed" && event.data.item.type === "agentMessage" && !event.data.item.parentToolCallId)
           known.text = event.data.item.text;
@@ -55,15 +52,10 @@ export function agentSpeech(bb: BbPluginApi) {
       return { kind: "working", text: latest.ended ? "" : latest.text };
     }
     if (thread.status !== "idle" || thread.latestAttentionAt <= (thread.lastReadAt ?? 0)) return null;
-    const final = await reply(thread.id);
-    return final ? { kind: "reply", text: final.text, id: final.id } : null;
-  }
-
-  async function reply(threadId: string) {
-    const latest = await latestMessage(threadId);
+    const latest = await latestMessage(thread.id);
     // A stopped turn or a new turn's commentary is not a final reply.
-    return latest.replyId && latest.text.trim() ? { id: String(latest.replyId), createdAt: latest.completedAt, text: latest.text } : null;
+    return latest.replyId && latest.text.trim() ? { kind: "reply", text: latest.text, id: String(latest.replyId) } : null;
   }
 
-  return { speech, reply, forget: (threadId: string) => said.delete(threadId) };
+  return { speech, forget: (threadId: string) => said.delete(threadId) };
 }

@@ -44,10 +44,6 @@ public class DirectorySource extends Source {
     private String source;
     private String prefix = "";
 
-    public DirectorySource(String source) {
-        this.source = source;
-    }
-
     @Override
     public void load(Path root, ResourcePool<Texture> textures, Predicate<Key> textureFilter) throws IOException {
         if (this.source == null) return;
@@ -63,7 +59,7 @@ public class DirectorySource extends Source {
                         // remove .png
                         name = name.substring(0, name.length() - 4);
                         ResourcePath<Texture> resourcePath = new ResourcePath<>(namespace, name);
-                        if (textureFilter.test(resourcePath)) textures.load(resourcePath, rp -> loadTexture(resourcePath, file));
+                        if (textureFilter.test(resourcePath)) textures.load(resourcePath, rp -> loadTexture(file));
                     });
                 }
             });
@@ -72,9 +68,9 @@ public class DirectorySource extends Source {
 
     @Override
     @Nullable
-    protected Texture loadTexture(Key key, Path file) {
+    protected Texture loadTexture(Path file) {
         try {
-            return super.loadTexture(key, file);
+            return super.loadTexture(file);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
@@ -95,19 +91,6 @@ public class DirectorySource extends Source {
         result = 31 * result + Objects.hashCode(source);
         result = 31 * result + Objects.hashCode(prefix);
         return result;
-    }
-
-    public String getSource() {
-        return this.source;
-    }
-
-    public String getPrefix() {
-        return this.prefix;
-    }
-
-    public DirectorySource(final String source, final String prefix) {
-        this.source = source;
-        this.prefix = prefix;
     }
 
     private DirectorySource() {

@@ -30,55 +30,12 @@ import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import toomanyagents.bluemap.resources.adapter.AbstractTypeAdapterFactory;
-import toomanyagents.bluemap.util.Key;
 import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
-import java.util.Collection;
-import java.util.Set;
 
 @SuppressWarnings({"FieldMayBeFinal", "unused"})
 public class PackMeta {
-    private Pack pack = new Pack();
     private Overlays overlays = new Overlays();
-    private Features features = new Features();
-
-
-    public static class Pack {
-        @JsonAdapter(PackVersion.MinAdapter.class)
-        private PackVersion minFormat;
-        @JsonAdapter(PackVersion.MaxAdapter.class)
-        private PackVersion maxFormat;
-        // <= 1.21.8
-        private VersionRange packFormat = new VersionRange();
-        @Nullable
-        private VersionRange supportedFormats;
-
-        public boolean includes(PackVersion version) {
-            // <= 1.21.8
-            if (minFormat == null || maxFormat == null) {
-                if (supportedFormats != null && supportedFormats.includes(version.getMajor())) return true;
-                return packFormat.includes(version.getMajor());
-            }
-            return version.isGreaterOrEqual(minFormat) && version.isSmallerOrEqual(maxFormat);
-        }
-
-        public PackVersion getMinFormat() {
-            return this.minFormat;
-        }
-
-        public PackVersion getMaxFormat() {
-            return this.maxFormat;
-        }
-
-        public VersionRange getPackFormat() {
-            return this.packFormat;
-        }
-
-        @Nullable
-        public VersionRange getSupportedFormats() {
-            return this.supportedFormats;
-        }
-    }
 
 
     public static class Overlays {
@@ -108,30 +65,9 @@ public class PackMeta {
             return version.isGreaterOrEqual(minFormat) && version.isSmallerOrEqual(maxFormat);
         }
 
-        public PackVersion getMinFormat() {
-            return this.minFormat;
-        }
-
-        public PackVersion getMaxFormat() {
-            return this.maxFormat;
-        }
-
         @Nullable
         public String getDirectory() {
             return this.directory;
-        }
-
-        public VersionRange getFormats() {
-            return this.formats;
-        }
-    }
-
-
-    public static class Features {
-        private Collection<Key> enabled = Set.of();
-
-        public Collection<Key> getEnabled() {
-            return this.enabled;
         }
     }
 
@@ -170,14 +106,6 @@ public class PackMeta {
             }
         }
 
-        public int getMinInclusive() {
-            return this.minInclusive;
-        }
-
-        public int getMaxInclusive() {
-            return this.maxInclusive;
-        }
-
         public VersionRange() {
         }
 
@@ -187,15 +115,7 @@ public class PackMeta {
         }
     }
 
-    public Pack getPack() {
-        return this.pack;
-    }
-
     public Overlays getOverlays() {
         return this.overlays;
-    }
-
-    public Features getFeatures() {
-        return this.features;
     }
 }

@@ -70,7 +70,6 @@ final class AmbientBehavior {
                 mob.setYHeadRot(yaw);
                 mob.setYBodyRot(yaw);
             }
-
         }
         GameAccess.travelFollowingBody(mob, box);
     }
@@ -403,5 +402,4 @@ final class AmbientBehavior {
         }
         return null;
     }
-
 }

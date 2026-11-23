@@ -3,7 +3,6 @@ package org.cef.browser;
 import java.awt.Component;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
@@ -291,15 +290,6 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
     public void wheel(int x, int y, int pixels, int modifiers) {
         sendMouseWheelEvent(new MouseWheelEvent(component, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), modifiers, x, y, 0, false,
             MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, pixels));
-    }
-
-    /** id is KEY_PRESSED, KEY_RELEASED or KEY_TYPED; modifiers are AWT's extended (*_DOWN_MASK) flags. */
-    public void key(int id, int keyCode, char keyChar, int modifiers) {
-        // AWT forbids a key code on typed events, but Chromium needs one to type Enter; jcef reads it through getKeyCode().
-        int code = id == KeyEvent.KEY_TYPED ? KeyEvent.VK_UNDEFINED : keyCode;
-        sendKeyEvent(new KeyEvent(component, id, System.currentTimeMillis(), modifiers, code, keyChar) {
-            @Override public int getKeyCode() { return keyCode; }
-        });
     }
 
     @Override public void onPaint(CefBrowser browser, boolean popup, Rectangle[] dirty, ByteBuffer frame, int width, int height) {

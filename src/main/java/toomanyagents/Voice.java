@@ -60,8 +60,8 @@ final class Voice {
     private Key state = Key.UP;
     private long pressedAt, blockedUntil;
     private Recording recording;
-    // Who hears this recording, and whose recording is being transcribed: an agent and its body, or neither for the ghost waiting to be spawned.
-    // agent is null for the waiting ghost, which placement names.
+    // Who hears this recording, and whose recording is being transcribed: an agent and its body, or for the ghost waiting
+    // to be spawned, a null agent and the placement that names it.
     private record Listener(String agent, UUID body, long placement) {}
     private Listener target, transcribing;
     private CompletableFuture<?> delivered = CompletableFuture.completedFuture(null);

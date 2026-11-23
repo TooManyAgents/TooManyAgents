@@ -74,9 +74,7 @@ final class FileWatches {
         if (!FilePages.current(view, access) || wanted.equals(checked.get(access))) return;
         var verified = new ArrayList<Interest>();
         var ordered = new ArrayList<>(wanted);
-        ordered.sort(Comparator.comparingInt(i -> switch (i.kind()) {
-            case CONTENT -> 0; case GIT -> 1; case RULES -> 2; case STRUCTURE -> 3;
-        }));
+        ordered.sort(Comparator.comparingInt(i -> priority(i.kind())));
         for (var input : ordered.subList(0, Math.min(MAX_INPUTS, ordered.size()))) {
             if (verified.size() >= MAX_INPUTS) { limited = true; break; }
             try {
@@ -106,14 +104,17 @@ final class FileWatches {
             if (!FilePages.current(view, access)) return;
             if (!subscriptions.containsKey(access) && subscriptions.size() >= MAX_SUBSCRIPTIONS) return;
             var sub = subscriptions.computeIfAbsent(access, ignored -> new Subscription(view, access));
-            verified.sort(Comparator.comparingInt(i -> switch (i.input.kind()) {
-                case CONTENT -> 0; case GIT -> 1; case RULES -> 2; case STRUCTURE -> 3;
-            }));
+            verified.sort(Comparator.comparingInt(i -> priority(i.input.kind())));
             sub.inputs = List.copyOf(verified);
             checked.put(access, List.copyOf(wanted));
             sub.inputsLimited = finalLimited;
             rebuild();
         });
+    }
+
+    /** Which inputs are kept first when there are too many. */
+    private static int priority(FileWatchInput.Kind kind) {
+        return switch (kind) { case CONTENT -> 0; case GIT -> 1; case RULES -> 2; case STRUCTURE -> 3; };
     }
 
     static void subscribe(ScreenView view, ScreenView.Access access, long query, CefQueryCallback callback) {
@@ -301,7 +302,7 @@ final class FileWatches {
                     case GIT -> GIT;
                     case RULES -> RULES;
                 };
-                if (kind != 0) target.subscription.dirty(kind,
+                target.subscription.dirty(kind,
                     interest.input.kind() == FileWatchInput.Kind.CONTENT ? interest.input.path() : null, full);
             }
         }

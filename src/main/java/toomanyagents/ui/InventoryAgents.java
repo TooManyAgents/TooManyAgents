@@ -49,8 +49,8 @@ public final class InventoryAgents {
     private long newAgentRequest;
     // A panel edge under the pointer asks for the resize cursor while drawing; the next frame shows it.
     private static boolean resizeWanted, resizeShown;
-    // Wide enough to keep the composer's settings on one row.
-    private static final int OVERLAY_WIDTH = 540;
+    // The chat's widest, enough to keep the composer's settings on one row.
+    private static final int CHAT_WIDTH = 540;
     private static long resizeCursor;
 
     /** Where the chat's details sit outside it, in screen coordinates, or null. */
@@ -226,7 +226,7 @@ public final class InventoryAgents {
             if (chat != null) chat.dockDetails(null);
             // Resting on the hotbar, and tall enough for the composer's lists to rise above it.
             float scale = panelScale();
-            int width = Math.min(screen.width - 8, Math.round(OVERLAY_WIDTH * scale));
+            int width = Math.min(screen.width - 8, Math.round(CHAT_WIDTH * scale));
             right = chat == null ? null : layout(right, chat, (screen.width - width) / 2, 0, width, screen.height - 25, scale);
             if (focus == null && right != null) focus = right;
             if (right != null && composer.takeAnswering()) chat.answer();
@@ -256,7 +256,7 @@ public final class InventoryAgents {
             return true;
         }
         left = layout(left, sidebar, 0, 0, Math.round(Math.max(InventoryAgentSidebar.RAIL * faces, Math.min(sidebar.preferredWidth() * faces, leftEdge - margin))), screen.height, faces);
-        int chatWidth = Math.min(rightSpace, Math.round(540 * scale));
+        int chatWidth = Math.min(rightSpace, Math.round(CHAT_WIDTH * scale));
         right = chat == null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
         // The chat's details fill the free space between the sidebar and the inventory, when it fits them.
         int gap0 = left == null ? 0 : left.x + Math.round(sidebar.visibleWidth() * faces), gap1 = Math.min(leftEdge - margin, gap0 + Math.round(TooManyAgentsClientSettings.get().detailsWidth() * scale));
@@ -282,9 +282,6 @@ public final class InventoryAgents {
     }
 
     static int panelGuiScale(int gui, int steps) { return Math.max(Math.min(gui, 2), gui - steps); }
-
-    /** Text at the panels' size, as a fraction of the game's scale, for what draws at the game's scale. */
-    static float textScale() { return panelScale(); }
 
     /**
      * The sidebar fills the left edge; the chat takes the rest. While the sidebar moves, the chat keeps its wide
@@ -468,7 +465,7 @@ public final class InventoryAgents {
     /** Opens a new agent's draft once BB's defaults for it arrive. */
     private void draftAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
-        // The global New thread action leaves project selection to the draft.
+        // A blank project leaves the choice to the draft.
         String draftProject = AgentModels.text(settings, "projectId");
         var requestWorld = client.level;
         var requestScreen = parent;
@@ -677,7 +674,7 @@ public final class InventoryAgents {
         if (pane == null) return;
         graphics.flush();
         var local = new PanelGraphics(graphics, pane);
-        // The sidebar sits at the origin at scale 1, so its face tags may reach across the whole screen.
+        // The sidebar's face tags and slid-out rows reach far past its own width.
         int width = pane == left ? Minecraft.getInstance().getWindow().getGuiScaledWidth() : pane.screen.width;
         // Docked beside the sidebar, the chat's edges run the screen's full height like the sidebar's.
         int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();

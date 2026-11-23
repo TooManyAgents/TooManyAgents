@@ -140,8 +140,6 @@ public final class AgentChatLines {
         return request.writing();
     }
 
-    // --- parts
-
     private static AgentRequest request(AgentUiAccess access, String agentId, String name, JsonObject interaction) {
         return AgentRequest.of(interaction, (asked, resolution) -> AgentInteractions.respond(access, agentId, asked, resolution)
             .whenComplete((unused, failure) -> {

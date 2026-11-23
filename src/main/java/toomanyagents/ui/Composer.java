@@ -94,16 +94,6 @@ final class Composer {
             return result;
         }
 
-        static Behaviors defaults(boolean world) {
-            var settings = TooManyAgentsClientSettings.get();
-            var result = new Behaviors();
-            result.world = world;
-            result.states = settings.behaviors();
-            result.behavior = settings.worldBehavior();
-            result.mode = settings.newWorldMode();
-            return result;
-        }
-
         String state(String state) { return states.get(state) instanceof JsonObject b ? AgentModels.text(b, "type") : "stand"; }
 
         void set(String state, String type) {
@@ -388,8 +378,8 @@ final class Composer {
         return -1;
     }
 
-    /** The world panel has one column, its behavior; the project panel's are the three states. */
-    private String[][] columnActions(int column) { return behaviors.get().world ? WORLD_ACTIONS : ACTIONS; }
+    /** What each column can choose: a world agent's one behavior, or a project agent's three states alike. */
+    private String[][] columnActions() { return behaviors.get().world ? WORLD_ACTIONS : ACTIONS; }
 
     private int columns() { return behaviors.get().world ? 1 : 3; }
 
@@ -399,7 +389,7 @@ final class Composer {
     }
 
     private void setBehavior(int column, int index) {
-        var actions = columnActions(column);
+        var actions = columnActions();
         if (index < 0 || index >= actions.length) return;
         var b = behaviors.get();
         if (b.world) b.behavior = actions[index][0];
@@ -457,10 +447,10 @@ final class Composer {
             return true;
         }
         if (behaviorsOpen) {
-            var actions = columnActions(column);
+            var actions = columnActions();
             if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) {
                 column = Math.clamp(column + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), 0, columns() - 1);
-                row = Math.max(0, index(columnActions(column), current(column)));
+                row = Math.max(0, index(columnActions(), current(column)));
             }
             else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) row = Math.floorMod(row + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), actions.length);
             else if (enter || key == GLFW.GLFW_KEY_SPACE) setBehavior(column, row);
@@ -544,7 +534,7 @@ final class Composer {
 
     /**
      * Draws the composer between x0 and x1, resting on bottom: message bar, then settings row. The input keeps its
-     * own height; send names what Enter does, or is blank to show stop instead, and status is a line above everything. Open lists draw later, in
+     * own height; send names what Enter does, or is blank to show stop instead, and status wraps above everything. Open lists draw later, in
      * renderPopups, so they cover the host's details too.
      */
     void render(GuiGraphics graphics, int x0, int x1, int bottom, String prompt, String send, boolean sendReady,
@@ -694,19 +684,16 @@ final class Composer {
             graphics.drawString(font, Draw.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
-        y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, true, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
-        return clickedRow(graphics, undo, UNDO, true, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+        y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+        return clickedRow(graphics, undo, UNDO, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
     }
 
-    /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it, or are cut short. */
-    private int clickedRow(GuiGraphics graphics, Control control, String[] icon, boolean wrap, int x, int y, int x1, int at,
+    /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it. */
+    private int clickedRow(GuiGraphics graphics, Control control, String[] icon, int x, int y, int x1, int at,
                            int clipTop, int clipBottom, int mouseX, int mouseY) {
         if (!control.shown.getAsBoolean()) return y;
         var lines = new ArrayList<FormattedCharSequence>();
-        for (String line : control.label.get().split("\n")) {
-            if (wrap) lines.addAll(font.split(Component.literal(line), x1 - at));
-            else lines.add(Component.literal(Draw.ellipsis(line, x1 - at)).getVisualOrderText());
-        }
+        for (String line : control.label.get().split("\n")) lines.addAll(font.split(Component.literal(line), x1 - at));
         int next = detailRow(graphics, control, lines.size() * 12 - 2, x, y, x1, false, clipTop, clipBottom, mouseX, mouseY);
         int color = usable(control) ? control.color.getAsInt() : DIM;
         // Icons are drawn seven pixels wide.
@@ -815,9 +802,6 @@ final class Composer {
     private int gapBefore(Control control) {
         return 6 + (badged(control) ? 0 : KeyBadge.width(control.keyed() ? control.letter : "F") + 4);
     }
-
-
-    /** Room for the agent key's cap, in rows that have settings to key. */
 
     /** The space before the i-th chip of a row; the first has no gap, only its hidden badge's space. */
     private int lead(List<Control> row, int i) { return gapBefore(row.get(i)) - (i == 0 ? 6 : 0); }
@@ -973,7 +957,7 @@ final class Composer {
         var b = behaviors.get();
         int columns = columns(), rows = 0, labelWidth = 0;
         for (int c = 0; c < columns; c++) {
-            var actions = columnActions(c);
+            var actions = columnActions();
             rows = Math.max(rows, actions.length);
             for (var action : actions) labelWidth = Math.max(labelWidth, font.width(action[1]));
             labelWidth = Math.max(labelWidth, font.width(b.world ? "Behavior" : STATES[c][1]));
@@ -996,7 +980,7 @@ final class Composer {
             int x = x0 + 6 + c * colW;
             String title = b.world ? "Behavior" : STATES[c][1];
             graphics.drawString(font, title, x, y0 + 5, c == column ? WHITE : MUTED, false);
-            var actions = columnActions(c);
+            var actions = columnActions();
             for (int r = 0; r < actions.length; r++) {
                 int rowY = y0 + 3 + ROW + r * ROW;
                 boolean chosen = current(c).equals(actions[r][0]);

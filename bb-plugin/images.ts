@@ -1,36 +1,27 @@
 import { open } from "node:fs/promises";
-import { basename, extname, isAbsolute, posix, win32 } from "node:path";
+import { basename, extname, isAbsolute } from "node:path";
 import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
+import { pathStyle } from "./paths.js";
 import { ApiError, describe, object, type Json, type ObjectValue } from "./protocol.js";
 
 const OPEN_IMAGE = "Open this path with your image-viewing tool (Codex: view_image; Claude Code: Read) to see it.";
 
+/** Saves a screenshot result's one PNG to the thread's Attachments folder. Its first text part is JSON metadata with `capturedAtMs`. */
 export async function saveScreenSnapshot(
   bb: BbPluginApi,
   ctx: PluginAgentToolContext,
   result: PluginAgentToolResult,
 ): Promise<PluginAgentToolResult> {
   if (typeof result === "string" || result.isError) return result;
-  const { path, metadata } = await saveSnapshot(bb, ctx, result, "screen");
-  const { url, title, drawing } = metadata;
-  return { content: [{ type: "text", text: JSON.stringify({ path, url, title, drawing, message: `Screenshot saved. ${OPEN_IMAGE}` }) }] };
-}
-
-/** Saves a result's one PNG to the thread's Attachments folder. The first text part is JSON metadata with `capturedAtMs`. */
-async function saveSnapshot(
-  bb: BbPluginApi,
-  ctx: PluginAgentToolContext,
-  result: Exclude<PluginAgentToolResult, string>,
-  prefix: string,
-) {
   const images = result.content.filter(part => part.type === "image");
   const image = images[0];
   if (images.length !== 1 || !image || image.mimeType !== "image/png" || typeof image.data !== "string")
     throw new ApiError("invalid_snapshot", "Expected one PNG snapshot");
   const text = result.content.find(part => part.type === "text");
   const metadata = text ? object(JSON.parse(text.text), "snapshot metadata") : {};
-  const path = await saveImage(bb, ctx.threadId, ctx.signal, image.data, prefix, metadata.capturedAtMs);
-  return { path, metadata };
+  const path = await saveImage(bb, ctx.threadId, ctx.signal, image.data, "screen", metadata.capturedAtMs);
+  const { url, title, drawing } = metadata;
+  return { content: [{ type: "text", text: JSON.stringify({ path, url, title, drawing, message: `Screenshot saved. ${OPEN_IMAGE}` }) }] };
 }
 
 /** Saves a base64 PNG or JPEG to the thread's Attachments folder as `<prefix>-<capturedAtMs>.png|jpg` and returns its path. */
@@ -53,9 +44,7 @@ export async function saveImage(
 
   signal.throwIfAborted();
   const storage = await bb.sdk.threads.storageLocation({ threadId });
-  // The agent's host may use different path separators from the plugin server.
-  const paths = storage.storageRootPath.startsWith("/") ? posix : win32;
-  const path = paths.join(storage.storageRootPath, "Attachments", `${prefix}-${capturedAtMs}.${png ? "png" : "jpg"}`);
+  const path = pathStyle(storage.storageRootPath).join(storage.storageRootPath, "Attachments", `${prefix}-${capturedAtMs}.${png ? "png" : "jpg"}`);
   signal.throwIfAborted();
   const saved = await bb.sdk.files.write({
     hostId: storage.hostId,

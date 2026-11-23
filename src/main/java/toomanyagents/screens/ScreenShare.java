@@ -29,8 +29,9 @@ import toomanyagents.TooManyAgentsClientSettings;
  * forgotten when they leave the world. A link sends only the page's address, each time it changes, and each viewer's
  * own game loads it (ScreenLink). Sharing live needs a host that relays it. While a screen is shared live and someone
  * watches, the page's changes go to the host as pictures, only when the host asks and within a budget of bytes a
- * second, the player's Sharing quality or the host's level if that is lower, so a weak connection keeps up. Small changes, such as typing, go sharp. Anything bigger goes rough, a small
- * JPEG, while it moves, and is sent again sharp a band at a time once the page stands still. While someone listens and
+ * second, the player's Sharing quality or the host's level if that is lower, so a weak connection keeps up. Small
+ * changes, such as typing, go sharp. Anything bigger goes rough, a small JPEG, while it moves, and is sent again sharp
+ * a band at a time once the page stands still. While someone listens and
  * the screen's sound is on, the page records its sound for them (audio.js) and it goes the same way. Nothing of the
  * page leaves this client otherwise. Client thread, except encoding.
  */

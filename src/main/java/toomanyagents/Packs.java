@@ -685,7 +685,7 @@ final class Packs {
         return files;
     }
 
-    private static String name(JsonObject args) {
+    static String name(JsonObject args) {
         String name = JsonState.text(args, "name");
         if (!validName(name))
             throw error("invalid_pack_name: a pack's name is 1-64 of a-z 0-9 _ - ., starts with a letter or digit, doesn't end in . or .zip"

@@ -2,7 +2,7 @@
 
 Scored by calves, out of two.
 """
-import _grade, _site
+import _site
 
 mode = 'survival'
 # Positions were chosen by hand in this seed's terrain, in this Minecraft version.

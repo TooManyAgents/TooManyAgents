@@ -24,7 +24,6 @@
  */
 package toomanyagents.bluemap.map.hires;
 
-import toomanyagents.bluemap.util.math.MatrixM3f;
 import toomanyagents.bluemap.util.math.MatrixM4f;
 
 public interface TileModel {
@@ -57,38 +56,7 @@ public interface TileModel {
             float r, float g, float b
     );
 
-    TileModel setSunlight(int face, int sl);
-
-    TileModel setBlocklight(int face, int bl);
-
     TileModel setMaterialIndex(int face, int m);
-
-    TileModel invertOrientation(int face);
-
-    TileModel rotate(
-            int start, int count,
-            float angle, float axisX, float axisY, float axisZ
-    );
-
-    TileModel rotateXYZ(
-            int start, int count,
-            float pitch, float yaw, float roll
-    );
-
-    TileModel rotateZYX(
-            int start, int count,
-            float pitch, float yaw, float roll
-    );
-
-    TileModel rotateYXZ(
-            int start, int count,
-            float pitch, float yaw, float roll
-    );
-
-    TileModel rotateByQuaternion(
-            int start, int count,
-            double qx, double qy, double qz, double qw
-    );
 
     TileModel scale(
             int start, int count,
@@ -98,15 +66,6 @@ public interface TileModel {
     TileModel translate(
             int start, int count,
             float dx, float dy, float dz
-    );
-
-    TileModel transform(int start, int count, MatrixM3f t);
-
-    TileModel transform(
-            int start, int count,
-            float m00, float m01, float m02,
-            float m10, float m11, float m12,
-            float m20, float m21, float m22
     );
 
     TileModel transform(int start, int count, MatrixM4f t);
@@ -119,18 +78,6 @@ public interface TileModel {
             float m30, float m31, float m32, float m33
     );
 
-    default TileModel invertOrientation(int start, int count) {
-        int end = start + count;
-        for (int face = start; face < end; face++) {
-            invertOrientation(face);
-        }
-        return this;
-    }
-
-    TileModel reset(int size);
-
     TileModel clear();
-
-    void sort();
 
 }

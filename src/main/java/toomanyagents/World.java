@@ -19,9 +19,6 @@ interface World {
 
     boolean isPaused();
     Scope newToolScope(String expectedSession);
-    default CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args) {
-        return callInTurn(scope, body, operation, args, Long.MAX_VALUE);
-    }
     default CompletableFuture<JsonObject> callInTurn(Scope scope, Body body, Operation operation, JsonObject args, long expiresAt) {
         return callInTurn(scope, body, operation, args, expiresAt, null);
     }

@@ -30,11 +30,8 @@ import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import toomanyagents.bluemap.logger.Logger;
-import toomanyagents.bluemap.resources.ResourcePath;
 import toomanyagents.bluemap.resources.adapter.AbstractTypeAdapterFactory;
-import toomanyagents.bluemap.resources.adapter.ResourcesGson;
 import toomanyagents.bluemap.resources.pack.ResourcePool;
-import toomanyagents.bluemap.resources.pack.resourcepack.texture.AnimationMeta;
 import toomanyagents.bluemap.resources.pack.resourcepack.texture.Texture;
 import toomanyagents.bluemap.util.Key;
 import org.jetbrains.annotations.Nullable;
@@ -42,8 +39,6 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Predicate;
@@ -59,11 +54,10 @@ public class Source {
     }
 
     @Nullable
-    protected Texture loadTexture(Key key, Path file) throws IOException {
+    protected Texture loadTexture(Path file) throws IOException {
         BufferedImage image = loadImage(file);
         if (image == null) return null;
-        AnimationMeta animation = loadAnimation(file);
-        return Texture.from(key, image, animation);
+        return Texture.from(image);
     }
 
     @Nullable
@@ -71,15 +65,6 @@ public class Source {
         if (!Files.exists(imageFile)) return null;
         try (InputStream in = Files.newInputStream(imageFile)) {
             return ImageIO.read(in);
-        }
-    }
-
-    @Nullable
-    protected AnimationMeta loadAnimation(Path imageFile) throws IOException {
-        Path animationPathFile = imageFile.resolveSibling(imageFile.getFileName() + ".mcmeta");
-        if (!Files.exists(animationPathFile)) return null;
-        try (Reader in = Files.newBufferedReader(animationPathFile, StandardCharsets.UTF_8)) {
-            return ResourcesGson.INSTANCE.fromJson(in, AnimationMeta.class);
         }
     }
 

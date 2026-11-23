@@ -92,10 +92,6 @@ final class ScreenView implements ScreenBrowser.View {
     volatile ScreenBrowser browser;
     /** Shown instead of a browser for a human-granted ?pick location. */
     FilePicker picker;
-    /**
-     * What the current built-in browser may load, bound to that native browser and the page generation it was granted
-     * for; the authorized root joins it with the files view. Null on the web and for every browser but the current one.
-     */
     enum Provenance { HUMAN, AGENT }
     record Grant(ConfinedFiles.Root root, Provenance provenance, String owner, String terminal, RemoteFiles.Root remote) {
         Grant(ConfinedFiles.Root root, Provenance provenance, String owner, String terminal) { this(root, provenance, owner, terminal, null); }
@@ -112,6 +108,10 @@ final class ScreenView implements ScreenBrowser.View {
     private CompletableFuture<?> granting;
     private String grantAttempt = "";
     String fileError = "";
+    /**
+     * What the current built-in browser may load, bound to that native browser and the page generation it was granted
+     * for; the authorized root joins it with the files view. Null on the web and for every browser but the current one.
+     */
     volatile Access access;
     int terminalPending;
     /** Addresses outside the current native history, nearest first. Crossing browser kinds always reopens fresh. */
@@ -322,15 +322,15 @@ final class ScreenView implements ScreenBrowser.View {
 
     /** The longest of text's cuts that passes. */
     static String fit(String text, java.util.function.Predicate<String> fits) {
-        for (String candidate : cuts(text, false)) if (fits.test(candidate)) return candidate;
+        for (String candidate : cuts(text)) if (fits.test(candidate)) return candidate;
         return "";
     }
 
     /**
-     * Text and its shorter forms, longest first: whole, then cut at each word with an ellipsis, then (unless only
-     * whole words are wanted) cut mid-word down to one letter and an ellipsis, then the first letter alone.
+     * Text and its shorter forms, longest first: whole, then cut at each word with an ellipsis, then cut mid-word down
+     * to one letter and an ellipsis, then the first letter alone.
      */
-    static java.util.List<String> cuts(String text, boolean words) {
+    private static java.util.List<String> cuts(String text) {
         var out = new java.util.ArrayList<String>();
         out.add(text);
         if (text.isEmpty()) return out;
@@ -338,7 +338,6 @@ final class ScreenView implements ScreenBrowser.View {
             String head = text.substring(0, space).stripTrailing();
             if (!head.isEmpty()) out.add(head + "…");
         }
-        if (words) return out;
         for (int end = text.offsetByCodePoints(text.length(), -1); end > 0; end = text.offsetByCodePoints(end, -1)) {
             String head = text.substring(0, end);
             if (!head.endsWith(" ")) out.add(head + "…");
@@ -495,7 +494,7 @@ final class ScreenView implements ScreenBrowser.View {
     private void leavePicker() {
         if (picker == null) return;
         push(behind, new Entry(url, title, fileGrant));
-        drop(ahead);
+        ahead.clear();
         closePicker();
     }
 
@@ -589,11 +588,11 @@ final class ScreenView implements ScreenBrowser.View {
         url = grantAttempt = target;
         crashed = false;
         if (previous != null) {
-            if (!previous.url().equals(url)) { push(behind, previous); drop(ahead); }
+            if (!previous.url().equals(url)) { push(behind, previous); ahead.clear(); }
             if (!picking()) closePicker();
             showLocation();
         } else if (browser != null) {
-            drop(ahead);
+            ahead.clear();
             leave(behind, false);
         } else showLocation();
         ScreenViews.saveUrl(this, url, takeover);
@@ -669,7 +668,7 @@ final class ScreenView implements ScreenBrowser.View {
             browser.loadURL(target);
             return;
         }
-        drop(ahead);
+        ahead.clear();
         leave(behind, false);
     }
 
@@ -760,8 +759,6 @@ final class ScreenView implements ScreenBrowser.View {
             }));
     }
 
-    private void drop(LinkedList<Entry> stack) { stack.clear(); }
-
     /** Returns to an address outside this browser's history, as the player's own navigation, with its pinned grant. */
     private void restore(LinkedList<Entry> from, boolean back) {
         var entry = from.pop();
@@ -795,7 +792,7 @@ final class ScreenView implements ScreenBrowser.View {
             browserForward = current < length - 1;
             // Restored browsers start with one real entry. A second is a push, including a hash change;
             // replaceState leaves one and therefore preserves the external forward stack.
-            if (length - source.firstEntry() > 1) drop(ahead);
+            if (length - source.firstEntry() > 1) ahead.clear();
             history();
         })).exceptionally(failure -> null);
     }
@@ -1034,8 +1031,8 @@ final class ScreenView implements ScreenBrowser.View {
         fileGrant = null;
         grantAttempt = "";
         fileError = "";
-        drop(behind);
-        drop(ahead);
+        behind.clear();
+        ahead.clear();
         pageReady = false;
         generation++;
         opening = null;

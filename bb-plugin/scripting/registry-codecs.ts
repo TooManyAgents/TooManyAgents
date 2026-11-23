@@ -7,11 +7,10 @@ export type CodecProjection = {
   biomes: VersionData['biomesArray'];
   biomesArray: VersionData['biomesArray'];
   biomesByName: Record<string, VersionData['biomesArray'][number]>;
-  chatFormattingById: Record<number, { id: number; name: string; formatString: string; parameters: string[] }>;
 };
 // PC1.21.1 registry projections adapted from prismarine-registry 1.12.0.
-// Only the native biome and chat_type registries are projected.
-const sections = ['minecraft:worldgen/biome', 'minecraft:chat_type'];
+// Only the native biome registry is projected.
+const sections = ['minecraft:worldgen/biome'];
 const limits = { nodes: 262144, text: 4 * 1024 * 1024 };
 const types = new Set(['end', 'byte', 'short', 'int', 'long', 'float', 'double', 'byteArray', 'string', 'list', 'compound', 'intArray', 'longArray']);
 const record = (value: unknown): value is Record<string, NbtValue> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -94,32 +93,21 @@ function copyPackets(packets: Record<string, unknown>): Record<string, Packet> {
   }));
 }
 
-function projection(packet: Packet, staticData: VersionData) {
+function projection(packet: Packet, staticData: VersionData): CodecProjection {
   const entries = packet.entries.map(({ key, value }, id) => ({ id, name: key, element: simplify(value) }));
-  if (packet.id === sections[0]) {
-    const known = Object.fromEntries(staticData.biomesArray.map(entry => [entry.name, entry]));
-    const array = entries.map(({ id, name, element }) => {
-      name = name.replace('minecraft:', '');
-      return { ...known[name], ...element, id, name, category: element.category, temperature: element.temperature,
-        depth: element.depth, scale: element.scale, precipitation: element.precipitation, rainfall: element.downfall };
-    });
-    return { biomes: array, biomesArray: array, biomesByName: Object.fromEntries(entries.map((entry, id) => [entry.name, array[id]])) } satisfies Omit<CodecProjection, 'chatFormattingById'>;
-  }
-  const formats = entries.flatMap(({ id, name, element }) => {
-    const decoration = element.chat?.decoration ?? element.chat;
-    if (!decoration) return [];
-    if (typeof decoration.translation_key !== 'string' || !Array.isArray(decoration.parameters)
-      || decoration.parameters.some((value: unknown) => typeof value !== 'string')) throw new TypeError('Invalid chat decoration');
-    return [{ id, name, formatString: staticData.language[decoration.translation_key] || decoration.translation_key, parameters: decoration.parameters }];
+  const known = Object.fromEntries(staticData.biomesArray.map(entry => [entry.name, entry]));
+  const array = entries.map(({ id, name, element }) => {
+    name = name.replace('minecraft:', '');
+    return { ...known[name], ...element, id, name, category: element.category, temperature: element.temperature,
+      depth: element.depth, scale: element.scale, precipitation: element.precipitation, rainfall: element.downfall };
   });
-  // The pinned incrementedChatType flag is false for PC1.21.1.
-  return { chatFormattingById: Object.fromEntries(formats.map(entry => [entry.id, entry])) } satisfies Pick<CodecProjection, 'chatFormattingById'>;
+  return { biomes: array, biomesArray: array, biomesByName: Object.fromEntries(entries.map((entry, id) => [entry.name, array[id]])) };
 }
 
 export function installRegistryCodecs(registry: object, staticData: VersionData, nativeCodecs: unknown) {
   if (!Array.isArray(nativeCodecs) || nativeCodecs.length !== sections.length
     || sections.some(id => nativeCodecs.filter(packet => packet?.id === id).length !== 1))
-    throw new TypeError('Native registry snapshot must contain biome and chat codecs');
+    throw new TypeError('Native registry snapshot must contain the biome codec');
   const packets = copyPackets(Object.fromEntries(nativeCodecs.map(packet => [packet.id, packet])));
   Object.assign(registry, ...Object.values(packets).map(packet => projection(packet, staticData)));
 }

@@ -38,7 +38,6 @@ import toomanyagents.bluemap.resources.pack.ResourcePool;
 import toomanyagents.bluemap.resources.pack.resourcepack.atlas.Atlas;
 import toomanyagents.bluemap.resources.pack.resourcepack.blockstate.BlockState;
 import toomanyagents.bluemap.resources.pack.resourcepack.model.Model;
-import toomanyagents.bluemap.resources.pack.resourcepack.model.TextureVariable;
 import toomanyagents.bluemap.resources.pack.resourcepack.texture.ColorMap;
 import toomanyagents.bluemap.resources.pack.resourcepack.texture.Texture;
 import toomanyagents.bluemap.util.*;
@@ -49,9 +48,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
@@ -59,13 +56,6 @@ import java.util.stream.Stream;
 
 public class ResourcePack extends Pack {
 
-    public interface Extension<T extends ResourcePackExtension> extends Keyed {
-        Registry<Extension<?>> REGISTRY = new Registry<>();
-
-        T create(ResourcePack pack);
-    }
-
-    public static final ResourcePath<BlockState> MISSING_BLOCK_STATE = new ResourcePath<>("bluemap", "missing");
     public static final ResourcePath<Model> MISSING_BLOCK_MODEL = new ResourcePath<>("bluemap", "block/missing");
     public static final ResourcePath<Texture> MISSING_TEXTURE = new ResourcePath<>("bluemap", "block/missing");
     private static final Key BLOCKS_ATLAS = Key.minecraft("blocks");
@@ -78,7 +68,6 @@ public class ResourcePack extends Pack {
     private final BlockPropertiesConfig blockPropertiesConfig;
     private final LoadingCache<toomanyagents.bluemap.world.BlockState, BlockState> blockStateCache;
     private final LoadingCache<toomanyagents.bluemap.world.BlockState, BlockProperties> blockPropertiesCache;
-    private final Map<Extension<?>, ResourcePackExtension> extensions;
 
     public ResourcePack(PackVersion packVersion) {
         super(packVersion);
@@ -91,8 +80,6 @@ public class ResourcePack extends Pack {
         this.blockPropertiesConfig = new BlockPropertiesConfig();
         this.blockStateCache = new LoadingCache<>(this::loadBlockState);
         this.blockPropertiesCache = new LoadingCache<>(this::loadBlockProperties);
-        this.extensions = new HashMap<>();
-        for (Extension<?> extensionType : Extension.REGISTRY.values()) extensions.put(extensionType, extensionType.create(this));
     }
 
     @Override
@@ -103,12 +90,6 @@ public class ResourcePack extends Pack {
             if (Thread.interrupted()) throw new InterruptedException();
             Logger.global.logDebug("Loading resources from: " + root + " ...");
             loadResourcePath(root, this::loadResources);
-        }
-        // extensions
-        for (var extension : extensions.entrySet()) {
-            if (Thread.interrupted()) throw new InterruptedException();
-            Logger.global.logDebug("Loading extension: " + extension.getKey().getKey());
-            extension.getValue().loadResources(roots);
         }
         // texture filter
         Logger.global.logDebug("Collecting texture-keys...");
@@ -124,12 +105,6 @@ public class ResourcePack extends Pack {
         if (Thread.interrupted()) throw new InterruptedException();
         Logger.global.logDebug("Baking resources...");
         bake(usedTextureKeys::contains);
-        // bake extensions
-        for (var extension : extensions.entrySet()) {
-            if (Thread.interrupted()) throw new InterruptedException();
-            Logger.global.logDebug("Baking extension: " + extension.getKey().getKey());
-            extension.getValue().bake();
-        }
         Logger.global.logInfo("Resources loaded.");
     }
 
@@ -223,9 +198,6 @@ public class ResourcePack extends Pack {
         for (Model model : models.values()) {
             model.allTextures().filter(textureVariable -> !textureVariable.isReference()).forEach(textureVariable -> usedTextures.add(textureVariable.getTexturePath()));
         }
-        for (ResourcePackExtension extension : extensions.values()) {
-            usedTextures.addAll(extension.collectUsedTextureKeys());
-        }
         return usedTextures;
     }
 
@@ -241,11 +213,7 @@ public class ResourcePack extends Pack {
     }
 
     private BlockState loadBlockState(toomanyagents.bluemap.world.BlockState blockState) {
-        Key key = blockState.getId();
-        for (ResourcePackExtension extension : extensions.values()) {
-            key = extension.getBlockStateKey(key);
-        }
-        return blockStates.get(key);
+        return blockStates.get(blockState.getId());
     }
 
     public BlockProperties getBlockProperties(toomanyagents.bluemap.world.BlockState state) {
@@ -254,10 +222,6 @@ public class ResourcePack extends Pack {
 
     private BlockProperties loadBlockProperties(toomanyagents.bluemap.world.BlockState state) {
         BlockProperties.Builder props = BlockProperties.builder();
-        // collect properties from extensions
-        for (ResourcePackExtension extension : extensions.values()) {
-            extension.getBlockProperties(state, props);
-        }
         // explicitly configured properties always have priority -> overwrite
         props.from(blockPropertiesConfig.getBlockProperties(state));
         // calculate culling and occlusion from model if UNDEFINED
@@ -278,19 +242,6 @@ public class ResourcePack extends Pack {
 
     public BlockColorCalculator createBlockColorCalculator() {
         return blockColorsConfig.createBlockColorCalculator(this);
-    }
-
-    @SuppressWarnings({"unchecked", "unused"})
-    public <T extends ResourcePackExtension> T getExtension(Extension<T> extensionType) {
-        return (T) extensions.get(extensionType);
-    }
-
-    public ResourcePool<Atlas> getAtlases() {
-        return this.atlases;
-    }
-
-    public ResourcePool<BlockState> getBlockStates() {
-        return this.blockStates;
     }
 
     public ResourcePool<Model> getModels() {

@@ -5,7 +5,7 @@ import type { Agent, Args, ObjectValue, Sdk } from "./protocol.js";
 const LIMIT = 8;
 
 /** Exact, prefix, substring, then letters in order; null when the text doesn't match at all. */
-export function matchRank(texts: string[], query: string) {
+function matchRank(texts: string[], query: string) {
   const needle = query.trim().toLowerCase();
   if (!needle) return 0;
   const values = texts.map((text) => text.trim().toLowerCase());

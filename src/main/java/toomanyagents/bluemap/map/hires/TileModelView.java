@@ -24,7 +24,6 @@
  */
 package toomanyagents.bluemap.map.hires;
 
-import toomanyagents.bluemap.util.math.MatrixM3f;
 import toomanyagents.bluemap.util.math.MatrixM4f;
 
 public class TileModelView {
@@ -34,14 +33,6 @@ public class TileModelView {
 
     public TileModelView(TileModel tileModel) {
         initialize(tileModel);
-    }
-
-    public TileModelView initialize(TileModel hiresTile, int start) {
-        this.tileModel = hiresTile;
-        this.start = start;
-        this.size = hiresTile.size() - start;
-
-        return this;
     }
 
     public TileModelView initialize(TileModel hiresTile) {
@@ -66,38 +57,11 @@ public class TileModelView {
         return this;
     }
 
-    public TileModelView reset() {
-        tileModel.reset(this.start);
-        this.size = 0;
-
-        return this;
-    }
-
     public int add(int count) {
         int s = tileModel.add(count);
         if (s != start + size) throw new IllegalStateException("Size of HiresTileModel had external changes since view-initialisation!");
         this.size += count;
         return s;
-    }
-
-    public TileModelView rotate(float angle, float axisX, float axisY, float axisZ) {
-        tileModel.rotate(start, size, angle, axisX, axisY, axisZ);
-        return this;
-    }
-
-    public TileModelView rotateXYZ(float pitch, float yaw, float roll) {
-        tileModel.rotateXYZ(start, size, pitch, yaw, roll);
-        return this;
-    }
-
-    public TileModelView rotateZYX(float pitch, float yaw, float roll) {
-        tileModel.rotateZYX(start, size, pitch, yaw, roll);
-        return this;
-    }
-
-    public TileModelView rotateYXZ(float pitch, float yaw, float roll) {
-        tileModel.rotateYXZ(start, size, pitch, yaw, roll);
-        return this;
     }
 
     public TileModelView scale(float sx, float sy, float sz) {
@@ -110,46 +74,8 @@ public class TileModelView {
         return this;
     }
 
-    public TileModelView transform(MatrixM3f t) {
-        tileModel.transform(start, size, t);
-        return this;
-    }
-
-    public TileModelView transform(
-            float m00, float m01, float m02,
-            float m10, float m11, float m12,
-            float m20, float m21, float m22
-    ) {
-        tileModel.transform(start, size,
-                m00, m01, m02,
-                m10, m11, m12,
-                m20, m21, m22
-        );
-        return this;
-    }
-
     public TileModelView transform(MatrixM4f t) {
         tileModel.transform(start, size, t);
-        return this;
-    }
-
-    public TileModelView transform(
-            float m00, float m01, float m02, float m03,
-            float m10, float m11, float m12, float m13,
-            float m20, float m21, float m22, float m23,
-            float m30, float m31, float m32, float m33
-    ) {
-        tileModel.transform(start, size,
-                m00, m01, m02, m03,
-                m10, m11, m12, m13,
-                m20, m21, m22, m23,
-                m30, m31, m32, m33
-        );
-        return this;
-    }
-
-    public TileModelView invertOrientation() {
-        tileModel.invertOrientation(start, size);
         return this;
     }
 
@@ -159,10 +85,6 @@ public class TileModelView {
 
     public int getStart() {
         return start;
-    }
-
-    public int getSize() {
-        return size;
     }
 
 }

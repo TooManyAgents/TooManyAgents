@@ -73,7 +73,7 @@ public final class AgentNameTags {
 
         /** Another player's agent from the host's public tag row. Its owner's name captions the tag. */
         public static NameTag other(JsonObject row) {
-            var other = new Other(AgentModels.text(row, "owner"), AgentModels.text(row, "ownerName"),
+            var other = new Other(AgentModels.text(row, "ownerName"),
                 AgentModels.flag(row, "takesMessages"), AgentModels.flag(row, "hearsYou"));
             String whose = (other.ownerName().isBlank() ? "Another player" : other.ownerName()) + "'s agent";
             return new NameTag(AgentModels.text(row, "name"), AgentModels.text(row, "provider"), AgentModels.text(row, "color"),
@@ -83,9 +83,9 @@ public final class AgentNameTags {
     }
 
     /** Whose another player's agent is, and whether it takes your messages and hears you (null: unknown). */
-    public record Other(String owner, String ownerName, boolean takesMessages, Boolean hearsYou) {
+    public record Other(String ownerName, boolean takesMessages, Boolean hearsYou) {
         /** For another player's tag built without its row. */
-        public static final Other UNKNOWN = new Other("", "", true, null);
+        public static final Other UNKNOWN = new Other("", true, null);
         /** Whose another player's agent's tag says it is. */
         public static Other of(NameTag tag) { return tag.other() == null ? UNKNOWN : tag.other(); }
         /** "beta", or "another player" when the host didn't say. */
@@ -269,7 +269,7 @@ public final class AgentNameTags {
         return levels;
     }
 
-    private static void draw(Layout layout, boolean line, boolean archive, boolean hearing, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
+    private static void draw(Layout layout, boolean line, boolean archive, boolean sounding, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
         var plate = background(buffers, seeThrough);
         float top = BOTTOM - NAME_HEIGHT, x = -layout.width() / 2F;
         if (line) {
@@ -293,7 +293,7 @@ public final class AgentNameTags {
             var rows = InventoryAgentSidebar.ARCHIVE;
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
                 if (rows[row].charAt(col) == '#') quad(icon, plate, col, row, col + 1, row + 1, 0, ARCHIVE_RED, light);
-        } else if (hearing) waveform(levels, small, plate, 1, 4, light);
+        } else if (sounding) waveform(levels, small, plate, 1, 4, light);
         else if (layout.mark() == Mark.ASKS) text("?", x, top + 1, WHITE, 1, matrix, buffers, light, seeThrough);
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) icon(small, buffers, layout.provider(), 0, 0, light); }
         else {
@@ -325,7 +325,7 @@ public final class AgentNameTags {
      */
     record Layout(String name, int nameWidth, ResourceLocation provider, Mark mark, int color, int width,
                   List<String> lines, float lineWidth, float lineHeight) {
-        static Layout of(NameTag agent, boolean hearing) {
+        static Layout of(NameTag agent, boolean reserveSlot) {
             var font = Minecraft.getInstance().font;
             var provider = ProviderIcon.textureFor(agent.providerId());
             String name = Draw.ellipsis(agent.name().replace('\n', ' '), MAX_NAME);
@@ -340,7 +340,7 @@ public final class AgentNameTags {
             int widest = 0;
             for (var line : lines) widest = Math.max(widest, font.width(line));
             var mark = Mark.of(agent);
-            boolean slot = hearing || mark != Mark.NONE || provider != null;
+            boolean slot = reserveSlot || mark != Mark.NONE || provider != null;
             return new Layout(name, nameWidth, provider, mark, ProjectColor.nameRgb(agent.projectColor()), nameWidth + (slot ? GAP + SLOT : 0),
                 lines, widest * LINE_SCALE, lines.isEmpty() ? 0 : ((lines.size() - 1) * LINE + 8) * LINE_SCALE + 2);
         }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { ApiError, PROTOCOL, describe, notFound, object, type Session, type Identity, type Agent } from "./protocol.js";
+import { ApiError, PROTOCOL, describe, notFound, object, working, type Session, type Identity, type Agent } from "./protocol.js";
 import { bbInstanceId } from "./setup.js";
 import { explain } from "./notices.js";
 
@@ -8,7 +8,6 @@ const START_EXPIRY_MS = 10_000;
 // The packaged plugin's namespace also records which instance owns each conversation.
 const OWNERSHIP_NAMESPACE = "tma";
 const INSTANCE = /^tma(-[a-z0-9]+)*$/;
-const busy = (thread: { status: string }) => ["active", "pending", "starting", "stopping"].includes(thread.status);
 
 function connectionRefused(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -240,10 +239,6 @@ export function minecraftWorlds(bb: BbPluginApi) {
     return await threadMissing(agent.threadId) ? "missing" : "foreign";
   }
 
-  async function owns(live: Session, agent: Agent) {
-    return await ownership(live, agent) === "owned";
-  }
-
   // The registry records every conversation's owner: the packaged plugin's own
   // identity, or `owner` naming the instance that holds it, even an uninstalled one.
   async function ownerOf(threadId: string) {
@@ -318,7 +313,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
       .filter((id) => INSTANCE.test(id))]);
     others.delete(bb.pluginId);
     for (const id of others) if (await hasWorld(id, body.live.worldId)) return;
-    if (sessions.get(body.live.worldId) !== body.live || busy(await bb.sdk.threads.get({ threadId }))) return;
+    if (sessions.get(body.live.worldId) !== body.live || working((await bb.sdk.threads.get({ threadId })).status)) return;
     // Copy before clearing: an interrupted move leaves both names, never neither.
     await bb.sdk.threads.updatePluginMetadata({ threadId,
       set: { worldId: body.live.worldId, agentId: body.agentId, adoptedFrom: source }, remove: ["owner"] });
@@ -332,7 +327,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
         await bb.sdk.threads.updatePluginMetadata({ threadId, pluginId: OWNERSHIP_NAMESPACE, set: { owner: bb.pluginId } });
     }
     // Keep the move pending until its old tool session has been released.
-    if (busy(await bb.sdk.threads.get({ threadId }))) return;
+    if (working((await bb.sdk.threads.get({ threadId })).status)) return;
     await bb.sdk.threads.stop({ threadId });
     await bb.sdk.threads.updatePluginMetadata({ threadId, remove: ["adoptedFrom"] });
   }
@@ -399,7 +394,6 @@ export function minecraftWorlds(bb: BbPluginApi) {
     attach,
     detach,
     identify,
-    owns,
     ownership,
     threadMissing,
     adopt,

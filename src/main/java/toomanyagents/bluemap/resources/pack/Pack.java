@@ -29,8 +29,6 @@ import com.google.gson.JsonObject;
 import toomanyagents.bluemap.logger.Logger;
 import toomanyagents.bluemap.resources.adapter.ResourcesGson;
 import toomanyagents.bluemap.util.FileHelper;
-import toomanyagents.bluemap.util.Key;
-import org.jetbrains.annotations.Nullable;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -38,17 +36,13 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.Set;
 import java.util.stream.Stream;
 
 public abstract class Pack {
     private final PackVersion packVersion;
-    @Nullable
-    private final Set<Key> enabledFeatures;
 
     public Pack(PackVersion packVersion) {
-        this(packVersion, null);
+        this.packVersion = packVersion;
     }
 
     public abstract void loadResources(Iterable<Path> roots) throws IOException, InterruptedException;
@@ -101,11 +95,6 @@ public abstract class Pack {
         } else {
             packMeta = new PackMeta();
         }
-        // stop loading pack if feature is not enabled
-        if (enabledFeatures != null && !enabledFeatures.containsAll(packMeta.getFeatures().getEnabled())) {
-            Logger.global.logDebug("Skipping resources from \'%s\' because not all required features (%s) are enabled (%s)".formatted(root, Arrays.toString(packMeta.getFeatures().getEnabled().toArray()), Arrays.toString(enabledFeatures.toArray())));
-            return;
-        }
         // load nested datapacks
         try (Stream<Path> namespaces = list(root.resolve("data"))) {
             namespaces.map(namespaceRoot -> namespaceRoot.resolve("datapacks")).filter(Files::isDirectory).flatMap(Pack::list).forEach(nestedPack -> {
@@ -157,19 +146,5 @@ public abstract class Pack {
 
     public interface Loader {
         void load(Path root) throws IOException;
-    }
-
-    public Pack(final PackVersion packVersion, @Nullable final Set<Key> enabledFeatures) {
-        this.packVersion = packVersion;
-        this.enabledFeatures = enabledFeatures;
-    }
-
-    public PackVersion getPackVersion() {
-        return this.packVersion;
-    }
-
-    @Nullable
-    public Set<Key> getEnabledFeatures() {
-        return this.enabledFeatures;
     }
 }

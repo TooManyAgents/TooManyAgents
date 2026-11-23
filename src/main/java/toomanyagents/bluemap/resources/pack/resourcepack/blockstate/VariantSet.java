@@ -72,12 +72,6 @@ public class VariantSet {
                 .sum();
     }
 
-    public void forEach(Consumer<Variant> consumer) {
-        for (Variant variant : variants) {
-            consumer.accept(variant);
-        }
-    }
-
     public void forEach(int x, int y, int z, Consumer<Variant> consumer) {
         double selection = hashToFloat(x, y, z) * totalWeight; // random based on position
         for (Variant variant : variants) {

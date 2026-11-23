@@ -82,82 +82,6 @@ public class MatrixM4f {
         );
     }
 
-    public MatrixM4f rotate(float angle, float axisX, float axisY, float axisZ) {
-
-        // create quaternion
-        double halfAngle = Math.toRadians(angle) * 0.5;
-        double q = TrigMath.sin(halfAngle) / Math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ);
-
-        double   //quaternion
-                qx = axisX * q,
-                qy = axisY * q,
-                qz = axisZ * q,
-                qw = TrigMath.cos(halfAngle),
-                qLength = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
-
-        // normalize quaternion
-        qx /= qLength;
-        qy /= qLength;
-        qz /= qLength;
-        qw /= qLength;
-
-        return rotateByQuaternion((float) qx, (float) qy, (float) qz, (float) qw);
-    }
-
-    public MatrixM4f rotateXYZ(float pitch, float yaw, float roll) {
-        double
-                halfPitch = Math.toRadians(pitch) * 0.5,
-                sx = TrigMath.sin(halfPitch),
-                cx = TrigMath.cos(halfPitch),
-
-                halfYaw = Math.toRadians(yaw) * 0.5,
-                sy = TrigMath.sin(halfYaw),
-                cy = TrigMath.cos(halfYaw),
-
-                halfRoll = Math.toRadians(roll) * 0.5,
-                sz = TrigMath.sin(halfRoll),
-                cz = TrigMath.cos(halfRoll),
-
-                cycz = cy * cz,
-                sysz = sy * sz,
-                sycz = sy * cz,
-                cysz = cy * sz;
-
-        return rotateByQuaternion(
-                (float) (sx * cycz + cx * sysz),
-                (float) (cx * sycz - sx * cysz),
-                (float) (cx * cysz + sx * sycz),
-                (float) (cx * cycz - sx * sysz)
-        );
-    }
-
-    public MatrixM4f rotateZYX(float pitch, float yaw, float roll) {
-        double
-                halfPitch = Math.toRadians(pitch) * 0.5,
-                sx = TrigMath.sin(halfPitch),
-                cx = TrigMath.cos(halfPitch),
-
-                halfYaw = Math.toRadians(yaw) * 0.5,
-                sy = TrigMath.sin(halfYaw),
-                cy = TrigMath.cos(halfYaw),
-
-                halfRoll = Math.toRadians(roll) * 0.5,
-                sz = TrigMath.sin(halfRoll),
-                cz = TrigMath.cos(halfRoll),
-
-                cycz = cy * cz,
-                sysz = sy * sz,
-                sycz = sy * cz,
-                cysz = cy * sz;
-
-        return rotateByQuaternion(
-                (float) (cx * cycz + sx * sysz),
-                (float) (sx * cycz - cx * sysz),
-                (float) (cx * sycz + sx * cysz),
-                (float) (cx * cysz - sx * sycz)
-        );
-    }
-
     public MatrixM4f rotateYXZ(float pitch, float yaw, float roll) {
         double
                 halfPitch = Math.toRadians(pitch) * 0.5,
@@ -203,32 +127,6 @@ public class MatrixM4f {
         );
     }
 
-    public MatrixM4f multiply(
-            float m00, float m01, float m02, float m03,
-            float m10, float m11, float m12, float m13,
-            float m20, float m21, float m22, float m23,
-            float m30, float m31, float m32, float m33
-    ) {
-        return set (
-                this.m00 * m00 + this.m01 * m10 + this.m02 * m20 + this.m03 * m30,
-                this.m00 * m01 + this.m01 * m11 + this.m02 * m21 + this.m03 * m31,
-                this.m00 * m02 + this.m01 * m12 + this.m02 * m22 + this.m03 * m32,
-                this.m00 * m03 + this.m01 * m13 + this.m02 * m23 + this.m03 * m33,
-                this.m10 * m00 + this.m11 * m10 + this.m12 * m20 + this.m13 * m30,
-                this.m10 * m01 + this.m11 * m11 + this.m12 * m21 + this.m13 * m31,
-                this.m10 * m02 + this.m11 * m12 + this.m12 * m22 + this.m13 * m32,
-                this.m10 * m03 + this.m11 * m13 + this.m12 * m23 + this.m13 * m33,
-                this.m20 * m00 + this.m21 * m10 + this.m22 * m20 + this.m23 * m30,
-                this.m20 * m01 + this.m21 * m11 + this.m22 * m21 + this.m23 * m31,
-                this.m20 * m02 + this.m21 * m12 + this.m22 * m22 + this.m23 * m32,
-                this.m20 * m03 + this.m21 * m13 + this.m22 * m23 + this.m23 * m33,
-                this.m30 * m00 + this.m31 * m10 + this.m32 * m20 + this.m33 * m30,
-                this.m30 * m01 + this.m31 * m11 + this.m32 * m21 + this.m33 * m31,
-                this.m30 * m02 + this.m31 * m12 + this.m32 * m22 + this.m33 * m32,
-                this.m30 * m03 + this.m31 * m13 + this.m32 * m23 + this.m33 * m33
-        );
-    }
-
     public MatrixM4f multiplyTo(
             float m00, float m01, float m02, float m03,
             float m10, float m11, float m12, float m13,
@@ -254,26 +152,4 @@ public class MatrixM4f {
                 m30 * this.m03 + m31 * this.m13 + m32 * this.m23 + m33 * this.m33
         );
     }
-
-    public MatrixM4f multiplyTo(MatrixM3f m) {
-        return set (
-                m.m00 * this.m00 + m.m01 * this.m10 + m.m02 * this.m20,
-                m.m00 * this.m01 + m.m01 * this.m11 + m.m02 * this.m21,
-                m.m00 * this.m02 + m.m01 * this.m12 + m.m02 * this.m22,
-                m.m00 * this.m03 + m.m01 * this.m13 + m.m02 * this.m23,
-                m.m10 * this.m00 + m.m11 * this.m10 + m.m12 * this.m20,
-                m.m10 * this.m01 + m.m11 * this.m11 + m.m12 * this.m21,
-                m.m10 * this.m02 + m.m11 * this.m12 + m.m12 * this.m22,
-                m.m10 * this.m03 + m.m11 * this.m13 + m.m12 * this.m23,
-                m.m20 * this.m00 + m.m21 * this.m10 + m.m22 * this.m20,
-                m.m20 * this.m01 + m.m21 * this.m11 + m.m22 * this.m21,
-                m.m20 * this.m02 + m.m21 * this.m12 + m.m22 * this.m22,
-                m.m20 * this.m03 + m.m21 * this.m13 + m.m22 * this.m23,
-                this.m30,
-                this.m31,
-                this.m32,
-                this.m33
-        );
-    }
-
 }

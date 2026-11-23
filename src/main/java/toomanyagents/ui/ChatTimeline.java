@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import static toomanyagents.ui.AgentModels.number;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -309,7 +310,7 @@ final class ChatTimeline {
     // --- exploration intents
 
     /** What a read, search, or command did to explore; commands report their own. */
-    static List<JsonObject> intents(JsonObject row) {
+    private static List<JsonObject> intents(JsonObject row) {
         var out = new ArrayList<JsonObject>();
         switch (workKind(row)) {
             case "command" -> { for (var value : array(row, "activityIntents")) if (value.isJsonObject()) out.add(value.getAsJsonObject()); }
@@ -337,7 +338,7 @@ final class ChatTimeline {
         return out;
     }
 
-    static boolean exploration(JsonObject row) {
+    private static boolean exploration(JsonObject row) {
         for (var intent : intents(row)) if (!type(intent).equals("unknown")) return true;
         return false;
     }
@@ -800,7 +801,7 @@ final class ChatTimeline {
         return text(row, "explanation").isEmpty() ? null : text(row, "explanation");
     }
 
-    static String toolCommand(String tool, JsonObject args) {
+    private static String toolCommand(String tool, JsonObject args) {
         if (args.isEmpty()) return tool;
         var parts = new ArrayList<String>();
         for (var entry : args.entrySet()) {
@@ -861,7 +862,7 @@ final class ChatTimeline {
 
     // --- file changes
 
-    static String fileAction(JsonObject change) {
+    private static String fileAction(JsonObject change) {
         if (!text(change, "movePath").isEmpty()) {
             var diff = object(change, "diffStats");
             return substantiveDiff(text(change, "diff"), number(diff, "added") + number(diff, "removed")) ? "edited" : "renamed";
@@ -963,7 +964,7 @@ final class ChatTimeline {
         return out;
     }
 
-    static boolean reasoning(JsonObject row) {
+    private static boolean reasoning(JsonObject row) {
         return text(row, "systemKind").equals("operation") && text(row, "operationKind").equals("reasoning");
     }
 
@@ -984,8 +985,4 @@ final class ChatTimeline {
     private static JsonObject object(JsonObject object, String key) { return AgentModels.object(object, key); }
     private static JsonArray array(JsonObject object, String key) { return AgentModels.array(object, key); }
 
-    private static long number(JsonObject object, String key) {
-        var value = object.get(key);
-        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber() ? value.getAsLong() : 0;
-    }
 }

@@ -6,19 +6,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 /** A block-inclusive box in one dimension that confines a body's position. */
-record BodyBox(String dimension, BlockPos min, BlockPos max) {
+record BodyBox(BlockPos min, BlockPos max) {
     static BodyBox of(JsonObject row) {
-        return new BodyBox(JsonState.text(row,"dimension"), pos(row.getAsJsonArray("min")), pos(row.getAsJsonArray("max")));
+        return new BodyBox(pos(row.getAsJsonArray("min")), pos(row.getAsJsonArray("max")));
     }
     static BodyBox of(toomanyagents.stations.StationIndex.Entry entry) {
-        return new BodyBox(entry.dimension(), entry.station().min(entry.pos()), entry.station().max(entry.pos()));
+        return new BodyBox(entry.station().min(entry.pos()), entry.station().max(entry.pos()));
     }
     private static BlockPos pos(JsonArray xyz) { return new BlockPos(xyz.get(0).getAsInt(), xyz.get(1).getAsInt(), xyz.get(2).getAsInt()); }
-
-    boolean contains(BlockPos pos) {
-        return pos.getX() >= min.getX() && pos.getX() <= max.getX() && pos.getY() >= min.getY() && pos.getY() <= max.getY()
-            && pos.getZ() >= min.getZ() && pos.getZ() <= max.getZ();
-    }
 
     /**
      * Whether a body whose feet are in this block is inside. Standing on the box's top layer counts,
@@ -37,13 +32,4 @@ record BodyBox(String dimension, BlockPos min, BlockPos max) {
             Math.clamp(position.z, min.getZ(), max.getZ() + 0.999));
     }
     BlockPos clamp(BlockPos feet) { return BlockPos.containing(clamp(Vec3.atCenterOf(feet))); }
-
-    JsonObject json() {
-        var result = new JsonObject();
-        result.addProperty("dimension", dimension);
-        var low = new JsonArray(); low.add(min.getX()); low.add(min.getY()); low.add(min.getZ());
-        var high = new JsonArray(); high.add(max.getX()); high.add(max.getY()); high.add(max.getZ());
-        result.add("min", low); result.add("max", high);
-        return result;
-    }
 }

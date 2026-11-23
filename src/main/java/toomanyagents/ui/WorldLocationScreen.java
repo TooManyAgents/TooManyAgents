@@ -29,14 +29,8 @@ public final class WorldLocationScreen extends SettingsFormScreen {
         var world=AgentModels.object(access.projects(),"world");
         if(newer(world)) {note(toomanyagents.TooManyAgents.NEWER_FORMAT);return;}
         if(needed(access)&&Players.guest()) note(hostChooses());
-        else if(needed(access)) {
-            boolean unreadable=world.has("locationUnreadable")&&world.get("locationUnreadable").getAsBoolean();
-            note(unreadable ? "This world's location record can't be read. Open it as a separate copy, or restore the record and reopen it."
-                : "Is this the original world in a new location, or a separate copy?");
-            row("Original save","",button("Moved original",()->resolve("move"),!busy&&!unreadable));
-            row("Copied save","",button("Separate copy",()->resolve("copy"),!busy));
-            note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
-        } else note("This world's location is resolved.");
+        else if(needed(access)) locationChoice(world,busy,this::resolve);
+        else note("This world's location is resolved.");
     }
     private void resolve(String choice) {
         if(busy)return;

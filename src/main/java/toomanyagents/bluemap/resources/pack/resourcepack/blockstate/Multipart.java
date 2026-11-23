@@ -40,12 +40,6 @@ import java.util.function.Consumer;
 public class Multipart {
     private VariantSet[] parts = new VariantSet[0];
 
-    public void forEach(Consumer<Variant> consumer) {
-        for (VariantSet part : parts) {
-            part.forEach(consumer);
-        }
-    }
-
     public void forEach(BlockState blockState, int x, int y, int z, Consumer<Variant> consumer) {
         for (VariantSet part : parts) {
             if (part.getCondition().matches(blockState)) {
@@ -128,14 +122,6 @@ public class Multipart {
         }
     }
 
-    public Multipart(final VariantSet[] parts) {
-        this.parts = parts;
-    }
-
     private Multipart() {
-    }
-
-    public VariantSet[] getParts() {
-        return this.parts;
     }
 }

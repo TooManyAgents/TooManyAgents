@@ -56,7 +56,6 @@ public class LiquidModelRenderer implements BlockRenderer {
     private static final float BLOCK_SCALE = 1.0F / 16.0F;
     private static final MatrixM3f FLOWING_UV_SCALE = new MatrixM3f().identity().translate(-0.5F, -0.5F).scale(0.5F, 0.5F, 1).translate(0.5F, 0.5F);
     private final Function<Key, Model> modelProvider;
-    private final Function<Key, Texture> textureProvider;
     private final Function<String, TextureVariable> textureVariableProvider;
     private final TextureGallery textureGallery;
     private final RenderSettings renderSettings;
@@ -67,11 +66,9 @@ public class LiquidModelRenderer implements BlockRenderer {
     private BlockState blockState;
     private Model modelResource;
     private TileModelView blockModel;
-    private Color blockColor;
 
     public LiquidModelRenderer(ResourcePack resourcePack, TextureGallery textureGallery, RenderSettings renderSettings) {
         this.modelProvider = resourcePack.getModels()::get;
-        this.textureProvider = resourcePack.getTextures()::get;
         this.textureVariableProvider = key -> this.modelResource.getTextures().get(key);
         this.textureGallery = textureGallery;
         this.renderSettings = renderSettings;
@@ -81,12 +78,11 @@ public class LiquidModelRenderer implements BlockRenderer {
     }
 
     @Override
-    public void render(BlockNeighborhood block, Variant variant, TileModelView blockModel, Color color) {
+    public void render(BlockNeighborhood block, Variant variant, TileModelView blockModel) {
         this.block = block;
         this.blockState = block.getBlockState();
         this.modelResource = variant.getModel().getResource(modelProvider);
         this.blockModel = blockModel;
-        this.blockColor = color;
         if (this.modelResource == null) return;
         // for waterlogged blocks, pretend it's just water
         if (blockState.isWaterlogged() || block.getProperties().isAlwaysWaterlogged()) this.blockState = BlockState.WATER;
@@ -122,7 +118,7 @@ public class LiquidModelRenderer implements BlockRenderer {
         int modelStart = blockModel.getStart();
         VectorM3f[] c = corners;
         createElementFace(Direction.DOWN, c[0], c[2], c[3], c[1], tintcolor, stillTextureId, flowTextureId);
-        boolean upFaceRendered = createElementFace(Direction.UP, c[5], c[7], c[6], c[4], tintcolor, stillTextureId, flowTextureId);
+        createElementFace(Direction.UP, c[5], c[7], c[6], c[4], tintcolor, stillTextureId, flowTextureId);
         createElementFace(Direction.NORTH, c[2], c[0], c[4], c[6], tintcolor, stillTextureId, flowTextureId);
         createElementFace(Direction.SOUTH, c[1], c[3], c[7], c[5], tintcolor, stillTextureId, flowTextureId);
         createElementFace(Direction.WEST, c[0], c[1], c[5], c[4], tintcolor, stillTextureId, flowTextureId);
@@ -130,22 +126,6 @@ public class LiquidModelRenderer implements BlockRenderer {
         blockModel.initialize(modelStart);
         //scale down
         blockModel.scale(BLOCK_SCALE, BLOCK_SCALE, BLOCK_SCALE);
-        //calculate mapcolor
-        if (upFaceRendered) {
-            Texture stillTexture = stillTexturePath == null ? null : stillTexturePath.getResource(textureProvider);
-            if (stillTexture != null) {
-                blockColor.set(stillTexture.getColorPremultiplied());
-                blockColor.multiply(tintcolor);
-                // apply light
-                float combinedLight = Math.max(sunLight, blockLight) / 15.0F;
-                combinedLight = (renderSettings.getAmbientLight() + combinedLight) / (renderSettings.getAmbientLight() + 1.0F);
-                blockColor.r *= combinedLight;
-                blockColor.g *= combinedLight;
-                blockColor.b *= combinedLight;
-            }
-        } else {
-            blockColor.set(0, 0, 0, 0, true);
-        }
     }
 
     private float getLiquidCornerHeight(int x, int z) {
@@ -247,20 +227,6 @@ public class LiquidModelRenderer implements BlockRenderer {
         //ao
         tileModel.setAOs(face1, 1, 1, 1);
         tileModel.setAOs(face2, 1, 1, 1);
-        // light
-        int blockLight;
-        int sunLight;
-        if (faceDir == Direction.UP) {
-            blockLight = block.getBlockLightLevel();
-            sunLight = block.getSunLightLevel();
-        } else {
-            blockLight = bl.getBlockLightLevel();
-            sunLight = bl.getSunLightLevel();
-        }
-        tileModel.setBlocklight(face1, blockLight);
-        tileModel.setBlocklight(face2, blockLight);
-        tileModel.setSunlight(face1, sunLight);
-        tileModel.setSunlight(face2, sunLight);
         return true;
     }
 
@@ -285,29 +251,5 @@ public class LiquidModelRenderer implements BlockRenderer {
         if (!isSameLiquid(neighbor)) return 0;
         float otherHeight = getLiquidBaseHeight(neighbor.getBlockState()) * BLOCK_SCALE;
         return otherHeight - ownHeight;
-    }
-
-    public Function<Key, Model> getModelProvider() {
-        return this.modelProvider;
-    }
-
-    public Function<Key, Texture> getTextureProvider() {
-        return this.textureProvider;
-    }
-
-    public Function<String, TextureVariable> getTextureVariableProvider() {
-        return this.textureVariableProvider;
-    }
-
-    public TextureGallery getTextureGallery() {
-        return this.textureGallery;
-    }
-
-    public RenderSettings getRenderSettings() {
-        return this.renderSettings;
-    }
-
-    public BlockColorCalculator getBlockColorCalculator() {
-        return this.blockColorCalculator;
     }
 }

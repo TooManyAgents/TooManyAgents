@@ -59,7 +59,6 @@ import java.util.function.Function;
 public class ResourceModelRenderer implements BlockRenderer {
     private static final float BLOCK_SCALE = 1.0F / 16.0F;
     private final Function<Key, Model> modelProvider;
-    private final Function<Key, Texture> textureProvider;
     private final Function<String, TextureVariable> textureVariableProvider;
     private final TextureGallery textureGallery;
     private final RenderSettings renderSettings;
@@ -75,7 +74,6 @@ public class ResourceModelRenderer implements BlockRenderer {
 
     public ResourceModelRenderer(ResourcePack resourcePack, TextureGallery textureGallery, RenderSettings renderSettings) {
         this.modelProvider = resourcePack.getModels()::get;
-        this.textureProvider = resourcePack.getTextures()::get;
         this.textureVariableProvider = key -> this.modelResource.getTextures().get(key);
         this.textureGallery = textureGallery;
         this.renderSettings = renderSettings;
@@ -85,7 +83,7 @@ public class ResourceModelRenderer implements BlockRenderer {
     }
 
     @Override
-    public void render(BlockNeighborhood block, Variant variant, TileModelView blockModel, Color color) {
+    public void render(BlockNeighborhood block, Variant variant, TileModelView blockModel) {
         this.block = block;
         this.blockModel = blockModel;
         this.variant = variant;
@@ -338,29 +336,5 @@ public class ResourceModelRenderer implements BlockRenderer {
     private static float hashToFloat(int x, int z, long seed) {
         final long hash = x * 73428767L ^ z * 4382893L ^ seed * 457;
         return (hash * (hash + 456149) & 16777215) / (float) 16777216;
-    }
-
-    public Function<Key, Model> getModelProvider() {
-        return this.modelProvider;
-    }
-
-    public Function<Key, Texture> getTextureProvider() {
-        return this.textureProvider;
-    }
-
-    public Function<String, TextureVariable> getTextureVariableProvider() {
-        return this.textureVariableProvider;
-    }
-
-    public TextureGallery getTextureGallery() {
-        return this.textureGallery;
-    }
-
-    public RenderSettings getRenderSettings() {
-        return this.renderSettings;
-    }
-
-    public BlockColorCalculator getBlockColorCalculator() {
-        return this.blockColorCalculator;
     }
 }

@@ -76,7 +76,7 @@ final class Observations {
             result.add("effects", effects);
         }
         var saved = entity.getPersistentData();
-        if (entity instanceof net.minecraft.world.entity.LivingEntity living && AgentRules.isAgent(living)) {
+        if (entity instanceof LivingEntity living && AgentRules.isAgent(living)) {
             var agent = new JsonObject();
             agent.addProperty("id", saved.getString("too_many_agents_agent"));
             if (entity.getCustomName() != null) agent.addProperty("name", entity.getCustomName().getString());
@@ -89,7 +89,6 @@ final class Observations {
         }
         return result;
     }
-
 
     static JsonArray coordinates(int x, int y, int z) {
         var array = new JsonArray();

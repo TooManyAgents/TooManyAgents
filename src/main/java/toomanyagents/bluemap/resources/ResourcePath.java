@@ -52,27 +52,14 @@ public class ResourcePath<T> extends Key {
         super(namespace, value);
     }
 
-    public ResourcePath(Key key) {
-        super(key.getNamespace(), key.getValue());
-    }
-
     public ResourcePath(Path filePath, int namespacePos, int valuePos) {
         super(parsePath(filePath, namespacePos, valuePos));
-    }
-
-    @Nullable
-    public T getResource() {
-        return resource;
     }
 
     @Nullable
     public T getResource(Function<Key, T> supplier) {
         if (resource == null) resource = supplier.apply(this);
         return resource;
-    }
-
-    public void setResource(T resource) {
-        this.resource = resource;
     }
 
     private static String parsePath(Path filePath, int namespacePos, int valuePos) {

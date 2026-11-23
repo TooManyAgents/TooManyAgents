@@ -27,7 +27,6 @@ public final class ProjectBlockEntity extends BlockEntity {
         super(Stations.PROJECT_ENTITY.get(), pos, state);
     }
 
-    public String id() { return id; }
     public String projectRef() { return projectRef; }
     public String projectId() { return projectId; }
     public boolean projectMissing() { return !projectRef.isEmpty() && projectId.isEmpty(); }

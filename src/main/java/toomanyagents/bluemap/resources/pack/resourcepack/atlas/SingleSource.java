@@ -24,7 +24,6 @@
  */
 package toomanyagents.bluemap.resources.pack.resourcepack.atlas;
 
-import toomanyagents.bluemap.resources.ResourcePath;
 import toomanyagents.bluemap.resources.pack.ResourcePool;
 import toomanyagents.bluemap.resources.pack.resourcepack.texture.Texture;
 import toomanyagents.bluemap.util.Key;
@@ -41,10 +40,6 @@ public class SingleSource extends Source {
     @Nullable
     private Key sprite;
 
-    public SingleSource(Key resource) {
-        this.resource = resource;
-    }
-
     @Override
     public void load(Path root, ResourcePool<Texture> textures, Predicate<Key> textureFilter) throws IOException {
         if (resource == null) return;
@@ -53,7 +48,7 @@ public class SingleSource extends Source {
         if (!textureFilter.test(sprite)) return;
         Path file = getFile(root, resource);
         if (!Files.exists(file)) return;
-        Texture texture = loadTexture(sprite, file);
+        Texture texture = loadTexture(file);
         if (texture != null) textures.put(sprite, texture);
     }
 
@@ -76,15 +71,6 @@ public class SingleSource extends Source {
         result = 31 * result + Objects.hashCode(resource);
         result = 31 * result + Objects.hashCode(sprite);
         return result;
-    }
-
-    public Key getResource() {
-        return this.resource;
-    }
-
-    public SingleSource(final Key resource, @Nullable final Key sprite) {
-        this.resource = resource;
-        this.sprite = sprite;
     }
 
     private SingleSource() {

@@ -70,19 +70,12 @@ public final class ProjectScreen extends SettingsFormScreen {
     @Override protected String doneLabel(){return projectId.isBlank()&&!deciding()?"Create project":"Done";}
     // Creating is Done's; Escape leaves without it.
     @Override protected void done(){if(projectId.isBlank()&&!deciding())save();else onClose();}
-    public String projectId(){return projectId;}
     private boolean deciding(){return world().has("needsDecision")&&world().get("needsDecision").getAsBoolean();}
 
     @Override protected void build(){
         if(WorldLocationScreen.newer(world())){note(toomanyagents.TooManyAgents.NEWER_FORMAT);return;}
         if(deciding()&&Players.guest()){note(WorldLocationScreen.hostChooses());return;}
-        if(deciding()){
-            note("Is this the original world in a new location, or a separate copy?");
-            row("Original save","",button("Moved original",()->resolve("move"),!busy));
-            row("Copied save","",button("Separate copy",()->resolve("copy"),!busy));
-            note("A separate copy gets a new world identity. Original agents and history stay with the original world.");
-            return;
-        }
+        if(deciding()){locationChoice(world(),busy,this::resolve);return;}
         boolean creating=projectId.isBlank();
         for(var folder:folders)folderRow(folder,!busy);
         row("Name","",(x,width,y)->{

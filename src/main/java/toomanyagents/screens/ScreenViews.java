@@ -21,7 +21,7 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class ScreenViews {
     /** Screens farther than this keep their last frame. */
     static final double LIVE_DISTANCE = 32;
-    /** A record change that hasn't reached the server by then is dropped. */
+    /** A finished mining that hasn't reached the server by then is dropped. */
     private static final long EXPIRY_NANOS = 2_000_000_000L;
     static final int MAX_BROWSERS = 8;
     static final String FULL = "All screen browsers are in use.";

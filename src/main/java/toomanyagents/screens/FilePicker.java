@@ -60,7 +60,7 @@ final class FilePicker {
         final String[] icon;
         Action(String label, String[] icon) { this.label = label; this.icon = icon; }
     }
-    /** The supplied 9x9 icons, pixel for pixel. */
+    /** 9x9 icons, also drawn on the blank page's buttons. */
     static final String[] FILES_ICON = {
         ".###.....",
         "#...###..",
@@ -598,7 +598,7 @@ final class FilePicker {
     Box actionBox(Layout layout, int row, Action action) {
         var box = rowBox(layout, row);
         var font = Minecraft.getInstance().font;
-        boolean labels = box.width() - actionWidth(font, true) >= 40;
+        boolean labels = box.width() - labelledWidth(font) >= 40;
         int right = box.x() + box.width();
         for (int i = Action.values().length - 1; i >= 0; i--) {
             var each = Action.values()[i];
@@ -609,9 +609,10 @@ final class FilePicker {
         throw new IllegalArgumentException();
     }
 
-    private static int actionWidth(Font font, boolean labels) {
+    /** The width a row's buttons take with their labels. */
+    private static int labelledWidth(Font font) {
         int width = 0;
-        for (var action : Action.values()) width += (labels ? font.width(action.label) + 18 : 15) + 2;
+        for (var action : Action.values()) width += font.width(action.label) + 18 + 2;
         return width;
     }
 
@@ -797,10 +798,8 @@ final class FilePicker {
 
         // The picker arrow opens the parent folder; the screen bar keeps navigation history.
         fill(g, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
-        var arrow = PARENT_ICON;
         int arrowColor = look.back() ? ScreenRenderer.TEXT : ScreenRenderer.DIM;
-        for (int j = 0; j < arrow.length; j++) for (int i = 0; i < arrow[j].length(); i++)
-            if (arrow[j].charAt(i) == '#') g.fill(l.back.x() + 6 + i, l.back.y() + 3 + j, l.back.x() + 7 + i, l.back.y() + 4 + j, arrowColor);
+        icon(g, PARENT_ICON, l.back.x() + 6, l.back.y() + 3, arrowColor);
         g.drawString(font, PARENT_LABEL, l.back.x() + 21, l.back.y() + 4, arrowColor, false);
 
         // The path field: while it has the keyboard, the caret stays in view; at rest it shows the path's end.

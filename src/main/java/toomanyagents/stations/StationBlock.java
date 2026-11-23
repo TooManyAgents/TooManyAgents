@@ -116,10 +116,6 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new StationBlockEntity(pos, state); }
 
-    static boolean occupied(BlockGetter level, BlockPos pos) {
-        return level.getBlockEntity(pos) instanceof StationBlockEntity block && block.station().occupied();
-    }
-
     /** The block takes its id and name now, rather than when it first ticks. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);

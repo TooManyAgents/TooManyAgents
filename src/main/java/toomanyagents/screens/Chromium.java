@@ -131,14 +131,6 @@ final class Chromium {
     static long deniedRequests() { return deniedRequests.get(); }
 
     /**
-     * Where a URL may load: only in a web browser, only in a built-in one, in either (about:), or nowhere. Nowhere
-     * covers file: and every scheme not listed, such as chrome: and devtools:.
-     */
-    static Place place(String url) { return Screen.place(url); }
-
-    static boolean builtin(String url) { return Screen.builtin(url); }
-
-    /**
      * Chromium's PDF viewer, which a web page's PDF loads in a frame of its own. Allowed only there, never as the
      * page itself; agents' DevTools can't reach that frame's separate process without the refused Target domain.
      */
@@ -322,7 +314,7 @@ final class Chromium {
                 if (!((ScreenBrowser) browser).ready() && frame.isMain()) ((ScreenBrowser) browser).startPageDone();
                 // An aborted load is only the previous page giving way to the next.
                 var view = views.get(browser);
-                if (view != null && frame.isMain() && code != ErrorCode.ERR_ABORTED && place(failedUrl) != Place.NOWHERE) {
+                if (view != null && frame.isMain() && code != ErrorCode.ERR_ABORTED && Screen.place(failedUrl) != Place.NOWHERE) {
                     view.loadStarted((ScreenBrowser) browser, failedUrl);
                     view.loadFinished((ScreenBrowser) browser, failedUrl);
                 }
@@ -364,7 +356,7 @@ final class Chromium {
                 }
                 var view = views.get(browser);
                 var screen = (ScreenBrowser) browser;
-                var place = pdfViewer(request.getURL(), frame) ? Place.WEB : place(request.getURL());
+                var place = pdfViewer(request.getURL(), frame) ? Place.WEB : Screen.place(request.getURL());
                 // A browser never changes between web and built-in content; nothing loads file: URLs. Only the
                 // player's own click on a built-in page's link follows it out, into a new web browser.
                 if (place != Place.EITHER && place != (screen.builtin ? Place.BUILTIN : Place.WEB)) {
@@ -405,7 +397,7 @@ final class Chromium {
             @Override public CefResourceRequestHandler getResourceRequestHandler(CefBrowser browser, CefFrame frame, CefRequest request,
                                                                                 boolean navigation, boolean download, String initiator, BoolRef disableDefault) {
                 String url = request.getURL();
-                var place = pdfViewer(url, frame) ? Place.WEB : place(url);
+                var place = pdfViewer(url, frame) ? Place.WEB : Screen.place(url);
                 if (place == Place.NOWHERE) return DENY;
                 if (shared.contains(browser) && ScreenLink.local(url)) return DENY;
                 // A hidden page has its bundled files and the sound it plays, held in blobs of its own, and nothing else.
@@ -416,7 +408,7 @@ final class Chromium {
                 var access = view == null ? null : view.access;
                 boolean allowed = access != null && access.browser() == browser && access.generation() == view.generation
                     && ((ScreenBrowser) browser).builtin && frame != null
-                    && (frame.isMain() || !navigation && builtin(frame.getURL()));
+                    && (frame.isMain() || !navigation && Screen.builtin(frame.getURL()));
                 if (!allowed) return DENY;
                 // The preload scanner can request CSS before CEF publishes the main frame's URL. Its native
                 // browser kind and current grant identify it; consulting that provisional URL loses early assets.
@@ -522,7 +514,7 @@ final class Chromium {
      * runs apart from the player's own logins and cookies. The caller creates it.
      */
     static ScreenBrowser open(ScreenView view, String url, int width, int height) {
-        boolean builtin = builtin(url), others = !view.owned;
+        boolean builtin = Screen.builtin(url), others = !view.owned;
         // CefBrowser_N.onBeforeClose disposes the request context passed to its constructor. Each built-in browser,
         // and each showing another player's page, therefore owns a fresh in-memory context, separate from the web profile.
         var context = builtin || others ? java.util.Objects.requireNonNull(

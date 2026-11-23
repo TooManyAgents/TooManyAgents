@@ -65,7 +65,6 @@ public final class ScreenInput {
     private static ScreenView.Part field;
     private static boolean fieldSelected;
     private static final StringBuilder fieldText = new StringBuilder();
-    static final int MAX_NAME = ScreenIndex.MAX_NAME;
 
     /** The bar key last clicked, drawn pressed while the button is held and briefly after. */
     private static ScreenView keyView;
@@ -616,7 +615,7 @@ public final class ScreenInput {
         if (field != null) {
             if (fieldSelected) fieldText.setLength(0);
             fieldSelected = false;
-            if (field != ScreenView.Part.NAME || fieldText.length() < MAX_NAME) fieldText.appendCodePoint(codePoint);
+            if (field != ScreenView.Part.NAME || fieldText.length() < ScreenIndex.MAX_NAME) fieldText.appendCodePoint(codePoint);
             return true;
         }
         if (typing.picker != null) {
@@ -680,7 +679,7 @@ public final class ScreenInput {
                     if (fieldSelected) fieldText.setLength(0);
                     fieldSelected = false;
                     fieldText.append(keyboard.getClipboard().replaceAll("\\s+", " ").strip());
-                    if (field == ScreenView.Part.NAME && fieldText.length() > MAX_NAME) fieldText.setLength(MAX_NAME);
+                    if (field == ScreenView.Part.NAME && fieldText.length() > ScreenIndex.MAX_NAME) fieldText.setLength(ScreenIndex.MAX_NAME);
                 }
                 default -> {}
             }
@@ -769,7 +768,7 @@ public final class ScreenInput {
             ScreenTips.show(ScreenTips.Tip.BREAK, ScreenTips.Tip.OPEN, ScreenTips.Tip.USE);
     }
 
-    // AWT event details.
+    // Shortcuts and AWT event details.
 
     /** Native editing commands also work on an open screen, where synthetic key events alone do not copy on macOS. */
     private static boolean pageShortcut(ScreenView view, int key, int action, int mods) {
@@ -812,26 +811,18 @@ public final class ScreenInput {
         return mask;
     }
 
+    /** The modifier keys held now, as AWT's extended (*_DOWN_MASK) flags. */
     private static int modifiers() {
         long window = Minecraft.getInstance().getWindow().getWindow();
-        int mods = 0;
-        if (down(window, GLFW.GLFW_KEY_LEFT_SHIFT) || down(window, GLFW.GLFW_KEY_RIGHT_SHIFT)) mods |= GLFW.GLFW_MOD_SHIFT;
-        if (down(window, GLFW.GLFW_KEY_LEFT_CONTROL) || down(window, GLFW.GLFW_KEY_RIGHT_CONTROL)) mods |= GLFW.GLFW_MOD_CONTROL;
-        if (down(window, GLFW.GLFW_KEY_LEFT_ALT) || down(window, GLFW.GLFW_KEY_RIGHT_ALT)) mods |= GLFW.GLFW_MOD_ALT;
-        if (down(window, GLFW.GLFW_KEY_LEFT_SUPER) || down(window, GLFW.GLFW_KEY_RIGHT_SUPER)) mods |= GLFW.GLFW_MOD_SUPER;
-        return awtModifiers(mods);
+        int awt = 0;
+        if (down(window, GLFW.GLFW_KEY_LEFT_SHIFT) || down(window, GLFW.GLFW_KEY_RIGHT_SHIFT)) awt |= InputEvent.SHIFT_DOWN_MASK;
+        if (down(window, GLFW.GLFW_KEY_LEFT_CONTROL) || down(window, GLFW.GLFW_KEY_RIGHT_CONTROL)) awt |= InputEvent.CTRL_DOWN_MASK;
+        if (down(window, GLFW.GLFW_KEY_LEFT_ALT) || down(window, GLFW.GLFW_KEY_RIGHT_ALT)) awt |= InputEvent.ALT_DOWN_MASK;
+        if (down(window, GLFW.GLFW_KEY_LEFT_SUPER) || down(window, GLFW.GLFW_KEY_RIGHT_SUPER)) awt |= InputEvent.META_DOWN_MASK;
+        return awt;
     }
 
     private static boolean down(long window, int key) { return GLFW.glfwGetKey(window, key) == GLFW.GLFW_PRESS; }
-
-    private static int awtModifiers(int mods) {
-        int awt = 0;
-        if ((mods & GLFW.GLFW_MOD_SHIFT) != 0) awt |= InputEvent.SHIFT_DOWN_MASK;
-        if ((mods & GLFW.GLFW_MOD_CONTROL) != 0) awt |= InputEvent.CTRL_DOWN_MASK;
-        if ((mods & GLFW.GLFW_MOD_ALT) != 0) awt |= InputEvent.ALT_DOWN_MASK;
-        if ((mods & GLFW.GLFW_MOD_SUPER) != 0) awt |= InputEvent.META_DOWN_MASK;
-        return awt;
-    }
 
     /** Status for development checks. */
     static String state() {

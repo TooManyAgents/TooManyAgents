@@ -1,4 +1,4 @@
-// Convenience built only from the public bot API: gathering dropped items, Mineflayer
+// Convenience built mostly from the public bot API: gathering dropped items, Mineflayer
 // collectBlock's mine-and-gather, pillaring up, placing at a cell, chests, giving, fighting, and
 // terrain slices. Failures of one target are reported and the rest still run; nothing is retried.
 import { Vec3 } from 'vec3';

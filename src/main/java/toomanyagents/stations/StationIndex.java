@@ -211,7 +211,7 @@ public final class StationIndex extends SavedData {
      * Sets or clears a station's occupant, loaded or not. One station per agent and one agent per station.
      * Returns the updated entry.
      */
-    public Entry setOccupant(MinecraftServer server, String id, String agentId) {
+    private Entry setOccupant(MinecraftServer server, String id, String agentId) {
         var entry = entries.get(id);
         if (entry == null) throw new IllegalArgumentException("Unknown station.");
         if (!agentId.isEmpty()) {

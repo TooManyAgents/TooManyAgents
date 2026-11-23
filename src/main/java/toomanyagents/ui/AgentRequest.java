@@ -77,7 +77,7 @@ final class AgentRequest {
     /** Whether one pick answers it: an approval, or a lone question with one choice to make. */
     boolean oneClick() {
         var question = question();
-        return approval() || question != null && questions().size() == 1 && !flag(question, "multiSelect") && !AgentModels.array(question, "options").isEmpty();
+        return approval() || question != null && questions().size() == 1 && !AgentModels.flag(question, "multiSelect") && !AgentModels.array(question, "options").isEmpty();
     }
 
     /** "Approval", "Question", or "Question 2 of 3". */
@@ -137,7 +137,7 @@ final class AgentRequest {
     /** A line under what's asked: how to answer, or that it can't be answered here. */
     String note() {
         var question = question();
-        if (question != null) return flag(question, "multiSelect") ? "Select all that apply" : null;
+        if (question != null) return AgentModels.flag(question, "multiSelect") ? "Select all that apply" : null;
         return approval() ? null : "Open this interaction in BB.";
     }
 
@@ -151,14 +151,10 @@ final class AgentRequest {
         return answers.computeIfAbsent(AgentModels.text(question, "id"), unused -> new Answer());
     }
 
-    private static boolean flag(JsonObject question, String key) {
-        return question.has(key) && question.get(key).isJsonPrimitive() && question.get(key).getAsBoolean();
-    }
-
     /** Whether the open question's answer is written: Other is chosen, or there is nothing else to choose. */
     boolean writing() {
         var question = question();
-        return question != null && flag(question, "allowFreeText") && (answer(question).other || AgentModels.array(question, "options").isEmpty());
+        return question != null && AgentModels.flag(question, "allowFreeText") && (answer(question).other || AgentModels.array(question, "options").isEmpty());
     }
 
     String written() { var question = question(); return question == null ? "" : answer(question).text; }
@@ -167,7 +163,7 @@ final class AgentRequest {
 
     private boolean answered(JsonObject question) {
         var answer = answer(question);
-        if (flag(question, "allowFreeText") && (answer.other || AgentModels.array(question, "options").isEmpty())) return !answer.text.isBlank();
+        if (AgentModels.flag(question, "allowFreeText") && (answer.other || AgentModels.array(question, "options").isEmpty())) return !answer.text.isBlank();
         return !answer.selected.isEmpty();
     }
 
@@ -193,7 +189,7 @@ final class AgentRequest {
         var question = question();
         if (question == null) return choices;
         var answer = answer(question);
-        boolean multi = flag(question, "multiSelect");
+        boolean multi = AgentModels.flag(question, "multiSelect");
         var available = new HashSet<String>();
         for (var item : AgentModels.array(question, "options")) {
             var option = item.getAsJsonObject();
@@ -210,7 +206,7 @@ final class AgentRequest {
             }));
         }
         answer.selected.retainAll(available);
-        if (flag(question, "allowFreeText") && !available.isEmpty()) choices.add(new Choice("Other", "", answer.other, () -> {
+        if (AgentModels.flag(question, "allowFreeText") && !available.isEmpty()) choices.add(new Choice("Other", "", answer.other, () -> {
             answer.other = multi ? !answer.other : true;
             if (answer.other && !multi) answer.selected.clear();
         }));
@@ -230,10 +226,10 @@ final class AgentRequest {
             var question = questions.get(i).getAsJsonObject();
             if (!answered(question)) { page = i; return; }
             var answer = answer(question);
-            boolean written = flag(question, "allowFreeText") && (answer.other || AgentModels.array(question, "options").isEmpty());
+            boolean written = AgentModels.flag(question, "allowFreeText") && (answer.other || AgentModels.array(question, "options").isEmpty());
             var entry = new JsonObject();
             var selected = new JsonArray();
-            if (!written || flag(question, "multiSelect")) for (String value : answer.selected) selected.add(value);
+            if (!written || AgentModels.flag(question, "multiSelect")) for (String value : answer.selected) selected.add(value);
             entry.add("selected", selected);
             if (written) entry.addProperty("freeText", answer.text.strip());
             result.add(AgentModels.text(question, "id"), entry);

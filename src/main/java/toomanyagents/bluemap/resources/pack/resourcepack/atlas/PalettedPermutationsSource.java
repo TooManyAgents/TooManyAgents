@@ -58,19 +58,19 @@ public class PalettedPermutationsSource extends Source {
         for (Key resource : textures) {
             texturePool.load(resource, rp -> {
                 Path file = getFile(root, resource);
-                return loadTexture(resource, file);
+                return loadTexture(file);
             });
         }
         // key
         texturePool.load(paletteKey, rp -> {
             Path file = getFile(root, paletteKey);
-            return loadTexture(paletteKey, file);
+            return loadTexture(file);
         });
         // permutations
         for (Key resource : permutations.values()) {
             texturePool.load(resource, rp -> {
                 Path file = getFile(root, resource);
-                return loadTexture(resource, file);
+                return loadTexture(file);
             });
         }
     }
@@ -120,7 +120,7 @@ public class PalettedPermutationsSource extends Source {
                         resultImage.setRGB(x, y, (((int) (alpha * 255.0F) & 255) << 24) | (color & 16777215));
                     }
                 }
-                texturePool.put(sprite, Texture.from(sprite, resultImage, texture.getAnimation()));
+                texturePool.put(sprite, Texture.from(resultImage));
             }
         }
     }
@@ -159,29 +159,6 @@ public class PalettedPermutationsSource extends Source {
             Integer result = map.get(operand);
             return result == null ? operand : result;
         }
-    }
-
-    public Set<Key> getTextures() {
-        return this.textures;
-    }
-
-    public String getSeparator() {
-        return this.separator;
-    }
-
-    public Key getPaletteKey() {
-        return this.paletteKey;
-    }
-
-    public Map<String, Key> getPermutations() {
-        return this.permutations;
-    }
-
-    public PalettedPermutationsSource(final Set<Key> textures, final String separator, final Key paletteKey, final Map<String, Key> permutations) {
-        this.textures = textures;
-        this.separator = separator;
-        this.paletteKey = paletteKey;
-        this.permutations = permutations;
     }
 
     private PalettedPermutationsSource() {

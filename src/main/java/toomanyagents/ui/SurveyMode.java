@@ -122,11 +122,9 @@ public final class SurveyMode {
 
     private List<Box> visible() {
         var level = Minecraft.getInstance().level;
-        if (level == null) return List.of();
+        if (!on || level == null) return List.of();
         String dimension = level.dimension().location().toString();
-        var shown=new ArrayList<Box>();
-        if(on)shown.addAll(boxes.stream().filter(box -> box.dimension().equals(dimension)).toList());
-        return shown;
+        return boxes.stream().filter(box -> box.dimension().equals(dimension)).toList();
     }
 
     /** Active wards in this dimension; one that's off protects nothing, so it isn't shown. */

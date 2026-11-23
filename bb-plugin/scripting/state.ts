@@ -25,7 +25,7 @@ export function installState(bot: Bot) {
     return value;
   }
 
-  // Mutate all public fields first. Root emits these tuples only after the rest
+  // Mutate all public fields first. bot.ts emits these tuples only after the rest
   // of the snapshot is hydrated. First hydration establishes state without events.
   return function updateState(next: { worldState: WorldState; body: { health?: number; alive?: boolean };
                                        hands: { food: number; foodSaturation: number } }) {

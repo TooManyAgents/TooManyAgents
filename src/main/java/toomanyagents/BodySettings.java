@@ -20,7 +20,7 @@ public final class BodySettings {
         else { settings.remove("mode"); settings.remove("behavior"); settings.remove("reflex"); settings.remove("idleScript"); }
     }
 
-    public static final java.util.List<String> WORLD_BEHAVIORS = java.util.List.of("stand", "wander", "follow");
+    public static final List<String> WORLD_BEHAVIORS = List.of("stand", "wander", "follow");
 
     public static String behavior(String value) {
         if (!WORLD_BEHAVIORS.contains(value)) throw new IllegalArgumentException("Invalid world behavior: " + value);
@@ -28,7 +28,7 @@ public final class BodySettings {
     }
 
     /** What a mortal world body does about a creature after it while no script drives it. */
-    public static final java.util.List<String> REFLEXES = java.util.List.of("flee", "fight", "none");
+    public static final List<String> REFLEXES = List.of("flee", "fight", "none");
 
     /** A world agent's idle script: a .js file in its working folder, or "" for none. */
     public static String idleScript(String value) {
@@ -77,10 +77,10 @@ public final class BodySettings {
      * The most an owner's agents get: no more than the owner's own game mode, unless the owner is an operator. An
      * operator's agents can have any mode, but Gamemaster only if the operator is host: the player whose own game runs this world.
      */
-    public static Mode cap(net.minecraft.world.level.GameType own, net.minecraft.world.level.GameType before, boolean operator, boolean host) {
+    public static Mode cap(GameType own, GameType before, boolean operator, boolean host) {
         if (operator) return host ? Mode.GAMEMASTER : Mode.CREATIVE_COMMANDS;
         // Spectating passes, after a death or a look around: agents keep what their player had before it.
-        if (own == net.minecraft.world.level.GameType.SPECTATOR && before != null) own = before;
+        if (own == GameType.SPECTATOR && before != null) own = before;
         return switch (own) {
             case ADVENTURE, SPECTATOR -> Mode.ADVENTURE;
             case SURVIVAL -> Mode.SURVIVAL;
@@ -88,7 +88,7 @@ public final class BodySettings {
         };
     }
 
-    /** Why a game mode is greyed out: it's above the player's own, which is the most it may be, so cap is theirs. */
+    /** Why a game mode is greyed out: it's above cap, the player's own game mode. */
     public static String aboveOwnMode(Mode cap) {
         return "Higher than your own game mode" + (cap == null ? "" : " (" + cap.label + ")") + ". Operators can choose any.";
     }

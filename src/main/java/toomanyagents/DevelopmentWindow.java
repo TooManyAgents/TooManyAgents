@@ -1,6 +1,5 @@
 package toomanyagents;
 
-import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import java.nio.file.Files;

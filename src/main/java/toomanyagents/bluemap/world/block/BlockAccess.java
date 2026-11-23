@@ -24,12 +24,10 @@
  */
 package toomanyagents.bluemap.world.block;
 
-import toomanyagents.bluemap.world.BlockEntity;
 import toomanyagents.bluemap.world.BlockState;
 import toomanyagents.bluemap.world.LightData;
 import toomanyagents.bluemap.world.biome.Biome;
 import org.jetbrains.annotations.Contract;
-import org.jetbrains.annotations.Nullable;
 
 public interface BlockAccess {
 
@@ -45,7 +43,6 @@ public interface BlockAccess {
     BlockState getBlockState();
     LightData getLightData();
     Biome getBiome();
-    @Nullable BlockEntity getBlockEntity();
 
     boolean hasOceanFloorY();
     int getOceanFloorY();

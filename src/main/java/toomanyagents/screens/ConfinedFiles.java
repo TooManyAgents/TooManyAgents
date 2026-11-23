@@ -192,9 +192,9 @@ public final class ConfinedFiles {
         }
     }
 
-    /** A regular file's bytes, up to {@code maxBytes} (at most {@link #MAX_BYTES}). */
-    public static Content read(Root root, String path, int maxBytes) throws IOException {
-        int limit = Math.min(Math.max(0, maxBytes), MAX_BYTES);
+    /** A regular file's bytes, up to {@link #MAX_BYTES}. */
+    public static Content read(Root root, String path) throws IOException {
+        int limit = MAX_BYTES;
         try (var handle = openInside(root, path)) {
             var info = info(root, path, handle);
             if (info.kind() != Kind.FILE) throw new FileSystemException(path, null, "not a file");
@@ -204,10 +204,6 @@ public final class ConfinedFiles {
             checkInside(root, path, handle);
             return new Content(info, bytes);
         }
-    }
-
-    public static Content read(Root root, String path) throws IOException {
-        return read(root, path, MAX_BYTES);
     }
 
     /** Up to {@code maxEntries} (1 to {@link #MAX_ENTRIES}) entries of a folder, without {@code .} and {@code ..}. */

@@ -5,13 +5,13 @@ import { git } from "./git.js";
 import { imageUploads } from "./images.js";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { agentSpeech } from "./speech.js";
-import { describe, type ObjectValue, type Session, type SpawnOptions, type Thread } from "./protocol.js";
+import { describe, working, type ObjectValue, type Session, type SpawnOptions, type Thread } from "./protocol.js";
 
 function activity(thread: Thread, hasPendingInteraction: boolean, held: string): "wants_you" | "working" | "idle" {
   if (hasPendingInteraction || thread.status === "error" ||
       thread.latestAttentionAt > (thread.lastReadAt ?? 0)) return "wants_you";
   // A held turn isn't work: nothing runs until BB lets it start.
-  if (!held && ["active", "pending", "starting", "stopping"].includes(thread.status)) return "working";
+  if (!held && working(thread.status)) return "working";
   return "idle";
 }
 
@@ -85,7 +85,6 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const hasPendingInteraction = interactions.some((interaction) => interaction.status === "pending");
     const queuedWork = queuedMessages.some((message) => message.failureReason != null)
       ? "failed" : queuedMessages.length ? "waiting" : "none";
-    const active = ["active", "pending", "starting", "stopping"].includes(thread.status);
     const held = heldBy(thread, queuedMessages);
     return {
       thread,
@@ -102,7 +101,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
       // Says what a held turn waits for instead of looking busy.
       heldBy: held,
       activity: activity(thread, hasPendingInteraction, held),
-      canSteer: active,
+      canSteer: working(thread.status),
       conversationArchived: thread.archivedAt != null,
       taskTitle: thread.title ?? thread.titleFallback ?? "",
       providerId: thread.providerId,

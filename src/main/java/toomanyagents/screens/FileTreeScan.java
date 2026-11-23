@@ -30,10 +30,6 @@ final class FileTreeScan implements AutoCloseable {
     private boolean closed, partial, resultLimit;
     private int emitted;
 
-    FileTreeScan(ConfinedFiles.Root root, FileRepository repository, String query) throws IOException {
-        this(root, repository, query, ignored -> {});
-    }
-
     FileTreeScan(ConfinedFiles.Root root, FileRepository repository, String query,
                  java.util.function.Consumer<ConfinedFiles.Info> loaded) throws IOException {
         this.loaded = loaded;

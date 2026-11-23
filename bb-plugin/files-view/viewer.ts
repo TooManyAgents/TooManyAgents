@@ -8,11 +8,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import "./viewer.css";
 
-type State = {
-  document?: number;
-  root: string;
-  git?: boolean;
-};
+type State = { git?: boolean };
 type Content = {
   base64?: string;
   size?: number;
