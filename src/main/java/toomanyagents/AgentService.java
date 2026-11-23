@@ -654,8 +654,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<JsonObject> projectExecutionOptions(String projectId) {
         return rpc("project.executionOptions",object("projectId",projectId)).thenApply(value -> value.isJsonObject()?value.getAsJsonObject():new JsonObject());
     }
-    @Override public CompletableFuture<JsonObject> usage(String hostId) {
+    @Override public CompletableFuture<JsonObject> usage(String hostId, String providerId) {
         var args=new JsonObject(); if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
+        if(providerId!=null && !providerId.isBlank()) args.addProperty("providerId",providerId);
         return rpc("usage",args).thenApply(JsonElement::getAsJsonObject);
     }
     @Override public CompletableFuture<JsonObject> machines() { return rpc("machines",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }

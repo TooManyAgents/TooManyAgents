@@ -1269,7 +1269,9 @@ public final class AgentChatScreen extends Screen {
                     String mob = AgentModels.text(creationSettings, "mob");
                     if (!mobs.contains(mob)) creationSettings.addProperty("mob", mobs.isEmpty() ? "" : mobs.getFirst());
                 }
-                modelsError = models.available() ? "" : "No models available.";
+                // Why the provider listed none, such as a sign-in it needs.
+                String loadError = AgentModels.text(AgentModels.object(result, "modelLoadError"), "detail");
+                modelsError = models.available() ? "" : loadError.isBlank() ? "No models available." : loadError;
                 if (draft() && models.available() && !stationPinsChecked && !AgentModels.text(creationSettings, "stationId").isBlank()) {
                     stationPinsChecked = true;
                     note(stationPinNotice());

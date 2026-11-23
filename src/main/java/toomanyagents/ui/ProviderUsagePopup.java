@@ -10,17 +10,24 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
-/** Account limits share one percent-used scale; opening this never starts an agent turn. Each BB machine has its own accounts. */
+/**
+ * Account limits share one percent-used scale; opening this never starts an agent turn. Each BB machine has its own
+ * accounts. Each provider loads on its own, so a slow or failing one doesn't hold up the rest.
+ */
 final class ProviderUsagePopup {
     private static final int WHITE = Composer.WHITE, SOFT = Composer.SOFT, MUTED = Composer.MUTED, DIM = Composer.DIM, ROW = Composer.ROW;
     // Each limit: its label and percent, a bar, then when it resets.
     private static final int WINDOW = ROW + 5 + ROW + 2;
     private final AgentUiAccess access;
-    private final Map<String, JsonObject> reports = new HashMap<>();
+    // By machine, then provider. A provider without limits on that machine has no entry.
+    private final Map<String, Map<String, JsonObject>> reports = new HashMap<>();
+    // By machine and provider, as "host/provider".
     private final Map<String, Long> requestedAt = new HashMap<>();
     private final java.util.Set<String> fetching = new java.util.HashSet<>();
     private JsonArray machines = new JsonArray(), catalog = new JsonArray();
     private long machinesAt;
+    // Whether the machines and catalog have answered once, so an empty list means none rather than not yet.
+    private boolean listed;
     // The machine shown, this computer when blank, and where each machine's tab was drawn.
     private String host = "";
     private record Tab(int x0, int x1, String id) {}
@@ -63,27 +70,43 @@ final class ProviderUsagePopup {
             }));
             access.catalog().whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
                 if (failure == null) catalog = AgentModels.array(value, "providers");
+                listed = true;
             }));
         }
         JsonObject machine = machine();
         boolean offline = machines.size() > 0 && !AgentModels.flag(machine, "connected");
-        if (!offline && !fetching.contains(host) && now - requestedAt.getOrDefault(host, 0L) >= 60_000) {
-            String requested = host;
-            requestedAt.put(requested, now);
-            fetching.add(requested);
-            access.usage(requested).whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
-                reports.put(requested, failure == null ? value : new JsonObject());
-                fetching.remove(requested);
+        if (!offline) for (String id : providerIds()) {
+            String requested = host, key = host + "/" + id;
+            if (fetching.contains(key) || now - requestedAt.getOrDefault(key, 0L) < 60_000) continue;
+            requestedAt.put(key, now);
+            fetching.add(key);
+            access.usage(requested, id).whenComplete((value, failure) -> Minecraft.getInstance().execute(() -> {
+                fetching.remove(key);
+                var shown = reports.computeIfAbsent(requested, unused -> new HashMap<>());
+                var report = failure == null && value.get(id) instanceof JsonObject found ? found : null;
+                if (report != null) shown.put(id, report);
+                else if (failure != null) {
+                    var message = new JsonObject();
+                    message.addProperty("message", "Could not load usage");
+                    shown.put(id, message);
+                }
+                else shown.remove(id);
             }));
         }
-        contentHeight = 3 + ROW + 4 + 3;
-        if (offline || providers().isEmpty()) contentHeight += ROW;
-        else for (var entry : providers()) {
-            int count = AgentModels.array(entry.getValue().getAsJsonObject(), "windows").size();
-            contentHeight += ROW + (count == 0 ? ROW : count * WINDOW) + 4;
-        }
+        boolean loading = !offline && providerIds().stream().anyMatch(id -> fetching.contains(host + "/" + id));
         x = 4;
         width = Math.max(100, (int) (sidebarWidth / scale) - 8);
+        // Limits and notes sit under the provider's name, past its icon.
+        int textWidth = width - 12 - 13;
+        contentHeight = 3 + ROW + 4 + 3;
+        if (offline || providers().isEmpty()) contentHeight += ROW;
+        else {
+            for (var entry : providers()) {
+                int count = AgentModels.array(entry.getValue(), "windows").size();
+                contentHeight += ROW + (count == 0 ? note(font, entry, textWidth).size() * ROW : count * WINDOW) + 4;
+            }
+            if (loading) contentHeight += ROW;
+        }
         height = Math.min(contentHeight, Math.max(40, bottom - 8));
         y = bottom - height;
         scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - height));
@@ -122,18 +145,17 @@ final class ProviderUsagePopup {
         if (offline) {
             g.drawString(font, machine.has("lastSeenAt") && machine.get("lastSeenAt").isJsonPrimitive() ? "Disconnected, " + AgentModels.lastSeen(machine) : "Disconnected", left, rowY + 2, DIM, false);
         } else if (providers().isEmpty()) {
-            g.drawString(font, fetching.contains(host) ? "Loading…" : "Usage unavailable", left, rowY + 2, DIM, false);
+            g.drawString(font, loading || !listed ? "Loading…" : "Usage unavailable", left, rowY + 2, DIM, false);
         } else for (var entry : providers()) {
-            JsonObject provider = entry.getValue().getAsJsonObject();
+            JsonObject provider = entry.getValue();
             String id = entry.getKey();
             ProviderIcon.render(g, id, left, rowY + 2);
             g.drawString(font, providerName(id), left + 13, rowY + 2, WHITE, false);
             rowY += ROW;
             int at = left + 13;
             var windows = AgentModels.array(provider, "windows");
-            if (windows.isEmpty()) {
-                String message = AgentModels.text(provider, "message");
-                g.drawString(font, font.plainSubstrByWidth(message.isBlank() ? "Usage unavailable" : message, right - at), at, rowY + 2, DIM, false);
+            if (windows.isEmpty()) for (var line : note(font, entry, textWidth)) {
+                g.drawString(font, line, at, rowY + 2, DIM, false);
                 rowY += ROW;
             }
             for (var limit : windows) {
@@ -144,7 +166,9 @@ final class ProviderUsagePopup {
                 boolean high = known && used >= 90;
                 String percent = known ? Math.round(used) + "%" : "-";
                 int labelWidth = right - at - font.width(percent) - 6;
-                g.drawString(font, font.plainSubstrByWidth(AgentModels.text(window, "label"), labelWidth), at, rowY + 2, SOFT, false);
+                // Providers' own labels may use middle dots; the game's separator is a hyphen.
+                String label = AgentModels.text(window, "label").replace(" · ", " - ");
+                g.drawString(font, font.plainSubstrByWidth(label, labelWidth), at, rowY + 2, SOFT, false);
                 g.drawString(font, percent, right - font.width(percent), rowY + 2, high ? WHITE : MUTED, false);
                 int barY = rowY + ROW + 1;
                 g.fill(at, barY, right, barY + 2, 0x20FFFFFF);
@@ -154,6 +178,7 @@ final class ProviderUsagePopup {
             }
             rowY += 4;
         }
+        if (!offline && loading && !providers().isEmpty()) g.drawString(font, "Loading…", left, rowY + 2, DIM, false);
         g.disableScissor();
         if (contentHeight > height) {
             // A thin bar shows where the visible part sits, as in the chat's lists.
@@ -164,12 +189,33 @@ final class ProviderUsagePopup {
         g.pose().popPose();
     }
 
-    /** The shown machine's report, without providers that aren't set up there. */
-    private List<Map.Entry<String, com.google.gson.JsonElement>> providers() {
-        var report = reports.get(host);
-        if (report == null) return List.of();
-        var ready = AgentModels.array(machine(), "providers");
-        return report.entrySet().stream().filter(entry -> machines.isEmpty() || ready.contains(new com.google.gson.JsonPrimitive(entry.getKey()))).toList();
+    /** The providers set up on the shown machine, or BB's available ones until the machines load. */
+    private List<String> providerIds() {
+        var ids = new ArrayList<String>();
+        if (!machines.isEmpty()) for (var id : AgentModels.array(machine(), "providers")) ids.add(id.getAsString());
+        else for (var item : catalog)
+            if (AgentModels.flag(item.getAsJsonObject(), "available")) ids.add(AgentModels.text(item.getAsJsonObject(), "id"));
+        return ids;
+    }
+
+    /** The shown machine's limits that have loaded, in its providers' order. */
+    private List<Map.Entry<String, JsonObject>> providers() {
+        var shown = reports.getOrDefault(host, Map.of());
+        return providerIds().stream().filter(shown::containsKey).map(id -> Map.entry(id, shown.get(id))).toList();
+    }
+
+    /** Why a provider shows no limits, wrapped: a sign-in shows the provider's own hint for it. */
+    private List<net.minecraft.util.FormattedCharSequence> note(Font font, Map.Entry<String, JsonObject> entry, int width) {
+        String message = AgentModels.text(entry.getValue(), "message");
+        if (message.isBlank() && AgentModels.text(entry.getValue(), "status").equals("unauthenticated")) {
+            message = "Not signed in";
+            for (var item : catalog)
+                if (AgentModels.text(item.getAsJsonObject(), "id").equals(entry.getKey())) {
+                    String hint = AgentModels.text(AgentModels.object(item.getAsJsonObject(), "strings"), "signInHint");
+                    if (!hint.isBlank()) message = hint;
+                }
+        }
+        return font.split(net.minecraft.network.chat.Component.literal(message.isBlank() ? "Usage unavailable" : message), width);
     }
 
     private String providerName(String id) {

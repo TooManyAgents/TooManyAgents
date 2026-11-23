@@ -22,7 +22,8 @@ public interface AgentUiAccess {
     /** A thread's catalog by its environment, else a draft's by the machine it will run on: only providers installed there are available. */
     CompletableFuture<JsonObject> catalog(String providerId, String environmentId, String hostId);
     /** Provider usage limits on a machine, this computer when blank. */
-    CompletableFuture<JsonObject> usage(String hostId);
+    /** One provider's limits on a machine, or every provider's when providerId is blank. */
+    CompletableFuture<JsonObject> usage(String hostId, String providerId);
     /** BB's machines, each with its installed {@code providers}. */
     CompletableFuture<JsonObject> machines();
     /** Whether BB has an update, {@code bb}, ids of provider CLIs with an update, {@code providers}, and BB's updates page, {@code url}. */

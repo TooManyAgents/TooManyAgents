@@ -440,7 +440,7 @@ public final class ClientControls {
                     }
                     case "bb_setup" -> client.setScreen(TooManyAgentsSettingsScreen.open(client.screen));
                     case "usage" -> {
-                        agents.usage(JsonState.text(request,"hostId")).whenComplete((value, failure) -> {
+                        agents.usage(JsonState.text(request,"hostId"), JsonState.text(request,"providerId")).whenComplete((value, failure) -> {
                             if (failure != null) result.completeExceptionally(failure);
                             else result.complete(value);
                         });
