@@ -38,7 +38,7 @@ public final class RodModel extends BakedModelWrapper<BakedModel> {
     public static void register(IEventBus modBus) {
         // The bare rod's icon crops further down the shaft.
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> ItemProperties.register(Stations.SUMMONING_ROD.get(),
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "no_provider"), (stack, level, entity, seed) -> SummoningRod.provider(stack) == 0 ? 1 : 0)));
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "no_provider"), (stack, level, entity, seed) -> SummoningRod.head(stack) == 0 ? 1 : 0)));
         var rod = ModelResourceLocation.inventory(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_rod"));
         modBus.addListener((ModelEvent.ModifyBakingResult event) -> event.getModels().computeIfPresent(rod, (key, model) -> new RodModel(model, null)));
     }

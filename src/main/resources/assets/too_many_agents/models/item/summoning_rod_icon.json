@@ -13,7 +13,15 @@
     "layer9": "too_many_agents:item/summoning_rod/head_hermes",
     "layer10": "too_many_agents:item/summoning_rod/head_pi",
     "layer11": "too_many_agents:item/summoning_rod/head_opencode",
-    "layer12": "too_many_agents:item/summoning_rod/head_omp"
+    "layer12": "too_many_agents:item/summoning_rod/head_omp",
+    "layer13": "too_many_agents:item/summoning_rod/head_amp",
+    "layer14": "too_many_agents:item/summoning_rod/head_antigravity",
+    "layer15": "too_many_agents:item/summoning_rod/head_devin",
+    "layer16": "too_many_agents:item/summoning_rod/head_gemini",
+    "layer17": "too_many_agents:item/summoning_rod/head_glm",
+    "layer18": "too_many_agents:item/summoning_rod/head_kimi",
+    "layer19": "too_many_agents:item/summoning_rod/head_copilot",
+    "layer20": "too_many_agents:item/summoning_rod/head_other"
   },
   "display": {
     "ground": {

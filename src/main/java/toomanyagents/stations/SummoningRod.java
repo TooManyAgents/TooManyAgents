@@ -32,8 +32,8 @@ import toomanyagents.ProjectColor;
 
 /** Summons agents with a provider, picked in the inventory like a bundle's item, into a project dipped from a project block. */
 public final class SummoningRod extends Item {
-    /** Provider ids in the order of the model's head layers. Blank is BB's default provider. */
-    public static final List<String> PROVIDERS = List.of("", "claude-code", "codex", "acp-cursor", "acp-grok", "acp-hermes-agent", "pi", "acp-opencode", "acp-omp");
+    /** BB's provider ids, as its ACP plugin checks custom agent ids. */
+    private static final java.util.regex.Pattern PROVIDER_ID = java.util.regex.Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
     private static final int COOLDOWN = 20;
 
     /** Also the tooltip's picker. Like stations, saves carry the portable project reference and never the resolved projectId. */
@@ -65,12 +65,16 @@ public final class SummoningRod extends Item {
         return settings == null ? Settings.BLANK : settings;
     }
 
-    /** The rod's place in PROVIDERS. An unknown provider shows as none. */
-    public static int provider(ItemStack stack) { return Math.max(0, PROVIDERS.indexOf(settings(stack).providerId())); }
+    /** The rod's head: 0 bare for BB's default provider, then one per ProviderMarks name, then the generic head. */
+    public static int head(ItemStack stack) {
+        String provider = settings(stack).providerId();
+        return provider.isEmpty() ? 0 : 1 + toomanyagents.ProviderMarks.order(provider);
+    }
 
     /** Server: picks a provider for the rod in an inventory slot. */
     public static void pickProvider(ItemStack stack, String providerId) {
-        if (stack.getItem() instanceof SummoningRod && PROVIDERS.contains(providerId))
+        // Any well-formed id: a guest's providers are in its own BB, which the host can't see.
+        if (stack.getItem() instanceof SummoningRod && (providerId.isEmpty() || PROVIDER_ID.matcher(providerId).matches()))
             stack.set(Stations.ROD_DATA.get(), settings(stack).withProvider(providerId));
     }
 
@@ -149,7 +153,7 @@ public final class SummoningRod extends Item {
             case 0 -> true;
             case 1 -> !project;
             case 2, 3 -> project;
-            default -> layer - 4 == provider(stack);
+            default -> layer - 4 == head(stack);
         };
     }
 

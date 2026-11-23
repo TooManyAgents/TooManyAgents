@@ -37,20 +37,16 @@ public final class RodPicker {
         NeoForge.EVENT_BUS.addListener(this::scroll);
     }
 
-    /** No provider first, then those BB has set up, keeping the rod's own even when it isn't. */
+    /** No provider first, then those BB has set up, marked ones first, keeping the rod's own even when it isn't. */
     private List<String> choices(String current) {
-        var result = new ArrayList<String>();
-        for (String id : SummoningRod.PROVIDERS)
-            if (id.isEmpty() || id.equals(current) || catalog == null || available(id)) result.add(id);
+        var ready = new ArrayList<String>();
+        if (catalog != null) for (var item : catalog)
+            if (AgentModels.flag(item.getAsJsonObject(), "available")) ready.add(AgentModels.text(item.getAsJsonObject(), "id"));
+        ready.sort(java.util.Comparator.comparingInt(toomanyagents.ProviderMarks::order));
+        var result = new ArrayList<String>(List.of(""));
+        result.addAll(ready);
+        if (!result.contains(current)) result.add(current);
         return result;
-    }
-
-    private boolean available(String id) {
-        for (var item : catalog) {
-            var info = item.getAsJsonObject();
-            if (AgentModels.text(info, "id").equals(id)) return AgentModels.flag(info, "available");
-        }
-        return false;
     }
 
     private String providerName(String id) {

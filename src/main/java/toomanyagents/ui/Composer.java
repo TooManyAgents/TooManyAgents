@@ -771,7 +771,7 @@ final class Composer {
     }
 
     int chipWidth(Control control) {
-        int label = control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null ? ProviderIcon.SIZE : font.width(control.label.get());
+        int label = control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get()) ? ProviderIcon.SIZE : font.width(control.label.get());
         int mark = control.mark == Mark.PROJECT || control.on != null ? 9 : 0;
         return (badged(control) ? KeyBadge.width(control.letter) + 4 : 0) + mark + label + (control == corner ? 3 + UP.length : 0);
     }
@@ -847,7 +847,7 @@ final class Composer {
             if (on) graphics.fill(at + 2, y + 4, at + 4, y + 6, color);
             at += 9;
         }
-        if (control.mark == Mark.PROVIDER && ProviderIcon.textureFor(control.markValue.get()) != null) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
+        if (control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get())) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
         else graphics.drawString(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
         if (control == corner) Draw.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
         return x1;

@@ -10,7 +10,7 @@ final class ProviderIcon {
 
     private ProviderIcon() {}
 
-    /** Draws the mark for a provider id; textY is the top of the text it sits beside. */
+    /** Draws the mark for a provider id, a generic one for providers without their own; textY is the top of the text it sits beside. */
     static void render(GuiGraphics g, String providerId, int x, int textY) {
         ResourceLocation icon = textureFor(providerId);
         if (icon != null) draw(g, icon, x, textY - 1);
@@ -28,18 +28,11 @@ final class ProviderIcon {
     /** The same marks with a dark outline, 11px square, for slots. */
     static ResourceLocation outlinedFor(String providerId) { return texture("provider_outlined", providerId); }
 
+    /** Whether the provider has a mark of its own rather than the generic one. */
+    static boolean hasOwn(String providerId) { return toomanyagents.ProviderMarks.of(providerId) != null; }
+
     private static ResourceLocation texture(String folder, String providerId) {
-        String name = switch (providerId) {
-            case "claude-code" -> "claude";
-            case "codex" -> "openai";
-            case "acp-hermes-agent" -> "hermes";
-            case "acp-cursor" -> "cursor";
-            case "pi" -> "pi";
-            case "acp-opencode" -> "opencode";
-            case "acp-omp" -> "omp";
-            case "acp-grok" -> "grok";
-            default -> null;
-        };
-        return name == null ? null : ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/" + folder + "/" + name + ".png");
+        if (providerId.isEmpty()) return null;
+        return ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/gui/" + folder + "/" + toomanyagents.ProviderMarks.mark(providerId) + ".png");
     }
 }
