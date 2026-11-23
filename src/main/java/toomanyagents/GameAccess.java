@@ -2135,6 +2135,8 @@ final class GameAccess {
         mob.setTarget(null);
         mob.setPersistenceRequired();
         mob.setInvulnerable(true);
+        // A chicken's egg timer runs even without AI, and its eggs would fill the hands of agents nearby.
+        if (mob instanceof net.minecraft.world.entity.animal.Chicken chicken) chicken.eggTime = Integer.MAX_VALUE;
         playerFloors(mob);
         var locations = AgentLocations.get(level.getServer());
         locations.observe(mob);
