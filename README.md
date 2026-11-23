@@ -1,8 +1,6 @@
 > [!WARNING]
 > Super alpha, expect hella breaking changes and general confusion
 
-<p align="center"><img src="docs/logo-3d.png" width="200" alt=""></p>
-
 Too Many Agents is a minecraft mod that turns your coding agents into mobs
 in a minecraft world. World agents have full access to minecraft and can play the game with you.
 Its also a full agentic development environment complete with in-game browser screens and simple
@@ -18,7 +16,6 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 <img src="docs/providers/omp.png" width="18" alt="Oh My Pi" title="Oh My Pi">&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/grok-light.png"><img src="docs/providers/grok.png" width="18" alt="Grok" title="Grok"></picture>&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/hermes-light.png"><img src="docs/providers/hermes.png" width="18" alt="Hermes Agent" title="Hermes Agent"></picture>
-</p>
 
 
 ## Requirements
@@ -241,7 +238,9 @@ copyable source and show an error. Diagrams are limited to 20,000 characters,
 
 A friend can join your world over Open to LAN, or over any tunnel you both use
 (Tailscale, Essential, e4mc). Everyone needs the mod, the same version. This is for
-worlds where you trust everyone in them, not public servers.
+worlds where you trust everyone in them, not public servers. A shared world behaves
+like singleplayer with more people in it: no rule applies to a guest that doesn't apply
+to the host, except Gamemaster packs (below).
 
 - Each player's game runs its own BB and brings its own agents. Their records,
   conversations and workspace stay on that player's computer, kept by world: your
@@ -252,13 +251,21 @@ worlds where you trust everyone in them, not public servers.
   whoever joins later. Answered lets their @mentions start turns on your agents, on
   your BB.
 - An @mention, typed or spoken, is an ordinary chat line everyone sees, and so is
-  the agent's reply to it. Chat is public; an agent's panel is private.
+  the agent's reply to it. Chat is public; an agent's panel is private. An agent's name
+  is in italics, with whose agent it is on hover, so it can't pass for a player.
+- Before your agents first come into a world you join, you're asked to confirm you
+  trust its host, once per host.
 - An agent gets no higher a game mode than its player, unless the player is an
   operator. Opening to LAN with "Allow Cheats" makes every player an operator.
 - Stations, project blocks and screens belong to whoever placed them, and only you
   configure yours. Anyone can break any of them like any block; your station broken
   by someone else drops a plain station. Wards belong to no one: anyone places,
   breaks, turns on or off and resizes them. They stop everyone's agents, never players.
+- Owning something means it points into your BB, not that others are locked out. A
+  station's or project block's project resolves only against its owner's BB, so only
+  they see its settings, and a rod dipped in someone else's project block does nothing.
+  A screen's page lives only on its owner's computer: everyone else sees a blank panel.
+- Things placed before a world was ever shared belong to its first host.
 - Your agents work as they do in singleplayer, wherever they are.
 - Your agents' bodies, what they carry and your stations' settings are saved in the
   host's world. When you leave, your agents leave with you, and they come back where
@@ -268,6 +275,9 @@ worlds where you trust everyone in them, not public servers.
   world" are the world's gamerules, the same for every player: the host changes them
   in the mod's settings.
 - In survival, other players can hurt your agents.
+- Gamemaster is the host's alone because a pack is files written on the host's
+  computer. If the host's packs add blocks or items with KubeJS, everyone joining needs
+  the same KubeJS scripts and assets in their own game first, and a restart.
 
 #### On a server
 
@@ -287,8 +297,7 @@ whitelist.
 
 ## Development
 
-See [AGENTS.md](AGENTS.md) for development rules and packaged-JAR verification,
-and [TODO.md](TODO.md) for outstanding work.
+See [AGENTS.md](AGENTS.md) for development rules and packaged-JAR verification.
 
 ```sh
 tools/dev                       # personal client, worlds in run/play/
@@ -354,6 +363,11 @@ tools/fixtures/chat.py --client alpha --modern-font --expanded
 ```
 
 `tools/fixtures/files_view.py` builds a git repository with hostile preview files.
+
+To test multiplayer, open one test client's world to LAN and join it from another.
+`tools/lag` puts a delay between them. Each client has its own plugin in the one BB,
+standing in for a separate BB, so a real two-computer, two-account check is still
+worth doing before a release.
 
 ## License
 
