@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -101,16 +102,21 @@ public final class TooManyAgentsClientSettings {
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
             if (json.has("headsInChat")) headsInChat = json.get("headsInChat").getAsBoolean();
             if (json.has("readAloud")) readAloud = json.get("readAloud").getAsString();
-            if (json.get("behaviors") instanceof JsonObject saved) behaviors = saved;
+            if (json.get("behaviors") instanceof JsonObject saved) {
+                // Only states whose behavior names its type.
+                saved.entrySet().removeIf(state -> !(state.getValue() instanceof JsonObject b && b.get("type") instanceof JsonPrimitive type && type.isString()));
+                behaviors = saved;
+            }
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsString();
             if (json.get("defaultMobs") instanceof JsonArray saved) defaultMobs = saved;
-            if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = saved;
+            if (json.get("defaultNames") instanceof JsonArray saved) defaultNames = names(strings(saved));
             if (json.get("providerMobs") instanceof JsonObject saved) providerMobs = saved;
             if (json.has("worldBehavior")) worldBehavior = json.get("worldBehavior").getAsString();
             if (json.has("worldMode")) worldMode = json.get("worldMode").getAsString();
+            if (!worldMode.equals("world") && !isMode(worldMode)) worldMode = "world";
         } catch (Exception failure) {
             error = "Could not read display settings. Changes will replace the unreadable file.";
         }
@@ -188,10 +194,10 @@ public final class TooManyAgentsClientSettings {
     public synchronized void setDefaultMobs(List<String> mobs) { defaultMobs = array(mobs); save(); }
     public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
     /** Blank and overlong names are dropped; none left means the built-in names. */
-    public synchronized void setDefaultNames(List<String> names) {
+    public synchronized void setDefaultNames(List<String> names) { defaultNames = names(names); save(); }
+    private static JsonArray names(List<String> names) {
         var kept = names.stream().map(String::strip).filter(name -> !name.isEmpty() && name.length() <= 80).distinct().toList();
-        defaultNames = kept.isEmpty() ? null : array(kept);
-        save();
+        return kept.isEmpty() ? null : array(kept);
     }
     /** A name for a new agent that nothing else named. */
     public String newName(java.util.Set<String> taken) { return StarterAgents.name(defaultNames(), taken); }
@@ -210,7 +216,12 @@ public final class TooManyAgentsClientSettings {
         for (var id : providerIds) result.addAll(providerMobs(id));
         return result;
     }
-    private static List<String> strings(JsonArray values) { var result = new ArrayList<String>(); values.forEach(v -> result.add(v.getAsString())); return result; }
+    // A hand-edited list may hold anything; only its strings count.
+    private static List<String> strings(JsonArray values) {
+        var result = new ArrayList<String>();
+        for (var v : values) if (v instanceof JsonPrimitive p && p.isString()) result.add(p.getAsString());
+        return result;
+    }
     private static JsonArray array(List<String> values) { var result = new JsonArray(); values.forEach(result::add); return result; }
     /** What new world agents do, and their game mode. */
     public String worldBehavior() { return worldBehavior; }
@@ -220,11 +231,12 @@ public final class TooManyAgentsClientSettings {
     /** The mode new world agents get: the chosen default, lowered to what the player's own game mode allows. */
     public String newWorldMode() {
         String mode = worldMode.equals("world") ? JsonState.text(TooManyAgentsClient.worldInfo(), "defaultMode") : worldMode;
-        var chosen = mode.isEmpty() ? BodySettings.Mode.SURVIVAL : BodySettings.mode(mode);
+        var chosen = isMode(mode) ? BodySettings.mode(mode) : BodySettings.Mode.SURVIVAL;
         var cap = TooManyAgentsClient.modeCap();
         return chosen.atMost(cap).id;
     }
     public void setWorldMode(String value) { worldMode = value; save(); }
+    private static boolean isMode(String id) { return java.util.Arrays.stream(BodySettings.Mode.values()).anyMatch(mode -> mode.id.equals(id)); }
     /** Spawn defaults for a new agent; the plugin keeps only the kind that fits its project. */
     public void addSpawnDefaults(JsonObject request) {
         if (!request.has("behaviors") && !behaviors.isEmpty()) request.add("behaviors", behaviors.deepCopy());

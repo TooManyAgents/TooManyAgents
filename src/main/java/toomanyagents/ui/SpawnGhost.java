@@ -62,9 +62,9 @@ public final class SpawnGhost {
     private SpawnGhost() {}
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(SpawnGhost::render);
-        NeoForge.EVENT_BUS.addListener(SpawnGhost::tick);
-        NeoForge.EVENT_BUS.addListener(SpawnGhost::click);
+        toomanyagents.Contained.listen(RenderLevelStageEvent.class, SpawnGhost::render);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, SpawnGhost::tick);
+        toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, SpawnGhost::click);
     }
 
     /** Places the one waiting ghost on this spot, replacing any other, once BB says which provider it would get. */

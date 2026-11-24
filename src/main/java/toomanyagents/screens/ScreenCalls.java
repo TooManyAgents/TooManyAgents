@@ -9,6 +9,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -333,6 +334,8 @@ public final class ScreenCalls {
             .thenCompose(files -> name == null ? CompletableFuture.completedFuture(files) : records.rename(id, name).thenApply(renamed -> files))
             .thenCompose(files -> onClient(live, () -> {
                 var view = view(entry);
+                if (Chromium.retryable())
+                    throw new ScreenError("unavailable", "The browser that screens need could not be downloaded. The player can try again in the mod's Screens settings, or by clicking a screen showing an address.");
                 if (Chromium.phase() == Chromium.Phase.FAILED) throw new ScreenError("unavailable", "The browser failed to start.");
                 Chromium.start();
                 if (Chromium.phase() == Chromium.Phase.WAITING)
@@ -488,7 +491,8 @@ public final class ScreenCalls {
                         if (cause instanceof ScreenError error) throw error;
                         throw new ScreenError("cdp_error", String.valueOf(cause.getMessage()));
                     }
-                    if (text.getBytes(StandardCharsets.UTF_8).length > CDP_LIMIT)
+                    // Measured by length first: a large answer isn't copied only to be refused.
+                    if (text.length() > CDP_LIMIT || text.getBytes(StandardCharsets.UTF_8).length > CDP_LIMIT)
                         throw new ScreenError("too_large", "The result is over " + CDP_LIMIT / 1024 + " KB."
                             + (method.equals("Page.captureScreenshot") ? " Use screen_screenshot for images." : " Ask for less, e.g. return only the fields you need."));
                     return text.isEmpty() ? (JsonElement) new JsonObject() : JsonParser.parseString(text);
@@ -690,12 +694,70 @@ public final class ScreenCalls {
         "Page.close", "Network.loadNetworkResource", "Page.setWebLifecycleState", "Emulation.setFocusEmulationEnabled");
 
     /** Checked on the client after view_only, so a built-in page always answers view_only. */
-    static void refuseUnsafe(String method, JsonElement params) {
+    static void refuseUnsafe(String method, JsonElement params, double deviceScale) {
         int dot = method.indexOf('.');
         boolean files = method.equals("Input.dispatchDragEvent") && params != null && params.isJsonObject()
             && params.getAsJsonObject().get("data") instanceof JsonObject data && data.get("files") instanceof JsonArray list && !list.isEmpty();
         if (dot < 0 || !CDP_DOMAINS.contains(method.substring(0, dot)) || CDP_REFUSED.contains(method) || files)
             throw new ScreenError("refused", method + " isn't available on screens: it reaches beyond the page.");
+        if (params instanceof JsonObject object) refuseOversized(method, object, deviceScale);
+    }
+
+    /**
+     * Chromium runs inside the game, so an image or view too big for it to allocate ends the whole game. A screen's own
+     * page is at most 4,064 pixels a side and 1920 by 1080 in all, painted at up to 1.5 times that.
+     */
+    private static final double MAX_SIDE = 16384, MAX_PIXELS = 8192 * 4096, MAX_SCALE = 4, MAX_DEVICE_SCALE = 3, MAX_PAPER_INCHES = 100;
+
+    /** Sizes are CSS pixels; Chromium paints them at the page's device scale, the most a call has emulated on it. */
+    private static void refuseOversized(String method, JsonObject params, double deviceScale) {
+        switch (method) {
+            case "Page.captureScreenshot" -> {
+                if (new JsonPrimitive(true).equals(params.get("captureBeyondViewport")))
+                    throw new ScreenError("refused", "Screens can't capture beyond the viewport. Capture what it shows, or a clip of it.");
+                // Chromium refuses parameters of the wrong type itself.
+                if (params.get("clip") instanceof JsonObject clip) size(method + "'s clip", clip, "width", "height", number(clip, "scale", 1), deviceScale);
+            }
+            case "Emulation.setDeviceMetricsOverride", "Page.setDeviceMetricsOverride" -> {
+                double device = number(params, "deviceScaleFactor", 0);
+                if (device > MAX_DEVICE_SCALE) throw new ScreenError("too_large", "deviceScaleFactor can be at most " + (int) MAX_DEVICE_SCALE + " on screens.");
+                // 0 keeps the screen's own scale.
+                size(method, params, "width", "height", number(params, "scale", 1), device == 0 ? Chromium.HIGH_SCALE : device);
+                if (params.get("viewport") instanceof JsonObject viewport)
+                    size(method + "'s viewport", viewport, "width", "height", number(viewport, "scale", 1), MAX_DEVICE_SCALE);
+            }
+            case "Emulation.setVisibleSize" -> size(method, params, "width", "height", 1, MAX_DEVICE_SCALE);
+            case "Page.startScreencast" -> size(method, params, "maxWidth", "maxHeight", 1, 1);
+            case "Page.printToPDF" -> {
+                if (number(params, "paperWidth", 0) > MAX_PAPER_INCHES || number(params, "paperHeight", 0) > MAX_PAPER_INCHES)
+                    throw new ScreenError("too_large", "Paper can be at most " + (int) MAX_PAPER_INCHES + " inches a side on screens.");
+            }
+            default -> {}
+        }
+    }
+
+    /** The most a page's device scale can be after this call: the screen's own, or more once a call emulates more. */
+    static double deviceScale(String method, JsonElement params, double current) {
+        boolean emulates = method.equals("Emulation.setDeviceMetricsOverride") || method.equals("Page.setDeviceMetricsOverride");
+        return emulates && params instanceof JsonObject object ? Math.max(current, number(object, "deviceScaleFactor", 0)) : current;
+    }
+
+    /** Refuses a width and height that, times scale, are too big to paint at this device scale. */
+    private static void size(String what, JsonObject params, String widthName, String heightName, double scale, double device) {
+        double width = number(params, widthName, 0), height = number(params, heightName, 0);
+        long most = (long) (MAX_PIXELS / (device * device));
+        if (scale > MAX_SCALE || width * scale > MAX_SIDE || height * scale > MAX_SIDE || width * height * scale * scale > most)
+            throw new ScreenError("too_large", what + " is too big for a screen's browser. Keep scale at most " + (int) MAX_SCALE + ", and "
+                + widthName + " and " + heightName + " times scale at most " + (int) MAX_SIDE + " each and " + most + " pixels in all.");
+    }
+
+    /** A size given to Chromium: absent, or a number of at least 0. */
+    private static double number(JsonObject params, String name, double absent) {
+        var value = params.get(name);
+        if (value == null || value.isJsonNull()) return absent;
+        double number = value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber() ? value.getAsDouble() : Double.NaN;
+        if (!Double.isFinite(number) || number < 0) throw invalid(name + " must be a number of at least 0.");
+        return number;
     }
 
     // Results.

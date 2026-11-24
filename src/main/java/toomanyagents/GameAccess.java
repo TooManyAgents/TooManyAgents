@@ -76,6 +76,8 @@ final class GameAccess {
         static SpawnPoint of(Mob mob) {
             return new SpawnPoint(mob.level().dimension().location().toString(), mob.getX(), mob.getY(), mob.getZ(), mob.getYRot());
         }
+        /** Whether JSON can carry it: a hand-edited record may hold NaN or an infinity. */
+        boolean finite() { return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z) && Float.isFinite(yaw); }
     }
     /**
      * An agent's project, activity, Minecraft access and body settings, published by AgentService, whose records own
@@ -544,7 +546,7 @@ final class GameAccess {
             for (var key : List.of(AgentRules.UNDO, AgentRules.KEEP_INVENTORY, AgentRules.RESPAWN_LIKE_PLAYERS, AgentRules.HOSTILES_HUNT, AgentRules.PREVENT_XRAY))
                 rules.addProperty(key.getId(), current.getGameRules().getBoolean(key));
             for (var key : List.of(AgentRules.WORKING_DISTANCE, AgentRules.BODIES, AgentRules.STATIONS, AgentRules.SCREENS, AgentRules.ARCHIVED_BODIES))
-                rules.addProperty(key.getId(), current.getGameRules().getInt(key));
+                rules.addProperty(key.getId(), AgentRules.limit(current, key));
             return new WorldSources(current, WorldState.get(current).snapshot(), StationIndex.version(), ScreenTools.links(current),
                 toomanyagents.wards.Wards.all(current), current.getPlayerList().getPlayers().stream().map(Entity::getUUID).collect(java.util.stream.Collectors.toSet()),
                 BodySettings.forWorld(current).id, toomanyagents.stations.Stations.hostName(current), rules);
@@ -686,19 +688,21 @@ final class GameAccess {
                 BooleanSupplier valid=()->session.equals(worldSession.get()) && viewer.isAlive()
                     && viewer.level()==level && level.getBlockEntity(pos)==block
                     && viewer.distanceToSqr(Vec3.atCenterOf(pos))<=64;
+                String stationId=station==null?"":station.station().id();
                 viewer.openMenu(new net.minecraft.world.MenuProvider() {
                     @Override public Component getDisplayName() {
                         return Component.literal(station==null?"Project Block":station.station().name().isBlank()?"Station":station.station().name());
                     }
                     @Override public net.minecraft.world.inventory.AbstractContainerMenu createMenu(int id,
                             net.minecraft.world.entity.player.Inventory inventory, net.minecraft.world.entity.player.Player player) {
-                        return new toomanyagents.stations.StationItemMenu(station!=null?toomanyagents.stations.Stations.ITEM_MENU.get():toomanyagents.stations.Stations.PROJECT_MENU.get(),id,inventory,valid,stack -> station!=null
+                        return new toomanyagents.stations.StationItemMenu(station!=null?toomanyagents.stations.Stations.ITEM_MENU.get():toomanyagents.stations.Stations.PROJECT_MENU.get(),id,inventory,pos,stationId,valid,stack -> station!=null
                             ? toomanyagents.stations.StationItemMenu.copy(stack,station.station(),viewer.getUUID())
                             : project.projectRef().isBlank()?ItemStack.EMPTY
                             : toomanyagents.stations.StationItemMenu.project(stack,project,viewer.getUUID()));
                     }
                     @Override public boolean shouldTriggerClientSideContainerClosingOnOpen() { return false; }
-                });
+                // The screen shows the block the server opened, whatever else the player has asked for since.
+                }, opened -> { opened.writeBlockPos(pos); opened.writeUtf(stationId); });
             } else throw error("Unknown block UI operation.");
             worldInfo=worldSnapshot(current);
             if (station!=null) return station.station().json();
@@ -967,9 +971,9 @@ final class GameAccess {
         this.worldSession = worldSession;
         this.paused = paused;
         // Last, so a join another listener cancels never counts.
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, false, net.neoforged.neoforge.event.entity.EntityJoinLevelEvent.class, this::joined);
+        Contained.listen(net.neoforged.bus.api.EventPriority.LOWEST, false, net.neoforged.neoforge.event.entity.EntityJoinLevelEvent.class, this::joined);
         // A reload sends every player the datapacks again, naming none.
-        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.OnDatapackSyncEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.OnDatapackSyncEvent.class, event -> {
             if (event.getPlayer() == null) scriptRegistries = null;
         });
     }
@@ -2210,8 +2214,7 @@ final class GameAccess {
             var id = UUID.fromString(state.body().entityUuid());
             var location = locations.entries.get(id);
             if (location == null || !location.world().equals(world) || !location.agent().equals(agentId) || !location.ownedBy(players.get(owner))) return;
-            var level = levels.computeIfAbsent(location.dimension(),
-                dimension -> current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(dimension))));
+            var level = levels.computeIfAbsent(location.dimension(), dimension -> savedLevel(current, dimension));
             if (level == null) return;
             var entity = level.getEntity(id);
             positions.put(state.body().entityUuid(), position(location, entity));
@@ -2245,7 +2248,8 @@ final class GameAccess {
                 }
                 // A body is in the world only while its owner is: it goes with them, and comes back with them.
                 var ownerId = ownerId(mob);
-                if (ownerId != null && !connected.containsKey(ownerId) && !isHost(ownerId) && !failedBodyCleanup.contains(mob.getUUID())) {
+                // Not while a newer version's record is kept unchanged: the body would be in neither the world nor the record.
+                if (ownerId != null && !connected.containsKey(ownerId) && !isHost(ownerId) && !failedBodyCleanup.contains(mob.getUUID()) && !locations.newer()) {
                     try { takeOut(mob, current, "world_closed", false); continue; }
                     catch (RuntimeException failure) {
                         failedBodyCleanup.add(mob.getUUID());
@@ -2331,7 +2335,8 @@ final class GameAccess {
                 } catch (RuntimeException | LinkageError | StackOverflowError failure) {
                     // One body's failure stops only that body; the stack has unwound to here, so the tick goes on.
                     mob.setNoAi(true);
-                    actions(body,mob).ambient.failed = true;
+                    // Its controller may be what failed to be made.
+                    if (byMob.get(mob) instanceof AgentActions controller) controller.ambient.failed = true;
                     mob.setDeltaMovement(Vec3.ZERO);
                     LOG.warn("Movement stopped for agent body {}", mob.getStringUUID(), failure);
                     var player = ownerId == null ? null : current.getPlayerList().getPlayer(ownerId);
@@ -2743,7 +2748,7 @@ final class GameAccess {
     private void giveBack(MinecraftServer current, UUID id) {
         var locations = AgentLocations.get(current);
         var location = locations.entries.get(id);
-        var level = location == null ? null : current.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(location.dimension())));
+        var level = location == null ? null : savedLevel(current, location.dimension());
         if (level != null && !level.areEntitiesLoaded(location.chunk().toLong())) return;
         var saved = locations.giveBack(id);
         if (location == null) return;
@@ -2752,6 +2757,12 @@ final class GameAccess {
             && mob.getUUID().equals(id) && addBody(level, mob)) return;
         LOG.warn("Could not bring back agent body {}", id);
         locations.lost(id, true);
+    }
+
+    /** A dimension named in this world's saved records, or null when it is malformed or no longer exists. */
+    private static ServerLevel savedLevel(MinecraftServer current, String dimension) {
+        var id = ResourceLocation.tryParse(dimension);
+        return id == null ? null : current.getLevel(ResourceKey.create(Registries.DIMENSION, id));
     }
 
     private void dropInventory(Mob mob, AgentHands hands) {
@@ -2965,6 +2976,8 @@ final class GameAccess {
 
     void particleEvent(ScriptParticleEvent event) {
         if (event.level.getServer() != server.get() || !event.level.getServer().isSameThread()) return;
+        // JSON can't carry these, and a spread or speed this far out tells a script nothing.
+        if (!Double.isFinite(event.offset.x) || !Double.isFinite(event.offset.y) || !Double.isFinite(event.offset.z) || !Float.isFinite(event.speed)) return;
         var position = event.position;
         // Made only once a script is near enough to see it.
         JsonObject data = null;

@@ -116,6 +116,8 @@ final class ComposerMentions {
         var ranges = new JsonArray();
         int at = 0;
         for (var mention : sorted) {
+            // One that came to overlap the mention before it is left as plain text.
+            if (mention.start() < at) continue;
             out.append(draft, at, mention.start());
             var range = new JsonObject();
             range.addProperty("start", out.length());

@@ -62,9 +62,9 @@ final class ScreenPlacement {
     static boolean placing() { return corner != null; }
 
     static void register() {
-        NeoForge.EVENT_BUS.addListener(ScreenPlacement::use);
-        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
-        NeoForge.EVENT_BUS.addListener(ScreenPlacement::render);
+        toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, ScreenPlacement::use);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> tick());
+        toomanyagents.Contained.listen(RenderLevelStageEvent.class, ScreenPlacement::render);
     }
 
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {

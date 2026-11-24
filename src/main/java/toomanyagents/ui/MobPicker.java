@@ -58,7 +58,7 @@ final class MobPicker {
         rows = Math.max(1, Math.min(7, (screenHeight - 40) / ROW) - headers);
         x0 = x;
         // Moved up when the screen has no room below.
-        y0 = Math.clamp(y + 22, 8, screenHeight - (rows + headers) * ROW - 4 - 8);
+        y0 = Math.clamp(y + 22, 8, Math.max(8, screenHeight - (rows + headers) * ROW - 4 - 8));
         refilter("");
     }
 

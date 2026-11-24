@@ -372,7 +372,7 @@ final class ChatTimeline {
     private static String compactReadTarget(String path) {
         var segments = path.replace('\\', '/').split("/");
         int file = segments.length - 1;
-        if (!segments[file].equals("SKILL.md")) return fileName(path);
+        if (file < 0 || !segments[file].equals("SKILL.md")) return fileName(path);
         if (file >= 5 && segments[file - 4].equals("cache") && segments[file - 5].equals("plugins") && !segments[file - 2].isEmpty())
             return segments[file - 2] + "/SKILL.md";
         for (int i = file - 1; i >= 0; i--) if (!segments[i].isEmpty()) return segments[i] + "/SKILL.md";

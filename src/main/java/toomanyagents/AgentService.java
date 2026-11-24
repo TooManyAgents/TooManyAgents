@@ -106,11 +106,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(closed || callbackUrl==null) return;
         String session=worldSession.get();
         if(session==null) return;
-        var world=game.get().worldInfo();
-        String worldId=text(world,"id");
-        if(worldId.isBlank() || flag(world,"needsDecision") || !worldId.equals(game.get().currentWorldId())) return;
         String instance = "", attachment;
         try {
+            var world=game.get().worldInfo();
+            String worldId=text(world,"id");
+            if(worldId.isBlank() || flag(world,"needsDecision") || !worldId.equals(game.get().currentWorldId())) return;
             synchronized(this) {
                 if(!session.equals(worldSession.get())) return;
                 if(!session.equals(loadedSession)) loadWorld(world,session);
@@ -251,7 +251,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var agent=new Agent(); agent.id=text(row,"id"); agent.name=text(row,"name");
         UUID.fromString(agent.id);
         agent.body=JSON.fromJson(row.get("body"),GameAccess.Body.class);
-        if(agent.body!=null) agent.body=new GameAccess.Body(agent.body.entityUuid(),worldId,agent.body.dimension());
+        // The server thread parses a body's entity and dimension, so a malformed one sets its record aside.
+        if(agent.body!=null) {
+            if(agent.body.dimension()==null || net.minecraft.resources.ResourceLocation.tryParse(agent.body.dimension())==null) throw new IllegalArgumentException("invalid_body");
+            agent.body=new GameAccess.Body(UUID.fromString(agent.body.entityUuid()).toString(),worldId,agent.body.dimension());
+        }
         agent.settings=BodySettings.copy(obj(row,"settings"));
         if(agent.settings.has("behaviors")) try { validateBehaviors(agent.settings.get("behaviors")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behaviors"); }
@@ -266,6 +270,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.startNonce=text(row,"startNonce");
         agent.spawn=obj(row,"spawn").deepCopy();
         agent.spawnPoint=JSON.fromJson(row.get("spawnPoint"),GameAccess.SpawnPoint.class);
+        if(agent.spawnPoint!=null && !agent.spawnPoint.finite()) agent.spawnPoint=null;
         agents.put(agent.id,agent);
     }
     /**
@@ -524,8 +529,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private long finishedAt(Agent agent) {
         var view=agent.remote;
         if(!connected || !ownsConnection(agent) || !text(view,"error").isBlank() || flag(view,"hasPendingInteraction")
-            || !Set.of("idle","error").contains(text(view,"status")) || !view.has("observedAt")) return 0;
-        return view.get("observedAt").getAsLong();
+            || !Set.of("idle","error").contains(text(view,"status"))) return 0;
+        return JsonState.time(view,"observedAt");
     }
     /** Client thread, each tick: the agent lists are built afresh when next read. */
     synchronized void tick() { listed=null; worldListed=null; }

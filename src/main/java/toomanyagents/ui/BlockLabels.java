@@ -43,7 +43,9 @@ public final class BlockLabels {
 
     /** Labels reach past their block, so they stay drawn while any of that reach is in view. */
     private record Label<T extends BlockEntity>(Drawer<T> drawer) implements BlockEntityRenderer<T> {
-        @Override public void render(T block, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) { drawer.draw(block, pose, buffers); }
+        @Override public void render(T block, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+            toomanyagents.ui.ContainedDraw.run(pose, "drawing a block label", () -> drawer.draw(block, pose, buffers));
+        }
         @Override public AABB getRenderBoundingBox(T block) { return new AABB(block.getBlockPos()).inflate(3); }
     }
 

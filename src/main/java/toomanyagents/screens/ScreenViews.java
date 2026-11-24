@@ -35,11 +35,11 @@ public final class ScreenViews {
 
     public static void register(IEventBus modBus) {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Screens.ENTITY.get(), ScreenRenderer::new));
-        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> tick());
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> tick());
         ScreenInput.register();
-        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> ScreenMining.tick());
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> ScreenMining.tick());
         // After ScreenInput's own frame step, so pickers draw with this frame's pointer.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event) -> views.values().forEach(ScreenView::renderPicker));
+        toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre.class, event -> views.values().forEach(ScreenView::renderPicker));
         ScreenPlacement.register();
         ScreenStream.toClient = message -> {
             switch (message.op()) {

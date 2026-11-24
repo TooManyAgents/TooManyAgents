@@ -47,9 +47,9 @@ public final class AgentLocator {
         this.tags = tags;
         instance = this;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> render(graphics)));
-        NeoForge.EVENT_BUS.addListener(this::tick);
-        NeoForge.EVENT_BUS.addListener(this::renderLevel);
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the locator", () -> render(graphics))));
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
+        toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
     }
 
     /** The agent being located, or null. */
@@ -136,6 +136,8 @@ public final class AgentLocator {
         float width = graphics.guiWidth(), height = graphics.guiHeight();
         float half = AgentAvatars.CELL * InventoryAgents.faceScale() / 2;
         float left = MARGIN + half, right = width - MARGIN - half, top = MARGIN + half, bottom = height - MARGIN - half;
+        // A window too small for the face keeps it at the top left.
+        right = Math.max(left, right); bottom = Math.max(top, bottom);
         float x, y;
         if (clip.w > 0 && Math.abs(clip.x / clip.w) <= 1 && Math.abs(clip.y / clip.w) <= 1) {
             // In view: the face's bottom edge rests on the point above the head.

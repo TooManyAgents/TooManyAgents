@@ -51,7 +51,10 @@ public record Screen(String id, String name, String url, String openedBy, long r
      */
     enum Place { WEB, BUILTIN, EITHER, NOWHERE }
 
-    static Place place(String url) {
+    static Place place(String url) { return place(url, 2); }
+
+    /** A wrapping scheme holds another address; past depth wraps, the address goes nowhere. */
+    private static Place place(String url, int depth) {
         int colon = url == null ? -1 : url.indexOf(':');
         if (colon < 0) return Place.NOWHERE;
         String rest = url.substring(colon + 1);
@@ -60,8 +63,8 @@ public record Screen(String id, String name, String url, String openedBy, long r
             case Builtin.SCHEME -> Place.BUILTIN;
             case "about" -> Place.EITHER;
             // These carry the origin they belong to.
-            case "blob", "filesystem" -> place(rest);
-            case "view-source" -> place(rest) == Place.WEB ? Place.WEB : Place.NOWHERE;
+            case "blob", "filesystem" -> depth > 0 ? place(rest, depth - 1) : Place.NOWHERE;
+            case "view-source" -> depth > 0 && place(rest, depth - 1) == Place.WEB ? Place.WEB : Place.NOWHERE;
             default -> Place.NOWHERE;
         };
     }

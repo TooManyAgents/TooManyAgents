@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -122,6 +123,8 @@ final class FilePicker {
     private int fieldStart;
     private long loads, completions, listedAt, typedAt;
     private boolean refreshing, closed;
+    /** Whether the latest listing still runs. A hung mount can hold it past its timeout, and refreshing waits for it rather than take another worker. */
+    private AtomicBoolean listingRuns = new AtomicBoolean();
     private CompletableFuture<?> listing, completing;
     private String typeAhead = "";
     /** Where the scrollbar's thumb was grabbed, in units below its top, while it is dragged. */
@@ -179,7 +182,12 @@ final class FilePicker {
         refreshing = true;
         var granted = root;
         var far = remote;
-        var task = FilePages.submit(() -> far != null ? new Listing(RemoteFiles.list(far, ""), false) : list(granted));
+        var runs = listingRuns = new AtomicBoolean();
+        var task = FilePages.submit(() -> {
+            runs.set(true);
+            try { return far != null ? new Listing(RemoteFiles.list(far, ""), false) : list(granted); }
+            finally { runs.set(false); }
+        });
         listing = task;
         task.whenComplete((result, failure) -> onRender(() -> {
             if (id != loads || closed) return;
@@ -439,15 +447,31 @@ final class FilePicker {
     /** A folder opens here; a file, or a link the player follows, opens through the same grant as a typed path. */
     private void activate(int index) {
         var row = shown.get(index);
-        String target = address(Path.of(folder).resolve(row.name()));
+        var path = child(row.name());
+        if (path == null) return;
+        String target = address(path);
         view.choose(row.directory() || row.link() ? target + query() : target);
     }
 
     /** A folder row's button, only ever from the player's own click or key. */
     private void act(int index, Action chosen) {
-        Path path = Path.of(folder).resolve(shown.get(index).name());
+        var path = child(shown.get(index).name());
+        if (path == null) return;
         if (chosen == Action.FILES) view.choose(address(path));
         else view.terminal(path);
+    }
+
+    /**
+     * A listed name in this folder, or null when this computer's paths can't hold it: another machine's name can have
+     * characters, a drive or a separator that aren't one name here.
+     */
+    private Path child(String name) {
+        try {
+            Path base = Path.of(folder), path = base.resolve(name);
+            if (base.equals(path.getParent())) return path;
+        } catch (InvalidPathException invalid) {}
+        notice = "This name can't be opened from this computer.";
+        return null;
     }
 
     private String query() { return (remote != null ? "&" : "?") + (hidden ? "pick&hidden" : "pick"); }
@@ -464,11 +488,12 @@ final class FilePicker {
         if (!machine.get("connected").getAsBoolean()) return;
         notice = "Opening " + name + "…";
         String id = machine.get("id").getAsString();
-        FilePages.submit(() -> RemoteFiles.home(id)).whenComplete((home, failure) -> onRender(() -> {
+        // Its home may be a path this computer can't represent, which fails as the request does.
+        FilePages.submit(() -> RemoteFiles.address(name, RemoteFiles.home(id))).whenComplete((home, failure) -> onRender(() -> {
             if (closed) return;
             if (failure != null) { notice = FilePages.reason(failure, ScreenView.OPEN_FAILED); return; }
             notice = "";
-            view.choose(RemoteFiles.address(name, home) + "&pick");
+            view.choose(home + "&pick");
         }));
     }
 
@@ -495,8 +520,9 @@ final class FilePicker {
         // Home is only known here for this computer.
         if (remote == null && (value.equals("~") || value.startsWith("~/") || value.startsWith("~" + java.io.File.separator)))
             value = System.getProperty("user.home") + value.substring(1);
+        // On Windows a drive that isn't there, as in E:, can't be made absolute.
         try { return Path.of(folder).resolve(value).toAbsolutePath().normalize(); }
-        catch (InvalidPathException invalid) { return null; }
+        catch (InvalidPathException | java.io.IOError invalid) { return null; }
     }
 
     /**
@@ -723,7 +749,7 @@ final class FilePicker {
      */
     boolean render(boolean force) {
         if (closed) return false;
-        if (!refreshing && view.live() && System.nanoTime() - listedAt > (remote != null ? REMOTE_REFRESH_NANOS : REFRESH_NANOS)) load(true);
+        if (!refreshing && !listingRuns.get() && view.live() && System.nanoTime() - listedAt > (remote != null ? REMOTE_REFRESH_NANOS : REFRESH_NANOS)) load(true);
         boolean typing = ScreenInput.pageTyping(view);
         var look = new Look(hovered(), hoveredRow(), hoveredAction(), action, focus, typing, typing && focus == Focus.PATH && Util.getMillis() / 530 % 2 == 0,
             hasParent(), view.fileError, shown, scroll, selected, field.toString(), caret, anchor, loading, error, notice, truncated, hidden, menu, machines, machineLabel());

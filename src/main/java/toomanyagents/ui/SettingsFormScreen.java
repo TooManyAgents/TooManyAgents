@@ -254,6 +254,8 @@ public abstract class SettingsFormScreen extends Screen {
                 var parts = font.getSplitter().splitLines(r.label(), width, net.minecraft.network.chat.Style.EMPTY);
                 cut = parts.size() > 2;
                 label = cut ? shortened(r.label(), parts.getFirst().getString(), width) : font.split(Component.literal(r.label()), width);
+                // An empty label still takes a line, which its question mark follows.
+                if (label.isEmpty()) label = List.of(FormattedCharSequence.EMPTY);
             }
             boolean shaded = line instanceof Row && shade++ % 2 == 1;
             placed.add(new Placed(line, offset, h, shaded, label, cut));
@@ -309,7 +311,8 @@ public abstract class SettingsFormScreen extends Screen {
     /** The scroller is as long, within its track, as the view is within the list. */
     private int scrollerLength() {
         int track = listY1 - listY0 - 2;
-        return maxScroll() == 0 ? track : Math.clamp(Math.round(track * viewHeight() / (float) contentHeight), Panel.SCROLLER_HEIGHT, track);
+        // A list shorter than the scroller's least length gets a scroller as long as the list.
+        return maxScroll() == 0 ? track : Math.clamp(Math.round(track * viewHeight() / (float) contentHeight), Math.min(Panel.SCROLLER_HEIGHT, track), track);
     }
     private int scrollerTop() {
         int travel = listY1 - listY0 - 2 - scrollerLength();
@@ -635,7 +638,7 @@ public abstract class SettingsFormScreen extends Screen {
         popupWidth = button.getWidth(); popupX = button.getX();
         popupRows = Math.min(Math.max(1, Math.min(7, (height - 40) / 22)), choices.size());
         int h = popupRows * 22 + 4;
-        popupY = Math.clamp(button.getY() + 22, 8, height - h - 8);
+        popupY = Math.clamp(button.getY() + 22, 8, Math.max(8, height - h - 8));
         choiceOffset = Math.clamp(choiceIndex - popupRows / 2, 0, choices.size() - popupRows);
         popupWidgets();
     }

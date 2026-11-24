@@ -356,8 +356,9 @@ final class ScreenIndex extends SavedData {
         if (world == null) return;
         var file = world.resolve("screens.json");
         if (file.equals(contentFile)) return;
-        var saved = LocalState.read(file);
-        contents = saved.get("screens") instanceof JsonObject screens ? screens : new JsonObject();
+        var saved = LocalState.read(file).get("screens");
+        if (saved != null && !(saved instanceof JsonObject)) LocalState.setAside(file, new IllegalStateException("Its screens aren't an object."));
+        contents = saved instanceof JsonObject screens ? screens : new JsonObject();
         contentFile = file;
         entries.replaceAll((id, entry) -> {
             var content = hosts(server, entry) ? content(id) : Screen.BLANK;

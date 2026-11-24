@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -35,7 +36,9 @@ public final class LateOverlays {
     private static boolean inLevel;
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(LateOverlays::stage);
+        toomanyagents.Contained.listen(RenderLevelStageEvent.class, LateOverlays::stage);
+        // A level that never reached its block entities, as another mod's rendering may, leaves nothing for the next frame.
+        toomanyagents.Contained.listen(RenderFrameEvent.Pre.class, event -> { inLevel = false; pending.clear(); });
     }
 
     /** Defers the drawing while the level renders; anywhere else, such as an entity in a GUI, draws now. */

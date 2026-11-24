@@ -42,7 +42,7 @@ final class AgentReplies {
 
     AgentReplies(Supplier<AgentService> service) {
         this.service = service;
-        NeoForge.EVENT_BUS.addListener(this::tick);
+        Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
     /** A grey line in this player's chat about their agents. Any thread. */

@@ -72,9 +72,9 @@ public final class Stations {
 
     private static final DeferredRegister<net.minecraft.world.inventory.MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, "too_many_agents");
     public static final DeferredHolder<net.minecraft.world.inventory.MenuType<?>, net.minecraft.world.inventory.MenuType<StationItemMenu>> ITEM_MENU =
-        MENUS.register("station_item", () -> new net.minecraft.world.inventory.MenuType<>((id, inventory) -> new StationItemMenu(Stations.ITEM_MENU.get(), id, inventory), net.minecraft.world.flag.FeatureFlags.VANILLA_SET));
+        MENUS.register("station_item", () -> net.neoforged.neoforge.common.extensions.IMenuTypeExtension.create((id, inventory, opened) -> new StationItemMenu(Stations.ITEM_MENU.get(), id, inventory, opened)));
     public static final DeferredHolder<net.minecraft.world.inventory.MenuType<?>, net.minecraft.world.inventory.MenuType<StationItemMenu>> PROJECT_MENU =
-        MENUS.register("project_block", () -> new net.minecraft.world.inventory.MenuType<>((id, inventory) -> new StationItemMenu(Stations.PROJECT_MENU.get(), id, inventory), net.minecraft.world.flag.FeatureFlags.VANILLA_SET));
+        MENUS.register("project_block", () -> net.neoforged.neoforge.common.extensions.IMenuTypeExtension.create((id, inventory, opened) -> new StationItemMenu(Stations.PROJECT_MENU.get(), id, inventory, opened)));
 
     private Stations() {}
 
@@ -92,13 +92,13 @@ public final class Stations {
             event.accept(PROJECT_ITEM);
         });
         // Using one opens its screen on the player's client, never the block's vanilla use.
-        NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.RightClickBlock event) -> {
+        toomanyagents.Contained.listen(PlayerInteractEvent.RightClickBlock.class, event -> {
             if (event.getLevel().isClientSide || !opensScreen(event)) return;
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         });
         // Each player places only so many stations, as the world's rules say.
-        NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> {
+        toomanyagents.Contained.listen(BlockEvent.EntityPlaceEvent.class, event -> {
             if (!(event.getLevel() instanceof ServerLevel level) || event.getEntity() == null || machine(event.getEntity())) return;
             String refusal = placeRefusal(level, event.getPos(), event.getPlacedBlock().getBlock(), actor(event.getEntity()));
             if (refusal == null) return;
@@ -109,7 +109,7 @@ public final class Stations {
             player.containerMenu.sendAllDataToRemote();
         });
         // Only chunks that hold a station: players exploring load many.
-        NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
+        toomanyagents.Contained.listen(ChunkEvent.Load.class, event -> {
             if (event.getLevel() instanceof ServerLevel level && StationIndex.mayHold(level, event.getChunk().getPos()))
                 level.getServer().execute(() -> StationIndex.get(level.getServer()).chunkLoaded(level, event.getChunk().getPos()));
         });

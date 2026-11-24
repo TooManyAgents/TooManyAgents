@@ -75,8 +75,8 @@ final class Voice {
         this.replies = replies;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> render(graphics)));
-        NeoForge.EVENT_BUS.addListener(this::tick);
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> toomanyagents.ui.ContainedDraw.run(graphics.pose(), "drawing the voice mark", () -> render(graphics))));
+        Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
     private void tick(ClientTickEvent.Post event) {
@@ -272,7 +272,12 @@ final class Voice {
             try {
                 line.start();
                 byte[] buffer = new byte[CHUNK];
-                while (!stopped) heard(buffer, line.read(buffer, 0, buffer.length));
+                while (!stopped) {
+                    // Only what has arrived, whole frames: a read waits for more, forever once a device is unplugged.
+                    int count = Math.min(buffer.length, line.available() / 2 * 2);
+                    if (count == 0) Thread.sleep(10);
+                    else heard(buffer, line.read(buffer, 0, count));
+                }
             } finally {
                 line.stop();
                 line.close();

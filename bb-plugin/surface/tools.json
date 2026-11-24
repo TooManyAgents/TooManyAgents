@@ -135,7 +135,7 @@
   },
   {
     "name": "screen_cdp",
-    "description": "Chrome DevTools Protocol on a web page screen; built-in file, changes and terminal views return `view_only`. To run JS: `Runtime.evaluate { expression, awaitPromise: true, returnByValue: true }`. One call, one result: no event stream. Results are capped near 64 KB (use `screen_screenshot` for images) and the call times out after about 30 s. Returns the method's result plus `{ url, title }`, and `drawing` while the user has drawn on the page.",
+    "description": "Chrome DevTools Protocol on a web page screen; built-in file, changes and terminal views return `view_only`. To run JS: `Runtime.evaluate { expression, awaitPromise: true, returnByValue: true }`. One call, one result: no event stream. Results are capped near 64 KB (use `screen_screenshot` for images) and the call times out after about 30 s. Sizes that would make the browser allocate a huge image are refused: screenshots can't use captureBeyondViewport, a clip's width and height times its scale must each be at most 16384 pixels, emulated deviceScaleFactor is at most 3, and scale is at most 4. Returns the method's result plus `{ url, title }`, and `drawing` while the user has drawn on the page.",
     "inputSchema": {
       "type": "object",
       "properties": {

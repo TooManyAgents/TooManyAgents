@@ -71,6 +71,9 @@ public final class KubePacks {
             int slash = rest.indexOf('/');
             if (slash < 0 || !ResourceLocation.isValidNamespace(rest.substring(0, slash)) || !ResourceLocation.isValidPath(rest.substring(slash + 1)))
                 return "Assets go in kubejs/assets/<namespace>/..., named with only a-z 0-9 _ - . and /.";
+            // KubeJS adds its assets to every resource reload, where the game's recovery can't take them out again.
+            if (rest.startsWith("shaders/", slash + 1))
+                return "Shaders can't go in kubejs/assets/, where one that fails to load would crash the game at every start. Put them in a resource pack with bot.resourcePack.apply, which the game can turn off.";
             return null;
         }
         if (!rest.endsWith(".js")) return "Only .js files go in kubejs/" + kind + "_scripts/.";

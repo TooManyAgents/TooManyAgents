@@ -426,15 +426,15 @@ final class Composer {
             else skipChar = false;
             return true;
         }
+        // A list whose options went away while it was open (BB gone, a catalog cleared) is closed.
+        if (open != null && open.options.get().isEmpty()) open = null;
         if (open != null) {
-            int count = visible().size();
             boolean search = searchable(open);
             if (search && key == GLFW.GLFW_KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
             else if (search && key == GLFW.GLFW_KEY_ESCAPE && !filter.isEmpty()) refilter("");
             else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) pick(numbered(key - GLFW.GLFW_KEY_1));
             else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-                int next = count > 0 ? nextChoice(visible(), highlight, key == GLFW.GLFW_KEY_DOWN ? 1 : -1) : -1;
-                if (next >= 0) highlight = next;
+                highlight = Math.max(0, nextChoice(visible(), highlight, key == GLFW.GLFW_KEY_DOWN ? 1 : -1));
                 // A heading above the first choice stays in view.
                 int top = highlight > 0 && !visible().get(highlight - 1).choice() ? highlight - 1 : highlight;
                 scroll = Math.clamp(scroll, Math.max(0, highlight - visibleRows(open) + 1), top);
@@ -969,7 +969,7 @@ final class Composer {
         var anchor = hits.stream().filter(hit -> hit.control() == behavior).findFirst();
         int right = Math.min(widest, detailsX1 + 3);
         int x0 = Math.max(popupX0, right - width), y0 = anchor.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
-        if (inline) { x0 = Math.clamp(behaviorX - 6, popupX0, popupX1 - width); y0 = identityY - 2 - height; }
+        if (inline) { x0 = Math.max(popupX0, Math.min(behaviorX - 6, popupX1 - width)); y0 = identityY - 2 - height; }
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushPose();

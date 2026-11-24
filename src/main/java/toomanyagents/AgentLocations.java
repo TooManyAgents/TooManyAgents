@@ -6,6 +6,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
@@ -40,6 +41,9 @@ final class AgentLocations extends SavedData {
     final java.util.Set<UUID> gone = new java.util.HashSet<>();
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
+
+    /** Whether a newer version saved this: nothing changed here is kept, so no body may be taken out of the world. */
+    boolean newer() { return newer != null; }
 
     private MinecraftServer server;
 
@@ -176,10 +180,11 @@ final class AgentLocations extends SavedData {
                 row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), toomanyagents.stations.Stations.owner(row.getString("owner"))));
         }
         result.key = tag.getByteArray("key");
-        for (var value : tag.getList("lost", Tag.TAG_INT_ARRAY)) result.lost.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        // A malformed id is skipped: a throw here would replace the whole record with an empty one.
+        for (var value : tag.getList("lost", Tag.TAG_INT_ARRAY)) if (((IntArrayTag) value).size() == 4) result.lost.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
         loadBodies(tag.getList("away", Tag.TAG_COMPOUND), result.away);
         loadBodies(tag.getList("archived", Tag.TAG_COMPOUND), result.archived);
-        for (var value : tag.getList("gone", Tag.TAG_INT_ARRAY)) result.gone.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        for (var value : tag.getList("gone", Tag.TAG_INT_ARRAY)) if (((IntArrayTag) value).size() == 4) result.gone.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
         return result;
     }
 

@@ -139,8 +139,8 @@ final class WorldServer {
         this.game = game;
         this.server = server;
         this.session = session;
-        NeoForge.EVENT_BUS.addListener(this::loggedIn);
-        NeoForge.EVENT_BUS.addListener(this::loggedOut);
+        Contained.listen(PlayerEvent.PlayerLoggedInEvent.class, this::loggedIn);
+        Contained.listen(PlayerEvent.PlayerLoggedOutEvent.class, this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
         // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
         SummoningOrb.landed = (caster, spawn, pos) -> {

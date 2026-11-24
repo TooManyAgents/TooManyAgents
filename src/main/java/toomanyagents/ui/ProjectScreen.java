@@ -185,6 +185,19 @@ public final class ProjectScreen extends SettingsFormScreen {
     @Override public void onClose(){
         if(busy)return;
         if(projectId.isBlank()||deciding()||fields().equals(saved))leave();
-        else save();
+        else{closing=true;save();}
     }
+    // Set when closing could not save; an immediate second Escape discards the edits.
+    private boolean closing,discardOnEscape;
+    @Override protected void cancelClose(){
+        super.cancelClose();
+        if(closing&&!feedback.isBlank()){discardOnEscape=true;feedback+=" Esc again to discard.";}
+        closing=false;
+    }
+    @Override public boolean keyPressed(int key,int scan,int modifiers){
+        if(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE&&discardOnEscape&&!busy){leave();return true;}
+        discardOnEscape=false;
+        return super.keyPressed(key,scan,modifiers);
+    }
+    @Override public boolean mouseClicked(double x,double y,int button){discardOnEscape=false;return super.mouseClicked(x,y,button);}
 }

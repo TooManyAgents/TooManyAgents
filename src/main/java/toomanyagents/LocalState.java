@@ -27,6 +27,8 @@ public final class LocalState {
         return thread;
     });
     private static final Map<Path, Pending> PENDING = new HashMap<>();
+    /** Files that could be neither read nor set aside. Nothing is saved over them, so what they hold is still there. */
+    private static final java.util.Set<Path> KEPT = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private static final class Pending {
         JsonObject data;
@@ -61,26 +63,38 @@ public final class LocalState {
         return WorldState.resolvedId(server);
     }
 
-    /** A missing file is empty. An unreadable one is set aside, never overwritten, and also reads as empty. */
+    /**
+     * A missing file is empty. One that can't be decoded or parsed as an object is set aside, never overwritten, and
+     * also reads as empty. A caller that finds the wrong shape inside sets the file aside the same way. One that can't
+     * be read just now, as while another program holds it, is left alone and fails the read.
+     */
     public static JsonObject read(Path file) {
         flush();
-        String text;
-        try { text = Files.readString(file); }
+        try { return JsonParser.parseString(Files.readString(file)).getAsJsonObject(); }
         catch (NoSuchFileException missing) { return new JsonObject(); }
-        catch (IOException failure) { throw new IllegalStateException("Could not read local state: " + file, failure); }
-        try { return JsonParser.parseString(text).getAsJsonObject(); }
-        catch (RuntimeException unreadable) {
-            setAside(file, unreadable);
+        catch (IOException | RuntimeException failure) {
+            if (!damaged(failure)) throw new IllegalStateException("Could not read local state: " + file, failure);
+            setAside(file, failure);
             return new JsonObject();
         }
     }
 
-    /** Keeps the bytes beside the original for manual recovery. */
+    /** Whether a read failed on what the file holds, which reading again won't change. */
+    static boolean damaged(Exception failure) {
+        return failure instanceof RuntimeException || failure instanceof java.nio.charset.CharacterCodingException;
+    }
+
+    /** Keeps the bytes beside the original for manual recovery. One that can't be moved is left in place and never saved over. */
     public static void setAside(Path file, Exception reason) {
         var aside = file.resolveSibling(file.getFileName() + ".unreadable-" + System.currentTimeMillis());
-        try { Files.move(file, aside); }
-        catch (IOException failure) { throw new IllegalStateException("Could not set aside unreadable local state: " + file, failure); }
-        LOG.warn("Set aside unreadable local state {} as {}", file, aside.getFileName(), reason);
+        try {
+            Files.move(file, aside);
+            LOG.warn("Set aside unreadable local state {} as {}", file, aside.getFileName(), reason);
+        } catch (IOException failure) {
+            KEPT.add(file);
+            reason.addSuppressed(failure);
+            LOG.warn("Could not set aside unreadable local state {}, so it is left as it is and not saved again", file, reason);
+        }
     }
 
     /** Keeps records that failed to load beside the file, which then saves without them. */
@@ -92,8 +106,13 @@ public final class LocalState {
         LOG.warn("Set aside {} unreadable records from local state {} as {}", rows.size(), file, aside.getFileName(), reason);
     }
 
+    private static void save(Path file, JsonObject data) throws Exception {
+        if (KEPT.contains(file)) throw new IOException("It could not be read earlier and is left as it is.");
+        JsonState.write(file, data);
+    }
+
     public static void write(Path file, JsonObject data) {
-        try { JsonState.write(file, data); }
+        try { save(file, data); }
         catch (Exception failure) { throw new IllegalStateException("Could not save local state: " + file, failure); }
     }
 
@@ -118,7 +137,7 @@ public final class LocalState {
                 latest = queued.data;
             }
             try {
-                JsonState.write(file, latest);
+                save(file, latest);
                 queued.done.complete(null);
             } catch (Exception failure) {
                 LOG.warn("Could not save local state {}", file, failure);

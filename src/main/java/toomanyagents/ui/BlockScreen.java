@@ -43,7 +43,6 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private static final ResourceLocation ANVIL = ResourceLocation.withDefaultNamespace("textures/gui/container/anvil.png");
     private static final ResourceLocation ERROR = ResourceLocation.withDefaultNamespace("container/anvil/error");
     private static final int ROW = 12;
-    private static Block opening;
     private final Block block;
     private String projectId;
     private boolean busy, choosing, choosingMachine, projectMissing, connected;
@@ -77,7 +76,6 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                 ? name + " has no owner. Break it and place your own." : name + " is " + owner + "'s station."), true);
             return;
         }
-        opening = block;
         action(block, "items", null).whenComplete((result, error) -> client.execute(() -> {
             if (error == null) return;
             if (!(client.screen instanceof BlockScreen)) client.setScreen(null);
@@ -91,10 +89,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         return block.access().blockAction(request);
     }
 
-    public BlockScreen(StationItemMenu menu, Inventory inventory, Component title) {
+    public BlockScreen(AgentUiAccess access, StationItemMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        // Kept, not cleared: a repeated click before the first screen appears asks again, and its screen is for the same block.
-        block = opening;
+        // The block is the one the server opened, not the last one asked for: a later request may have been refused.
+        block = access == null ? null : new Block(access, menu.pos(), inventory.player.level().dimension().location().toString(), menu.stationId());
         readProject();
         imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;
         titleLabelX = 8; titleLabelY = 6; inventoryLabelY = imageHeight - 94;

@@ -69,6 +69,10 @@
     "ScreenTypingMixin",
     "MinecraftCloseMixin",
     "MinecraftGlowMixin",
+    "MinecraftScreenFailureMixin",
+    "ScreenFailureMixin",
+    "GameRendererScreenFailureMixin",
+    "LevelRendererPoseMixin",
     "WorldOpenFlowsMixin",
     "KubeJSLaunchMixin"
   ],

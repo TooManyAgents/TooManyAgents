@@ -62,9 +62,9 @@ public final class SurveyMode {
     public SurveyMode(Supplier<AgentUiAccess> access) {
         this.access = access;
         instance = this;
-        NeoForge.EVENT_BUS.addListener(this::tick);
-        NeoForge.EVENT_BUS.addListener(this::renderLevel);
-        NeoForge.EVENT_BUS.addListener(this::renderHud);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
+        toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
+        toomanyagents.Contained.listen(RenderGuiEvent.Post.class, this::renderHud);
     }
 
     private static RenderType lines(String name, RenderStateShard.DepthTestStateShard depth) {

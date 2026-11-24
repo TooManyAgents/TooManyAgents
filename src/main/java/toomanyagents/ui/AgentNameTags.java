@@ -135,9 +135,9 @@ public final class AgentNameTags {
 
     public AgentNameTags(Supplier<Map<UUID, NameTag>> nameTags) {
         this.nameTags = nameTags;
-        NeoForge.EVENT_BUS.addListener(this::tick);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         // Others observe the original event first; suppress vanilla only after they have.
-        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::render);
+        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.class, this::render);
     }
 
     /** How high above this body's feet its tag reaches, in blocks: the name and any line above it. */
@@ -270,11 +270,12 @@ public final class AgentNameTags {
     }
 
     private static void draw(Layout layout, boolean line, boolean archive, boolean sounding, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
-        var plate = background(buffers, seeThrough);
+        // Asked for at each use, since text drawn straight to the game's buffers, as in a GUI, ends the plate's batch.
+        Supplier<VertexConsumer> plate = () -> background(buffers, seeThrough);
         float top = BOTTOM - NAME_HEIGHT, x = -layout.width() / 2F;
         if (line) {
             float lineTop = top - 1 - layout.lineHeight(), left = -layout.lineWidth() / 2;
-            quad(matrix, plate, left - PAD, lineTop, -left + PAD, top - 1, -0.01F, Draw.background(), light);
+            quad(matrix, plate.get(), left - PAD, lineTop, -left + PAD, top - 1, -0.01F, Draw.background(), light);
             float y = lineTop + 1;
             for (var each : layout.lines()) {
                 String shown = layout.lines() == WORKING ? "Working" + ".".repeat(1 + (int) (System.currentTimeMillis() / 400 % 3)) : each;
@@ -282,7 +283,7 @@ public final class AgentNameTags {
                 y += LINE * LINE_SCALE;
             }
         }
-        quad(matrix, plate, x - PAD, top, -x + PAD, BOTTOM, -0.01F, Draw.background(), light);
+        quad(matrix, plate.get(), x - PAD, top, -x + PAD, BOTTOM, -0.01F, Draw.background(), light);
         text(layout.name(), x, top + 1, 0xFF000000 | layout.color(), 1, matrix, buffers, light, seeThrough);
         x += layout.nameWidth() + GAP;
         // The slot, level with the name's letters: that a hit would archive it, else a voice, else the mark, else the provider's icon.
@@ -292,8 +293,8 @@ public final class AgentNameTags {
             var icon = new Matrix4f(small).translate(0, 1, 0);
             var rows = InventoryAgentSidebar.ARCHIVE;
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
-                if (rows[row].charAt(col) == '#') quad(icon, plate, col, row, col + 1, row + 1, 0, ARCHIVE_RED, light);
-        } else if (sounding) waveform(levels, small, plate, 1, 4, light);
+                if (rows[row].charAt(col) == '#') quad(icon, plate.get(), col, row, col + 1, row + 1, 0, ARCHIVE_RED, light);
+        } else if (sounding) waveform(levels, small, plate.get(), 1, 4, light);
         else if (layout.mark() == Mark.ASKS) text("?", x, top + 1, WHITE, 1, matrix, buffers, light, seeThrough);
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) icon(small, buffers, layout.provider(), 0, 0, light); }
         else {
@@ -302,13 +303,13 @@ public final class AgentNameTags {
             int rgb = layout.color();
             long now = System.currentTimeMillis();
             switch (layout.mark()) {
-                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> quad(mark, plate, px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
+                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> quad(mark, plate.get(), px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
                 case UNREAD -> {
                     // The strip's dot, four pixels square with its corners cut, in the middle of the square.
-                    quad(mark, plate, 2.5F, 1.5F, 4.5F, 5.5F, 0, WHITE, light);
-                    quad(mark, plate, 1.5F, 2.5F, 5.5F, 4.5F, 0, WHITE, light);
+                    quad(mark, plate.get(), 2.5F, 1.5F, 4.5F, 5.5F, 0, WHITE, light);
+                    quad(mark, plate.get(), 1.5F, 2.5F, 5.5F, 4.5F, 0, WHITE, light);
                 }
-                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> quad(mark, plate, px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
+                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> quad(mark, plate.get(), px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
                 default -> {}
             }
         }

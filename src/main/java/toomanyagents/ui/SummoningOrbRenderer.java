@@ -23,6 +23,10 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
     @Override protected int getBlockLightLevel(SummoningOrb orb, BlockPos pos) { return 15; }
 
     @Override public void render(SummoningOrb orb, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        toomanyagents.ui.ContainedDraw.run(pose, "drawing a summoning orb", () -> draw(orb, yaw, partialTick, pose, buffers, light));
+    }
+
+    private void draw(SummoningOrb orb, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         // Skip the frames where it still sits in the caster's face.
         if (orb.tickCount < 2) return;
         float age = orb.tickCount + partialTick;

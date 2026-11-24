@@ -21,6 +21,7 @@ import net.minecraft.resources.ResourceLocation;
  * bezel pixels from the screen's top-left corner; depths are in page space, where -z comes toward the viewer.
  */
 final class ScreenBezel {
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
     private static final double PX = ScreenEntity.PX;
     /** The page glass, the bezel's front, a raised key's face and the wall behind. */
     static final double GLASS = 0, FRONT = -PX, BACK = PX;
@@ -440,14 +441,22 @@ final class ScreenBezel {
                 stone.setPixelRGBA(x, y, doubled);
             }
         Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));
+        // Sampled to 16x16, so a resource pack's crack can be any size.
         try (var crack = read("crack_16")) {
-            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) CRACK[y * 16 + x] = (crack.getPixelRGBA(x, y) & 0xFF) / 255F;
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
+                CRACK[y * 16 + x] = (crack.getPixelRGBA(x * crack.getWidth() / 16, y * crack.getHeight() / 16) & 0xFF) / 255F;
         }
     }
 
+    /** A resource pack's texture, or the mod's own when the pack's isn't an image. */
     private static NativeImage read(String name) {
-        var location = ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/screen/" + name + ".png");
-        try (var in = Minecraft.getInstance().getResourceManager().open(location)) {
+        String path = "textures/screen/" + name + ".png";
+        try (var in = Minecraft.getInstance().getResourceManager().open(ResourceLocation.fromNamespaceAndPath("too_many_agents", path))) {
+            return NativeImage.read(NativeImage.Format.RGBA, in);
+        } catch (IOException | RuntimeException unreadable) {
+            LOG.warn("Using the mod's own screen texture {}, since a resource pack's can't be read", name, unreadable);
+        }
+        try (var in = ScreenBezel.class.getResourceAsStream("/assets/too_many_agents/" + path)) {
             return NativeImage.read(NativeImage.Format.RGBA, in);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

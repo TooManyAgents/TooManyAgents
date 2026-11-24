@@ -1324,7 +1324,10 @@ public final class AgentHands extends FakePlayer {
             }
             if (ItemStack.CODEC.encodeStart(registryAccess().createSerializationContext(NbtOps.INSTANCE), stack).error().isPresent())
                 throw error("invalid_creative_item_components");
-            items.wire(stack); // Validate final native serialization before touching the slot.
+            // Validates final native serialization before touching the slot. A double chest of items this size still fits
+            // the one packet that shows it to another player, which would otherwise disconnect them.
+            if (items.wire(stack).length() * 3L / 4 > 128 * 1024)
+                throw error("creative_item_exceeds_128_KiB: a chest of items this big would disconnect other players who open it, so give it less data");
         }
         inventoryMenu.getSlot(slot).setByPlayer(stack);
         getInventory().setChanged();
@@ -1967,7 +1970,9 @@ public final class AgentHands extends FakePlayer {
         getInventory().load(saved.getList("inventory", 10));
         getEnderChestInventory().fromTag(saved.getList("enderItems", 10), registryAccess());
         getInventory().selected = Math.clamp(saved.getInt("selected"), 0, 8);
-        menuGeneration = saved.getLong("menuGeneration");
+        // Scripts take generations up to 2^53; anything else came from an edited or broken save.
+        long generation = saved.getLong("menuGeneration");
+        menuGeneration = generation >= 0 && generation < 1L << 53 ? generation : 0;
         experienceProgress = saved.getFloat("XpP");
         experienceLevel = saved.getInt("XpLevel");
         totalExperience = saved.getInt("XpTotal");

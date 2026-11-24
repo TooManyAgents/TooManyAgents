@@ -20,21 +20,39 @@ public final class WorldState {
     private String previousPath = "";
     private volatile boolean needsDecision;
     private boolean locationUnreadable, newerFormat;
+    // Why world.json can't be read. It stays as it is until the host opens the world as a separate copy.
+    private Exception unreadable;
 
     boolean needsDecision() { return needsDecision; }
 
     private WorldState(MinecraftServer server) throws IOException {
         folder = server.getWorldPath(LevelResource.ROOT).toRealPath();
         file = folder.resolve("too-many-agents/world.json");
-        var record = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonObject()
-            : JsonState.object("id",UUID.randomUUID().toString());
+        JsonObject record;
+        try {
+            record = Files.exists(file) ? JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+                : JsonState.object("id",UUID.randomUUID().toString());
+            UUID.fromString(JsonState.text(record,"id"));
+        } catch (IOException | RuntimeException failure) {
+            // Never take a damaged identity for a new world: its agents' records would be left behind.
+            unreadable = failure;
+            record = JsonState.object("id",UUID.randomUUID().toString());
+        }
         // Every version rewrites both records on opening, so they carry the newest format that used this world.
         newerFormat = JsonState.newer(record);
         data = JsonState.object("id",JsonState.text(record,"id"));
-        UUID.fromString(id());
-        if (JsonState.flag(record,"shared")) data.addProperty("shared",true);
+        if (record.get("shared") instanceof JsonPrimitive shared && shared.isBoolean() && shared.getAsBoolean()) data.addProperty("shared",true);
         // A dedicated server's world.json is its identity: no one's local records follow it from folder to folder.
-        if (server.isDedicatedServer()) { if (!newerFormat) JsonState.write(file,data); return; }
+        // No one there can choose, so an unreadable one is set aside for a new identity.
+        if (server.isDedicatedServer()) {
+            try {
+                if (unreadable instanceof IOException failure && !LocalState.damaged(failure)) throw failure;
+                if (unreadable != null) LocalState.setAside(file,unreadable);
+                if (!newerFormat) JsonState.write(file,data);
+            } catch (IOException | RuntimeException failure) { LOG.warn("Could not save world identity {}",file,failure); }
+            return;
+        }
+        if (unreadable != null) LOG.warn("Could not read world identity {}, kept until the host chooses how to open the world",file,unreadable);
         var location = LocalState.world(id()).resolve("location.json");
         if (!Files.notExists(location)) {
             // This record protects ownership. Never treat corrupt data as a first visit to this computer.
@@ -50,11 +68,15 @@ public final class WorldState {
                 locationUnreadable = true;
             }
         }
-        if (newerFormat || locationUnreadable || !previousPath.isBlank() && !previousPath.equals(folder.toString())) {
+        if (newerFormat || unreadable != null || locationUnreadable || !previousPath.isBlank() && !previousPath.equals(folder.toString())) {
             // A different path might be a moved original or a separate copy. Never guess conversation ownership.
             // A newer version's records stay untouched until that version opens the world again.
             needsDecision = true;
-        } else register();
+        } else {
+            // A world whose records can't be written still opens, and tries again next time.
+            try { register(); }
+            catch (IOException | RuntimeException failure) { LOG.warn("Could not save world identity {}",file,failure); }
+        }
     }
 
     /** Server thread: a player joined from another client. The world stays known as shared, for its agents' instructions. */
@@ -89,7 +111,7 @@ public final class WorldState {
         result.addProperty("directory",folder.toString());
         result.addProperty("name",folder.getFileName().toString());
         result.addProperty("needsDecision",needsDecision);
-        result.addProperty("locationUnreadable",locationUnreadable);
+        result.addProperty("locationUnreadable",locationUnreadable || unreadable != null);
         result.addProperty("newerFormat",newerFormat);
         result.addProperty("previousDirectory",previousPath);
         return result;
@@ -102,6 +124,7 @@ public final class WorldState {
         if (!needsDecision) return snapshot();
         if (newerFormat) throw new IllegalArgumentException(TooManyAgents.NEWER_FORMAT);
         if (choice.equals("move")) {
+            if (unreadable != null) throw new IllegalArgumentException("This world's too-many-agents/world.json can't be read. Restore it and reopen the world before reconnecting it as the original. You can still open it as a separate copy.");
             if (locationUnreadable) throw new IllegalArgumentException("Restore the local location.json record and reopen the world before reconnecting it as the original. You can still open it as a separate copy.");
             Path previousMarker = Path.of(previousPath).resolve("too-many-agents/world.json");
             boolean originalExists = Files.exists(previousMarker)
@@ -109,6 +132,7 @@ public final class WorldState {
                 : Files.exists(Path.of(previousPath));
             if (originalExists) throw new IllegalArgumentException("The original world still exists. Choose a separate copy.");
         } else if (choice.equals("copy")) {
+            if (unreadable != null) { LocalState.setAside(file,unreadable); unreadable = null; }
             var copy = JsonState.object("id",UUID.randomUUID().toString());
             if (data.has("shared")) copy.add("shared",data.get("shared"));
             data = copy;

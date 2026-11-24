@@ -3,6 +3,7 @@ package toomanyagents;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Dynamic;
 import java.io.IOException;
@@ -376,6 +377,9 @@ public final class PackGuard {
             if (Files.isRegularFile(file) && JsonParser.parseString(Files.readString(file)) instanceof JsonObject record && record.get("packs") instanceof JsonObject packs) {
                 // Names become paths; a record is never trusted with others.
                 packs.keySet().removeIf(name -> !Packs.validName(name) || !(packs.get(name) instanceof JsonObject));
+                // A flag edited to anything but true or false is unset.
+                for (var name : packs.keySet()) packs.getAsJsonObject(name).entrySet().removeIf(field ->
+                    List.of("off", "told", "scripts").contains(field.getKey()) && !(field.getValue() instanceof JsonPrimitive flag && flag.isBoolean()));
                 return record;
             }
         } catch (IOException | RuntimeException unreadable) {

@@ -134,7 +134,10 @@ public final class ScreenTools {
         }
 
         /** The nearer of the user and the caller, or null when both are elsewhere. */
-        Double nearest() { return user == null ? you : you == null ? user : Math.min(user, you); }
+        Double nearest() {
+            if (user == null) return you;
+            return you == null ? user : Double.valueOf(Math.min(user, you));
+        }
     }
 
     private static final class Layout {

@@ -19,7 +19,7 @@ public final class UnownedBodiesPrompt {
 
     public UnownedBodiesPrompt(Supplier<? extends AgentUiAccess> access) {
         this.access = access;
-        NeoForge.EVENT_BUS.addListener(this::tick);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
     private void tick(ClientTickEvent.Post event) {

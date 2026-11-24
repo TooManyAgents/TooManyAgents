@@ -40,7 +40,7 @@ public final class GuestLink {
     /** Takes what the host sends; leaving a world fails what still waits on it. */
     static void register() {
         Link.fromHost = GuestLink::receive;
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+        Contained.listen(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             partials.clear();
             for (Long id : pending.keySet()) {
                 CompletableFuture<JsonElement> future = pending.remove(id);

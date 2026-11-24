@@ -177,7 +177,8 @@ public final class InventoryAgentSidebar extends Screen {
         }
         if (!previewUpdates && now - updatesReadMs >= 300_000) {
             updatesReadMs = now;
-            access.updates().whenComplete((value, failure) -> minecraft.execute(() -> {
+            // The host can tick this before laying it out, while its minecraft is unset.
+            access.updates().whenComplete((value, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
                 if (failure != null || previewUpdates) return;
                 readUpdates(value);
             }));

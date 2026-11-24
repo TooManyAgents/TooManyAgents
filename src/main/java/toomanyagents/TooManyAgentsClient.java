@@ -98,8 +98,10 @@ public final class TooManyAgentsClient {
             event.registerEntityRenderer(BodyFishingHook.TYPE.get(), net.minecraft.client.renderer.entity.FishingHookRenderer::new));
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) -> {
             event.register(AgentInventoryMenu.TYPE.get(), toomanyagents.ui.AgentInventoryScreen::new);
-            event.register(toomanyagents.stations.Stations.ITEM_MENU.get(), toomanyagents.ui.BlockScreen::new);
-            event.register(toomanyagents.stations.Stations.PROJECT_MENU.get(), toomanyagents.ui.BlockScreen::new);
+            event.<toomanyagents.stations.StationItemMenu, toomanyagents.ui.BlockScreen>register(toomanyagents.stations.Stations.ITEM_MENU.get(),
+                (menu, inventory, title) -> new toomanyagents.ui.BlockScreen(agents, menu, inventory, title));
+            event.<toomanyagents.stations.StationItemMenu, toomanyagents.ui.BlockScreen>register(toomanyagents.stations.Stations.PROJECT_MENU.get(),
+                (menu, inventory, title) -> new toomanyagents.ui.BlockScreen(agents, menu, inventory, title));
         });
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Block event) -> {
             event.register((state, level, pos, tint) -> tint == 0 && state.getValue(toomanyagents.stations.ProjectBlock.LINKED)
@@ -136,14 +138,13 @@ public final class TooManyAgentsClient {
             (agentId, from, text) -> { if (agents != null) agents.told(agentId, from, text); });
         controls = new ClientControls(modBus, () -> agents);
         modBus.addListener(this::setup);
-        NeoForge.EVENT_BUS.addListener(this::serverSnapshot);
-        NeoForge.EVENT_BUS.addListener(this::clientTick);
-        NeoForge.EVENT_BUS.addListener(this::chatReceived);
+        Contained.listen(ServerTickEvent.Post.class, this::serverSnapshot);
+        Contained.listen(ClientTickEvent.Post.class, this::clientTick);
+        Contained.listen(ClientChatReceivedEvent.class, this::chatReceived);
         // Before KubeJS decides whether to show its error screen instead of the title screen.
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.HIGH,
-            (net.neoforged.neoforge.client.event.ScreenEvent.Opening event) -> KubePacks.OnClient.opening(event));
+        Contained.listen(net.neoforged.bus.api.EventPriority.HIGH, false, net.neoforged.neoforge.client.event.ScreenEvent.Opening.class, event -> KubePacks.OnClient.opening(event));
         // Agents' packs that stopped the world opening, and KubeJS scripts that failed as the game started: their agents and the player hear of it in the world.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) -> {
+        Contained.listen(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn.class, event -> {
             var server = Minecraft.getInstance().getSingleplayerServer();
             if (server == null) return;
             server.execute(() -> {
@@ -155,16 +156,16 @@ public final class TooManyAgentsClient {
                 }
             });
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent.class, event -> {
             if (event.getLevel().isClientSide() && event.getEntity() instanceof net.minecraft.world.entity.animal.Bee bee)
                 Minecraft.getInstance().getSoundManager().queueTickingSound(new BeeHoverSound(bee));
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.server.ServerStartedEvent.class, event -> {
             var rolledBack = PackGuard.opened(event.getServer());
             KubePacks.reconcile(event.getServer(), rolledBack);
         });
         // A pack turned off with /datapack takes its KubeJS files with it; a pack change sees to its own.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.OnDatapackSyncEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.OnDatapackSyncEvent.class, event -> {
             var server = event.getPlayerList().getServer();
             if (event.getPlayer() == null) server.execute(() -> { if (!Packs.busy()) KubePacks.reconcile(server, java.util.List.of()); });
         });
@@ -320,7 +321,7 @@ public final class TooManyAgentsClient {
                     if (result == null) result = new JsonObject();
                 } else return LocalBridge.error(404, "unknown_endpoint");
             } else return LocalBridge.error(404, "unknown_endpoint");
-            return new LocalBridge.Reply(200, JSON.toJson(result));
+            return new LocalBridge.Reply(200, JsonState.wire(JSON.toJsonTree(result)));
         } catch (TimeoutException exception) {
             return LocalBridge.error(504, "outcome_unknown_do_not_retry");
         } catch (InterruptedException exception) {
@@ -437,7 +438,7 @@ public final class TooManyAgentsClient {
         var messages = new JsonArray();
         synchronized (chat) { chat.forEach(messages::add); }
         result.add("recentChat", messages);
-        snapshot = JSON.toJson(result);
+        snapshot = JsonState.wire(result);
     }
 
     private void chatReceived(ClientChatReceivedEvent event) {

@@ -24,6 +24,8 @@ public record Station(String id, String name, String projectId, String projectRe
     String mob, String agentId) {
     public static final int MAX_NAME = 32, MAX_RADIUS = 49, MAX_HEIGHT = 99, MAX_INSTRUCTIONS = 64_000;
     private static final int MAX_FIELD = 200;
+    // NBT can't write a string over 65,535 bytes, so a longer one would fail every save of the station's chunk.
+    private static final int MAX_INSTRUCTION_BYTES = 65_535;
     static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 2, 0, "", "");
 
     public Station {
@@ -32,6 +34,19 @@ public record Station(String id, String name, String projectId, String projectRe
         radius = Math.clamp(radius, 0, MAX_RADIUS);
         up = Math.clamp(up, 0, MAX_HEIGHT);
         down = Math.clamp(down, 0, MAX_HEIGHT);
+        instructions = fitted(instructions);
+    }
+
+    /** Text cut to what NBT can save: 1 byte for most ASCII, 2 or 3 for other characters and 6 for an emoji. */
+    private static String fitted(String text) {
+        int bytes = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            bytes += c != 0 && c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+            // Never between the halves of an emoji.
+            if (bytes > MAX_INSTRUCTION_BYTES) return text.substring(0, Character.isLowSurrogate(c) ? i - 1 : i);
+        }
+        return text;
     }
 
     /** The area's corners, block-inclusive, for a station at this block. */
@@ -125,7 +140,8 @@ public record Station(String id, String name, String projectId, String projectRe
             throw new IllegalArgumentException("An occupied station's project can't change.");
         var behaviors = request.has("behaviors") ? validBehaviors(request.get("behaviors")) : this.behaviors;
         String mob = text(request, "mob", this.mob, MAX_FIELD);
-        if (!mob.isEmpty()) {
+        // Only a changed mob is checked: the one it has, maybe from a mod since removed, never stops the station saving.
+        if (!mob.isEmpty() && !mob.equals(this.mob)) {
             var type = ResourceLocation.tryParse(mob);
             if (type == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type))
                 throw new IllegalArgumentException("Unknown mob type: " + mob + ".");
@@ -224,6 +240,8 @@ public record Station(String id, String name, String projectId, String projectRe
         if (text.codePointCount(0, text.length()) > max
             || text.codePoints().anyMatch(c -> Character.isISOControl(c) && !(multiline && (c == '\n' || c == '\t'))))
             throw new IllegalArgumentException("Station " + key + " must be at most " + max + " characters, with no control or formatting characters.");
+        if (multiline && fitted(text).length() < text.length())
+            throw new IllegalArgumentException("Station instructions are too long to save. Emoji and most non-English characters take up more room, so shorten them.");
         return text;
     }
 

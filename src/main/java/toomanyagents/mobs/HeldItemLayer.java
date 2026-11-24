@@ -103,6 +103,10 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
     @Override
     public void render(PoseStack pose, MultiBufferSource buffers, int light, T mob, float walk, float walkAmount, float partialTick,
                        float age, float headYaw, float headPitch) {
+        toomanyagents.ui.ContainedDraw.run(pose, "drawing a held item", () -> draw(pose, buffers, light, mob, partialTick, age, headYaw, headPitch));
+    }
+
+    private void draw(PoseStack pose, MultiBufferSource buffers, int light, T mob, float partialTick, float age, float headYaw, float headPitch) {
         var stack = mob.getMainHandItem();
         // A sitting panda holds its food in its paws already.
         if (stack.isEmpty() || mob instanceof Panda panda && panda.isSitting()) return;
@@ -189,6 +193,8 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         from.visit(pose, (at, path, index, cube) -> {
             if (within.isEmpty() || path.endsWith(within) || path.contains(within + "/")) boxes.add(Box.of(model, at, cube));
         });
+        // A pose that can't be undone, as when another mod scales the mob to nothing, leaves no box to hold the item by.
+        boxes.removeIf(box -> !box.front.isFinite());
         if (boxes.isEmpty()) return null;
         // The head is the forward-most box of any size, and the higher of two level ones, which passes over a long neck behind or below it.
         float largest = (float) boxes.stream().mapToDouble(Box::volume).max().orElseThrow();

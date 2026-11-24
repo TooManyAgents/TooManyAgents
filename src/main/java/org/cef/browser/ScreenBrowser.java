@@ -139,7 +139,7 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
             .thenCompose(ignored -> devTools("Page.addScriptToEvaluateOnNewDocument", params.toString()))
             .thenCombine(started, (result, ignored) -> {
                 navigationRequested = true;
-                if (replacesStart()) getMainFrame().executeJavaScript("location.replace(" + new com.google.gson.JsonPrimitive(initialUrl) + ")", "", 0);
+                if (replacesStart()) executeJavaScript("location.replace(" + new com.google.gson.JsonPrimitive(initialUrl) + ")", "", 0);
                 else loadURL(initialUrl);
                 return result;
             });
@@ -208,10 +208,14 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
             var added = addDevToolsMessageObserver(answers);
             boolean kept;
             synchronized (this) {
-                kept = !closed;
+                kept = !closed && added != null;
                 if (kept) observer = added;
+                // A browser Chromium hasn't created yet registers nothing; a later call tries again.
+                else if (added == null) observing = null;
             }
-            if (!kept) {
+            if (added == null) {
+                registration.completeExceptionally(new CefDevToolsClient.DevToolsException("The page is still starting."));
+            } else if (!kept) {
                 added.dispose();
                 registration.completeExceptionally(new CefDevToolsClient.DevToolsException("The browser closed."));
             } else registration.complete(null);
@@ -225,6 +229,9 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
         if (answer.success()) call.complete(answer.result());
         else call.completeExceptionally(new CefDevToolsClient.DevToolsException("DevTools method failed", answer.result()));
     }
+
+    /** The mod has closed this browser. Nothing else may: a page's own window.close() would leave its screen holding a dead browser. */
+    public synchronized boolean closing() { return closed; }
 
     @Override public void close(boolean force) {
         List<CompletableFuture<String>> unanswered;

@@ -138,10 +138,13 @@ public final class AgentEdits {
         var latest = kept == null ? null : kept.pollLast();
         if (latest == null) throw new IllegalStateException("Nothing to undo.");
         int undone = 0, left = 0;
+        var unloaded = new ArrayDeque<Change>();
         for (int i = latest.changes().size() - 1; i >= 0; i--) {
             var change = latest.changes().get(i);
             var level = server.getLevel(change.dimension());
             if (level == null) { left++; continue; }
+            // Loading chunks here would stall the server, so those wait for an undo once they're loaded again.
+            if (!level.hasChunkAt(change.pos())) { unloaded.addFirst(change); continue; }
             var now = level.getBlockState(change.pos());
             // Already back, as when one half of a door goes with the other.
             if (now.getBlock() == change.before().getBlock()) continue;
@@ -152,10 +155,11 @@ public final class AgentEdits {
             if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }
             undone++;
         }
-        sizes.merge(agentId, -latest.changes().size(), Integer::sum);
+        sizes.merge(agentId, unloaded.size() - latest.changes().size(), Integer::sum);
+        if (!unloaded.isEmpty()) kept.addLast(new Turn(latest.number(), new ArrayList<>(unloaded)));
         if (kept.isEmpty()) history.remove(agentId);
         publish();
-        return JsonState.object("undone", undone, "left", left);
+        return JsonState.object("undone", undone, "left", left, "waiting", unloaded.size());
     }
 
     /** Any thread: how many changes the agent's latest turn made, if it can be undone. */

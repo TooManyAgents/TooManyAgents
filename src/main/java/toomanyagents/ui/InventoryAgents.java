@@ -67,17 +67,17 @@ public final class InventoryAgents {
         this.select = select;
         this.workspaceKey = workspaceKey;
         instance = this;
-        NeoForge.EVENT_BUS.addListener(this::render);
-        NeoForge.EVENT_BUS.addListener(this::tick);
-        NeoForge.EVENT_BUS.addListener(this::click);
-        NeoForge.EVENT_BUS.addListener(this::release);
-        NeoForge.EVENT_BUS.addListener(this::drag);
-        NeoForge.EVENT_BUS.addListener(this::scroll);
-        NeoForge.EVENT_BUS.addListener(this::key);
-        NeoForge.EVENT_BUS.addListener(this::keyReleased);
-        NeoForge.EVENT_BUS.addListener(this::character);
-        NeoForge.EVENT_BUS.addListener(this::effects);
-        NeoForge.EVENT_BUS.addListener((ScreenEvent.Closing event) -> showCursor());
+        toomanyagents.Contained.listen(ScreenEvent.Render.Post.class, this::render);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
+        toomanyagents.Contained.listen(ScreenEvent.MouseButtonPressed.Pre.class, this::click);
+        toomanyagents.Contained.listen(ScreenEvent.MouseButtonReleased.Pre.class, this::release);
+        toomanyagents.Contained.listen(ScreenEvent.MouseDragged.Pre.class, this::drag);
+        toomanyagents.Contained.listen(ScreenEvent.MouseScrolled.Pre.class, this::scroll);
+        toomanyagents.Contained.listen(ScreenEvent.KeyPressed.Pre.class, this::key);
+        toomanyagents.Contained.listen(ScreenEvent.KeyReleased.Pre.class, this::keyReleased);
+        toomanyagents.Contained.listen(ScreenEvent.CharacterTyped.Pre.class, this::character);
+        toomanyagents.Contained.listen(ScreenEvent.RenderInventoryMobEffects.class, this::effects);
+        toomanyagents.Contained.listen(ScreenEvent.Closing.class, event -> showCursor());
     }
 
     static void wantResize() { resizeWanted = true; }
@@ -202,7 +202,7 @@ public final class InventoryAgents {
                 selected = workspace.initialAgentId().isBlank() ? null : workspace.initialAgentId();
                 if (!keepDraft) chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
                 if (chat != null) select.accept(selected);
-                workspace.setFileDropHandler(paths -> { if (chat != null) chat.onFilesDrop(paths); });
+                workspace.setFileDropHandler(paths -> { if (chat != null && right != null) chat.onFilesDrop(paths); });
             }
             // A new agent's draft comes once its settings load.
             if (screen instanceof AgentComposerScreen composer) {

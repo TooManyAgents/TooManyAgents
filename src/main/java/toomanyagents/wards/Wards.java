@@ -99,7 +99,7 @@ public final class Wards extends SavedData {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(WARD_ITEM);
         });
         // The ward screen and area view read what's published, so publish as the world opens.
-        NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> get(event.getServer()));
+        toomanyagents.Contained.listen(ServerStartedEvent.class, event -> get(event.getServer()));
     }
 
     public static Wards get(MinecraftServer server) {

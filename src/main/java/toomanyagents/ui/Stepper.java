@@ -28,8 +28,10 @@ final class Stepper {
         // Only digits, and never more than the maximum.
         field.setFilter(text -> text.isEmpty() || text.matches("\\d+") && text.length() <= Integer.toString(max).length() && Integer.parseInt(text) <= max);
         field.setValue(Integer.toString(value)); field.setEditable(enabled);
+        // Only a new value is set, so leaving the field never sets again a value that has since changed elsewhere.
         field.setResponder(text -> {
-            if (!text.isEmpty()) set.accept(current[0] = valid(Integer.parseInt(text), min, max, step));
+            int next = text.isEmpty() ? current[0] : valid(Integer.parseInt(text), min, max, step);
+            if (next != current[0]) set.accept(current[0] = next);
             minus.active = enabled && current[0] > min; plus.active = enabled && current[0] < max;
         });
         minus.active = enabled && value > min; plus.active = enabled && value < max;

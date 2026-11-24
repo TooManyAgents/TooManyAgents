@@ -75,12 +75,12 @@ public final class ScreenInput {
     private ScreenInput() {}
 
     static void register() {
-        NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Pre event) -> frame(event.getPartialTick().getGameTimeDeltaPartialTick(true)));
-        NeoForge.EVENT_BUS.addListener(ScreenInput::mouseButton);
-        NeoForge.EVENT_BUS.addListener(ScreenInput::wheel);
-        NeoForge.EVENT_BUS.addListener(ScreenInput::crosshair);
-        NeoForge.EVENT_BUS.addListener((RenderGuiEvent.Post event) -> hint());
-        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
+        toomanyagents.Contained.listen(RenderFrameEvent.Pre.class, event -> frame(event.getPartialTick().getGameTimeDeltaPartialTick(true)));
+        toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.InputEvent.MouseButton.Pre.class, ScreenInput::mouseButton);
+        toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent.class, ScreenInput::wheel);
+        toomanyagents.Contained.listen(RenderGuiLayerEvent.Pre.class, ScreenInput::crosshair);
+        toomanyagents.Contained.listen(RenderGuiEvent.Post.class, event -> hint());
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> {
             var mc = Minecraft.getInstance();
             if (opened != null && !(mc.screen instanceof ScreenGui gui && gui.view == opened)) closed(opened);
             else if (opened != null && !openValid()) mc.setScreen(null);
@@ -479,8 +479,10 @@ public final class ScreenInput {
     }
 
     private static void captureScript(ScreenView view, String script) {
-        if (view.browser == null) return;
-        for (String id : view.browser.getFrameIdentifiers()) {
+        // A browser still being created has no frames yet. Its page gets the script from captureLoaded once it loads.
+        var ids = view.browser == null ? null : view.browser.getFrameIdentifiers();
+        if (ids == null) return;
+        for (String id : ids) {
             var frame = view.browser.getFrameByIdentifier(id);
             if (frame != null) frame.executeJavaScript(script, "", 0);
         }

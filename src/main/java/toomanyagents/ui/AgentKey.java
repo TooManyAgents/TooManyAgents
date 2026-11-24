@@ -51,10 +51,10 @@ public final class AgentKey {
         this.open = open;
         instance = this;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
-        NeoForge.EVENT_BUS.addListener(this::tick);
-        NeoForge.EVENT_BUS.addListener(this::scroll);
-        NeoForge.EVENT_BUS.addListener(this::use);
-        NeoForge.EVENT_BUS.addListener(this::mouse);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
+        toomanyagents.Contained.listen(InputEvent.MouseScrollingEvent.class, this::scroll);
+        toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, this::use);
+        toomanyagents.Contained.listen(InputEvent.MouseButton.Pre.class, this::mouse);
     }
 
     /** Called before Minecraft handles a key; true keeps the key from the game. */

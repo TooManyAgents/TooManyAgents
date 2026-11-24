@@ -43,6 +43,10 @@ public final class WardRenderer implements BlockEntityRenderer<WardBlockEntity> 
     }
 
     @Override public void render(WardBlockEntity ward, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+        toomanyagents.ui.ContainedDraw.run(pose, "drawing a ward", () -> draw(ward, partialTick, pose, buffers, light, overlay));
+    }
+
+    private void draw(WardBlockEntity ward, float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         if (ward.getLevel() == null) return;
         double time = ward.getLevel().getGameTime() + partialTick;
         // Placed or loaded, it starts turned its own way so neighbors don't move in step.

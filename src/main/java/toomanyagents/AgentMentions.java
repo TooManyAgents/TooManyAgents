@@ -64,13 +64,13 @@ final class AgentMentions {
 
     AgentMentions(Supplier<AgentService> service) {
         this.service = service;
-        NeoForge.EVENT_BUS.addListener(this::opening);
-        NeoForge.EVENT_BUS.addListener(this::key);
-        NeoForge.EVENT_BUS.addListener(this::click);
-        NeoForge.EVENT_BUS.addListener(this::render);
-        NeoForge.EVENT_BUS.addListener(this::send);
-        NeoForge.EVENT_BUS.addListener(this::received);
-        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> built = null);
+        Contained.listen(ScreenEvent.Opening.class, this::opening);
+        Contained.listen(ScreenEvent.KeyPressed.Pre.class, this::key);
+        Contained.listen(ScreenEvent.MouseButtonPressed.Pre.class, this::click);
+        Contained.listen(ScreenEvent.Render.Post.class, this::render);
+        Contained.listen(ClientChatEvent.class, this::send);
+        Contained.listen(ClientChatReceivedEvent.Player.class, this::received);
+        Contained.listen(ClientTickEvent.Post.class, event -> built = null);
     }
 
     private void opening(ScreenEvent.Opening event) {
@@ -174,6 +174,8 @@ final class AgentMentions {
         String lowered = partial.toLowerCase(Locale.ROOT);
         matches = candidates().stream().filter(c -> c.name.toLowerCase(Locale.ROOT).startsWith(lowered)
             || c.token.substring(1).toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT))).toList();
+        // Candidates change every tick, so the kept selection can fall past a shorter list.
+        selected = matches.isEmpty() ? 0 : Math.min(selected, matches.size() - 1);
         replaceEnd = end;
     }
 

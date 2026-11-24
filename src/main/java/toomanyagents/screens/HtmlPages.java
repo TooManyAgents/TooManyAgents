@@ -42,11 +42,13 @@ final class HtmlPages {
 
     private HtmlPages() {}
 
+    /** A page address, whose path this computer can also represent: any other is a page that can't be shown. */
     static boolean location(String url) {
         try {
             var uri = URI.create(url);
             return Builtin.SCHEME.equalsIgnoreCase(uri.getScheme()) && HOST.equalsIgnoreCase(uri.getRawAuthority())
-                && (uri.getRawQuery() == null || uri.getRawQuery().matches("machine=[^&]+")) && uri.getPath() != null && uri.getPath().length() > 1;
+                && (uri.getRawQuery() == null || uri.getRawQuery().matches("machine=[^&]+")) && uri.getPath() != null && uri.getPath().length() > 1
+                && FilePages.path(url) != null;
         } catch (IllegalArgumentException | NullPointerException ignored) { return false; }
     }
 
@@ -113,12 +115,19 @@ final class HtmlPages {
         Long next = polling.get(access);
         if (next != null && (next == IN_FLIGHT || System.nanoTime() - next < 0)) return;
         polling.put(access, IN_FLIGHT);
-        var check = access.remote() == null
-            ? FilePages.submit(() -> versions.entrySet().stream().anyMatch(file -> !modified(Path.of(file.getKey())).equals(file.getValue())))
-            : remoteChanged(access.remote(), versions);
+        CompletableFuture<Boolean> check;
+        if (access.remote() == null) {
+            // A local check ends its own poll when it returns, so one stuck in the filesystem past its timeout holds back the next.
+            check = FilePages.submit(() -> {
+                try { return versions.entrySet().stream().anyMatch(file -> !modified(Path.of(file.getKey())).equals(file.getValue())); }
+                finally { polling.remove(access, IN_FLIGHT); }
+            });
+            // The files workers were busy, so it never ran.
+            if (check.isCompletedExceptionally()) polling.remove(access, IN_FLIGHT);
+        } else check = remoteChanged(access.remote(), versions);
         check.whenComplete((changed, failure) -> {
             // A page that has gone stays forgotten.
-            polling.computeIfPresent(access, (key, value) -> access.remote() == null ? null : System.nanoTime() + REMOTE_POLL_NANOS);
+            if (access.remote() != null) polling.computeIfPresent(access, (key, value) -> System.nanoTime() + REMOTE_POLL_NANOS);
             if (Boolean.TRUE.equals(changed)) Minecraft.getInstance().execute(() -> {
                 if (FilePages.current(view, access)) view.browser.reloadIgnoreCache();
             });

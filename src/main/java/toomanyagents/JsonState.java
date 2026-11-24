@@ -1,13 +1,16 @@
 package toomanyagents;
 
 import com.google.gson.*;
+import com.google.gson.stream.JsonWriter;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
 /** Small JSON helpers for Minecraft-owned records. */
 final class JsonState {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final Gson WIRE = new Gson();
     static String text(JsonObject row,String key) { var value=row.get(key); return value!=null && value.isJsonPrimitive()?value.getAsString():""; }
     /** A time in milliseconds, or 0 when missing. */
     static long time(JsonObject row,String key) { return row.get(key) instanceof com.google.gson.JsonPrimitive time && time.isNumber()?time.getAsLong():0; }
@@ -15,12 +18,21 @@ final class JsonState {
     static String string(JsonObject row,String key) { var value=row.get(key); return value==null || value.isJsonNull()?null:value.getAsString(); }
     static JsonObject obj(JsonObject row,String key) { return row.get(key) instanceof JsonObject value?value:new JsonObject(); }
     static JsonArray array(JsonObject row,String key) { return row.get(key) instanceof JsonArray value?value:new JsonArray(); }
-    static boolean flag(JsonObject row,String key) { return row.has(key) && !row.get(key).isJsonNull() && row.get(key).getAsBoolean(); }
+    static boolean flag(JsonObject row,String key) { return row.get(key) instanceof JsonPrimitive value && value.getAsBoolean(); }
     static JsonObject object(Object... pairs) {
         var result=new JsonObject();
-        for(int i=0;i<pairs.length;i+=2) result.add((String)pairs[i],JSON.toJsonTree(pairs[i+1]));
+        for(int i=0;i<pairs.length;i+=2) result.add((String)pairs[i],nonFinite(pairs[i+1])?JsonNull.INSTANCE:JSON.toJsonTree(pairs[i+1]));
         return result;
     }
+    /** Compact JSON for BB, whose JSON.parse rejects NaN and Infinity: any left in the tree go as null. */
+    static void wire(JsonElement value,Writer out) {
+        WIRE.toJson(value,new JsonWriter(out) {
+            @Override public JsonWriter value(Number number) throws IOException { return nonFinite(number)?nullValue():super.value(number); }
+        });
+    }
+    static String wire(JsonElement value) { var out=new java.io.StringWriter(); wire(value,out); return out.toString(); }
+    // A world can hold NaN or Infinity (an attribute, a health) where JSON can't.
+    private static boolean nonFinite(Object value) { return value instanceof Number number && !Double.isFinite(number.doubleValue()); }
     /** Whether a record was saved by a newer version of this mod. */
     static boolean newer(JsonObject row) {
         return row.get("format") instanceof JsonPrimitive format && format.isNumber() && format.getAsInt() > TooManyAgents.SAVE_FORMAT;

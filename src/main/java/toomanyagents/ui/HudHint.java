@@ -28,8 +28,8 @@ public final class HudHint {
     private HudHint() {}
 
     public static void register() {
-        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (RenderGuiEvent.Post event) -> draw(event.getGuiGraphics()));
-        NeoForge.EVENT_BUS.addListener((RenderGuiLayerEvent.Pre event) -> {
+        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderGuiEvent.Post.class, event -> draw(event.getGuiGraphics()));
+        toomanyagents.Contained.listen(RenderGuiLayerEvent.Pre.class, event -> {
             if (shown && event.getName().equals(VanillaGuiLayers.SELECTED_ITEM_NAME)) event.setCanceled(true);
         });
     }

@@ -97,9 +97,11 @@ public final class ScreenEntity extends HangingEntity {
         super.tick();
         // Stations and their projects change without telling screens, so each screen looks for its own once a second.
         if (tickCount % 20 != 1 || !(level() instanceof ServerLevel server)) return;
-        var stations = StationIndex.get(server.getServer());
-        var linked = ScreenTools.linked(server.getServer(), stations, server.dimension().location().toString(), getBoundingBox(), owner());
-        entityData.set(COLOR, linked == null ? "" : stations.color(linked));
+        toomanyagents.Contained.run("a screen finding its station", () -> {
+            var stations = StationIndex.get(server.getServer());
+            var linked = ScreenTools.linked(server.getServer(), stations, server.dimension().location().toString(), getBoundingBox(), owner());
+            entityData.set(COLOR, linked == null ? "" : stations.color(linked));
+        });
     }
     public Direction facing() { return direction; }
     public Direction up() { return entityData.get(UP); }

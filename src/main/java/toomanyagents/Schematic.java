@@ -97,8 +97,8 @@ final class Schematic {
         for (var entry : tag.getList("blocks", Tag.TAG_COMPOUND)) {
             var block = (CompoundTag) entry;
             var pos = block.getList("pos", Tag.TAG_INT);
-            int index = box.index(pos.getInt(0), pos.getInt(1), pos.getInt(2));
-            box.cells[index] = palette[block.getInt("state")];
+            int index = box.index(pos.getInt(0), pos.getInt(1), pos.getInt(2)), state = block.getInt("state");
+            box.cells[index] = state >= 0 && state < palette.length ? palette[state] : UNKNOWN;
             if (block.contains("nbt", Tag.TAG_COMPOUND)) box.blockEntities.put(index, block.getCompound("nbt"));
         }
         return box.build();
@@ -112,7 +112,13 @@ final class Schematic {
         var states = new ListTag();
         var ids = new int[names.size()];
         int n = 0;
-        for (var name : names.getAllKeys()) { states.add(stateTag(name)); ids[n++] = names.getInt(name); }
+        for (var name : names.getAllKeys()) {
+            int id = names.getInt(name);
+            // The ids size an array below; a real palette numbers its entries from 0.
+            if (id < 0 || id >= MAX_CELLS) throw new IllegalStateException("schematic_unreadable: its palette gives " + name + " the id " + id + ", far past its blocks");
+            states.add(stateTag(name));
+            ids[n++] = id;
+        }
         var entities = new ListTag();
         for (var entry : data.getList(data.contains("BlockEntities") ? "BlockEntities" : "TileEntities", Tag.TAG_COMPOUND)) {
             var source = (CompoundTag) entry;
@@ -138,7 +144,7 @@ final class Schematic {
                 value |= (b & 0x7f) << shift;
                 shift += 7;
             } while ((b & 0x80) != 0);
-            box.cells[index] = value < palette.length ? palette[value] : UNKNOWN;
+            box.cells[index] = value >= 0 && value < palette.length ? palette[value] : UNKNOWN;
         }
         box.addBlockEntities(upgraded);
         return box.build();
@@ -179,7 +185,7 @@ final class Schematic {
             for (int y = 0; y < size.getY(); y++) for (int z = 0; z < size.getZ(); z++) for (int x = 0; x < size.getX(); x++) {
                 long i = ((long) y * size.getX() * size.getZ() + (long) z * size.getX() + x) * bits;
                 int word = (int) (i >> 6), offset = (int) (i & 63);
-                if (word >= longs.length) throw new IllegalStateException("schematic_truncated: block data ends early");
+                if (word >= longs.length || offset + bits > 64 && word + 1 >= longs.length) throw new IllegalStateException("schematic_truncated: block data ends early");
                 long value = longs[word] >>> offset;
                 if (offset + bits > 64) value |= longs[word + 1] << (64 - offset);
                 int id = (int) (value & mask);
@@ -194,13 +200,20 @@ final class Schematic {
     private static BlockPos regionMin(CompoundTag region) {
         var pos = region.getCompound("Position");
         var size = region.getCompound("Size");
-        return new BlockPos(pos.getInt("x") + Math.min(0, size.getInt("x") + 1),
-            pos.getInt("y") + Math.min(0, size.getInt("y") + 1), pos.getInt("z") + Math.min(0, size.getInt("z") + 1));
+        return new BlockPos(number(pos, "x") + Math.min(0, number(size, "x") + 1),
+            number(pos, "y") + Math.min(0, number(size, "y") + 1), number(pos, "z") + Math.min(0, number(size, "z") + 1));
     }
 
     private static BlockPos regionSize(CompoundTag region) {
         var size = region.getCompound("Size");
-        return new BlockPos(Math.abs(size.getInt("x")), Math.abs(size.getInt("y")), Math.abs(size.getInt("z")));
+        return new BlockPos(Math.abs(number(size, "x")), Math.abs(number(size, "y")), Math.abs(number(size, "z")));
+    }
+
+    // A region's position or size, within the world's width so the sums of them can't overflow.
+    private static int number(CompoundTag tag, String key) {
+        int value = tag.getInt(key);
+        if (Math.abs((long) value) > 30_000_000) throw new IllegalStateException("schematic_too_large: a litematic region's " + key + " is " + value + ", wider than the world");
+        return value;
     }
 
     // Runs a palette and block entities through the structure upgrader as a one-off structure.
@@ -266,14 +279,15 @@ final class Schematic {
                     var parsed = BlockStateParser.parseForBlock(blocks, cell.state(), true);
                     id = box.add(parsed.blockState());
                 } catch (CommandSyntaxException invalid) {
-                    problems.add(problem(cell.state(), invalid, blocks));
+                    // Only the first few are reported, and each suggestion is a pass over every block.
+                    if (problems.size() < 6) problems.add(problem(cell.state(), invalid, blocks));
                     id = UNKNOWN;
                 }
                 ids.put(cell.state(), id);
             }
             box.cells[box.index(cell.x() - minX, cell.y() - minY, cell.z() - minZ)] = id;
         }
-        if (!problems.isEmpty()) throw new IllegalStateException("invalid_blocks: " + String.join("; ", problems.stream().limit(6).toList()));
+        if (!problems.isEmpty()) throw new IllegalStateException("invalid_blocks: " + String.join("; ", problems));
         return box.build();
     }
 
@@ -283,9 +297,12 @@ final class Schematic {
         var name = ResourceLocation.tryParse((open < 0 ? text : text.substring(0, open)).split("\\{")[0].trim());
         var block = name == null ? Optional.<Block>empty() : BuiltInRegistries.BLOCK.getOptional(name);
         if (block.isEmpty()) {
-            var wanted = name == null ? text : name.getPath();
+            var asked = name == null ? text : name.getPath();
+            // Block names are short, and a long one would slow every distance.
+            var wanted = asked.substring(0, Math.min(asked.length(), 64));
             var close = BuiltInRegistries.BLOCK.keySet().stream().map(ResourceLocation::getPath)
-                .sorted(Comparator.comparingInt(candidate -> distance(wanted, candidate))).limit(3).toList();
+                .map(candidate -> Map.entry(distance(wanted, candidate), candidate)).sorted(Map.Entry.comparingByKey())
+                .limit(3).map(Map.Entry::getValue).toList();
             return "unknown block '" + text + "' (did you mean " + String.join(", ", close) + "?)";
         }
         var properties = block.get().getStateDefinition().getProperties().stream().map(Schematic::values).toList();
@@ -341,7 +358,8 @@ final class Schematic {
             var block = new CompoundTag();
             block.put("pos", ints(x, y, z));
             block.putInt("state", cells[index]);
-            if (blockEntities.containsKey(index)) block.put("nbt", blockEntities.get(index).copy());
+            // Writing only reads the tag, so the plan's own goes in.
+            if (blockEntities.containsKey(index)) block.put("nbt", blockEntities.get(index));
             blocks.add(block);
         }
         var root = new CompoundTag();
@@ -387,7 +405,8 @@ final class Schematic {
 
         Builder(long x, long y, long z) {
             if (x < 1 || y < 1 || z < 1) throw new IllegalStateException("schematic_empty: no blocks");
-            if (x * y * z > MAX_CELLS) throw new IllegalStateException("schematic_too_large: " + x + "x" + y + "x" + z
+            // Each side first, so the product can't overflow.
+            if (x > MAX_CELLS || y > MAX_CELLS || z > MAX_CELLS || x * y * z > MAX_CELLS) throw new IllegalStateException("schematic_too_large: " + x + "x" + y + "x" + z
                 + " is over " + MAX_CELLS + " cells; split it into parts");
             sizeX = (int) x; sizeY = (int) y; sizeZ = (int) z;
             cells = new int[sizeX * sizeY * sizeZ];

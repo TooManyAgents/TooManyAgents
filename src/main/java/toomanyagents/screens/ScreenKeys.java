@@ -95,6 +95,8 @@ final class ScreenKeys {
     }
 
     static void text(ScreenView view, String text) {
+        // Half a surrogate pair is no character, and Chromium refuses it.
+        if (text.length() == 1 && Character.isSurrogate(text.charAt(0))) return;
         var params = new JsonObject();
         // Chromium's char event rejects supplementary Unicode; IME-style insertion handles those code points.
         if (text.length() > 1) {

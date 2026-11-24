@@ -147,7 +147,8 @@ public final class StationScreen extends SettingsFormScreen {
                 String terminal = uri.getPath().replaceFirst("^/", "");
                 if (!terminalFolders.containsKey(terminal)) {
                     terminalFolders.put(terminal, "");
-                    access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
+                    // Queued even when it has already failed, so the form never rebuilds while it is being built.
+                    access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().tell(() -> {
                         terminalFolders.put(terminal, error == null ? AgentModels.text(result, "cwd") : "");
                         if (minecraft != null && minecraft.screen == this) rebuildForm();
                     }));
@@ -181,6 +182,7 @@ public final class StationScreen extends SettingsFormScreen {
         String key = text("providerId") + ":" + text("projectId") + ":" + text("machine"); if (key.equals(catalogKey)) return;
         catalogKey = key; loadingCatalog = true; String pinned = text("providerId"), project = text("projectId"), machine = text("machine");
         var defaults = project.isBlank() ? java.util.concurrent.CompletableFuture.completedFuture(new JsonObject()) : access.projectExecutionOptions(project);
+        // The answer is queued even when it has already failed, so the form never rebuilds while it is being built.
         defaults.thenCompose(options -> {
             String provider = pinned.isBlank() ? AgentModels.text(options, "providerId") : pinned;
             // As at spawn: the project's model is inherited only on the project's own provider.
@@ -189,7 +191,7 @@ public final class StationScreen extends SettingsFormScreen {
             return access.catalog(provider, "", machine).thenApply(result -> {
                 var copy = result.deepCopy(); copy.addProperty("stationCatalogProvider", provider); copy.addProperty("stationInheritedModel", model); return copy;
             });
-        }).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
+        }).whenComplete((result, error) -> Minecraft.getInstance().tell(() -> {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
             else feedback = Errors.couldNot("load models", error);

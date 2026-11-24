@@ -69,8 +69,8 @@ final class ResourcePacks {
 
     // DISK thread only.
     private static final Map<String, Upload> uploads = new HashMap<>();
-    // Client thread: a pack change waiting on its reload.
-    private static boolean changing;
+    // A pack change waiting on its reload. Set on the client thread; cleared wherever the change ends.
+    private static volatile boolean changing;
 
     /** A script's resource pack or asset call, from the script alive says still runs. */
     static CompletableFuture<JsonObject> run(JsonObject args, String agent, BooleanSupplier alive) {
@@ -373,7 +373,7 @@ final class ResourcePacks {
             select(lists.get(1));
             return settled().thenApply(done -> false);
         })).thenCompose(took -> took)).handle((took, failure) -> {
-            if (claimed[0]) mc.execute(() -> changing = false);
+            if (claimed[0]) changing = false;
             if (failure != null) return rethrow(failure);
             if (!took) throw error("resourcepack_reload_failed: the game couldn't reload its resources with " + name + " on, so it is off and the player's"
                 + " other packs are back. Usually a core shader that doesn't compile, or textures too large for an atlas; the game's log has the details.");
@@ -397,16 +397,18 @@ final class ResourcePacks {
     private static CompletableFuture<Void> settled() {
         var mc = Minecraft.getInstance();
         var done = new CompletableFuture<Void>();
-        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5);
         var check = new Runnable() {
             @Override
             public void run() {
+                if (done.isDone()) return;
                 if (!(mc.getOverlay() instanceof LoadingOverlay)) done.complete(null);
-                else if (System.nanoTime() > deadline) done.completeExceptionally(error("resourcepack_reload_timeout: the game's resource reload didn't finish within five minutes."));
                 else CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS, mc).execute(this);
             }
         };
         mc.execute(check);
+        // Timed apart from the game's task queue, which leaving a world empties along with any check waiting in it.
+        CompletableFuture.delayedExecutor(5, TimeUnit.MINUTES).execute(() ->
+            done.completeExceptionally(error("resourcepack_reload_timeout: the game's resource reload didn't finish within five minutes.")));
         return done;
     }
 

@@ -51,8 +51,8 @@ public final class RemoteChunks {
     private RemoteChunks() {}
 
     static void register() {
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Pre event) -> get(event.getServer()).tick());
-        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> {
+        Contained.listen(ServerTickEvent.Pre.class, event -> get(event.getServer()).tick());
+        Contained.listen(ServerStoppingEvent.class, event -> {
             var chunks = instances.remove(event.getServer());
             if (chunks != null) chunks.close();
         });

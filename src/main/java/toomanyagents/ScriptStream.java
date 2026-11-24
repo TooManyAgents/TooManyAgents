@@ -1,6 +1,5 @@
 package toomanyagents;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
@@ -19,7 +18,6 @@ import java.util.function.Consumer;
  * encodes it: with many scripts, encoding every frame on the game tick stalls the server.
  */
 final class ScriptStream {
-    private static final Gson JSON = new Gson();
     private static final int FRAME_BYTES = 8 * 1024 * 1024;
     private static final byte[] END = encode(JsonState.object("type", "end"), 4096);
     private static final byte[] OVERFLOW = encode(JsonState.object("type", "error", "message", "script_state_consumer_too_slow"), 4096);
@@ -234,7 +232,7 @@ final class ScriptStream {
                 }
             }
         }) {
-            JSON.toJson(value, writer);
+            JsonState.wire(value, writer);
             writer.flush();
             bytes.write('\n');
         } catch (IOException failure) {

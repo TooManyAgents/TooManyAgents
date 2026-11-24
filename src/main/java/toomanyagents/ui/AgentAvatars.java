@@ -58,8 +58,8 @@ public final class AgentAvatars {
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerBelow(VanillaGuiLayers.CHAT,
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> render(graphics)));
-        NeoForge.EVENT_BUS.addListener(this::tick);
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing agent faces", () -> render(graphics))));
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
     private void tick(ClientTickEvent.Post event) {

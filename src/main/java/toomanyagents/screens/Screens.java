@@ -46,6 +46,7 @@ public final class Screens {
     public static Browser browser() {
         if (Chromium.phase() == Chromium.Phase.STARTING) return new Browser(Chromium.progress(), null);
         if (Chromium.phase() == Chromium.Phase.READY) return new Browser("Running", null);
+        if (Chromium.retryable()) return new Browser("Could not download", "Try again");
         if (Chromium.phase() == Chromium.Phase.FAILED) return new Browser("Could not start", null);
         return switch (Chromium.download()) {
             case NONE -> new Browser("Downloaded", null);
@@ -63,7 +64,7 @@ public final class Screens {
             if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(ITEM);
         });
         // Leases run out on the server's clock.
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
+        toomanyagents.Contained.listen(ServerTickEvent.Post.class, event -> {
             if (event.getServer().getTickCount() % 10 == 0) ScreenIndex.get(event.getServer()).expire(event.getServer());
         });
     }

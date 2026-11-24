@@ -92,8 +92,11 @@ public final class ScreenChoices {
         var view = ScreenViews.existing(entry.entity());
         if (view != null && url.equals(view.url) && !view.title.isBlank()) return view.title;
         if (HtmlPages.location(url) || FilePages.location(url)) {
-            var name = FilePages.path(url).getFileName();
-            return name == null ? "Files" : name.toString();
+            // An address this computer can't hold as a path still gets a label.
+            try {
+                var name = FilePages.path(url).getFileName();
+                return name == null ? "Files" : name.toString();
+            } catch (IllegalArgumentException unusable) { return "Files"; }
         }
         if (TerminalPages.location(url)) return "Terminal";
         try { var host = URI.create(url).getHost(); return host == null ? url : host; }

@@ -47,10 +47,14 @@ final class ScreenTips {
     private static Set<Tip> learned() {
         if (learned != null) return learned;
         learned = EnumSet.noneOf(Tip.class);
-        var names = LocalState.read(file()).getAsJsonArray("learned");
-        if (names != null)
-            for (var name : names)
+        var data = LocalState.read(file());
+        if (data.has("learned")) try {
+            for (var name : data.getAsJsonArray("learned"))
                 for (var tip : Tip.values()) if (tip.name().equalsIgnoreCase(name.getAsString())) learned.add(tip);
+        } catch (RuntimeException wrongShape) {
+            LocalState.setAside(file(), wrongShape);
+            learned.clear();
+        }
         return learned;
     }
 

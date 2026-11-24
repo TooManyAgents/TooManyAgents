@@ -21,7 +21,9 @@ final class ChatImages implements AutoCloseable {
     private static final java.util.concurrent.ExecutorService DECODER = Executors.newFixedThreadPool(2, runnable -> {
         var thread = new Thread(runnable, "Chat image decoder"); thread.setDaemon(true); return thread;
     });
-    private static int pending, liveTextures;
+    // Loads in flight across every chat, freed as each completes so a dropped upload task can't hold its slot.
+    private static final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
+    private static int liveTextures;
     private static long liveBytes;
     static final class Image {
         ResourceLocation texture;
@@ -67,16 +69,15 @@ final class ChatImages implements AutoCloseable {
         if (image != null) return image;
         image = new Image();
         // Visible assets start as slots free up; off-screen messages never initiate downloads.
-        if (pending >= 2) return image;
+        if (pending.get() >= 2) return image;
         images.put(key, image);
-        pending++;
+        pending.incrementAndGet();
         int requestedGeneration = generation;
         Image target = image;
         CompletableFuture<JsonObject> request;
         try { request = load.load(kind, source, pixels.getAsInt()); }
         catch (Exception failure) { request = CompletableFuture.failedFuture(failure); }
-        request.thenApplyAsync(ChatImages::decode, DECODER).whenComplete((pixels, failure) -> Minecraft.getInstance().execute(() -> {
-            pending--;
+        request.thenApplyAsync(ChatImages::decode, DECODER).whenComplete((pixels, failure) -> { pending.decrementAndGet(); Minecraft.getInstance().execute(() -> {
             if (generation != requestedGeneration) return;
             target.loading = false;
             if (failure != null) { target.error = reason(failure); trim(target); return; }
@@ -99,7 +100,7 @@ final class ChatImages implements AutoCloseable {
                 // Out of texture memory, say: the slot stays empty.
                 com.mojang.logging.LogUtils.getLogger().warn("Could not upload a chat image", error);
             }
-        }));
+        }); });
         return image;
     }
 
@@ -127,7 +128,7 @@ final class ChatImages implements AutoCloseable {
     }
 
     static JsonObject resources() {
-        var result=new JsonObject();result.addProperty("textures",liveTextures);result.addProperty("bytes",liveBytes);result.addProperty("pending",pending);return result;
+        var result=new JsonObject();result.addProperty("textures",liveTextures);result.addProperty("bytes",liveBytes);result.addProperty("pending",pending.get());return result;
     }
 
     @Override public void close() {

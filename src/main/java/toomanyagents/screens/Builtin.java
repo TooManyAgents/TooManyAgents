@@ -93,7 +93,7 @@ final class Builtin {
                     error.addProperty("error", FilePages.reason(failure, "Could not load this."));
                     value = error.toString();
                 }
-                bytes = value.getBytes(StandardCharsets.UTF_8);
+                bytes = value == null ? new byte[0] : value.getBytes(StandardCharsets.UTF_8);
                 callback.Continue();
             });
             if (cancelled) work.cancel(true);

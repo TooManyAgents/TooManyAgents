@@ -36,7 +36,7 @@ public final class Mobs {
 
     public static void register(IEventBus modBus) {
         TYPES.register(modBus);
-        NeoForge.EVENT_BUS.addListener((MobDespawnEvent event) -> {
+        toomanyagents.Contained.listen(MobDespawnEvent.class, event -> {
             for (var type : TYPES.getEntries()) if (type.get() == event.getEntity().getType()) event.setResult(MobDespawnEvent.Result.DENY);
         });
         modBus.addListener((EntityAttributeCreationEvent event) -> {

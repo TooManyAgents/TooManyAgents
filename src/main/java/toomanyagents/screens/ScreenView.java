@@ -11,7 +11,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -129,6 +129,10 @@ final class ScreenView implements ScreenBrowser.View {
      */
     private long inputAt;
     private boolean playerInput, playerNavigating;
+    /** The most the page's device scale can be: the screen's own until an agent's call emulates more. */
+    private double deviceScale = Chromium.HIGH_SCALE;
+    /** The browser whose input last failed, which is logged only once. */
+    private ScreenBrowser inputFailed;
     /** Agent calls waiting on this page; closing it fails them. An open waits for its page's load to finish. */
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
     private final Set<CompletableFuture<Void>> frames = ConcurrentHashMap.newKeySet();
@@ -409,7 +413,7 @@ final class ScreenView implements ScreenBrowser.View {
         if (FilePages.location(target) || HtmlPages.location(target)) { openFiles(target, true); return; }
         // A typed script runs in the page rather than becoming the screen's address. Built-in pages run only their own.
         if (target.regionMatches(true, 0, "javascript:", 0, 11)) {
-            if (browser != null && !browser.builtin) browser.getMainFrame().executeJavaScript(target.substring(11), "", 0);
+            if (browser != null && !browser.builtin) browser.executeJavaScript(target.substring(11), "", 0);
             return;
         }
         if (Screen.place(target) == Screen.Place.NOWHERE) { fileError = "Screens can't open this address."; return; }
@@ -704,6 +708,7 @@ final class ScreenView implements ScreenBrowser.View {
     /** A new browser at target becomes the current one. Its access is in place before it makes any request. */
     private void start(String target) {
         browser = Chromium.open(this, target, pixelWidth, pixelHeight);
+        deviceScale = Chromium.HIGH_SCALE;
         title = "";
         browserBack = browserForward = pageReady = false;
         loading = true;
@@ -906,7 +911,8 @@ final class ScreenView implements ScreenBrowser.View {
 
     /** Physical input uses Chromium's complete keyboard mapping, while retaining player navigation ownership. */
     void playerInput(String method, com.google.gson.JsonObject params) {
-        if (browser == null || crashed) return;
+        // A page still starting takes no input yet.
+        if (browser == null || crashed || !browser.ready()) return;
         playerInput();
         var source = browser;
         // Keep surrogate pairs escaped in JSON: JCEF's JNI string conversion otherwise corrupts emoji.
@@ -916,8 +922,13 @@ final class ScreenView implements ScreenBrowser.View {
             else json.append(c);
         }
         browser.devTools(method, json.toString()).exceptionally(error -> {
-            onRender(() -> { if (browser == source) ScreenInput.closing(this); });
-            com.mojang.logging.LogUtils.getLogger().warn("Screen input failed", error);
+            onRender(() -> {
+                if (browser == source) ScreenInput.closing(this);
+                // Once per browser: a page that stops answering fails every key after.
+                if (inputFailed == source) return;
+                inputFailed = source;
+                com.mojang.logging.LogUtils.getLogger().warn("Screen input failed: {}", error.getMessage());
+            });
             return null;
         });
     }
@@ -928,7 +939,9 @@ final class ScreenView implements ScreenBrowser.View {
         if (picker != null) throw new ScreenTools.ScreenError("view_only", "The file picker is view-only. Use screen_screenshot to see it.");
         if (browser == null) throw new ScreenTools.ScreenError("unavailable", "Open a page on the screen first.");
         if (browser.builtin) throw new ScreenTools.ScreenError("view_only", "Built-in pages are view-only. Use screen_screenshot to see them.");
-        ScreenCalls.refuseUnsafe(method, com.google.gson.JsonParser.parseString(params));
+        var call = com.google.gson.JsonParser.parseString(params);
+        ScreenCalls.refuseUnsafe(method, call, deviceScale);
+        deviceScale = ScreenCalls.deviceScale(method, call, deviceScale);
         agentInput();
         var result = track(new CompletableFuture<String>());
         commands.add(result);
@@ -1063,16 +1076,42 @@ final class ScreenView implements ScreenBrowser.View {
             return;
         }
         // The frame is only valid during this call, so copy it before handing it over. Only what changed is uploaded.
-        var copy = MemoryUtil.memAlloc(width * height * 4);
-        MemoryUtil.memCopy(MemoryUtil.memAddress(frame), MemoryUtil.memAddress(copy), (long) width * height * 4);
-        var changed = Arrays.stream(dirty).map(Rectangle::new).toArray(Rectangle[]::new);
-        Minecraft.getInstance().execute(() -> {
-            if (source == browser) {
-                target.upload(changed, copy, width, height);
-                if (!isPopup) painted(source, changed, copy, width, height);
+        // While the render thread is busy, newer frames land in the copy still waiting, so copies never pile up.
+        int slot = isPopup ? 1 : 0;
+        synchronized (copies) {
+            var copy = copies[slot];
+            if (copy == null || copy.source != source || copy.width != width || copy.height != height) {
+                // A copy still waiting already has its upload on the way, and this one takes its place.
+                if (copy == null) Minecraft.getInstance().execute(() -> uploadCopy(target, slot));
+                else MemoryUtil.memFree(copy.pixels);
+                copy = copies[slot] = new Copy(source, MemoryUtil.memAlloc(width * height * 4), width, height, new ArrayList<>());
             }
-            MemoryUtil.memFree(copy);
-        });
+            MemoryUtil.memCopy(MemoryUtil.memAddress(frame), MemoryUtil.memAddress(copy.pixels), (long) width * height * 4);
+            for (var rect : dirty) copy.dirty.add(new Rectangle(rect));
+            // Past a few dozen changes, the whole frame is uploaded.
+            if (copy.dirty.size() > 64) {
+                copy.dirty.clear();
+                copy.dirty.add(new Rectangle(0, 0, width, height));
+            }
+        }
+    }
+
+    private record Copy(ScreenBrowser source, ByteBuffer pixels, int width, int height, List<Rectangle> dirty) {}
+    /** The page's and popup's frames copied off Chromium's thread and not yet uploaded. */
+    private final Copy[] copies = new Copy[2];
+
+    private void uploadCopy(Texture target, int slot) {
+        Copy copy;
+        synchronized (copies) {
+            copy = copies[slot];
+            copies[slot] = null;
+        }
+        if (copy.source == browser) {
+            var changed = copy.dirty.toArray(Rectangle[]::new);
+            target.upload(changed, copy.pixels, copy.width, copy.height);
+            if (slot == 0) painted(copy.source, changed, copy.pixels, copy.width, copy.height);
+        }
+        MemoryUtil.memFree(copy.pixels);
     }
 
     private void painted(ScreenBrowser source, Rectangle[] dirty, ByteBuffer frame, int width, int height) {
@@ -1296,7 +1335,7 @@ final class ScreenView implements ScreenBrowser.View {
 
         void release() {
             if (registered) Minecraft.getInstance().getTextureManager().release(location);
-            registered = false;
+            registered = mipmapsStale = false;
             width = height = 0;
         }
     }

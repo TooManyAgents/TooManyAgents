@@ -16,6 +16,7 @@ import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.WarningScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import toomanyagents.LocalState;
@@ -29,16 +30,20 @@ public final class TrustWarning extends WarningScreen {
 
     // A test client's next join is taken as accepted, so scripted joins don't stop here.
     public static volatile boolean acceptNext;
-    private static volatile boolean asking;
+    // The warning still waiting for an answer. Render thread.
+    private static TrustWarning pending;
 
     private final String world, secret;
     private final Runnable proceed;
+    // The connection it was asked on; a later one asks again.
+    private final ClientPacketListener connection;
 
-    private TrustWarning(String world, String secret, Runnable proceed) {
+    private TrustWarning(String world, String secret, Runnable proceed, ClientPacketListener connection) {
         super(TITLE, MESSAGE, TITLE.copy().append("\n").append(MESSAGE));
         this.world = world;
         this.secret = secret;
         this.proceed = proceed;
+        this.connection = connection;
     }
 
     /**
@@ -49,11 +54,29 @@ public final class TrustWarning extends WarningScreen {
     public static void ask(String world, String secret, Runnable proceed) {
         if (accepted(world, secret)) { proceed.run(); return; }
         if (acceptNext) { accept(world, secret); proceed.run(); return; }
-        if (asking) return;
-        asking = true;
         var client = Minecraft.getInstance();
-        client.execute(() -> client.setScreen(new TrustWarning(world, secret, proceed)));
+        // Decided on the render thread, so a task dropped by a disconnect leaves nothing behind.
+        client.execute(() -> {
+            var connection = client.getConnection();
+            if (connection == null) return;
+            if (pending == null || pending.connection != connection) pending = new TrustWarning(world, secret, proceed, connection);
+            if (client.screen != pending) client.setScreen(pending);
+        });
     }
+
+    /**
+     * Render thread, each tick while joined to another player's world: a warning replaced by another screen, such as the
+     * death screen, shows again once that closes. One asked on an earlier connection is dropped.
+     */
+    public static void showAgain() {
+        if (pending == null) return;
+        var client = Minecraft.getInstance();
+        if (pending.connection != client.getConnection()) pending = null;
+        else if (client.screen == null) client.setScreen(pending);
+    }
+
+    /** A warning that failed and was closed is not shown again, and the host stays unaccepted. */
+    static void failed(net.minecraft.client.gui.screens.Screen screen) { if (screen == pending) pending = null; }
 
     // The hosts accepted for a world, one hash of each proof per line, kept with this player's records for it.
     private static Path acceptedHosts(String world) { return LocalState.world(world).resolve("trusted-hosts"); }
@@ -81,11 +104,13 @@ public final class TrustWarning extends WarningScreen {
     @Override protected Layout addFooterButtons() {
         var buttons = LinearLayout.horizontal().spacing(8);
         buttons.addChild(Button.builder(CommonComponents.GUI_PROCEED, button -> {
+            pending = null;
             accept(world, secret);
             minecraft.setScreen(null);
             proceed.run();
         }).build());
         buttons.addChild(Button.builder(CommonComponents.GUI_DISCONNECT, button -> {
+            pending = null;
             if (minecraft.level != null) minecraft.level.disconnect();
             minecraft.disconnect();
             minecraft.setScreen(new JoinMultiplayerScreen(new TitleScreen()));
@@ -96,10 +121,4 @@ public final class TrustWarning extends WarningScreen {
     @Override public boolean shouldCloseOnEsc() { return false; }
 
     @Override public boolean isPauseScreen() { return false; }
-
-    // Closed some other way, as by the connection ending: asked again on the next join.
-    @Override public void removed() {
-        asking = false;
-        super.removed();
-    }
 }

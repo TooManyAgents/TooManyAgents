@@ -15,7 +15,8 @@ final class ChatAttachments {
     private static final boolean MAC = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
 
     static boolean isImage(Path path) {
-        return path.getFileName().toString().toLowerCase(Locale.ROOT).matches(".*\\.(png|jpe?g|gif|webp)$");
+        var name = path.getFileName();
+        return name != null && name.toString().toLowerCase(Locale.ROOT).matches(".*\\.(png|jpe?g|gif|webp)$");
     }
 
     static Path imagePath(String clipboard) {

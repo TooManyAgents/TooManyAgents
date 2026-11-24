@@ -102,71 +102,68 @@ public final class TooManyAgents {
             ClientAssets.register(container);
             toomanyagents.screens.ScreenStream.relays = ClientAssets::relayLiveScreens;
         }
-        NeoForge.EVENT_BUS.addListener(AgentEdits::explosion);
+        Contained.listen(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate.class, AgentEdits::explosion);
         RemoteChunks.register();
         // Once a server has stopped, nothing of it is kept; and a server that crashed never said it was stopping.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent event) -> forgetServer());
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerAboutToStartEvent event) -> forgetServer());
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::serverStarted);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::serverStopping);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::serverTick);
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,
-            (net.neoforged.neoforge.event.ServerChatEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.server.ServerStoppedEvent.class, event -> forgetServer());
+        Contained.listen(net.neoforged.neoforge.event.server.ServerAboutToStartEvent.class, event -> forgetServer());
+        Contained.listen(ServerStartedEvent.class, TooManyAgents::serverStarted);
+        Contained.listen(ServerStoppingEvent.class, TooManyAgents::serverStopping);
+        Contained.listen(ServerTickEvent.Post.class, TooManyAgents::serverTick);
+        Contained.listen(net.neoforged.bus.api.EventPriority.LOWEST, false, net.neoforged.neoforge.event.ServerChatEvent.class, event -> {
                 if (!event.isCanceled()) game.publicChat(event.getPlayer(), event.getMessage());
             });
         // A dead body drops what its agent carried, as a player does, not its species' loot.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDropsEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingDropsEvent.class, event -> {
             if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent.class, event -> {
             if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
         });
         // A body stays the species it was made as: lightning, drowning or growing up never turns it into another mob.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Pre event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Pre.class, event -> {
             if (AgentRules.isAgent(event.getEntity())) event.setCanceled(true);
         });
         // A world anyone joins from another client is shared from then on.
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent.class, event -> {
             var server = event.getEntity().getServer();
             if (server != null && !toomanyagents.stations.Stations.isHost(server, event.getEntity().getUUID())) WorldState.joined(server);
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent.class, event -> {
             if (!event.getEntity().level().isClientSide) game.bodyJumped(event.getEntity());
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent.class, event -> {
             if (!event.getEntity().level().isClientSide) game.shieldBlocked(event);
         });
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent event) -> game.useTotem(event));
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) -> game.changeTarget(event));
-        NeoForge.EVENT_BUS.addListener((ScriptForcedMoveEvent event) -> game.forcedMoveAttempt(event));
-        NeoForge.EVENT_BUS.addListener((ScriptBlockEvent event) -> game.blockEvent(event));
-        NeoForge.EVENT_BUS.addListener((ScriptChunkChangeEvent event) -> game.chunkChange(event));
-        NeoForge.EVENT_BUS.addListener((ScriptContainerOpenersEvent event) -> game.containerOpeners(event));
-        NeoForge.EVENT_BUS.addListener((ScriptParticleEvent event) -> game.particleEvent(event));
-        NeoForge.EVENT_BUS.addListener((ScriptEntitySignalEvent event) -> game.entitySignal(event));
-        NeoForge.EVENT_BUS.addListener((ScriptCollectionEvent event) -> game.collectionEvent(event));
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.NORMAL, true,
-            (net.neoforged.neoforge.event.PlayLevelSoundEvent event) -> game.soundEvent(event));
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent.class, event -> game.useTotem(event));
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent.class, event -> game.changeTarget(event));
+        Contained.listen(ScriptForcedMoveEvent.class, event -> game.forcedMoveAttempt(event));
+        Contained.listen(ScriptBlockEvent.class, event -> game.blockEvent(event));
+        Contained.listen(ScriptChunkChangeEvent.class, event -> game.chunkChange(event));
+        Contained.listen(ScriptContainerOpenersEvent.class, event -> game.containerOpeners(event));
+        Contained.listen(ScriptParticleEvent.class, event -> game.particleEvent(event));
+        Contained.listen(ScriptEntitySignalEvent.class, event -> game.entitySignal(event));
+        Contained.listen(ScriptCollectionEvent.class, event -> game.collectionEvent(event));
+        Contained.listen(net.neoforged.bus.api.EventPriority.NORMAL, true, net.neoforged.neoforge.event.PlayLevelSoundEvent.class, event -> game.soundEvent(event));
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post.class, event -> {
             if (event.getEntity().level().isClientSide) return;
             game.bodyHurt(event);
             game.entityEvent("entityHurt", event.getEntity(), event.getSource().getEntity(), null);
         });
         // Last, so a death another mod cancels never reaches the body's drops and respawn.
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, true,
-            (net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) -> game.deathEvent(event));
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post event) ->
+        Contained.listen(net.neoforged.bus.api.EventPriority.LOWEST, true, net.neoforged.neoforge.event.entity.living.LivingDeathEvent.class, event -> game.deathEvent(event));
+        Contained.listen(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post.class, event ->
             game.entityEvent("playerCollect", event.getPlayer(), event.getItemEntity(), event.getOriginalStack()));
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent.Finish event) -> {
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent.Finish.class, event -> {
             if (!event.getEntity().level().isClientSide) game.nativeUseFinished(event);
         });
-        NeoForge.EVENT_BUS.addListener(AgentPresence::orbTargeting);
-        NeoForge.EVENT_BUS.addListener(AgentHands::cured);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::entityJoined);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::entityLeft);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::entityChangingDimension);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::despawn);
-        NeoForge.EVENT_BUS.addListener(TooManyAgents::incomingDamage);
+        Contained.listen(net.neoforged.neoforge.entity.XpOrbTargetingEvent.class, AgentPresence::orbTargeting);
+        Contained.listen(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post.class, AgentHands::cured);
+        Contained.listen(EntityJoinLevelEvent.class, TooManyAgents::entityJoined);
+        Contained.listen(EntityLeaveLevelEvent.class, TooManyAgents::entityLeft);
+        Contained.listen(EntityTravelToDimensionEvent.class, TooManyAgents::entityChangingDimension);
+        Contained.listen(MobDespawnEvent.class, TooManyAgents::despawn);
+        Contained.listen(LivingIncomingDamageEvent.class, TooManyAgents::incomingDamage);
     }
 
     private static void despawn(MobDespawnEvent event) {

@@ -349,6 +349,8 @@ final class ChatQueue {
         }
         editing = null;
         editor = null;
+        // The editor's Save and field hits must not outlive it before the next frame redraws.
+        hits.clear();
         heldUntil = 0;
         saving = focused = false;
         error = "";

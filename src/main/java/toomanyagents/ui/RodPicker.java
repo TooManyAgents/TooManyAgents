@@ -33,8 +33,8 @@ public final class RodPicker {
     public RodPicker(IEventBus modBus, Supplier<? extends AgentUiAccess> agents) {
         this.agents = agents;
         modBus.addListener((RegisterClientTooltipComponentFactoriesEvent event) -> event.register(SummoningRod.Settings.class, Slots::new));
-        NeoForge.EVENT_BUS.addListener(this::lines);
-        NeoForge.EVENT_BUS.addListener(this::scroll);
+        toomanyagents.Contained.listen(ItemTooltipEvent.class, this::lines);
+        toomanyagents.Contained.listen(ScreenEvent.MouseScrolled.Pre.class, this::scroll);
     }
 
     /** No provider first, then those BB has set up, marked ones first, keeping the rod's own even when it isn't. */

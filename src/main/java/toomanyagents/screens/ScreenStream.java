@@ -171,13 +171,13 @@ public final class ScreenStream {
     public static void register(IEventBus modBus, String version) {
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar(version).optional()
             .playBidirectional(Message.TYPE, Message.CODEC, ScreenStream::receive));
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> tick(event.getServer()));
-        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
+        toomanyagents.Contained.listen(ServerTickEvent.Post.class, event -> tick(event.getServer()));
+        toomanyagents.Contained.listen(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             if (!(event.getEntity() instanceof ServerPlayer player)) return;
             relay(player.server);
             tellRelay(player);
         });
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> {
+        toomanyagents.Contained.listen(ServerStoppedEvent.class, event -> {
             streams.clear();
             relaying = Level.NORMAL;
         });

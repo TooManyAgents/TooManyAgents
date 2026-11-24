@@ -16,6 +16,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /** Per-world rules for agents, kept with the world's own game rules. */
 public final class AgentRules {
+    // Each number rule's range. Filled by number() below, so it comes first.
+    private static final java.util.Map<GameRules.Key<GameRules.IntegerValue>, IntUnaryOperator> RANGES = new java.util.HashMap<>();
     public static final GameRules.Key<GameRules.BooleanValue> KEEP_INVENTORY =
         GameRules.register("agentKeepInventory", GameRules.Category.PLAYER, GameRules.BooleanValue.create(true));
     /** On: agents respawn at their bed or the world spawn, like players. Off: next to the player, ignoring beds. */
@@ -44,15 +46,23 @@ public final class AgentRules {
 
     /** A number rule that takes the nearest value in its range when set to one outside it, so /gamerule shows what holds. */
     private static GameRules.Key<GameRules.IntegerValue> number(String name, int value, IntUnaryOperator range) {
-        return GameRules.register(name, GameRules.Category.MISC, GameRules.IntegerValue.create(value, (server, rule) -> {
+        var key = GameRules.register(name, GameRules.Category.MISC, GameRules.IntegerValue.create(value, (server, rule) -> {
             int kept = range.applyAsInt(rule.get());
             if (kept != rule.get()) rule.set(kept, server);
         }));
+        RANGES.put(key, range);
+        return key;
     }
 
-    public static int limit(MinecraftServer server, GameRules.Key<GameRules.IntegerValue> rule) { return server.getGameRules().getInt(rule); }
+    /**
+     * A number rule's value, in its range. The game sets rules at world creation and from level.dat without telling
+     * number() above, so a value outside the range can be saved.
+     */
+    public static int limit(MinecraftServer server, GameRules.Key<GameRules.IntegerValue> rule) {
+        return RANGES.get(rule).applyAsInt(server.getGameRules().getInt(rule));
+    }
 
-    public static int workingDistance(MinecraftServer server) { return server.getGameRules().getInt(WORKING_DISTANCE); }
+    public static int workingDistance(MinecraftServer server) { return limit(server, WORKING_DISTANCE); }
 
     /**
      * Whether an entity is an agent's body. On the server, only one this world made counts: its record names the same agent

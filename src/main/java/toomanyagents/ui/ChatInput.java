@@ -26,6 +26,8 @@ final class ChatInput extends MultiLineEditBox {
     private boolean bare;
     private ComposerMentions mentions;
     private final Font font;
+    // The native field wraps at the width it was made with, whatever width it is given later.
+    private final int wrapWidth;
     private static final int TEXT = 0xFFE0E0E0, CURSOR = 0xFFD0D0D0;
     private long focusedAt = Util.getMillis();
 
@@ -34,6 +36,7 @@ final class ChatInput extends MultiLineEditBox {
     ChatInput(Font font, int x, int y, int width) {
         super(font, x, y, width, 20, Component.literal("Message your agent…"), Component.literal("Message to agent"));
         this.font = font;
+        wrapWidth = width - totalInnerPadding();
         setCharacterLimit(32768);
     }
 
@@ -314,7 +317,7 @@ final class ChatInput extends MultiLineEditBox {
     /** The text's wrapped lines, as the native field wraps them. */
     private java.util.List<int[]> lines(String text) {
         var lines = new java.util.ArrayList<int[]>();
-        font.getSplitter().splitLines(text, getWidth() - totalInnerPadding(), net.minecraft.network.chat.Style.EMPTY, false,
+        font.getSplitter().splitLines(text, wrapWidth, net.minecraft.network.chat.Style.EMPTY, false,
             (style, start, end) -> lines.add(new int[] {start, end}));
         // The splitter gives no line for empty text or after a final newline, where the cursor still sits.
         if (text.isEmpty() || text.endsWith("\n")) lines.add(new int[] {text.length(), text.length()});

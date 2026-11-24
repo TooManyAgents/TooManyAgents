@@ -129,7 +129,7 @@ public final class Link {
                 .optional()
                 .executesOn(HandlerThread.NETWORK)
                 .playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
-        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
+        Contained.listen(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             serverPartials.remove(event.getEntity().getUUID());
             queues.remove(event.getEntity().getUUID());
             logged.remove(event.getEntity().getUUID());
@@ -313,7 +313,7 @@ public final class Link {
         if (!(value instanceof JsonObject row)) return null;
         var body = new Body(JsonState.string(row, "entityUuid"), JsonState.string(row, "world"), JsonState.string(row, "dimension"));
         // The server thread parses these; a malformed one must stop here.
-        if (body.world() == null || body.dimension() == null) throw new IllegalArgumentException("invalid_body");
+        if (body.world() == null || body.dimension() == null || ResourceLocation.tryParse(body.dimension()) == null) throw new IllegalArgumentException("invalid_body");
         UUID.fromString(body.entityUuid());
         return body;
     }
@@ -323,9 +323,13 @@ public final class Link {
         return JsonState.object("dimension", point.dimension(), "x", point.x(), "y", point.y(), "z", point.z(), "yaw", point.yaw());
     }
 
+    /** Only where a body first stood, so a malformed one is left out rather than failing what carries it. */
     static SpawnPoint spawnPoint(JsonElement value) {
         if (!(value instanceof JsonObject row)) return null;
-        return new SpawnPoint(JsonState.string(row, "dimension"), row.get("x").getAsDouble(), row.get("y").getAsDouble(), row.get("z").getAsDouble(), row.get("yaw").getAsFloat());
+        try {
+            var point = new SpawnPoint(JsonState.string(row, "dimension"), row.get("x").getAsDouble(), row.get("y").getAsDouble(), row.get("z").getAsDouble(), row.get("yaw").getAsFloat());
+            return point.finite() ? point : null;
+        } catch (RuntimeException malformed) { return null; }
     }
 
     static JsonElement json(BlockPos pos) {

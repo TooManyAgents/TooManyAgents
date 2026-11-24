@@ -108,7 +108,7 @@ final class RemoteWorld implements World {
         this.tags = tags;
         this.told = told;
         GuestLink.listen(this::event);
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> clear());
+        Contained.listen(ClientPlayerNetworkEvent.LoggingOut.class, event -> clear());
     }
 
     /** The host's world session, or null when not joined to a world with Too Many Agents. */
@@ -132,6 +132,7 @@ final class RemoteWorld implements World {
             if (session != null) clear();
             return;
         }
+        TrustWarning.showAgain();
         publishProjects();
         long now = System.currentTimeMillis();
         if (session != null && !unanswered.isEmpty() && now - discardAt >= 2000) {

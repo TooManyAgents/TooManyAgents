@@ -45,6 +45,10 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     @Override public ResourceLocation getTextureLocation(ScreenEntity screen) { return null; }
 
     @Override public void render(ScreenEntity screen, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        toomanyagents.ui.ContainedDraw.run(pose, "drawing a screen", () -> draw(screen, yaw, partialTick, pose, buffers, light));
+    }
+
+    private void draw(ScreenEntity screen, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         var view = ScreenViews.view(screen);
         view.prepare();
         pose.pushPose();
@@ -143,8 +147,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         if (view.picker != null) return null;
         if (!view.fileError.isEmpty()) return view.fileError;
         if (view.url.isBlank()) return null;
-        if (asksForBrowser(view)) return Chromium.download() == Chromium.Download.UPDATE
-            ? "Too Many Agents needs a 150 MB browser update.\nClick to download it."
+        if (asksForBrowser(view)) return Chromium.retryable() ? "Could not download the browser.\nClick to try again."
+            : Chromium.download() == Chromium.Download.UPDATE ? "Too Many Agents needs a 150 MB browser update.\nClick to download it."
             : "Pages need a 150 MB browser download.\nClick to download it.";
         // Another player's link shows only its address while it doesn't load here.
         if (!view.owned && (ScreenLink.status(view) != null || view.browser == null)) return ScreenLink.status(view);
@@ -155,9 +159,9 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         return null;
     }
 
-    /** Whether the screen waits on the player's yes to download the browser: their own page, or a link another player shares. */
+    /** Whether the screen waits on the player's yes to download the browser, or to try again: their own page, or a link another player shares. */
     static boolean asksForBrowser(ScreenView view) {
-        if (Chromium.phase() != Chromium.Phase.WAITING || view.picker != null || !view.fileError.isEmpty() || view.url.isBlank()) return false;
+        if (Chromium.phase() != Chromium.Phase.WAITING && !Chromium.retryable() || view.picker != null || !view.fileError.isEmpty() || view.url.isBlank()) return false;
         return view.owned || view.browser == null && !view.painted() && ScreenLink.loads(view);
     }
 

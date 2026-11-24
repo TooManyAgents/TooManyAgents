@@ -40,8 +40,9 @@ public final class StarterAgents {
     /** Any mob we haven't found to work well: too big for doors, hurt by weather, bound to water, or another mod's. */
     public static boolean quirky(String mob) { return rank(mob) == Integer.MAX_VALUE; }
 
-    /** One of these names not already in use, when one remains. */
+    /** One of these names, or the built-in ones when there are none, not already in use when one remains. */
     public static String name(List<String> names, Set<String> taken) {
+        if (names.isEmpty()) names = NAMES;
         var free = names.stream().filter(name -> !taken.contains(name)).toList();
         var choices = free.isEmpty() ? names : free;
         return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));

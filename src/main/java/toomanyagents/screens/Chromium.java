@@ -18,8 +18,12 @@ import org.cef.browser.CefFrame;
 import org.cef.browser.CefMessageRouter;
 import org.cef.browser.CefRequestContext;
 import org.cef.browser.ScreenBrowser;
+import org.cef.callback.CefBeforeDownloadCallback;
 import org.cef.callback.CefContextMenuParams;
+import org.cef.callback.CefDownloadItem;
+import org.cef.callback.CefDownloadItemCallback;
 import org.cef.callback.CefFileDialogCallback;
+import org.cef.callback.CefJSDialogCallback;
 import org.cef.callback.CefMenuModel;
 import org.cef.callback.CefQueryCallback;
 import org.cef.callback.CefSchemeRegistrar;
@@ -28,6 +32,8 @@ import org.cef.handler.CefKeyboardHandler;
 import org.cef.handler.CefKeyboardHandlerAdapter;
 import org.cef.handler.CefDialogHandler;
 import org.cef.handler.CefDisplayHandlerAdapter;
+import org.cef.handler.CefDownloadHandlerAdapter;
+import org.cef.handler.CefJSDialogHandlerAdapter;
 import org.cef.handler.CefLoadHandlerAdapter;
 import org.cef.handler.CefLifeSpanHandlerAdapter;
 import org.cef.handler.CefMessageRouterHandlerAdapter;
@@ -65,6 +71,10 @@ final class Chromium {
     private static volatile boolean agreed;
     private static volatile Download download;
     private static volatile String progress = "Starting browser";
+    /** Downloading or extracting the browser, which nothing can cut short. */
+    private static volatile boolean installing;
+    /** Startup failed before Chromium itself started, so it can be tried again in this game. */
+    private static volatile boolean installFailed;
     private static volatile CefApp app;
     private static volatile CefClient client;
     private static final Map<CefBrowser, ScreenView> views = new ConcurrentHashMap<>();
@@ -149,12 +159,19 @@ final class Chromium {
         thread.start();
     }
 
-    /** The player's yes to downloading the browser, which then starts. */
+    /** The player's yes to downloading the browser, which then starts, or tries again after the download failed. */
     static void agree() {
         agreed = true;
+        if (installFailed && advance(Phase.FAILED, Phase.OFF)) {
+            installFailed = false;
+            progress = "Starting browser";
+        }
         advance(Phase.WAITING, Phase.OFF);
         start();
     }
+
+    /** The download failed, and the player can try it again. A failed start of Chromium itself can't be redone in this game. */
+    static boolean retryable() { return phase == Phase.FAILED && installFailed; }
 
     private static Path installDir() { return HOME.resolve(MANAGED ? "cef-152.0.6" : "cef"); }
 
@@ -171,6 +188,10 @@ final class Chromium {
             if (me.friwi.jcefmaven.impl.step.check.CefInstallationChecker.checkInstallation(dir.toFile())) return Download.NONE;
         } catch (me.friwi.jcefmaven.UnsupportedPlatformException unsupported) {
             return Download.NONE; // Starting reports it.
+        } catch (RuntimeException damaged) {
+            // An empty or partial build_meta.json. Without install.lock, jcefmaven installs afresh instead of failing alike.
+            LOG.warn("The browser's install is damaged and will be installed again", damaged);
+            try { java.nio.file.Files.deleteIfExists(dir.resolve("install.lock")); } catch (java.io.IOException ignored) {}
         }
         // jcefmaven writes install.lock last, so without it an earlier install never finished.
         return java.nio.file.Files.exists(dir.resolve("build_meta.json")) && java.nio.file.Files.exists(dir.resolve("install.lock"))
@@ -178,6 +199,7 @@ final class Chromium {
     }
 
     private static void startNow() {
+        boolean installed = false;
         try {
             var contextReady = new java.util.concurrent.CompletableFuture<Void>();
             var builder = new CefAppBuilder();
@@ -223,16 +245,24 @@ final class Chromium {
             settings.cache_path = settings.root_cache_path;
             settings.log_file = PROFILE.resolveSibling("browser.log").toString();
             settings.log_severity = CefSettings.LogSeverity.LOGSEVERITY_WARNING;
-            if (MANAGED) {
-                java.nio.file.Files.createDirectories(HOME);
-                // Clients share the native binaries, but must not extract them concurrently.
-                try (var file = java.nio.channels.FileChannel.open(HOME.resolve("cef-152.0.6.lock"),
-                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
-                     var lock = file.lock()) {
-                    builder.install();
-                }
-            } else builder.install();
+            installing = true;
+            try {
+                if (MANAGED) {
+                    java.nio.file.Files.createDirectories(HOME);
+                    // Clients share the native binaries, but must not extract them concurrently.
+                    try (var file = java.nio.channels.FileChannel.open(HOME.resolve("cef-152.0.6.lock"),
+                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+                         var lock = file.lock()) {
+                        builder.install();
+                    }
+                } else builder.install();
+            } finally {
+                installing = false;
+            }
+            installed = true;
             download = Download.NONE;
+            // The game may have closed meanwhile, and would never run the task below.
+            if (phase != Phase.STARTING) return;
             builder.setSkipInstallation(true);
             if (System.getProperty("os.name", "").startsWith("Mac")) {
                 // JCEF's +load installs a mouse listener before its C++ globals are constructed. Loading on the
@@ -259,7 +289,8 @@ final class Chromium {
             if (!advance(Phase.STARTING, Phase.READY)) return;
             LOG.info("Chromium {} ready in {} ms", app.getVersion(), (System.nanoTime() - started) / 1_000_000);
         } catch (Throwable e) {
-            progress = "Could not start the browser.";
+            installFailed = !installed;
+            progress = installed ? "Could not start the browser." : "Could not download the browser.";
             advance(Phase.STARTING, Phase.FAILED);
             LOG.error("Could not start Chromium for screens", e);
         }
@@ -288,6 +319,10 @@ final class Chromium {
     private static void handle(CefClient client) {
         client.addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
             @Override public void onAfterCreated(CefBrowser browser) {
+                // A page's print() opens the system's print dialog, which stops the whole game until someone answers it.
+                // Chromium takes settings only on this thread.
+                String refused = browser.getRequestContext().setPreference("printing.enabled", false);
+                if (refused != null && !refused.isEmpty()) LOG.warn("Could not turn off printing on a screen: {}", refused);
                 ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT + ScreenAudio.SCRIPT + ScreenDrawing.SCRIPT).exceptionally(error -> {
                     LOG.error("Could not initialize screen input", error);
                     var view = views.get(browser);
@@ -295,6 +330,8 @@ final class Chromium {
                     return null;
                 });
             }
+            // Only the mod closes its browsers. Chromium asks here for every close, the mod's own included.
+            @Override public boolean doClose(CefBrowser browser) { return !((ScreenBrowser) browser).closing(); }
         });
         client.addLoadHandler(new CefLoadHandlerAdapter() {
             @Override public void onLoadingStateChange(CefBrowser browser, boolean loading, boolean back, boolean forward) {
@@ -434,6 +471,25 @@ final class Chromium {
                 return true;
             }
         });
+        client.addJSDialogHandler(new CefJSDialogHandlerAdapter() {
+            // There is no window to show a page's dialog in, and one left open stops its page. Each is dismissed at
+            // once, as if cancelled: alert returns, confirm answers false and prompt null.
+            @Override public boolean onJSDialog(CefBrowser browser, String origin, JSDialogType type, String message, String prompt,
+                                                CefJSDialogCallback callback, BoolRef suppress) {
+                suppress.set(true);
+                return false;
+            }
+            // Nothing holds up leaving a page, or closing it.
+            @Override public boolean onBeforeUnloadDialog(CefBrowser browser, String message, boolean reload, CefJSDialogCallback callback) {
+                callback.Continue(true, "");
+                return true;
+            }
+        });
+        client.addDownloadHandler(new CefDownloadHandlerAdapter() {
+            // Pages can't save files to this computer. A download is never given a place and is cancelled as it starts.
+            @Override public boolean onBeforeDownload(CefBrowser browser, CefDownloadItem item, String name, CefBeforeDownloadCallback callback) { return true; }
+            @Override public void onDownloadUpdated(CefBrowser browser, CefDownloadItem item, CefDownloadItemCallback callback) { callback.cancel(); }
+        });
         var router = CefMessageRouter.create();
         router.addHandler(new CefMessageRouterHandlerAdapter() {
             @Override public boolean onQuery(CefBrowser browser, CefFrame frame, long id, String request, boolean persistent, CefQueryCallback callback) {
@@ -569,8 +625,8 @@ final class Chromium {
     static void shutdown() {
         if (phase == Phase.OFF || phase == Phase.STOPPED) return;
         long deadline = System.nanoTime() + 10_000_000_000L;
-        // Startup may still be waiting on this thread.
-        while (phase == Phase.STARTING && System.nanoTime() < deadline) pump();
+        // Startup may still be waiting on this thread. A download in progress is left to end with the game.
+        while (phase == Phase.STARTING && !installing && System.nanoTime() < deadline) pump();
         synchronized (Chromium.class) { phase = Phase.STOPPED; }
         // CefApp.dispose ignores a failed initialization, so the wait for TERMINATED below would run out.
         if (app == null || CefApp.getState() == CefApp.CefAppState.INITIALIZATION_FAILED) return;

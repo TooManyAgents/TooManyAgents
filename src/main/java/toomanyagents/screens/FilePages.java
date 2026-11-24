@@ -99,6 +99,7 @@ final class FilePages {
         catch (RuntimeException invalid) { return false; }
     }
 
+    /** The address's path on this computer. Throws IllegalArgumentException when this computer can't represent it. */
     static Path path(String url) {
         String path = URI.create(url).getPath();
         if (System.getProperty("os.name").startsWith("Windows") && path.matches("^/[a-zA-Z]:/.*")) path = path.substring(1);

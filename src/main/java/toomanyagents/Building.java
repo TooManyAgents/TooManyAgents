@@ -96,13 +96,17 @@ final class Building {
         return result;
     }
 
-    /** The placed plan's size, once it is known to fit between the world's lowest and highest blocks. */
+    /** The placed plan's size, once it is known to fit inside the world. */
     private static BlockPos requireInsideWorld(ServerLevel level, Schematic plan, Schematic.Placement placement) {
         var size = placement.size(plan);
-        int bottom = placement.origin().getY(), top = bottom + size.getY() - 1;
+        int bottom = placement.origin().getY();
+        long top = (long) bottom + size.getY() - 1;
         if (bottom < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
             throw new IllegalStateException("build_outside_world: it spans y " + bottom + " to " + top
                 + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
+        var far = placement.origin().offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1);
+        if (!level.isInWorldBounds(placement.origin()) || !level.isInWorldBounds(far))
+            throw new IllegalStateException("build_outside_world: it reaches past the world's edge, " + net.minecraft.world.level.Level.MAX_LEVEL_SIZE + " blocks out; build it nearer the middle");
         return size;
     }
 

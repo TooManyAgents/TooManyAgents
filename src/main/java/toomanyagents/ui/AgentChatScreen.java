@@ -339,7 +339,7 @@ public final class AgentChatScreen extends Screen {
         if(replyX<0 || selectingText || !hasSelection())return null;
         int reply=font.width("Reply")+8,sideWidth=sideChats()?font.width("Side chat")+8:0,h=font.lineHeight+4;
         int w=reply+(sideWidth>0?sideWidth-1:0);
-        int x=Math.clamp(replyX-w/2,left+4,left+contentWidth-8-w);
+        int x=Math.max(left+4,Math.min(replyX-w/2,left+contentWidth-8-w));
         int y=Math.max(transcriptTop+4,transcriptTop+6+selectionStart().line()*LINE_HEIGHT-scroll-h-2);
         if(y+h>transcriptBottom-4)return null;
         return new int[][]{{x,y,x+reply,y+h},sideWidth>0?new int[]{x+reply-1,y,x+w,y+h}:new int[4]};
@@ -1331,6 +1331,8 @@ public final class AgentChatScreen extends Screen {
     }
 
     @Override public void tick() {
+        // A host can hold a chat it had no room to lay out yet.
+        if (minecraft == null) return;
         // The modern chat font setting changed while this chat was open.
         if (font != ChatFont.get(textPixels())) rebuildWidgets();
         if (draft()) readCreationProject();
@@ -1547,9 +1549,10 @@ public final class AgentChatScreen extends Screen {
             undoing = false;
             if (failure != null) fail(Errors.couldNot("undo", failure));
             else if (minecraft != null && minecraft.player != null) {
-                int left = result.get("left").getAsInt();
+                int left = result.get("left").getAsInt(), waiting = result.has("waiting") ? result.get("waiting").getAsInt() : 0;
                 minecraft.player.displayClientMessage(Component.literal("Put back " + blocks(result.get("undone").getAsInt())
-                    + (left > 0 ? ", leaving " + blocks(left) + " changed since" : "") + "."), true);
+                    + (left > 0 ? ", leaving " + blocks(left) + " changed since" : "") + "."
+                    + (waiting > 0 ? " " + blocks(waiting) + " too far away to change. Undo again from nearer." : "")), true);
             }
             refreshButtons();
         }));

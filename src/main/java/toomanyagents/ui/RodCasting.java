@@ -101,13 +101,13 @@ public final class RodCasting {
         this.agents = agents;
         this.agentOf = agentOf;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "rod_charge"), this::renderCharge));
+            ResourceLocation.fromNamespaceAndPath("too_many_agents", "rod_charge"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the rod's charge", () -> renderCharge(graphics, tick))));
         modBus.addListener((RegisterClientExtensionsEvent event) -> event.registerItem(new Hold(), Stations.SUMMONING_ROD.get()));
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Stations.SUMMONING_ORB.get(), SummoningOrbRenderer::new));
-        NeoForge.EVENT_BUS.addListener(this::tick);
-        NeoForge.EVENT_BUS.addListener(this::release);
-        NeoForge.EVENT_BUS.addListener(this::hit);
-        NeoForge.EVENT_BUS.addListener(this::keyHit);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
+        toomanyagents.Contained.listen(LivingEntityUseItemEvent.Stop.class, this::release);
+        toomanyagents.Contained.listen(AttackEntityEvent.class, this::hit);
+        toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, this::keyHit);
         SummoningOrb.summon = (spawn, pos) -> Minecraft.getInstance().execute(() -> summon(spawn, pos));
     }
 

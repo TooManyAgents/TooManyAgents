@@ -372,7 +372,7 @@ public final class ModSettings {
                                 net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
         String id = key.getId();
         int fallback = defaultRules().getInt(key);
-        int value = server != null ? server.getGameRules().getInt(key) : rules.has(id) ? rules.get(id).getAsInt() : fallback;
+        int value = server != null ? AgentRules.limit(server, key) : rules.has(id) ? rules.get(id).getAsInt() : fallback;
         return new Setting(id, section, label, description, kind, new JsonPrimitive(value),
             new JsonPrimitive(fallback), locked, false, true,
             v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsInt(), server)));

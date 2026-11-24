@@ -2,6 +2,8 @@ package toomanyagents.stations;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -23,16 +25,23 @@ public final class StationItemMenu extends AbstractContainerMenu {
         @Override public void setChanged() { super.setChanged(); StationItemMenu.this.slotsChanged(this); }
     };
     private final SimpleContainer output = new SimpleContainer(1);
+    /** The block this was opened for, which the server tells the client. A project block has no station id. */
+    private final BlockPos pos;
+    private final String stationId;
 
     /** The client's copy; the server's result arrives as slot updates. */
-    public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory) { this(type, id, inventory, () -> true, stack -> ItemStack.EMPTY); }
+    public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory, RegistryFriendlyByteBuf opened) {
+        this(type, id, inventory, opened.readBlockPos(), opened.readUtf(), () -> true, stack -> ItemStack.EMPTY);
+    }
 
     /**
      * A project block's container is vanilla's width. A station's is as wide as its area row, like a beacon's, with the slots
      * centred, and has its name, a row more of buttons and its area above them.
      */
-    public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory, BooleanSupplier valid, UnaryOperator<ItemStack> convert) {
+    public StationItemMenu(MenuType<StationItemMenu> type, int id, Inventory inventory, BlockPos pos, String stationId, BooleanSupplier valid, UnaryOperator<ItemStack> convert) {
         super(type, id);
+        this.pos = pos;
+        this.stationId = stationId;
         boolean station = type == Stations.ITEM_MENU.get();
         int below = station ? 46 : 0, across = station ? STATION_WIDTH - 176 >> 1 : 0;
         int inX = 62 + across, outX = 114 + across, slotY = 68 + below, invX = 8 + across, invY = 100 + below;
@@ -55,6 +64,9 @@ public final class StationItemMenu extends AbstractContainerMenu {
             addSlot(new Slot(inventory, 9+row*9+col, invX+col*18, invY+row*18));
         for (int col=0; col<9; col++) addSlot(new Slot(inventory, col, invX+col*18, invY+58));
     }
+
+    public BlockPos pos() { return pos; }
+    public String stationId() { return stationId; }
 
     private void refreshResult() {
         if (!server) return;
