@@ -186,15 +186,23 @@ public final class ScreenInput {
         lookAway(eye, look);
     }
 
-    /** Looking away from the screen being typed on stops typing, as Esc does, once it's clearly not a nudge past the edge. */
+    /**
+     * Looking away from the screen being typed on stops typing once it's clearly not a nudge past the edge. A name being
+     * edited is kept; an address is dropped, as Esc does.
+     */
     private static void lookAway(Vec3 eye, Vec3 look) {
         if (typing == null || typing.screen == null || Minecraft.getInstance().screen != null) {
             awaySince = 0;
             return;
         }
-        if (typing.screen.getBoundingBox().clip(eye, eye.add(look.scale(REACH))).isPresent()) awaySince = 0;
+        // The name sits on the wall outside the screen's box, so looking at it counts as looking at the screen.
+        boolean onScreen = looked != null && looked.view == typing || typing.screen.getBoundingBox().clip(eye, eye.add(look.scale(REACH))).isPresent();
+        if (onScreen) awaySince = 0;
         else if (awaySince == 0) awaySince = System.nanoTime();
-        else if (System.nanoTime() - awaySince > AWAY_NANOS) stopTyping(field == null && typing.picker == null);
+        else if (System.nanoTime() - awaySince > AWAY_NANOS) {
+            if (field == ScreenView.Part.NAME) saveName();
+            else stopTyping(field == null && typing.picker == null);
+        }
     }
 
     private static void hover() {
@@ -658,6 +666,14 @@ public final class ScreenInput {
         fieldSelected = !text.isBlank();
     }
 
+    /** Stops editing the name and keeps what was typed. A blank or unchanged name keeps the old one; the server checks it's unique. */
+    private static void saveName() {
+        var view = typing;
+        String text = fieldText.toString().strip();
+        stopTyping(false);
+        if (!text.isEmpty() && !text.equals(view.screen.record().name())) view.rename(text);
+    }
+
     private static void stopTyping(boolean blurPage) {
         if (typing != null && typing.browser != null) {
             for (int key : heldKeys) ScreenKeys.send(typing, key, 0, GLFW.GLFW_RELEASE, 0);
@@ -690,15 +706,13 @@ public final class ScreenInput {
         switch (key) {
             case GLFW.GLFW_KEY_ESCAPE -> stopTyping(false);
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
-                var view = typing;
-                var part = field;
-                String text = fieldText.toString();
-                stopTyping(false);
-                // A blank name keeps the old one. The server checks that the name is unique.
-                if (part == ScreenView.Part.NAME) {
-                    if (!text.isBlank()) view.rename(text.strip());
+                if (field == ScreenView.Part.NAME) {
+                    saveName();
                     return;
                 }
+                var view = typing;
+                String text = fieldText.toString();
+                stopTyping(false);
                 String target = target(text);
                 if (target.isEmpty()) return;
                 view.navigate(target);
