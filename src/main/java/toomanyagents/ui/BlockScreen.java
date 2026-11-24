@@ -93,7 +93,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
 
     public BlockScreen(StationItemMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        block = opening; opening = null;
+        // Kept, not cleared: a repeated click before the first screen appears asks again, and its screen is for the same block.
+        block = opening;
         readProject();
         imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;
         titleLabelX = 8; titleLabelY = 6; inventoryLabelY = imageHeight - 94;
@@ -222,6 +223,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     /** The station's published row, with its occupant and saved settings. */
     private JsonObject stationRow() {
+        if (block == null) return new JsonObject();
         try { return StationScreen.find(block.access(), block.stationId()); } catch (IllegalArgumentException missing) { return new JsonObject(); }
     }
     private String occupant() { return station() ? AgentModels.text(stationRow(), "agentId") : ""; }
