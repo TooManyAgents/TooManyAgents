@@ -98,6 +98,36 @@ sequenceDiagram
     Minecraft-->>User: Native rendering
 ```
 
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Working: message
+    Working --> Waiting: approval needed
+    Waiting --> Working: approved
+    Working --> Idle: done
+```
+
+```mermaid
+pie title Inventory
+    "Stone" : 64
+    "Oak" : 32
+    "Glass" : 12
+```
+
+```mermaid
+xychart-beta
+    title "Blocks placed"
+    x-axis [Mon, Tue, Wed, Thu, Fri]
+    y-axis "Blocks" 0 --> 100
+    bar [20, 45, 60, 85, 140]
+    line [15, 40, 70, 80, 120]
+```
+
+```mermaid
+flowchart TD
+    A[Start --> B{Unclosed
+```
+
 ## Literal and malformed input
 
 <script>alert('display as text')</script>
