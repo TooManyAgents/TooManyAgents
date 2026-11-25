@@ -737,7 +737,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }); }
 
     @Override public CompletableFuture<String> spawn(JsonObject request) {
-        TooManyAgentsClientSettings.get().useProject(text(request,"projectId"));
+        useProject(text(request,"projectId"));
         return rpc("agent.create",object("request",request)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
     }
 
@@ -765,6 +765,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         // Minecraft access is the world's to give: a project agent can start agents in any project but this world's.
         if(caller!=null && !minecraftAccess(caller) && world) return failed("A project agent can't spawn a world agent. Choose one of BB's projects.");
         if(world && !stationId.isBlank()) return failed("Stations are for project agents. Spawn a world agent without a station.");
+        if(!TooManyAgentsClientSettings.get().spawns(world))
+            return failed("Spawning "+(world ? "world" : "project")+" agents is turned off in Too Many Agents settings.");
         // Explicit choices win. A station supplies its own mob; a loose agent starts from its parent's settings,
         // then the mod's defaults fill what the parent lacks, such as a world parent's project child's behaviors.
         var parent=stationId.isBlank() ? agentForThread(text(obj(request,"draft"),"parentThreadId")) : null;
@@ -952,7 +954,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return rpc("voice.transcribe",object("audio",Base64.getEncoder().encodeToString(wav),"prompt",prompt)).thenApply(reply -> text(reply.getAsJsonObject(),"text"));
     }
     /** Something you did with an agent moves its project up the sidebar. */
-    private synchronized void used(String id) { var agent=agents.get(id); if(agent!=null) TooManyAgentsClientSettings.get().useProject(agent.projectId); }
+    private synchronized void used(String id) { var agent=agents.get(id); if(agent!=null) useProject(agent.projectId); }
+    /** Every world's own project counts as one, so a new agent's default follows you between worlds. */
+    private void useProject(String projectId) { TooManyAgentsClientSettings.get().useProject(projectId.equals("world") || worldProject(projectId) ? "world" : projectId); }
     @Override public CompletableFuture<Void> send(String id,JsonObject message) { return guarded(() -> {
         used(id);
         return agentRpc("agent.message",id,object("message",message)).thenApply(done -> null);

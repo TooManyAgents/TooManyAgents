@@ -261,7 +261,8 @@ public final class InventoryAgentSidebar extends Screen {
             else {
                 int agentX = w - 6 - width("+ Agent");
                 quiet(g, "+ Agent", agentX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));
-                quiet(g, "+ Project", agentX - 8 - width("+ Project"), 10, text, mouseX, mouseY, () -> editProject.accept(""));
+                if (toomanyagents.TooManyAgentsClientSettings.get().spawns(false))
+                    quiet(g, "+ Project", agentX - 8 - width("+ Project"), 10, text, mouseX, mouseY, () -> editProject.accept(""));
             }
         }
 
@@ -373,16 +374,19 @@ public final class InventoryAgentSidebar extends Screen {
             x += 9;
         }
         boolean over = within(mouseX, mouseY, 0, top - 1, w, top + 11);
-        int actions = group.project() && project != null ? (world ? 14 : 26) : 0;
+        boolean spawns = toomanyagents.TooManyAgentsClientSettings.get().spawns(world);
+        int actions = group.project() && project != null ? (spawns ? 14 : 0) + (world ? 0 : 12) : 0;
         fitted(g, group.title(), group.title(), w - x - 6 - actions, x, middle(top + 1, type()), alpha(DIM, alpha), type(), false, mouseX, mouseY);
         if (actions == 0) return;
         String id = group.key();
         int plusX = w - 11;
-        boolean overPlus = within(mouseX, mouseY, plusX - 3, top - 1, plusX + 8, top + 11);
-        label(g, "+", plusX, middle(top + 1, type()), alpha(overPlus ? WHITE : over ? MUTED : DIM, alpha), type(), false);
-        hits.add(new Hit(plusX - 3, top - 1, plusX + 8, top + 11, () -> newAgent.accept(id)));
+        if (spawns) {
+            boolean overPlus = within(mouseX, mouseY, plusX - 3, top - 1, plusX + 8, top + 11);
+            label(g, "+", plusX, middle(top + 1, type()), alpha(overPlus ? WHITE : over ? MUTED : DIM, alpha), type(), false);
+            hits.add(new Hit(plusX - 3, top - 1, plusX + 8, top + 11, () -> newAgent.accept(id)));
+        }
         if (world || text(project, "kind").equals("personal") || !over) return;
-        int editX = plusX - 12;
+        int editX = spawns ? plusX - 12 : plusX;
         boolean overEdit = within(mouseX, mouseY, editX - 3, top - 1, editX + 9, top + 11);
         label(g, "…", editX, middle(top + 1, type()), alpha(overEdit ? WHITE : MUTED, alpha), type(), false);
         hits.add(new Hit(editX - 3, top - 1, editX + 9, top + 11, () -> editProject.accept(id)));

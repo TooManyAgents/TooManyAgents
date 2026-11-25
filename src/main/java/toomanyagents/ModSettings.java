@@ -50,6 +50,7 @@ public final class ModSettings {
                           Function<JsonElement, CompletableFuture<?>> set) {
         /** Changes it; a world's gamerule changes on its server thread, so this completes once it has. */
         public CompletableFuture<?> change(JsonElement next) { return set.apply(next); }
+        Setting locked(String why) { return new Setting(key, section, label, description, kind, value, defaultValue, why, playerOnly, applies, set); }
     }
 
     private static final List<Option> PROJECT_BEHAVIORS = List.of(new Option("stand", "Stand"), new Option("wander", "Wander"),
@@ -131,13 +132,21 @@ public final class ModSettings {
             s -> new JsonPrimitive(s.shareQuality()), (s, v) -> s.setShareQuality(v.getAsString()))));
     }
 
+    /** Whether you spawn this kind of agent: one kind always stays on. Agents you already have keep working either way. */
+    private static Setting spawns(boolean world) {
+        String kind = world ? "world" : "project";
+        var s = setting(kind + "Spawns", world ? Section.WORLD_AGENTS : Section.PROJECT_AGENTS, "Enable spawning " + kind + " agents", "",
+            new Toggle(), true, settings -> new JsonPrimitive(settings.spawns(world)), (settings, v) -> settings.setSpawns(world, v.getAsBoolean()));
+        return TooManyAgentsClientSettings.get().spawns(!world) ? s : s.locked("Turn on " + (world ? "project" : "world") + " agents to turn this off.");
+    }
+
     /** A sharing setting, locked while Screen sharing is off. */
     private static Setting needsSharing(boolean sharing, Setting s) {
-        return sharing ? s : new Setting(s.key(), s.section(), s.label(), s.description(), s.kind(), s.value(), s.defaultValue(),
-            "Turn on screen sharing to use this.", s.playerOnly(), s.applies(), s.set());
+        return sharing ? s : s.locked("Turn on screen sharing to use this.");
     }
 
     private static void worldAgents(List<Setting> all) {
+        all.add(spawns(true));
         all.add(choice("worldBehavior", Section.WORLD_AGENTS, "Default behavior when idle", "",
             List.of(new Option("stand", "Stand"), new Option("wander", "Wander"), new Option("follow", "Follow me")), false,
             TooManyAgentsClientSettings::worldBehavior, TooManyAgentsClientSettings::setWorldBehavior));
@@ -159,6 +168,7 @@ public final class ModSettings {
     }
 
     private static void projectAgents(List<Setting> all) {
+        all.add(spawns(false));
         for (String[] state : STATES)
             all.add(setting("behaviors." + state[0], Section.PROJECT_AGENTS, state[1], "",
                 new Choice(PROJECT_BEHAVIORS), false, s -> new JsonPrimitive(behavior(s.behaviors(), state[0])), (s, v) -> {

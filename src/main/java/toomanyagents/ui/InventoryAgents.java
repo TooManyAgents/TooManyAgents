@@ -410,9 +410,18 @@ public final class InventoryAgents {
     }
 
     public void newAgent(JsonObject settings) {
+        settings = withDefaultProject(settings, access.get());
         var client = Minecraft.getInstance();
         if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, false));
         if (prepare(client.screen)) draftAgent(settings);
+    }
+
+    /** These settings, with the default project when they name none. */
+    static JsonObject withDefaultProject(JsonObject settings, AgentUiAccess access) {
+        if (access == null || !AgentModels.text(settings, "projectId").isBlank()) return settings;
+        var result = settings.deepCopy();
+        result.addProperty("projectId", AgentModels.defaultProject(access.projects()));
+        return result;
     }
 
     static AgentUiAccess access() { return instance == null ? null : instance.access.get(); }
@@ -469,7 +478,7 @@ public final class InventoryAgents {
     /** Opens a new agent's draft once BB's defaults for it arrive. */
     private void draftAgent(JsonObject settings) {
         var client = Minecraft.getInstance();
-        // A blank project leaves the choice to the draft.
+        // A blank project, with none loaded, leaves the choice to the draft.
         String draftProject = AgentModels.text(settings, "projectId");
         var requestWorld = client.level;
         var requestScreen = parent;
@@ -646,7 +655,9 @@ public final class InventoryAgents {
         JsonObject world = null;
         for (var item : AgentModels.array(access.get().projects(), "projects")) {
             var project = item.getAsJsonObject();
-            if (AgentModels.text(project, "kind").equals("world")) world = project; else projects.add(project);
+            boolean isWorld = AgentModels.text(project, "kind").equals("world");
+            if (!settings.spawns(isWorld)) continue;
+            if (isWorld) world = project; else projects.add(project);
         }
         projects.sort(java.util.Comparator.comparingLong((JsonObject project) -> settings.projectUsed(AgentModels.text(project, "id"))).reversed()
             .thenComparing(project -> AgentModels.text(project, "name"), String.CASE_INSENSITIVE_ORDER));

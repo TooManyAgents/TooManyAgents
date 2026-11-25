@@ -166,7 +166,7 @@ public final class AgentKey {
         event.setSwingHand(false);
         choosing = null;
         var spot = SpawnGhost.inReach();
-        if (spot != null && AgentModels.bbConnected(current)) SpawnGhost.place(InventoryAgents.projectSettings("world"), spot);
+        if (spot != null && AgentModels.bbConnected(current)) SpawnGhost.place(new JsonObject(), spot);
     }
 
     /** Agents that want you, the one that most needs you first. */

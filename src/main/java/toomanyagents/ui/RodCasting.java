@@ -113,6 +113,11 @@ public final class RodCasting {
 
     private static String key(SummoningRod.Settings rod) { return rod.providerId() + "|" + rod.projectId(); }
 
+    /** The rod's project, or the default for one without. */
+    private String project(SummoningRod.Settings rod) {
+        return rod.hasProject() ? rod.projectId() : AgentModels.defaultProject(agents.get().projects());
+    }
+
     /** The rod's cached plan, refreshed in the background. A first cast without one leaves the choices to BB. */
     private Plan plan(SummoningRod.Settings rod) {
         String key = key(rod);
@@ -122,7 +127,7 @@ public final class RodCasting {
         if (access == null || plan != null && now - plan.fetched < 30_000 || waiting.getOrDefault(key, 0L) > now) return plan;
         waiting.put(key, Long.MAX_VALUE);
         var from = scope;
-        access.projectExecutionOptions(rod.projectId()).thenCompose(defaults -> {
+        access.projectExecutionOptions(project(rod)).thenCompose(defaults -> {
             String usualProvider = AgentModels.text(defaults, "providerId");
             String provider = rod.providerId().isEmpty() ? usualProvider : rod.providerId();
             boolean usual = provider.equals(usualProvider);
@@ -256,7 +261,7 @@ public final class RodCasting {
         }
         int level = level(player.getTicksUsingItem(), plan);
         var request = plan == null ? new JsonObject() : plan.choices.deepCopy();
-        request.addProperty("projectId", rod.hasProject() ? rod.projectId() : "world");
+        request.addProperty("projectId", project(rod));
         if (plan == null && !rod.providerId().isEmpty()) request.addProperty("providerId", rod.providerId());
         int cast = level >= 0 ? level : plan == null ? -1 : plan.usual;
         if (cast >= 0) request.addProperty("reasoningLevel", plan.levels.get(cast));

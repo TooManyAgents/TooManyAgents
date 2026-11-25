@@ -1032,7 +1032,9 @@ public final class AgentChatScreen extends Screen {
         for (var item : AgentModels.array(access.projects(), "projects")) {
             var row = item.getAsJsonObject();
             String id = AgentModels.text(row, "id");
-            String name = AgentModels.text(row, "kind").equals("world") ? "This world" : AgentModels.text(row, "name");
+            boolean world = AgentModels.text(row, "kind").equals("world");
+            if (!id.equals(selected) && !toomanyagents.TooManyAgentsClientSettings.get().spawns(world)) continue;
+            String name = world ? "This world" : AgentModels.text(row, "name");
             result.add(new Composer.Option(id, name, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(row)), false, id.equals(selected)));
         }
         return result;

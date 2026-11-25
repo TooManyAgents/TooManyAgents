@@ -289,8 +289,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             name.setEditable(block != null);
             if (agent.isBlank()) {
                 var spawn = addRenderableWidget(Button.builder(Component.literal("Spawn agent here"), b -> spawn()).bounds(right, topPos + 7, half, 20).build());
-                spawn.active = ready && !projectId.isBlank() && !machineOffline();
-                if (projectId.isBlank()) spawn.setTooltip(Tooltip.create(Component.literal("Choose a project first.")));
+                boolean spawns = toomanyagents.TooManyAgentsClientSettings.get().spawns(false);
+                spawn.active = ready && spawns && !projectId.isBlank() && !machineOffline();
+                if (!spawns) spawn.setTooltip(Tooltip.create(Component.literal("Project agents are turned off in your settings.")));
+                else if (projectId.isBlank()) spawn.setTooltip(Tooltip.create(Component.literal("Choose a project first.")));
                 else if (machineOffline()) spawn.setTooltip(Tooltip.create(Component.literal(stationMachine().size() == 0
                     ? "This station's machine was removed from BB. Choose another machine."
                     : AgentModels.text(stationMachine(), "name") + " is offline. Reconnect it in BB, or choose another machine.")));

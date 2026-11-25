@@ -34,6 +34,25 @@ final class AgentModels {
             && projectId.equals(text(object(projects, "world"), "worldProjectId"));
     }
 
+    /**
+     * A new agent's project when nothing chose one: of the kinds you spawn, the project you last did something in,
+     * else this world, which BB lists first.
+     */
+    static String defaultProject(JsonObject projects) {
+        var settings = toomanyagents.TooManyAgentsClientSettings.get();
+        String chosen = "";
+        long latest = -1;
+        for (var item : array(projects, "projects")) {
+            var row = item.getAsJsonObject();
+            boolean world = text(row, "kind").equals("world");
+            if (!settings.spawns(world)) continue;
+            // Before worlds shared "world", a world's use was kept under its own project's ID.
+            long used = world ? Math.max(settings.projectUsed("world"), settings.projectUsed(text(row, "id"))) : settings.projectUsed(text(row, "id"));
+            if (used > latest) { chosen = text(row, "id"); latest = used; }
+        }
+        return chosen;
+    }
+
     /** BB's "No project": not a real project, so it has no settings and runs in a personal workspace on any machine. */
     static boolean personalProject(JsonObject projects, String projectId) {
         for (var item : array(projects, "projects"))

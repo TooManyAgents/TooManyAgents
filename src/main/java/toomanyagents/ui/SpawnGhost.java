@@ -72,7 +72,7 @@ public final class SpawnGhost {
         clear();
         var access = InventoryAgents.access();
         if (access == null) return;
-        var draft = settings.deepCopy();
+        var draft = InventoryAgents.withDefaultProject(settings, access).deepCopy();
         draft.add("spawnAt", spawnAt(at));
         var client = Minecraft.getInstance();
         var level = client.level;

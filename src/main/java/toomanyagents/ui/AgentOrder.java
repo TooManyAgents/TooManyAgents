@@ -66,8 +66,8 @@ final class AgentOrder {
                 String project = text(family.getFirst().agent(), "projectId");
                 groups.computeIfAbsent(project.isBlank() ? "proj_personal" : project, key -> new ArrayList<>()).add(family);
             }
-            // This world's project shows even before it has agents.
-            for (var project : projects.values())
+            // This world's project shows even before it has agents, while you spawn them.
+            if (TooManyAgentsClientSettings.get().spawns(true)) for (var project : projects.values())
                 if (text(project, "kind").equals("world")) groups.computeIfAbsent(text(project, "id"), key -> new ArrayList<>());
         }
 
