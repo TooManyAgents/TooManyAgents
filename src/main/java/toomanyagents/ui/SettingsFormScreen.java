@@ -17,6 +17,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
@@ -24,6 +25,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Vector2i;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -551,6 +553,7 @@ public abstract class SettingsFormScreen extends Screen {
         boolean popup = anchor != null || mobPicker != null;
         int x0 = listX0 + 1, y0 = listY0 + 1, x1 = listX1 - 1, y1 = listY1 - 1;
         Placed hovered = null;
+        int tipX = 0, tipTop = 0, tipBottom = 0;
         g.enableScissor(x0, y0, x1, y1);
         for (var line : placed) {
             int top = y0 + line.offset() - scroll, bottom = top + line.height();
@@ -565,7 +568,9 @@ public abstract class SettingsFormScreen extends Screen {
                     if (line.shaded()) g.fill(x0, top, x1, bottom, SHADE);
                     int labelEnd = labelX + (r.light() != 0 ? 11 : 0) + line.label().stream().mapToInt(font::width).max().orElse(0);
                     // A cut label shows in full on hover, and a row that says more has a question mark after its label.
-                    if (over && line.cut() && mouseX < labelEnd) hovered = line;
+                    if (over && line.cut() && mouseX < labelEnd) {
+                        hovered = line; tipX = mouseX; tipTop = top; tipBottom = bottom;
+                    }
                     int x = labelX;
                     if (r.light() != 0) {
                         int ly = top + (line.height() - 6) / 2;
@@ -578,7 +583,9 @@ public abstract class SettingsFormScreen extends Screen {
                     if (explains(r)) {
                         int last = line.label().size() - 1, hx = x + font.width(line.label().get(last)) + 4, hy = ty + last * 10;
                         boolean onHelp = over && mouseX >= hx - 2 && mouseX < hx + 9 && mouseY >= hy - 2 && mouseY < hy + 9;
-                        if (onHelp) hovered = line;
+                        if (onHelp) {
+                            hovered = line; tipX = hx + 3; tipTop = hy - 2; tipBottom = hy + 9;
+                        }
                         Draw.pattern(g, QUESTION, hx, hy - 1, 1, onHelp ? 0xFFFFFFFF : 0xFF404040);
                     }
                 }
@@ -604,7 +611,7 @@ public abstract class SettingsFormScreen extends Screen {
         }
         for (var w : widgets) if (w.widget().visible) w.widget().render(g, mouseX, mouseY, delta);
         g.disableScissor();
-        if (hovered != null) setTooltipForNextRenderPass(explanation(hovered));
+        if (hovered != null) setTooltipForNextRenderPass(explanation(hovered), below(tipX, tipTop, tipBottom), true);
         if (!feedback.isBlank()) {
             String shown = font.plainSubstrByWidth(feedback, width - 16);
             g.drawCenteredString(font, shown, width / 2, height - 40, 0xFFE0E0E0);
@@ -616,6 +623,13 @@ public abstract class SettingsFormScreen extends Screen {
         }
         if (anchor != null) renderDropdown(g, mouseX, mouseY, delta);
         if (mobPicker != null) mobPicker.render(g, mouseX, mouseY);
+    }
+
+    /** Centers a tooltip under what it explains, or above it when there's no room below. */
+    private ClientTooltipPositioner below(int x, int top, int bottom) {
+        return (screenWidth, screenHeight, mouseX, mouseY, w, h) -> new Vector2i(
+            Math.max(4, Math.min(x - w / 2, width - w - 4)),
+            bottom + 4 + h + 4 <= height ? bottom + 4 : Math.max(4, top - h - 4));
     }
 
     /** A row's tooltip: its label when cut short, what it does, and why it can't be changed here. */
