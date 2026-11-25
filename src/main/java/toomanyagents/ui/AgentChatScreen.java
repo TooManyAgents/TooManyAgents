@@ -43,7 +43,7 @@ public final class AgentChatScreen extends Screen {
     private boolean stationPinsChecked;
     private Screen dockParent;
     private Runnable closePanel;
-    private Runnable openInventory;
+    private Runnable openInventory, openWorldAgentSettings;
     private final AgentModels models = new AgentModels();
     private JsonObject state = new JsonObject();
     private String draft = "", transcriptKey = "";
@@ -174,8 +174,9 @@ public final class AgentChatScreen extends Screen {
         () -> draft() ? projectColor(AgentModels.text(creationSettings, "projectId")) : AgentModels.text(state, "projectColor"),
         this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout,
         () -> hasMinecraftInventory() ? carried : null,
-        () -> inReach() ? "" : "Get within 8 blocks of " + nameOr("the agent") + " to trade items.",
-        () -> { if (openInventory != null) openInventory.run(); });
+        () -> inReach() ? "" : "Get closer to trade with " + nameOr("the agent") + ".",
+        () -> { if (openInventory != null) openInventory.run(); },
+        () -> { if (openWorldAgentSettings != null) openWorldAgentSettings.run(); });
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject();
     /** Rows older than the live page, oldest first, and the cursor before them; a null cursor means the live page's. */
     private JsonArray earlier = new JsonArray();
@@ -689,11 +690,12 @@ public final class AgentChatScreen extends Screen {
     private BooleanSupplier keyboard = () -> true;
 
     /** The host owns this chat's bounds and input while retaining its draft; keyboard says when keys come here. */
-    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable openInventory, BooleanSupplier keyboard) {
+    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable openInventory, Runnable openWorldAgentSettings, BooleanSupplier keyboard) {
         this.keyboard = java.util.Objects.requireNonNull(keyboard);
         this.dockParent = java.util.Objects.requireNonNull(parent);
         this.closePanel = java.util.Objects.requireNonNull(closePanel);
         this.openInventory = java.util.Objects.requireNonNull(openInventory);
+        this.openWorldAgentSettings = java.util.Objects.requireNonNull(openWorldAgentSettings);
         return this;
     }
 

@@ -15,6 +15,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import toomanyagents.BodySettings;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -42,6 +43,7 @@ final class ChatDetails {
     private static final String[] TASKS = {".......", "#.#####", ".......", "#.#####", ".......", "#.#####", "......."};
     private static final String[] CHEST = {"#######", "#.....#", "#.....#", "###.###", "#.....#", "#.....#", "#######"};
     private static final String[] PLAY = {"#......", "##.....", "###....", "####...", "###....", "##.....", "#......"};
+    private static final String[] KEPT_GOING = {"##.#.#.", "#.#.#.#", "##.#.#.", "#.#.#.#", "#......", "#......", "#......"};
     private static final String[] CLOSED = {"#..", "##.", "###", "##.", "#.."}, OPEN = {"#####", ".###.", "..#.."};
     private static final Map<String, Integer> TODO_ORDER = Map.of("in_progress", 0, "pending", 1, "completed", 2);
 
@@ -57,7 +59,9 @@ final class ChatDetails {
     private final Runnable relayout;
     private final Supplier<Carried> carried;
     private final Supplier<String> tradeBlocked;
-    private final Runnable openInventory;
+    private final Runnable openInventory, openKeepGoing;
+    // A row's tooltip under the pointer, drawn once the column's clipping ends.
+    private String tip = "";
     // The item under the pointer, whose tooltip draws once the column's clipping ends.
     private ItemStack hovered = ItemStack.EMPTY;
     private int hoverX, hoverY;
@@ -100,11 +104,12 @@ final class ChatDetails {
 
     /**
      * relayout re-fits the chat to the width the column leaves it; fullHeight runs its edge the screen's height. carried is
-     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank.
+     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank. openKeepGoing
+     * opens the setting that wakes world agents until they're done.
      */
     ChatDetails(Supplier<Composer> composer, Supplier<JsonObject> state, Supplier<JsonObject> transcript,
                 Supplier<String> projectName, Supplier<String> projectColor, BooleanSupplier draft, BooleanSupplier fullHeight, Runnable relayout,
-                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory) {
+                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory, Runnable openKeepGoing) {
         this.composer = composer;
         this.state = state;
         this.transcript = transcript;
@@ -116,6 +121,7 @@ final class ChatDetails {
         this.carried = carried;
         this.tradeBlocked = tradeBlocked;
         this.openInventory = openInventory;
+        this.openKeepGoing = openKeepGoing;
     }
 
     /** Places the column at x0..x1, outside the chat; returns whether that changed the chat's room. */
@@ -252,6 +258,7 @@ final class ChatDetails {
         y = composer.get().details(g, left, y, right, TOP - 4, bottom, mouseX, mouseY) - 3;
         int at = left + KeyBadge.width("W") + 5;
         hovered = ItemStack.EMPTY;
+        tip = "";
         var sections = new ArrayList<Section>();
         sections.add(this::environment);
         sections.add(this::inventory);
@@ -269,6 +276,7 @@ final class ChatDetails {
         }
         g.disableScissor();
         if (!hovered.isEmpty()) g.renderTooltip(font, hovered, hoverX, hoverY);
+        if (!tip.isEmpty()) g.renderTooltip(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
         int height = y + scroll - TOP;
         maxScroll = Math.max(0, height + 8 - (bottom - TOP));
         scroll = Math.clamp(scroll, 0, maxScroll);
@@ -313,6 +321,7 @@ final class ChatDetails {
         String project = projectName.get();
         text(g, Draw.ellipsis(project.isBlank() ? "No project" : project, x1 - at), at, y, SOFT);
         y += ROW;
+        y = keptGoing(g, x, y, x1, at, mouseX, mouseY);
         y = row(g, STATION, station, x, y, x1, at);
         var environment = AgentModels.object(state.get(), "environment");
         y = row(g, MACHINE, AgentModels.text(environment, "machine"), x, y, x1, at);
@@ -335,6 +344,30 @@ final class ChatDetails {
             y += ROW;
         }
         return y - ROW + LINE;
+    }
+
+    /**
+     * Whether Keep agents going wakes this world agent when it stops, for its game mode. One with an idle script runs that
+     * instead, so the row stays hidden. Clicking opens the setting.
+     */
+    private int keptGoing(GuiGraphics g, int x, int y, int x1, int at, int mouseX, int mouseY) {
+        if (!worldAgent()) return y;
+        var settings = AgentModels.settings(state.get());
+        if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
+        String upTo = TooManyAgentsClientSettings.get().keepAgentsGoing();
+        boolean kept = !upTo.equals("off") && !BodySettings.mode(settings).above(BodySettings.mode(upTo));
+        String label = kept ? "Kept going" : "Not kept going";
+        boolean over = Composer.within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + 10) && mouseY >= viewTop && mouseY < viewBottom;
+        if (over) {
+            g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
+            tip = kept ? "Makes sure the agent finishes by waking it until it says it's actually done. Click to change."
+                : "The agent may stop without fully finishing. Click to enable a setting that keeps it going.";
+        }
+        rowHit(x - 3, y - 2, x1 + 3, y + 10, openKeepGoing);
+        int ink = over ? WHITE : kept ? SOFT : PAST;
+        Draw.pattern(g, KEPT_GOING, x, y, 1, ink);
+        text(g, label, at, y, ink);
+        return y + ROW;
     }
 
     private int row(GuiGraphics g, String[] icon, String value, int x, int y, int x1, int at) {

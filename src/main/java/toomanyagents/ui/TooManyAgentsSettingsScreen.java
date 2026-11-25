@@ -53,6 +53,12 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         showTab(bb.ready() ? lastTab : OVERVIEW);
     }
 
+    /** Opens on the World agents tab, unless BB still needs setting up. */
+    TooManyAgentsSettingsScreen onWorldAgents() {
+        if (bb.ready()) showTab(WORLD_AGENTS);
+        return this;
+    }
+
     /** From outside the agent screens, such as the mods list: back returns to parent. */
     public static Screen open(Screen parent) {
         var client = Minecraft.getInstance();
