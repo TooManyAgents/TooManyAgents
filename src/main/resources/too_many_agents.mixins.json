@@ -11,6 +11,7 @@
     "EntitySaveMixin",
     "LivingEntityTeleportMixin",
     "ServerChunkCacheMixin",
+    "ServerEntityPairingMixin",
     "FakePlayerPresentationMixin",
     "LivingEntityCollectionMixin",
     "VehicleLivingMixin",
