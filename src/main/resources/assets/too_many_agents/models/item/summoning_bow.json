@@ -1,0 +1,159 @@
+{
+  "loader": "neoforge:item_layers",
+  "gui_light": "front",
+  "textures": {
+    "layer0": "too_many_agents:item/summoning_bow/rest",
+    "layer1": "too_many_agents:item/summoning_bow/rest_head_light",
+    "layer2": "too_many_agents:item/summoning_bow/rest_head",
+    "layer3": "too_many_agents:item/summoning_bow/rest_head_dark",
+    "layer4": "too_many_agents:item/summoning_bow/mark_claude",
+    "layer5": "too_many_agents:item/summoning_bow/mark_openai",
+    "layer6": "too_many_agents:item/summoning_bow/mark_cursor",
+    "layer7": "too_many_agents:item/summoning_bow/mark_grok",
+    "layer8": "too_many_agents:item/summoning_bow/mark_hermes",
+    "layer9": "too_many_agents:item/summoning_bow/mark_pi",
+    "layer10": "too_many_agents:item/summoning_bow/mark_opencode",
+    "layer11": "too_many_agents:item/summoning_bow/mark_omp",
+    "layer12": "too_many_agents:item/summoning_bow/mark_amp",
+    "layer13": "too_many_agents:item/summoning_bow/mark_antigravity",
+    "layer14": "too_many_agents:item/summoning_bow/mark_devin",
+    "layer15": "too_many_agents:item/summoning_bow/mark_gemini",
+    "layer16": "too_many_agents:item/summoning_bow/mark_glm",
+    "layer17": "too_many_agents:item/summoning_bow/mark_kimi",
+    "layer18": "too_many_agents:item/summoning_bow/mark_copilot",
+    "layer19": "too_many_agents:item/summoning_bow/mark_other"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        -80,
+        260,
+        -40
+      ],
+      "translation": [
+        -1,
+        -2,
+        2.5
+      ],
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        -80,
+        -280,
+        40
+      ],
+      "translation": [
+        -1,
+        -2,
+        2.5
+      ],
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        -90,
+        25
+      ],
+      "translation": [
+        1.13,
+        3.2,
+        1.13
+      ],
+      "scale": [
+        0.68,
+        0.68,
+        0.68
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        90,
+        -25
+      ],
+      "translation": [
+        1.13,
+        3.2,
+        1.13
+      ],
+      "scale": [
+        0.68,
+        0.68,
+        0.68
+      ]
+    }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1
+      },
+      "model": "too_many_agents:item/summoning_bow_drawing"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 1
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn_1"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 2
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn_2"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 3
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn_3"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 4
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn_4"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 5
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn_5"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 6
+      },
+      "model": "too_many_agents:item/summoning_bow_drawn_6"
+    }
+  ]
+}

@@ -161,7 +161,7 @@ public final class AgentKey {
         var current = access.get();
         if (!held || client.screen != null || current == null) return;
         // On one of your agents or the waiting ghost, the click is theirs.
-        if (!event.isUseItem() || RodCasting.hovering() || SpawnGhost.aimed()) return;
+        if (!event.isUseItem() || BowCasting.hovering() || SpawnGhost.aimed()) return;
         event.setCanceled(true);
         event.setSwingHand(false);
         choosing = null;

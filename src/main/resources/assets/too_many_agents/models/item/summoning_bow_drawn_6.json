@@ -1,0 +1,10 @@
+{
+  "parent": "too_many_agents:item/summoning_bow_drawn",
+  "loader": "neoforge:item_layers",
+  "textures": {
+    "layer0": "too_many_agents:item/summoning_bow/drawn_lit_6",
+    "layer20": "too_many_agents:item/summoning_bow/charge_6_light",
+    "layer21": "too_many_agents:item/summoning_bow/charge_6",
+    "layer22": "too_many_agents:item/summoning_bow/charge_6_dark"
+  }
+}

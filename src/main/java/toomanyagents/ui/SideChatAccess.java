@@ -129,6 +129,7 @@ final class SideChatAccess implements AgentUiAccess {
 
     @Override public CompletableFuture<JsonObject> catalog() { return agent.catalog(); }
     @Override public CompletableFuture<JsonObject> catalog(String providerId) { return agent.catalog(providerId); }
+    @Override public CompletableFuture<JsonObject> discoveredCatalog(String providerId) { return agent.discoveredCatalog(providerId); }
     @Override public CompletableFuture<JsonObject> catalog(String providerId, String environmentId, String hostId) { return agent.catalog(providerId, environmentId, hostId); }
     @Override public CompletableFuture<JsonObject> usage(String hostId, String providerId) { return agent.usage(hostId, providerId); }
     @Override public CompletableFuture<JsonObject> machines() { return agent.machines(); }

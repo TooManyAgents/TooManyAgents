@@ -263,7 +263,7 @@ to the host, except Gamemaster packs (below).
   breaks, turns on or off and resizes them. They stop everyone's agents, never players.
 - Owning something means it points into your BB, not that others are locked out. A
   station's or project block's project resolves only against its owner's BB, so only
-  they see its settings, and a rod dipped in someone else's project block does nothing.
+  they see its settings, and a bow dipped in someone else's project block does nothing.
   A screen's page lives only on its owner's computer: everyone else sees a blank panel.
 - Things placed before a world was ever shared belong to its first host.
 - Your agents work as they do in singleplayer, wherever they are.

@@ -67,10 +67,15 @@ final class AgentModels {
             var selected=item.getAsJsonObject();
             if(text(selected,"model").equals(model) && models.stream().noneMatch(choice->text(choice,"model").equals(model)))models.add(selected);
         }
-        if (models.stream().noneMatch(item -> text(item, "model").equals(model)) && !models.isEmpty()) {
-            model = text(models.stream().filter(item -> item.has("isDefault") && item.get("isDefault").getAsBoolean()).findFirst().orElse(models.getFirst()), "model");
-        }
+        if (models.stream().noneMatch(item -> text(item, "model").equals(model)) && !models.isEmpty()) model = defaultModel(catalog);
         normalize();
+    }
+
+    /** The catalog's default model, else its first, else blank. */
+    static String defaultModel(JsonObject catalog) {
+        var all = array(catalog, "models");
+        for (var item : all) if (flag(item.getAsJsonObject(), "isDefault")) return text(item.getAsJsonObject(), "model");
+        return all.isEmpty() ? "" : text(all.get(0).getAsJsonObject(), "model");
     }
 
     List<JsonObject> choices() { return List.copyOf(models); }

@@ -33,7 +33,7 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /**
  * Where a new agent will stand. Holding the agent key outlines the block a right-click would spawn on. A new agent placed in
- * the world, by that right-click, a summoning rod's cast or a station, waits there as a ghost for its first message: talk to it, or
+ * the world, by that right-click, a summoning bow's cast or a station, waits there as a ghost for its first message: talk to it, or
  * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
  * The ghost is a body only this client sees, so it has an agent's nametag and glow, and it stays until the real body replaces it.
  * A draft started from the agent sidebar instead has its body drawn beside the player while its composer shows.
@@ -306,7 +306,7 @@ public final class SpawnGhost {
         var access = AgentKey.spawnAccess();
         if (client.screen == null && access != null && AgentModels.bbConnected(access) && !aimed()) {
             // No box offers a new agent while the crosshair is on one of yours.
-            var spot = RodCasting.hovering() ? null : inReach();
+            var spot = BowCasting.hovering() ? null : inReach();
             if (spot == null) return;
             LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), new AABB(spot).move(-camera.x, -camera.y, -camera.z).deflate(0.02), 1, 1, 1, 0.6F);
             buffers.endBatch(RenderType.lines());

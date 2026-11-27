@@ -23,14 +23,14 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
-/** A summoning rod's cast. It flies like a fully drawn arrow and summons an agent where it lands. */
+/** A summoning bow's cast. It flies like a fully drawn arrow and summons an agent where it lands. */
 public final class SummoningOrb extends ThrowableProjectile {
     private static final EntityDataAccessor<Integer> COLOR = SynchedEntityData.defineId(SummoningOrb.class, EntityDataSerializers.INT);
     /** Arrows fall out of range long before this. */
     private static final int LIFETIME = 120;
-    /** Server thread: who cast it, the spawn request the rod cast, and the space it landed in. Tells the caster's client. */
+    /** Server thread: who cast it, the spawn request the bow cast, and the space it landed in. Tells the caster's client. */
     public static volatile Landed landed = (caster, spawn, pos) -> {};
-    /** Any thread, on the hosting client: its player's cast landed, so it asks BB to spawn there. A guest's lands through RodCasting.landed. */
+    /** Any thread, on the hosting client: its player's cast landed, so it asks BB to spawn there. A guest's lands through BowCasting.landed. */
     public static volatile BiConsumer<String, BlockPos> summon = (spawn, pos) -> {};
 
     public interface Landed { void accept(ServerPlayer caster, String spawn, BlockPos pos); }

@@ -19,6 +19,8 @@ public interface AgentUiAccess {
 
     CompletableFuture<JsonObject> catalog();
     CompletableFuture<JsonObject> catalog(String providerId);
+    /** A provider's catalog once BB has looked up the reasoning levels of models it lists as unknown, which can take seconds. */
+    CompletableFuture<JsonObject> discoveredCatalog(String providerId);
     /** A thread's catalog by its environment, else a draft's by the machine it will run on: only providers installed there are available. */
     CompletableFuture<JsonObject> catalog(String providerId, String environmentId, String hostId);
     /** Provider usage limits on a machine, this computer when blank. */

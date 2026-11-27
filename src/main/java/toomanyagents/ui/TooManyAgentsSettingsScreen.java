@@ -45,6 +45,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private JsonObject catalog;
     // BB's own steer-or-queue setting, once asked for.
     private Boolean steer;
+    // The provider whose bow slots show, and each provider's models once asked for.
+    private String bowProvider = "";
+    private final Map<String, JsonObject> bowCatalogs = new java.util.HashMap<>();
+    private final java.util.Set<String> bowCatalogsAsked = new java.util.HashSet<>();
 
     public TooManyAgentsSettingsScreen(AgentUiAccess access, Runnable back) {
         super(Component.literal("Too Many Agents settings"), back);
@@ -100,6 +104,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         tab(AGENTS, new ItemStack(Items.ARMOR_STAND));
         settings(all, ModSettings.Section.AGENTS);
         if (access != null) row("Restore archived agents", "Restores agents as they were in the world. Their conversations stay in BB until you delete them there.", button("Open archive…", () -> minecraft.setScreen(new ArchiveScreen(access, backTo(this))), true));
+        if (access != null) bowSlots();
 
         tab(PROJECT_AGENTS, new ItemStack(Items.CRAFTING_TABLE));
         note("Project agents are regular coding agents that you can manage in the game. They can't be hurt and don't interact with the world outside of screens and scripted behaviors.");
@@ -120,6 +125,68 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }
 
         if (feedback.isBlank()) feedback = settings.error();
+    }
+
+    /** One provider's summoning bow slots at a time, each a model and reasoning, in the order the bow charges through them. */
+    private void bowSlots() {
+        var providers = new LinkedHashMap<String, String>();
+        if (catalog != null) for (var item : AgentModels.array(catalog, "providers")) {
+            var provider = item.getAsJsonObject();
+            if (!provider.has("available") || AgentModels.flag(provider, "available"))
+                providers.put(AgentModels.text(provider, "id"), AgentModels.text(provider, "displayName"));
+        }
+        if (providers.isEmpty()) return;
+        var order = providers.keySet().stream().sorted(java.util.Comparator.comparingInt(toomanyagents.ProviderMarks::order)).toList();
+        if (!providers.containsKey(bowProvider)) bowProvider = order.getFirst();
+        String provider = bowProvider;
+        heading("Summoning bow presets");
+        row("Provider", "", dropdown(provider, order.stream().map(id -> new Choice(id, providers.get(id).isBlank() ? id : providers.get(id))).toList(),
+            id -> { bowProvider = id; rebuildForm(); }, true));
+        var bowCatalog = bowCatalogs.get(provider);
+        if (bowCatalog == null) {
+            // Asked once at a time; after a failure, asked again when the form next rebuilds.
+            if (bowCatalogsAsked.add(provider)) access.discoveredCatalog(provider).whenComplete((result, failure) -> minecraft.execute(() -> {
+                bowCatalogsAsked.remove(provider);
+                if (result == null) return;
+                bowCatalogs.put(provider, result);
+                rebuildForm();
+            }));
+            return;
+        }
+        var offered = BowSlots.models(bowCatalog);
+        if (offered.isEmpty()) {
+            note(providers.get(provider) + " doesn't list its models, so the bow summons its default.");
+            return;
+        }
+        var slots = BowSlots.of(provider, bowCatalog);
+        var models = new ArrayList<Choice>();
+        offered.forEach((id, model) -> models.add(new Choice(id, model.label())));
+        for (int i = 0; i < slots.size(); i++) {
+            int index = i;
+            var slot = slots.get(i);
+            // A new model keeps the slot's reasoning if it has it.
+            var model = dropdown(slot.model(), models, id -> {
+                var picked = offered.get(id);
+                BowSlots.set(provider, bowCatalog, index, id, picked.choices().contains(slot.effort()) ? slot.effort() : picked.usual());
+                rebuildForm();
+            }, true);
+            var efforts = offered.get(slot.model()).efforts();
+            var effort = dropdown(slot.effort(), efforts.stream().map(e -> new Choice(e, e)).toList(),
+                e -> { BowSlots.set(provider, bowCatalog, index, slot.model(), e); rebuildForm(); }, true);
+            Controls remove = (x, width, y) -> place(Button.builder(Component.literal("-"), b -> { BowSlots.remove(provider, bowCatalog, index); rebuildForm(); })
+                .tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Remove"))).bounds(x, 0, width, 20).build(), y);
+            var number = value(String.valueOf(i + 1));
+            // Across the list's width, so model names and efforts read in full: 1 [model] [reasoning] [-]
+            block(20, (x, width, y) -> {
+                number.place(x, 10, y);
+                // A model without reasoning levels takes the room its levels would.
+                int left = x + 16, room = width - 16 - 22, split = efforts.isEmpty() ? room + 2 : room * 3 / 5;
+                model.place(left, split - 2, y);
+                if (!efforts.isEmpty()) effort.place(left + split, room - split, y);
+                remove.place(x + width - 20, 20, y);
+            });
+        }
+        if (slots.size() < BowSlots.MOST) item("Add slot", "", 0, () -> { BowSlots.add(provider, bowCatalog); rebuildForm(); });
     }
 
     /** Your projects, each opening its settings, and a new one. This world's and No project have none. */

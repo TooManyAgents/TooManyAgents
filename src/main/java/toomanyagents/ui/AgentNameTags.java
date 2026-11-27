@@ -227,7 +227,7 @@ public final class AgentNameTags {
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
         float[] levels = hearing ? voice : talking ? chatter() : null;
         // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever one tag.
-        boolean archive = RodCasting.archivable(entity);
+        boolean archive = BowCasting.archivable(entity);
         var layout = hearing || talking || archive ? Layout.of(agent, true) : byBody.get(entity.getUUID());
         // A tag with no kind of speech only repeats what the agent said before.
         var last = said.get(entity.getUUID());

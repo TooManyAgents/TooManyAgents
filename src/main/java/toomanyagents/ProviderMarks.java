@@ -7,7 +7,7 @@ import java.util.Map;
 public final class ProviderMarks {
     private ProviderMarks() {}
 
-    /** Mark names in the order of the summoning rod's head layers. Textures are textures/gui/provider[_outlined]/NAME.png and item/summoning_rod/head_NAME. */
+    /** Mark names in the order of the summoning bow's mark layers. Textures are textures/gui/provider/NAME.png and item/summoning_bow/mark_NAME.png. */
     public static final List<String> NAMES = List.of("claude", "openai", "cursor", "grok", "hermes", "pi", "opencode", "omp",
         "amp", "antigravity", "devin", "gemini", "glm", "kimi", "copilot");
 

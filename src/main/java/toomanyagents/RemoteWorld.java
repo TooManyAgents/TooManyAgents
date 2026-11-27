@@ -35,7 +35,7 @@ import toomanyagents.screens.GuestScreens;
 import toomanyagents.screens.ScreenCalls;
 import toomanyagents.screens.ScreenTools;
 import toomanyagents.ui.Players;
-import toomanyagents.ui.RodCasting;
+import toomanyagents.ui.BowCasting;
 import toomanyagents.ui.TrustWarning;
 
 /** A guest's world: the host's, reached over Link. Its getters answer from what the host last pushed. */
@@ -194,7 +194,7 @@ final class RemoteWorld implements World {
             case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), Link.body(data.get("body")));
             case "body.lost" -> lost.accept(Link.body(data.get("body")), JsonState.flag(data, "died"));
             // Only a cast this client sent comes back: the host names it by the nonce sent with it.
-            case "rod.landed" -> RodCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
+            case "bow.landed" -> BowCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
             case "tags" -> tags.accept(data);
             case "told" -> {
                 if (!data.has("from")) { told.accept(JsonState.text(data, "agentId"), null, JsonState.text(data, "text")); return; }

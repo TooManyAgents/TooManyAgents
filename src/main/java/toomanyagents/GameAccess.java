@@ -1367,7 +1367,7 @@ final class GameAccess {
         SpawnRejected() { super("spawn_rejected"); }
     }
 
-    /** Spawns beside the player: at target when given, such as where their rod's cast landed, otherwise where they look. */
+    /** Spawns beside the player: at target when given, such as where their bow's cast landed, otherwise where they look. */
     CompletableFuture<Body> spawn(UUID actor, String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                          BiConsumer<Body, SpawnPoint> remember) {
         return schedule(expectedSession, expiresAt, current -> {

@@ -52,7 +52,7 @@ import toomanyagents.screens.ScreenTools;
 import toomanyagents.stations.Station;
 import toomanyagents.stations.Stations;
 import toomanyagents.stations.SummoningOrb;
-import toomanyagents.stations.SummoningRod;
+import toomanyagents.stations.SummoningBow;
 
 /**
  * The world as guests reach it: each guest's RemoteWorld calls arrive here and run as that player. On a dedicated server
@@ -145,7 +145,7 @@ final class WorldServer {
         // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
         SummoningOrb.landed = (caster, spawn, pos) -> {
             if (isHost(caster)) SummoningOrb.summon.accept(spawn, pos);
-            else Link.send(caster, "rod.landed", JsonState.object("nonce", spawn, "pos", Link.json(pos)));
+            else Link.send(caster, "bow.landed", JsonState.object("nonce", spawn, "pos", Link.json(pos)));
         };
     }
 
@@ -398,22 +398,22 @@ final class WorldServer {
                     if (pos == null || facing == null || up == null) throw new IllegalArgumentException("invalid_screen_place");
                     serverEvent(current, uuid, () -> ScreenServer.place(current, uuid, dimension, pos, facing, up, width, height, slot));
                 }
-                case "castRod" -> {
+                case "castBow" -> {
                     var hand = InteractionHand.valueOf(JsonState.text(data, "hand"));
                     // The cast's choices stay on the guest's client; only its nonce comes back to it where the orb lands.
                     String nonce = UUID.fromString(JsonState.text(data, "nonce")).toString();
                     current.execute(() -> {
                         var caster = current.getPlayerList().getPlayer(uuid);
-                        if (caster != null) SummoningRod.cast(caster, hand, nonce);
+                        if (caster != null) SummoningBow.cast(caster, hand, nonce);
                     });
                 }
-                case "pickRodProvider" -> {
+                case "pickBowProvider" -> {
                     int slot = data.get("slot").getAsInt();
                     String provider = JsonState.text(data, "provider");
                     current.execute(() -> {
                         var owner = current.getPlayerList().getPlayer(uuid);
                         if (owner != null && slot >= 0 && slot < owner.getInventory().getContainerSize())
-                            SummoningRod.pickProvider(owner.getInventory().getItem(slot), provider);
+                            SummoningBow.pickProvider(owner.getInventory().getItem(slot), provider);
                     });
                 }
                 default -> LOG.debug("Ignored world event {} from {}", op, from.getName().getString());

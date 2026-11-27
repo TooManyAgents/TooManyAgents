@@ -27,6 +27,31 @@ import {
   type Sdk,
 } from "./protocol.js";
 
+type Listed = Awaited<ReturnType<Sdk["providers"]["models"]>>;
+
+/**
+ * A provider's models with every one's reasoning levels. BB learns some models' levels only when asked about that model,
+ * as its own model picker does on choosing one; a model that doesn't answer in time keeps what BB listed. Only a caller
+ * that asks with discover: true waits for this.
+ */
+async function discoverReasoning(bb: BbPluginApi, listed: Listed, data: ObjectValue): Promise<Listed> {
+  const unknown = typeof data.providerId === "string" && data.providerId && data.discover === true
+    ? listed.models.filter((row) => row.reasoningDiscovery === "unknown") : [];
+  if (!unknown.length) return listed;
+  const where = optional(data, "providerId", "hostId", "environmentId");
+  const found = await Promise.all(unknown.map((row) => {
+    let timer: Parameters<typeof clearTimeout>[0];
+    return Promise.race([
+      bb.sdk.system.executionOptions({ ...where, selectedModel: row.model } as Args<Sdk["system"]["executionOptions"]>)
+        .then((options) => [...options.models, ...options.selectedOnlyModels].find((model) => model.model === row.model && model.reasoningDiscovery !== "unknown"))
+        .catch(() => undefined),
+      new Promise<undefined>((resolve) => { timer = setTimeout(resolve, 10_000); }),
+    ]).finally(() => clearTimeout(timer));
+  }));
+  const known = new Map(found.flatMap((model) => (model ? [[model.model, model] as const] : [])));
+  return { ...listed, models: listed.models.map((row) => known.get(row.model) ?? row) };
+}
+
 /** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
 function voiceFailure(error: unknown): string {
   const status = Number(/^HTTP (\d+)/.exec(describe(error))?.[1]);
@@ -101,11 +126,11 @@ export function registerGameApi(
     switch (op) {
       // A draft's choices: only providers installed on its machine are available.
       case "catalog": {
-        const listed = await bb.sdk.providers.models(
+        const listed = await discoverReasoning(bb, await bb.sdk.providers.models(
           optional(data, "providerId", "hostId", "environmentId") as Args<
             Sdk["providers"]["models"]
           >,
-        );
+        ), data);
         // Approve for me, for a provider whose agent reviews its own actions (session-auto.ts).
         const catalog = { ...listed, providers: listed.providers.map((row) => row.id !== data.providerId ? row : {
           ...row, capabilities: { ...row.capabilities, permissionModes: modesFor(row.id, row.capabilities.permissionModes, listed) },

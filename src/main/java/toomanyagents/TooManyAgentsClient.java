@@ -113,7 +113,7 @@ public final class TooManyAgentsClient {
         });
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Item event) -> {
             event.register((stack, tint) -> tint == 0 ? 0x3C3F45 : 0xFFFFFF, toomanyagents.stations.Stations.PROJECT_ITEM.get());
-            event.register(toomanyagents.stations.SummoningRod::tint, toomanyagents.stations.Stations.SUMMONING_ROD.get());
+            event.register(toomanyagents.stations.SummoningBow::tint, toomanyagents.stations.Stations.SUMMONING_BOW.get());
         });
         // Break a project block like a whole block: vanilla spawns at least eight particles per box of its carved shape.
         modBus.addListener((net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent event) ->

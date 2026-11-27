@@ -399,7 +399,7 @@ public final class InventoryAgents {
 
     /**
      * Every new agent starts as a draft: in the workspace from its sidebar, and from the world in the composer alone,
-     * over the world, when you right-click a ghost placed by the agent key, a summoning rod or a station (see SpawnGhost).
+     * over the world, when you right-click a ghost placed by the agent key, a summoning bow or a station (see SpawnGhost).
      */
     public static void spawn(JsonObject settings) { if (instance != null) instance.newAgent(settings); }
 

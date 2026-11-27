@@ -102,13 +102,13 @@ public final class ClientControls {
             var project = projectLabel(id);
             return project == null ? "" : project.name();
         });
-        new toomanyagents.ui.RodPicker(modBus, () -> service.get());
-        toomanyagents.ui.RodModel.register(modBus);
+        new toomanyagents.ui.BowPicker(modBus, () -> service.get());
+        toomanyagents.ui.BowModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
         new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, nameTags);
         new Voice(modBus, service, mentions, new AgentReplies(service));
         new toomanyagents.ui.AgentKey(modBus, () -> service.get(), avatars, id -> openChatOnTick = id);
-        new toomanyagents.ui.RodCasting(modBus, () -> service.get(), this::managed);
+        new toomanyagents.ui.BowCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
         toomanyagents.ui.WardRenderer.register(modBus);
         new toomanyagents.ui.UnownedBodiesPrompt(service);
@@ -329,7 +329,7 @@ public final class ClientControls {
 
     private void openChat(PlayerInteractEvent event, String agent) {
         if (!event.getLevel().isClientSide || event.getHand() != InteractionHand.MAIN_HAND) return;
-        toomanyagents.ui.RodCasting.disarm();
+        toomanyagents.ui.BowCasting.disarm();
         var client = Minecraft.getInstance();
         var agents = service.get();
         if (agents != null && event.getEntity() == client.player && TooManyAgentsClient.inWorld()) {

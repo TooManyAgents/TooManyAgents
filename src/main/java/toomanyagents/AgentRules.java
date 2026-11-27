@@ -126,7 +126,7 @@ public final class AgentRules {
 
     /**
      * Registers the rules; call once while the mod loads. On the server, no player's click on any agent's body does what it
-     * would to a mob: no trading, riding, leashing, naming or opening it, and a summoning rod never hurts one. Each
+     * would to a mob: no trading, riding, leashing, naming or opening it, and a summoning bow never hurts one. Each
      * player's client does its own part, such as opening the agent's chat.
      */
     static void register() {
@@ -142,7 +142,7 @@ public final class AgentRules {
             event.setCanceled(true);
         });
         bus.addListener((AttackEntityEvent event) -> {
-            if (!event.getEntity().level().isClientSide && event.getEntity().getMainHandItem().getItem() instanceof toomanyagents.stations.SummoningRod
+            if (!event.getEntity().level().isClientSide && event.getEntity().getMainHandItem().getItem() instanceof toomanyagents.stations.SummoningBow
                 && agentBody(event.getTarget())) event.setCanceled(true);
         });
     }

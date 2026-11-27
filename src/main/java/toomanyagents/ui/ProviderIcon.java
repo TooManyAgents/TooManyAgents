@@ -25,9 +25,6 @@ final class ProviderIcon {
 
     static ResourceLocation textureFor(String providerId) { return texture("provider", providerId); }
 
-    /** The same marks with a dark outline, 11px square, for slots. */
-    static ResourceLocation outlinedFor(String providerId) { return texture("provider_outlined", providerId); }
-
     /** Whether the provider has a mark of its own rather than the generic one. */
     static boolean hasOwn(String providerId) { return toomanyagents.ProviderMarks.of(providerId) != null; }
 

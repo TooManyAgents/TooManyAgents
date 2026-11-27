@@ -64,6 +64,8 @@ public final class TooManyAgentsClientSettings {
     private JsonObject providerMobs = new JsonObject();
     // Project ID to when you last messaged, answered or spawned an agent there, in epoch milliseconds.
     private JsonObject projectsUsed = new JsonObject();
+    // The summoning bow's slots per provider, a model and effort each.
+    private JsonObject bowSlots = new JsonObject();
     private String worldBehavior = "stand", worldMode = "world";
     private String error = "";
 
@@ -110,6 +112,7 @@ public final class TooManyAgentsClientSettings {
                 behaviors = saved;
             }
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
+            if (json.get("bowSlots") instanceof JsonObject saved) bowSlots = saved;
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsString();
@@ -186,6 +189,12 @@ public final class TooManyAgentsClientSettings {
         projectsUsed.addProperty(projectId, System.currentTimeMillis());
         save();
     }
+    /** A provider's bow slots as you set them, {model, effort} each. Empty until you change them. */
+    public synchronized JsonArray bowSlots(String providerId) {
+        return bowSlots.get(providerId) instanceof JsonArray saved ? saved.deepCopy() : new JsonArray();
+    }
+    public synchronized void setBowSlots(String providerId, JsonArray slots) { bowSlots.add(providerId, slots.deepCopy()); save(); }
+
     /** What new agents do in each state, per state; a missing state means standing still. */
     public JsonObject behaviors() { return behaviors.deepCopy(); }
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
@@ -288,6 +297,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("readAloud", readAloud);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
+            json.add("bowSlots", bowSlots);
             json.addProperty("mobsByProvider", mobsByProvider);
             json.addProperty("onlySelectedMobs", onlySelectedMobs);
             json.addProperty("keepAgentsGoing", keepAgentsGoing);

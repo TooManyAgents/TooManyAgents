@@ -5,6 +5,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
@@ -36,7 +37,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 import toomanyagents.wards.WardBlock;
 
 /**
- * Station and project blocks, their items, the summoning rod, and the rules for changing them: anyone breaks any of
+ * Station and project blocks, their items, the summoning bow, and the rules for changing them: anyone breaks any of
  * them, an occupied station leaving its agent without one; only its placer configures a station or project block.
  */
 public final class Stations {
@@ -54,7 +55,7 @@ public final class Stations {
         .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(SoundType.STONE)));
     public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> PROJECT_ITEM = ITEMS.registerSimpleBlockItem(PROJECT);
-    public static final DeferredItem<SummoningRod> SUMMONING_ROD = ITEMS.register("summoning_rod", () -> new SummoningRod(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.register("summoning_bow", () -> new SummoningBow(new Item.Properties().stacksTo(1)));
     public static final DeferredHolder<EntityType<?>, EntityType<SummoningOrb>> SUMMONING_ORB = ENTITIES.register("summoning_orb",
         () -> EntityType.Builder.<SummoningOrb>of(SummoningOrb::new, MobCategory.MISC).sized(0.25F, 0.25F)
             .clientTrackingRange(4).updateInterval(10).noSave().noSummon().build("too_many_agents:summoning_orb"));
@@ -67,8 +68,8 @@ public final class Stations {
     /** Whose a station item's settings are: anyone else who holds it keeps only what every player sees of the station. */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<UUID>> STATION_OWNER = COMPONENTS.registerComponentType("station_owner",
         builder -> builder.persistent(net.minecraft.core.UUIDUtil.CODEC).networkSynchronized(net.minecraft.core.UUIDUtil.STREAM_CODEC));
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SummoningRod.Settings>> ROD_DATA = COMPONENTS.registerComponentType("summoning_rod",
-        builder -> builder.persistent(SummoningRod.Settings.CODEC).networkSynchronized(SummoningRod.Settings.STREAM_CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SummoningBow.Settings>> BOW_DATA = COMPONENTS.registerComponentType("summoning_bow",
+        builder -> builder.persistent(SummoningBow.Settings.CODEC).networkSynchronized(SummoningBow.Settings.STREAM_CODEC));
 
     private static final DeferredRegister<net.minecraft.world.inventory.MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, "too_many_agents");
     public static final DeferredHolder<net.minecraft.world.inventory.MenuType<?>, net.minecraft.world.inventory.MenuType<StationItemMenu>> ITEM_MENU =
@@ -81,12 +82,15 @@ public final class Stations {
     public static void register(IEventBus modBus) {
         MENUS.register(modBus);
         BLOCKS.register(modBus);
+        // The summoning rod became the bow: rods already in worlds load as bows.
+        ITEMS.addAlias(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_rod"), SUMMONING_BOW.getId());
+        COMPONENTS.addAlias(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_rod"), BOW_DATA.getId());
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         ENTITIES.register(modBus);
         COMPONENTS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
-            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(SUMMONING_ROD);
+            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(SUMMONING_BOW);
             if (event.getTabKey() != CreativeModeTabs.FUNCTIONAL_BLOCKS) return;
             event.accept(STATION_ITEM);
             event.accept(PROJECT_ITEM);
@@ -115,11 +119,11 @@ public final class Stations {
         });
     }
 
-    /** Whether the click opens a station, project block or ward's screen: not when sneaking, nor dipping a rod into a project block. */
+    /** Whether the click opens a station, project block or ward's screen: not when sneaking, nor dipping a bow into a project block. */
     public static boolean opensScreen(PlayerInteractEvent.RightClickBlock event) {
         var block = event.getLevel().getBlockState(event.getPos()).getBlock();
         if (!(block instanceof StationBlock || block instanceof ProjectBlock || block instanceof WardBlock)) return false;
-        return !event.getEntity().isShiftKeyDown() && !(block instanceof ProjectBlock && event.getItemStack().getItem() instanceof SummoningRod);
+        return !event.getEntity().isShiftKeyDown() && !(block instanceof ProjectBlock && event.getItemStack().getItem() instanceof SummoningBow);
     }
 
     /** Who acts for an entity: a player, or an agent's owner. Null is nobody, as for another mod's machine. */

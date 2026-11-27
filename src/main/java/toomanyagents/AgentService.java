@@ -668,8 +668,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<JsonObject> updates() { return rpc("updates",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> catalog() { return catalog(""); }
     @Override public CompletableFuture<JsonObject> catalog(String providerId) { return catalog(providerId,"",""); }
-    @Override public CompletableFuture<JsonObject> catalog(String providerId,String environmentId,String hostId) {
+    @Override public CompletableFuture<JsonObject> discoveredCatalog(String providerId) { return catalog(providerId,"","",true); }
+    @Override public CompletableFuture<JsonObject> catalog(String providerId,String environmentId,String hostId) { return catalog(providerId,environmentId,hostId,false); }
+    private CompletableFuture<JsonObject> catalog(String providerId,String environmentId,String hostId,boolean discover) {
         var args=new JsonObject(); if(providerId!=null && !providerId.isBlank()) args.addProperty("providerId",providerId);
+        if(discover) args.addProperty("discover",true);
         if(environmentId!=null && !environmentId.isBlank()) args.addProperty("environmentId",environmentId);
         else if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
         return rpc("catalog",args).thenCombine(game.get().mobs(),(value,mobs) -> {
@@ -741,7 +744,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return rpc("agent.create",object("request",request)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
     }
 
-    /** Where a summoning rod's cast landed or an agent asked for, or null to spawn where the player looks or in front of the agent. */
+    /** Where a summoning bow's cast landed or an agent asked for, or null to spawn where the player looks or in front of the agent. */
     private static net.minecraft.core.BlockPos spawnAt(JsonObject request) {
         if(!(request.get("spawnAt") instanceof JsonObject at)) return null;
         try { return new net.minecraft.core.BlockPos(at.get("x").getAsInt(),at.get("y").getAsInt(),at.get("z").getAsInt()); }
