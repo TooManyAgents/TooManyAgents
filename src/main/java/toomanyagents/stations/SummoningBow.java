@@ -37,8 +37,10 @@ public final class SummoningBow extends Item {
     /** BB's provider ids, as its ACP plugin checks custom agent ids. */
     private static final java.util.regex.Pattern PROVIDER_ID = java.util.regex.Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
     private static final int COOLDOWN = 20;
-    /** Ticks to draw it fully, quicker than a vanilla bow. A release before then shoots nothing. */
+    /** Ticks to draw it fully, quicker than a vanilla bow, after which it charges through the presets. */
     public static final int DRAW = 12;
+    /** Ticks before a release shoots at all, as with a vanilla bow. Until fully drawn it shoots the first preset. */
+    public static final int LOOSE = 3;
 
     /** Also the tooltip's picker. Like stations, saves carry the portable project reference and never the resolved projectId. */
     public record Settings(String providerId, String projectRef, String projectId, String color) implements TooltipComponent {
@@ -69,28 +71,38 @@ public final class SummoningBow extends Item {
         return settings == null ? Settings.BLANK : settings;
     }
 
-    /** The bow's mark: none for BB's default provider, then one per ProviderMarks name, then the generic mark. */
+    /** The bow's mark: none before it has a provider, then one per ProviderMarks name, then the generic mark. */
     public static int mark(ItemStack stack) {
         String provider = settings(stack).providerId();
         return provider.isEmpty() ? -1 : toomanyagents.ProviderMarks.order(provider);
     }
 
+    /** How hard a release after ticks of drawing shoots, from 0 to 1: a vanilla bow's curve, over this bow's quicker draw. */
+    public static float power(int ticks) {
+        float drawn = ticks / (float) DRAW;
+        return Math.min(1, (drawn * drawn + drawn * 2) / 3);
+    }
+
     /** Server: picks a provider for the bow in an inventory slot. */
     public static void pickProvider(ItemStack stack, String providerId) {
         // Any well-formed id: a guest's providers are in its own BB, which the host can't see.
-        if (stack.getItem() instanceof SummoningBow && (providerId.isEmpty() || PROVIDER_ID.matcher(providerId).matches()))
+        if (stack.getItem() instanceof SummoningBow && PROVIDER_ID.matcher(providerId).matches())
             stack.set(Stations.BOW_DATA.get(), settings(stack).withProvider(providerId));
     }
 
-    /** Server: casts the bow in the player's hand, unless it isn't one or is cooling down. The orb carries the spawn request to where it lands. */
-    public static void cast(ServerPlayer caster, InteractionHand hand, String spawn) {
+    /**
+     * Server: casts the bow in the player's hand after drawing it for ticks, unless it isn't one or is cooling down. The
+     * orb carries the spawn request to where it lands.
+     */
+    public static void cast(ServerPlayer caster, InteractionHand hand, String spawn, int ticks) {
         var stack = caster.getItemInHand(hand);
         if (!(stack.getItem() instanceof SummoningBow) || caster.getCooldowns().isOnCooldown(stack.getItem())) return;
         var bow = settings(stack);
+        float power = power(ticks);
         // A bow without a project casts into this world, in the world project's white.
-        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn));
+        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn, power));
         caster.getCooldowns().addCooldown(stack.getItem(), COOLDOWN);
-        caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.8F, 1.2F);
+        caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.8F, 0.7F + power * 0.5F);
         caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);
     }
 
@@ -148,26 +160,35 @@ public final class SummoningBow extends Item {
     @Override public Optional<TooltipComponent> getTooltipImage(ItemStack stack) { return Optional.of(settings(stack)); }
 
     /**
-     * The model's layers: 0 the bow, string and shaft, then the arrowhead's light, dye and dark tones, a mark and its chain
-     * per provider, then the charge on the shaft in the same three tones.
+     * The model's layers: 0 the bow and string, then the arrowhead's light, dye and dark tones, a mark and its chain per
+     * provider, the shaft's light top and dark bottom, then the charge lit along the shaft's bottom.
      */
-    private static final int HEAD = 1, MARKS = 4, CHARGE = MARKS + toomanyagents.ProviderMarks.NAMES.size() + 1;
+    private static final int HEAD = 1, MARKS = 4, SHAFT = MARKS + toomanyagents.ProviderMarks.NAMES.size() + 1, CHARGE = SHAFT + 2;
 
     /** Which of the model's layers a bow with this mark (see mark) shows: its own provider's mark, and everything else. */
     public static boolean shows(int mark, int layer) {
-        return layer < MARKS || layer >= CHARGE || layer - MARKS == mark;
+        return layer < MARKS || layer >= SHAFT || layer - MARKS == mark;
     }
 
     /** Whether a layer is a mark and its chain, which swing while the bow is held. */
-    public static boolean swings(int layer) { return layer >= MARKS && layer < CHARGE; }
+    public static boolean swings(int layer) { return layer >= MARKS && layer < SHAFT; }
 
-    /** The arrowhead and the charge along the shaft are shaded from the project's dye: a highlight, the dye, a shadow. */
+    /**
+     * The whole arrow is the project's dye: the head in a highlight, the dye and a shadow, the shaft greyed and dim until
+     * the charge lights its bottom row in the head's dye.
+     */
     public static int tint(ItemStack stack, int layer) {
-        int tone = layer >= CHARGE ? layer - CHARGE : layer >= HEAD && layer < MARKS ? layer - HEAD : -1;
-        if (tone < 0) return -1;
+        if (layer < HEAD || layer >= MARKS && layer < SHAFT) return -1;
         var settings = settings(stack);
         int dye = ProjectColor.worldRgb(settings.hasProject() ? settings.color() : "white");
-        return 0xFF000000 | (tone == 0 ? mix(dye, 0xFFFFFF, 0.4F) : tone == 1 ? dye : mix(dye, 0, 0.4F));
+        if (layer < MARKS) return 0xFF000000 | litArrow(dye)[layer - HEAD];
+        if (layer >= CHARGE) return 0xFF000000 | dye;
+        return 0xFF000000 | (layer == SHAFT ? mix(mix(dye, 0x808080, 0.45F), 0, 0.2F) : mix(mix(dye, 0x404040, 0.5F), 0, 0.55F));
+    }
+
+    /** A fully charged arrow's tones: the head's highlight, dye and shadow, then the lit shaft's light, dye and nock. */
+    public static int[] litArrow(int dye) {
+        return new int[] {mix(dye, 0xFFFFFF, 0.4F), dye, mix(dye, 0, 0.4F), mix(dye, 0xFFFFFF, 0.25F), dye, mix(dye, 0, 0.4F)};
     }
 
     private static int mix(int rgb, int with, float amount) {

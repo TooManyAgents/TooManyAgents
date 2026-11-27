@@ -2,22 +2,19 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "pattern": [
-    " SX",
-    "C X",
-    " SW"
+    " TX",
+    "TCX",
+    " TX"
   ],
   "key": {
+    "T": {
+      "item": "minecraft:soul_torch"
+    },
     "C": {
       "item": "minecraft:copper_ingot"
     },
-    "S": {
-      "item": "minecraft:stick"
-    },
     "X": {
       "item": "minecraft:string"
-    },
-    "W": {
-      "tag": "minecraft:wool"
     }
   },
   "result": {

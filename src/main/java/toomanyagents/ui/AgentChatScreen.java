@@ -2561,18 +2561,13 @@ public final class AgentChatScreen extends Screen {
     private void renderChat(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (composerOnly()) {
             super.render(graphics, mouseX, mouseY, partialTick);
-            // Framed, so the identity and settings read over a bright world: as dark as vanilla chat, with a border
-            // one GUI pixel wide whatever the chat's scale, its corners left out.
+            // Backed as dark as vanilla chat, so the identity and settings read over a bright world.
             float scale = InventoryAgents.panelScale();
             graphics.pose().pushPose();
             graphics.pose().scale(1 / scale, 1 / scale, 1);
             int x0 = Math.round((left - 4) * scale), y0 = Math.round((composerTop() - 4) * scale);
             int x1 = Math.round((left + contentWidth + 4) * scale), y1 = (int) (height * scale) - 1;
             graphics.fill(x0, y0, x1, y1, minecraft.options.getBackgroundColor(0.5F));
-            graphics.fill(x0, y0 - 1, x1, y0, WHITE);
-            graphics.fill(x0, y1, x1, y1 + 1, WHITE);
-            graphics.fill(x0 - 1, y0, x0, y1, WHITE);
-            graphics.fill(x1, y0, x1 + 1, y1, WHITE);
             graphics.pose().popPose();
             renderQueue(graphics, mouseX, mouseY, partialTick);
             renderBar(graphics, mouseX, mouseY, partialTick);

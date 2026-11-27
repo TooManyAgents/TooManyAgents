@@ -14,7 +14,9 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
@@ -25,7 +27,8 @@ import toomanyagents.stations.SummoningBow;
 
 /**
  * The summoning bow's tooltip: a row of provider slots, scrolled through like a bundle's items or stepped with the arrow
- * keys, then its provider and project.
+ * keys, then its provider and project. A bow without a provider in your inventory takes the first one, so every bow has
+ * one once any provider is set up.
  */
 public final class BowPicker {
     private static final int CELL = 17, GAP = 1, ICON = ProviderIcon.SIZE;
@@ -39,18 +42,31 @@ public final class BowPicker {
         toomanyagents.Contained.listen(ItemTooltipEvent.class, this::lines);
         toomanyagents.Contained.listen(ScreenEvent.MouseScrolled.Pre.class, this::scroll);
         toomanyagents.Contained.listen(ScreenEvent.KeyPressed.Pre.class, this::arrow);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> giveDefaults());
     }
 
-    /** No provider first, then those BB has set up, marked ones first, keeping the bow's own even when it isn't. */
+    /** Gives bows in your inventory without a provider the first one in the picker, once BB has any set up. */
+    private void giveDefaults() {
+        var player = Minecraft.getInstance().player;
+        if (player == null || !toomanyagents.TooManyAgentsClient.inWorld() || player.tickCount % 20 != 0) return;
+        var inventory = player.getInventory();
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (!(stack.getItem() instanceof SummoningBow) || !SummoningBow.settings(stack).providerId().isEmpty()) continue;
+            refreshCatalog();
+            var choices = choices("");
+            if (!choices.isEmpty()) pick(stack, slot, choices.getFirst());
+        }
+    }
+
+    /** The providers BB has set up, marked ones first, keeping the bow's own even when it isn't. */
     private List<String> choices(String current) {
         var ready = new ArrayList<String>();
         if (catalog != null) for (var item : catalog)
             if (AgentModels.flag(item.getAsJsonObject(), "available")) ready.add(AgentModels.text(item.getAsJsonObject(), "id"));
         ready.sort(java.util.Comparator.comparingInt(toomanyagents.ProviderMarks::order));
-        var result = new ArrayList<String>(List.of(""));
-        result.addAll(ready);
-        if (!result.contains(current)) result.add(current);
-        return result;
+        if (!current.isEmpty() && !ready.contains(current)) ready.add(current);
+        return ready;
     }
 
     private String providerName(String id) {
@@ -74,7 +90,7 @@ public final class BowPicker {
         refreshCatalog();
         var bow = SummoningBow.settings(event.getItemStack());
         var lines = event.getToolTip();
-        lines.add(Component.literal(bow.providerId().isEmpty() ? "Default provider" : providerName(bow.providerId())).withStyle(ChatFormatting.GRAY));
+        lines.add(Component.literal(bow.providerId().isEmpty() ? "No provider set up" : providerName(bow.providerId())).withStyle(ChatFormatting.GRAY));
         var project = project(bow.projectId());
         // A bow without a project summons world agents, shown in the world project's white.
         if (!bow.hasProject()) lines.add(Component.literal("This world").withColor(ProjectColor.rgb("white")));
@@ -110,12 +126,18 @@ public final class BowPicker {
         var stack = slot.getItem();
         var bow = SummoningBow.settings(stack);
         var choices = choices(bow.providerId());
+        if (choices.isEmpty()) return false;
         int index = Math.max(0, choices.indexOf(bow.providerId())) + by;
-        String provider = choices.get(Math.floorMod(index, choices.size()));
-        // Show the choice now; the server's copy follows within a tick.
-        stack.set(Stations.BOW_DATA.get(), bow.withProvider(provider));
         // Creative's slots wrap the inventory's and pass on only its index.
-        int inventorySlot = slot.getSlotIndex();
+        pick(stack, slot.getSlotIndex(), choices.get(Math.floorMod(index, choices.size())));
+        return true;
+    }
+
+    /** Sets the provider of the bow in an inventory slot of yours. */
+    private static void pick(ItemStack stack, int inventorySlot, String provider) {
+        var client = Minecraft.getInstance();
+        // Show the choice now; the server's copy follows within a tick.
+        stack.set(Stations.BOW_DATA.get(), SummoningBow.settings(stack).withProvider(provider));
         var player = client.player.getUUID();
         var server = client.getSingleplayerServer();
         if (server == null) {
@@ -128,7 +150,6 @@ public final class BowPicker {
             var owner = server.getPlayerList().getPlayer(player);
             if (owner != null) SummoningBow.pickProvider(owner.getInventory().getItem(inventorySlot), provider);
         });
-        return true;
     }
 
     private final class Slots implements ClientTooltipComponent {
@@ -140,8 +161,8 @@ public final class BowPicker {
             choices = choices(bow.providerId());
         }
 
-        @Override public int getHeight() { return CELL + 3; }
-        @Override public int getWidth(Font font) { return choices.size() * (CELL + GAP) - GAP; }
+        @Override public int getHeight() { return choices.isEmpty() ? 0 : CELL + 3; }
+        @Override public int getWidth(Font font) { return Math.max(0, choices.size() * (CELL + GAP) - GAP); }
 
         @Override public void renderImage(Font font, int x, int y, GuiGraphics graphics) {
             RenderSystem.enableBlend();

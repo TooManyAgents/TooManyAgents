@@ -41,14 +41,14 @@ import toomanyagents.stations.SummoningOrb;
 import toomanyagents.stations.SummoningBow;
 
 /**
- * Shooting the summoning bow. Drawn, it lights the provider's first bow slot, and holding on charges through the rest,
+ * Shooting the summoning bow. A moment into the draw it lights the provider's first bow slot, and once fully drawn it charges through the rest,
  * chiming with each (see BowSlots). The orb flies like an arrow and places a
  * new agent's ghost where it lands. Hitting an agent twice, with the bow or while holding the agent key, archives it.
  */
 public final class BowCasting {
     private static final Logger LOG = LogUtils.getLogger();
-    /** How many pixels of the arrow a full charge lights. */
-    private static final int PIXELS = 6;
+    /** How many pixels of the arrow's shaft a full charge lights. */
+    private static final int PIXELS = 8;
     /** Ticks per slot while charging. */
     private static final int STEP = 9;
     /** How long a cast's choices stay under the crosshair. */
@@ -150,17 +150,17 @@ public final class BowCasting {
         return plan;
     }
 
-    /** How many pixels a drawn bow's arrow lights: your own spread over its slots, anyone else's one a slot. */
+    /** How many pixels a drawn bow's arrow lights, one a slot. */
     static int lit(LivingEntity entity) {
         if (entity == Minecraft.getInstance().player) return lit;
         int ticks = entity.getTicksUsingItem();
         return ticks < SummoningBow.DRAW ? 0 : Math.min(PIXELS, (ticks - SummoningBow.DRAW) / STEP + 1);
     }
 
-    /** The slot a charge has reached, or -1 before the bow is drawn or without slots. */
+    /** The slot a charge has reached, or -1 before a release would shoot or without slots. */
     private static int level(int ticks, List<BowSlots.Slot> slots) {
-        if (slots == null || slots.isEmpty() || ticks < SummoningBow.DRAW) return -1;
-        return Math.min(slots.size() - 1, (ticks - SummoningBow.DRAW) / STEP);
+        if (slots == null || slots.isEmpty() || ticks < SummoningBow.LOOSE) return -1;
+        return Math.min(slots.size() - 1, Math.max(0, ticks - SummoningBow.DRAW) / STEP);
     }
 
     /** A bow without a project casts into this world, in the world project's white. */
@@ -193,15 +193,14 @@ public final class BowCasting {
         // Read once a draw, as soon as the plan is known.
         if (slots == null && plan != null) slots = BowSlots.of(plan.provider, plan.catalog);
         int level = level(player.getTicksUsingItem(), slots);
-        // The arrow's pixels spread over however many slots there are, all lit only at the last.
-        int count = level < 0 ? 0 : slots.size();
-        lit = level < 0 ? 0 : Math.min(level == count - 1 ? PIXELS : PIXELS - 1, (int) Math.ceil((level + 1) * (double) PIXELS / count));
+        // Each slot lights one more pixel of the shaft, from just behind the head.
+        lit = Math.min(PIXELS, level + 1);
         if (level <= chimed) return;
         chimed = level;
         chimedAt = player.level().getGameTime();
         float pitch = (float) Math.pow(2, (SCALE[Math.min(level, SCALE.length - 1)] - 6) / 12.0);
         client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), pitch, 0.55F));
-        if (level == count - 1)
+        if (level == slots.size() - 1)
             client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.AMETHYST_BLOCK_CHIME, 1.2F, 0.9F));
     }
 
@@ -212,7 +211,7 @@ public final class BowCasting {
      * A guest's client: asks the host to cast the bow in hand. Only a nonce goes with the cast, and only a landing that
      * names it summons, so the host can't make this client summon what it didn't cast.
      */
-    private static void castFromGuest(InteractionHand hand, String spawn) {
+    private static void castFromGuest(InteractionHand hand, String spawn, int ticks) {
         String nonce = java.util.UUID.randomUUID().toString();
         synchronized (CASTS) {
             CASTS.put(nonce, spawn);
@@ -221,6 +220,7 @@ public final class BowCasting {
         var message = new JsonObject();
         message.addProperty("hand", hand.name());
         message.addProperty("nonce", nonce);
+        message.addProperty("ticks", ticks);
         toomanyagents.GuestLink.publish("castBow", message);
     }
 
@@ -238,8 +238,8 @@ public final class BowCasting {
         var bow = SummoningBow.settings(event.getItem());
         var plan = plans.get(key(bow));
         castAt = player.level().getGameTime();
-        if (player.getTicksUsingItem() < SummoningBow.DRAW) {
-            // Not drawn: nothing flies.
+        if (player.getTicksUsingItem() < SummoningBow.LOOSE) {
+            // Barely drawn: nothing flies.
             cast = null;
             return;
         }
@@ -255,12 +255,13 @@ public final class BowCasting {
         var hand = player.getUsedItemHand();
         var id = player.getUUID();
         String spawn = request.toString();
+        int ticks = player.getTicksUsingItem();
         var server = client.getSingleplayerServer();
         // A guest asks the host to cast as it.
-        if (server == null) castFromGuest(hand, spawn);
+        if (server == null) castFromGuest(hand, spawn, ticks);
         else server.execute(() -> {
             var caster = server.getPlayerList().getPlayer(id);
-            if (caster != null) SummoningBow.cast(caster, hand, spawn);
+            if (caster != null) SummoningBow.cast(caster, hand, spawn, ticks);
         });
     }
 
@@ -377,9 +378,8 @@ public final class BowCasting {
             int ticks = player.getTicksUsingItem();
             level = level(ticks, slots);
             color = color(bow);
-            // Faint while a release would shoot nothing, solid once it would.
-            float drawn = Mth.clamp((ticks + partial) / SummoningBow.DRAW, 0, 1);
-            shown = drawn * drawn;
+            // Shown once a release would shoot.
+            shown = ticks < SummoningBow.LOOSE ? 0 : 1;
             flash = 1 - Mth.clamp((player.level().getGameTime() - chimedAt + partial) / 4F, 0, 1);
         } else {
             float since = player.level().getGameTime() - castAt + partial;

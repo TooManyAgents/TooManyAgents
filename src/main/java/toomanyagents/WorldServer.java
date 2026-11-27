@@ -402,9 +402,10 @@ final class WorldServer {
                     var hand = InteractionHand.valueOf(JsonState.text(data, "hand"));
                     // The cast's choices stay on the guest's client; only its nonce comes back to it where the orb lands.
                     String nonce = UUID.fromString(JsonState.text(data, "nonce")).toString();
+                    int ticks = data.get("ticks").getAsInt();
                     current.execute(() -> {
                         var caster = current.getPlayerList().getPlayer(uuid);
-                        if (caster != null) SummoningBow.cast(caster, hand, nonce);
+                        if (caster != null) SummoningBow.cast(caster, hand, nonce, ticks);
                     });
                 }
                 case "pickBowProvider" -> {

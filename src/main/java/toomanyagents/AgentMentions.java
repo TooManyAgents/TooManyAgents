@@ -346,7 +346,8 @@ final class AgentMentions {
             ? c.owner.equalsIgnoreCase(sender.getProfile().getName()) : c.token.equalsIgnoreCase(mention)).findFirst()
             .orElse(named.size() == 1 ? named.getFirst() : null);
         if (meant != null) event.setMessage(event.getBoundChatType().decorate(
-            ProjectColor.tint(mention, JsonState.text(meant.agent, "projectColor")).append(text.substring(address.end))));
+            // Side by side, since text appended to the mention would take its colour too.
+            Component.empty().append(ProjectColor.tint(mention, JsonState.text(meant.agent, "projectColor"))).append(text.substring(address.end))));
     }
 
     /** Whether a line addresses a player by name and no agent has that name. */

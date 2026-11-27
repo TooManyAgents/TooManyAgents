@@ -139,7 +139,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         var order = providers.keySet().stream().sorted(java.util.Comparator.comparingInt(toomanyagents.ProviderMarks::order)).toList();
         if (!providers.containsKey(bowProvider)) bowProvider = order.getFirst();
         String provider = bowProvider;
-        heading("Summoning bow presets");
+        heading("Soul bow presets");
         row("Provider", "", dropdown(provider, order.stream().map(id -> new Choice(id, providers.get(id).isBlank() ? id : providers.get(id))).toList(),
             id -> { bowProvider = id; rebuildForm(); }, true));
         var bowCatalog = bowCatalogs.get(provider);

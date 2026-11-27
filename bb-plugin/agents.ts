@@ -158,7 +158,7 @@ export function minecraftAgents(
     request: ObjectValue,
     caller?: { threadId: string; signal: AbortSignal },
   ) {
-    // spawnAt is where a summoning bow's cast landed.
+    // spawnAt is where a soul bow's cast landed.
     const { worktree, machine, stationId, spawnAt, ...choicesRequest } = request;
     // Read once for the whole spawn.
     const world = await projects.metadata(live);

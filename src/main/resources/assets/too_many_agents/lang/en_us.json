@@ -8,7 +8,7 @@
   "block.too_many_agents.station": "Station",
   "block.too_many_agents.project_block": "Project Block",
   "block.too_many_agents.ward": "Ward",
-  "item.too_many_agents.summoning_bow": "Summoning Bow",
+  "item.too_many_agents.summoning_bow": "Soul Bow",
   "gamerule.agentKeepInventory": "Agents keep inventory after death",
   "gamerule.agentRespawnLikePlayers": "Agents respawn at their bed or world spawn",
   "gamerule.agentRespawnLikePlayers.description": "Off: agents respawn next to the player.",
