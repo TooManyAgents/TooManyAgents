@@ -827,21 +827,31 @@ public final class ClientControls {
         pendingScreenshot = null;
         if (result.isDone()) return;
         var client = Minecraft.getInstance();
-        try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
-            var path = FMLPaths.GAMEDIR.get().resolve("too-many-agents/screen.png").toAbsolutePath();
-            Files.createDirectories(path.getParent());
-            image.writeToFile(path);
-            var reply = new JsonObject();
-            reply.addProperty("path", path.toString());
-            reply.addProperty("width", image.getWidth());
-            reply.addProperty("height", image.getHeight());
-            reply.addProperty("guiWidth", client.getWindow().getGuiScaledWidth());
-            reply.addProperty("guiHeight", client.getWindow().getGuiScaledHeight());
-            reply.addProperty("capturedAtMs", System.currentTimeMillis());
-            reply.addProperty("screen", client.screen == null ? "game" : client.screen.getClass().getSimpleName());
-            result.complete(reply);
+        var reply = new JsonObject();
+        com.mojang.blaze3d.platform.NativeImage image;
+        try {
+            image = Screenshot.takeScreenshot(client.getMainRenderTarget());
         } catch (Exception failure) {
             result.completeExceptionally(failure);
+            return;
         }
+        var path = FMLPaths.GAMEDIR.get().resolve("too-many-agents/screen.png").toAbsolutePath();
+        reply.addProperty("path", path.toString());
+        reply.addProperty("width", image.getWidth());
+        reply.addProperty("height", image.getHeight());
+        reply.addProperty("guiWidth", client.getWindow().getGuiScaledWidth());
+        reply.addProperty("guiHeight", client.getWindow().getGuiScaledHeight());
+        reply.addProperty("capturedAtMs", System.currentTimeMillis());
+        reply.addProperty("screen", client.screen == null ? "game" : client.screen.getClass().getSimpleName());
+        // Encoding a full-size PNG takes a tenth of a second, so it's written off the render thread, as vanilla's screenshots are.
+        net.minecraft.Util.ioPool().execute(() -> {
+            try (image) {
+                Files.createDirectories(path.getParent());
+                image.writeToFile(path);
+                result.complete(reply);
+            } catch (Exception failure) {
+                result.completeExceptionally(failure);
+            }
+        });
     }
 }
