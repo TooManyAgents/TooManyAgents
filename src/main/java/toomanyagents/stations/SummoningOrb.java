@@ -18,10 +18,11 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
-/** A soul bow's cast: the charged arrow, burning with soul fire. It flies like an arrow drawn as far and summons an agent where it lands. */
+/** A summoning bow's cast: the charged arrow, burning with the bow's fire. It flies like an arrow drawn as far and summons an agent where it lands. */
 public final class SummoningOrb extends ThrowableProjectile {
     private static final EntityDataAccessor<Integer> COLOR = SynchedEntityData.defineId(SummoningOrb.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> FULL = SynchedEntityData.defineId(SummoningOrb.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> SOUL = SynchedEntityData.defineId(SummoningOrb.class, EntityDataSerializers.BOOLEAN);
     /** Arrows fall out of range long before this. */
     private static final int LIFETIME = 120;
     /** Server thread: who cast it, the spawn request the bow cast, and the space it landed in. Tells the caster's client. */
@@ -35,18 +36,21 @@ public final class SummoningOrb extends ThrowableProjectile {
 
     SummoningOrb(EntityType<? extends SummoningOrb> type, Level level) { super(type, level); }
 
-    public SummoningOrb(LivingEntity caster, int rgb, String spawn, float power) {
+    public SummoningOrb(LivingEntity caster, int rgb, String spawn, float power, boolean soul) {
         super(Stations.SUMMONING_ORB.get(), caster, caster.level());
         entityData.set(COLOR, rgb);
         this.spawn = spawn;
         entityData.set(FULL, power >= 1);
+        entityData.set(SOUL, soul);
         // As fast as an arrow from a vanilla bow drawn as far.
         shootFromRotation(caster, caster.getXRot(), caster.getYRot(), 0, power * 3.0F, 1.0F);
     }
 
     public int rgb() { return entityData.get(COLOR); }
 
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { builder.define(COLOR, 0xFFFFFF).define(FULL, false); }
+    public boolean soul() { return entityData.get(SOUL); }
+
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { builder.define(COLOR, 0xFFFFFF).define(FULL, false).define(SOUL, true); }
 
     @Override protected double getDefaultGravity() { return 0.05; }
 
@@ -74,11 +78,10 @@ public final class SummoningOrb extends ThrowableProjectile {
             default -> blockPosition();
         };
         var at = result.getLocation();
-        // It breaks into soul fire, and souls rise from where the agent will stand.
-        server.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, at.x, at.y, at.z, 18, 0.25, 0.15, 0.25, 0.04);
-        server.sendParticles(ParticleTypes.SOUL, at.x, at.y + 0.2, at.z, 5, 0.3, 0.2, 0.3, 0.02);
-        server.playSound(null, at.x, at.y, at.z, SoundEvents.SOUL_ESCAPE, SoundSource.PLAYERS, 1.0F, 1.0F);
-        server.playSound(null, at.x, at.y, at.z, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 0.7F, 1.3F);
+        // It breaks into its fire, and souls or smoke rise from where the agent will stand.
+        server.sendParticles(soul() ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.FLAME, at.x, at.y, at.z, 18, 0.25, 0.15, 0.25, 0.04);
+        server.sendParticles(soul() ? ParticleTypes.SOUL : ParticleTypes.LARGE_SMOKE, at.x, at.y + 0.2, at.z, 5, 0.3, 0.2, 0.3, 0.02);
+        server.playSound(null, at.x, at.y, at.z, SoundEvents.EVOKER_PREPARE_SUMMON, SoundSource.PLAYERS, 1.0F, 1.0F);
         discard();
         if (getOwner() instanceof ServerPlayer caster) landed.accept(caster, spawn, pos);
     }

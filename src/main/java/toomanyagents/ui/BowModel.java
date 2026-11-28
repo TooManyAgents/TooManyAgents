@@ -55,16 +55,18 @@ public final class BowModel extends BakedModelWrapper<BakedModel> {
     public static void register(IEventBus modBus) {
         // Drawn like a vanilla bow, but fully drawn sooner (SummoningBow.DRAW), then charged a slot at a time.
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> {
-            var item = Stations.SUMMONING_BOW.get();
-            ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "pulling"),
-                (stack, level, entity, seed) -> BowSway.frame(entity, stack) > 0 ? 1 : 0);
-            ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "pull"),
-                (stack, level, entity, seed) -> BowSway.frame(entity, stack) == 2 ? 1 : 0);
-            ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "charge"),
-                (stack, level, entity, seed) -> BowSway.frame(entity, stack) == 2 ? BowCasting.lit(entity) : 0);
+            for (var bow : Stations.BOWS) {
+                var item = bow.get();
+                ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "pulling"),
+                    (stack, level, entity, seed) -> BowSway.frame(entity, stack) > 0 ? 1 : 0);
+                ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "pull"),
+                    (stack, level, entity, seed) -> BowSway.frame(entity, stack) == 2 ? 1 : 0);
+                ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "charge"),
+                    (stack, level, entity, seed) -> BowSway.frame(entity, stack) == 2 ? BowCasting.lit(entity) : 0);
+            }
         }));
-        var bow = ModelResourceLocation.inventory(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_bow"));
-        modBus.addListener((ModelEvent.ModifyBakingResult event) -> event.getModels().computeIfPresent(bow, (key, model) -> new BowModel(model, null, 0, 0)));
+        modBus.addListener((ModelEvent.ModifyBakingResult event) -> Stations.BOWS.forEach(bow -> event.getModels()
+            .computeIfPresent(ModelResourceLocation.inventory(bow.getId()), (key, model) -> new BowModel(model, null, 0, 0))));
         modBus.addListener((ModelEvent.BakingCompleted event) -> TURNED.clear());
     }
 

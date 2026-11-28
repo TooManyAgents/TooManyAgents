@@ -1,0 +1,86 @@
+{
+  "parent": "too_many_agents:item/summoning_bow",
+  "loader": "neoforge:item_layers",
+  "textures": {
+    "layer0": "too_many_agents:item/spawn_bow/rest"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1
+      },
+      "model": "too_many_agents:item/spawn_bow_drawing"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 1
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_1"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 2
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_2"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 3
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_3"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 4
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_4"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 5
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_5"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 6
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_6"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 7
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_7"
+    },
+    {
+      "predicate": {
+        "too_many_agents:pulling": 1,
+        "too_many_agents:pull": 1,
+        "too_many_agents:charge": 8
+      },
+      "model": "too_many_agents:item/spawn_bow_drawn_8"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 // native IDs are mapped by full resource name by item-wire.mjs.
 export function ownItems(vanilla) {
   const first = Math.max(...vanilla.map(item => item.id)) + 1;
-  return [['screen', 'Screen', 64], ['station', 'Station', 64], ['project_block', 'Project', 64], ['summoning_bow', 'Soul Bow', 1], ['ward', 'Ward', 64]]
+  return [['screen', 'Screen', 64], ['station', 'Station', 64], ['project_block', 'Project', 64], ['summoning_bow', 'Soul Bow', 1], ['ward', 'Ward', 64], ['spawn_bow', 'Spawn Bow', 1]]
     .map(([name, displayName, stackSize], index) => ({ id: first + index, name: `too_many_agents:${name}`, stackSize, displayName }));
 }
 

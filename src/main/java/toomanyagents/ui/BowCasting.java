@@ -199,7 +199,7 @@ public final class BowCasting {
         chimed = level;
         chimedAt = player.level().getGameTime();
         float pitch = (float) Math.pow(2, (SCALE[Math.min(level, SCALE.length - 1)] - 6) / 12.0);
-        client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), pitch, 0.55F));
+        client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT.value(), pitch, 0.55F));
         if (level == slots.size() - 1)
             client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.AMETHYST_BLOCK_CHIME, 1.2F, 0.9F));
     }

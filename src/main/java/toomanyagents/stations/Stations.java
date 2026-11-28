@@ -1,6 +1,7 @@
 package toomanyagents.stations;
 
 import com.mojang.authlib.GameProfile;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
@@ -55,7 +56,9 @@ public final class Stations {
         .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(SoundType.STONE)));
     public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> PROJECT_ITEM = ITEMS.registerSimpleBlockItem(PROJECT);
-    public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.register("summoning_bow", () -> new SummoningBow(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.register("summoning_bow", () -> new SummoningBow(new Item.Properties().stacksTo(1), true));
+    public static final DeferredItem<SummoningBow> SPAWN_BOW = ITEMS.register("spawn_bow", () -> new SummoningBow(new Item.Properties().stacksTo(1), false));
+    public static final List<DeferredItem<SummoningBow>> BOWS = List.of(SUMMONING_BOW, SPAWN_BOW);
     public static final DeferredHolder<EntityType<?>, EntityType<SummoningOrb>> SUMMONING_ORB = ENTITIES.register("summoning_orb",
         () -> EntityType.Builder.<SummoningOrb>of(SummoningOrb::new, MobCategory.MISC).sized(0.25F, 0.25F)
             .clientTrackingRange(4).updateInterval(10).noSave().noSummon().build("too_many_agents:summoning_orb"));
@@ -90,7 +93,7 @@ public final class Stations {
         ENTITIES.register(modBus);
         COMPONENTS.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
-            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) event.accept(SUMMONING_BOW);
+            if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) BOWS.forEach(event::accept);
             if (event.getTabKey() != CreativeModeTabs.FUNCTIONAL_BLOCKS) return;
             event.accept(STATION_ITEM);
             event.accept(PROJECT_ITEM);

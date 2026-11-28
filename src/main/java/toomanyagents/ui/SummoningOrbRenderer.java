@@ -17,16 +17,17 @@ import org.joml.Quaternionf;
 import toomanyagents.stations.SummoningBow;
 import toomanyagents.stations.SummoningOrb;
 
-/** The soul bow's charged arrow in flight, shaped like vanilla's arrow and burning with soul fire. */
+/** A summoning bow's charged arrow in flight, shaped like vanilla's arrow and burning with the bow's fire. */
 final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
     private static final ResourceLocation ARROW = ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/summoning_arrow.png");
     private static final int LIGHT = 0xF000F0;
-    private static final Material SOUL_FIRE_0 = new Material(InventoryMenu.BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/soul_fire_0"));
-    private static final Material SOUL_FIRE_1 = new Material(InventoryMenu.BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/soul_fire_1"));
+    private static final Material[] SOUL_FIRE = {fire("soul_fire_0"), fire("soul_fire_1")}, FIRE = {fire("fire_0"), fire("fire_1")};
     /** Each flame's place along the arrow from its middle, forward positive, and its size, in blocks. */
     private static final float[][] FLAMES = {{-0.55F, 0.22F}, {-0.32F, 0.32F}, {-0.08F, 0.26F}};
 
     SummoningOrbRenderer(EntityRendererProvider.Context context) { super(context); }
+
+    private static Material fire(String name) { return new Material(InventoryMenu.BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/" + name)); }
 
     @Override public void render(SummoningOrb orb, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         toomanyagents.ui.ContainedDraw.run(pose, "drawing a summoning arrow", () -> draw(orb, yaw, partialTick, pose, buffers, light));
@@ -40,14 +41,14 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
         super.render(orb, yaw, partialTick, pose, buffers, light);
     }
 
-    /** Soul fire burning up off the shaft, tallest in the middle, each flame turned to face you like a burning entity's. */
+    /** Fire burning up off the shaft, tallest in the middle, each flame turned to face you like a burning entity's. */
     private void flames(SummoningOrb orb, float partialTick, PoseStack pose, VertexConsumer buffer) {
         float yRot = Mth.lerp(partialTick, orb.yRotO, orb.getYRot()) * Mth.DEG_TO_RAD, xRot = Mth.lerp(partialTick, orb.xRotO, orb.getXRot()) * Mth.DEG_TO_RAD;
         float dx = Mth.sin(yRot) * Mth.cos(xRot), dy = Mth.sin(xRot), dz = Mth.cos(yRot) * Mth.cos(xRot);
         var facing = Mth.rotationAroundAxis(Mth.Y_AXIS, entityRenderDispatcher.cameraOrientation(), new Quaternionf());
         for (int i = 0; i < FLAMES.length; i++) {
             float along = FLAMES[i][0], size = FLAMES[i][1];
-            var sprite = (i % 2 == 0 ? SOUL_FIRE_0 : SOUL_FIRE_1).sprite();
+            var sprite = (orb.soul() ? SOUL_FIRE : FIRE)[i % 2].sprite();
             float u0 = i % 2 == 0 ? sprite.getU0() : sprite.getU1(), u1 = i % 2 == 0 ? sprite.getU1() : sprite.getU0();
             pose.pushPose();
             pose.translate(dx * along, dy * along, dz * along);

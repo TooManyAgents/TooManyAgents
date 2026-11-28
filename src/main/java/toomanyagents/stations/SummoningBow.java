@@ -31,7 +31,8 @@ import toomanyagents.ProjectColor;
 
 /**
  * Summons agents with a provider, picked in the inventory like a bundle's item, into a project dipped from a project block.
- * Drawn like a bow; see the client's BowCasting for what holding it charges.
+ * Drawn like a bow; see the client's BowCasting for what holding it charges. The soul bow and the wooden spawn bow differ
+ * only in their wood and fire.
  */
 public final class SummoningBow extends Item {
     /** BB's provider ids, as its ACP plugin checks custom agent ids. */
@@ -59,11 +60,15 @@ public final class SummoningBow extends Item {
         public Settings withProvider(String providerId) { return new Settings(providerId, projectRef, projectId, color); }
     }
 
-    SummoningBow(Properties properties) {
+    /** Burns with soul fire rather than plain fire. */
+    public final boolean soul;
+
+    SummoningBow(Properties properties, boolean soul) {
         // Reaches agents a little past arm's length, to hit them or open their chat.
         super(properties.attributes(ItemAttributeModifiers.builder().add(Attributes.ENTITY_INTERACTION_RANGE,
             new AttributeModifier(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_bow_reach"), 2, AttributeModifier.Operation.ADD_VALUE),
             EquipmentSlotGroup.MAINHAND).build().withTooltip(false)));
+        this.soul = soul;
     }
 
     public static Settings settings(ItemStack stack) {
@@ -96,14 +101,14 @@ public final class SummoningBow extends Item {
      */
     public static void cast(ServerPlayer caster, InteractionHand hand, String spawn, int ticks) {
         var stack = caster.getItemInHand(hand);
-        if (!(stack.getItem() instanceof SummoningBow) || caster.getCooldowns().isOnCooldown(stack.getItem())) return;
+        if (!(stack.getItem() instanceof SummoningBow item) || caster.getCooldowns().isOnCooldown(item)) return;
         var bow = settings(stack);
         float power = power(ticks);
         // A bow without a project casts into this world, in the world project's white.
-        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn, power));
-        caster.getCooldowns().addCooldown(stack.getItem(), COOLDOWN);
-        caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.8F, 0.7F + power * 0.5F);
-        caster.level().playSound(null, caster.getX(), caster.getEyeY(), caster.getZ(), SoundEvents.ILLUSIONER_CAST_SPELL, SoundSource.PLAYERS, 0.45F, 1.6F);
+        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn, power, item.soul));
+        // One cooldown for both bows, so swapping to the other doesn't cast again sooner.
+        Stations.BOWS.forEach(each -> caster.getCooldowns().addCooldown(each.get(), COOLDOWN));
+        caster.level().playSound(null, caster.getX(), caster.getY(), caster.getZ(), SoundEvents.TRIAL_SPAWNER_OMINOUS_ACTIVATE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
     /**
