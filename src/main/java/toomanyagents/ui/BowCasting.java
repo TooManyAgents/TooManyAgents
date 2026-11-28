@@ -51,10 +51,12 @@ public final class BowCasting {
     private static final int PIXELS = 8;
     /** Ticks per slot while charging. */
     private static final int STEP = 9;
-    /** How long a cast's choices stay under the crosshair. */
-    private static final int SHOWN = 14;
     /** How long a hit agent waits for the second hit that archives it. */
     private static final int ARMED = 40;
+    /** How quickly a shot's other slots fade from under the crosshair. */
+    private static final int FADE = 8;
+    /** How long a shot's pick stays bright, then how quickly it fades: as Gui fades a held item's name. */
+    private static final int PICK_HOLD = 4, PICK_FADE = 10;
     /** A major pentatonic run, in semitones, for the chimes. */
     private static final int[] SCALE = {0, 2, 4, 7, 9, 12, 14, 16, 19, 21};
 
@@ -69,7 +71,7 @@ public final class BowCasting {
     /** How many slots your own drawn bow has lit, which its arrow shows. */
     private static int lit;
     private long chimedAt;
-    private long castAt = -100;
+    private long castAt;
     private Cast cast;
     /** The charging bow's slots, read once a draw. */
     private List<BowSlots.Slot> slots;
@@ -86,7 +88,7 @@ public final class BowCasting {
      */
     private record Plan(JsonObject choices, String provider, JsonObject catalog, BowSlots.Slot fallback, long fetched) {}
 
-    /** The last shot, shown briefly: its slots and the one it was charged to, -1 for none. */
+    /** The last shot, fading: its slots and the one it was charged to, -1 for none. */
     private record Cast(Plan plan, List<BowSlots.Slot> slots, int level, String color) {}
 
     public BowCasting(IEventBus modBus, Supplier<? extends AgentUiAccess> agents, Function<Entity, String> agentOf) {
@@ -237,9 +239,8 @@ public final class BowCasting {
         if (event.getEntity() != player || !(event.getItem().getItem() instanceof SummoningBow) || !toomanyagents.TooManyAgentsClient.inWorld() || agents.get() == null) return;
         var bow = SummoningBow.settings(event.getItem());
         var plan = plans.get(key(bow));
-        castAt = player.level().getGameTime();
+        // Barely drawn: nothing flies, and an earlier shot's pick doesn't return.
         if (player.getTicksUsingItem() < SummoningBow.LOOSE) {
-            // Barely drawn: nothing flies.
             cast = null;
             return;
         }
@@ -251,7 +252,8 @@ public final class BowCasting {
         var slot = level >= 0 ? drawn.get(level) : null;
         if (slot != null && !slot.model().isEmpty()) request.addProperty("model", slot.model());
         if (slot != null && !slot.effort().isEmpty()) request.addProperty("reasoningLevel", slot.effort());
-        this.cast = plan == null ? null : new Cast(plan, drawn, level, color(bow));
+        cast = plan == null ? null : new Cast(plan, drawn, level, color(bow));
+        castAt = player.level().getGameTime();
         var hand = player.getUsedItemHand();
         var id = player.getUUID();
         String spawn = request.toString();
@@ -356,8 +358,8 @@ public final class BowCasting {
 
     /**
      * Under the crosshair while charging: the provider's slots listed, the one a release would shoot bright with the
-     * provider's icon beside it, the rest dim. Without slots, what BB would choose and where to choose your own. A shot's
-     * choice stays briefly.
+     * provider's icon beside it, the rest dim. Without slots, what BB would choose and where to choose your own. Shown
+     * once a release would shoot. On the shot the rest fade quickly, and its pick stays a moment, then fades.
      */
     private void renderCharge(GuiGraphics graphics, DeltaTracker delta) {
         var client = Minecraft.getInstance();
@@ -365,49 +367,53 @@ public final class BowCasting {
         if (player == null || client.options.hideGui) return;
         float partial = delta.getGameTimeDeltaPartialTick(false);
         var stack = charging(player);
+        boolean charging = !stack.isEmpty();
         Plan plan;
         List<BowSlots.Slot> slots;
         int level;
         String color;
-        float shown, flash;
-        if (!stack.isEmpty()) {
+        // The pick's brightness and the rest's.
+        float shown, rest, flash;
+        if (charging) {
             var bow = SummoningBow.settings(stack);
             plan = plans.get(key(bow));
             slots = this.slots;
-            if (plan == null || slots == null) return;
             int ticks = player.getTicksUsingItem();
+            if (plan == null || slots == null || ticks < SummoningBow.LOOSE) return;
             level = level(ticks, slots);
             color = color(bow);
-            // Shown once a release would shoot.
-            shown = ticks < SummoningBow.LOOSE ? 0 : 1;
+            shown = 1;
+            rest = 0.4F;
             flash = 1 - Mth.clamp((player.level().getGameTime() - chimedAt + partial) / 4F, 0, 1);
         } else {
             float since = player.level().getGameTime() - castAt + partial;
-            if (cast == null || since >= SHOWN) return;
+            if (cast == null || since >= PICK_HOLD + PICK_FADE) return;
             plan = cast.plan;
             slots = cast.slots;
             level = cast.level;
             color = cast.color;
-            shown = 1 - smooth(since / (SHOWN / 2F) - 1);
-            flash = 1 - Mth.clamp(since / 6F, 0, 1);
+            shown = Math.min(1, 1 - (since - PICK_HOLD) / PICK_FADE);
+            rest = 0.4F * Mth.clamp(1 - since / FADE, 0, 1);
+            flash = 1 - Mth.clamp(since / 4F, 0, 1);
         }
         boolean none = slots.isEmpty();
         if (none) slots = List.of(plan.fallback.model().isEmpty() ? new BowSlots.Slot("", "", "Default") : plan.fallback);
-        if (shown < 0.05F) return;
         var font = client.font;
         int width = 0;
         for (var slot : slots) width = Math.max(width, font.width(slot.label()));
         int x = graphics.guiWidth() / 2 - width / 2, top = graphics.guiHeight() / 2 + 12, row = font.lineHeight + 1;
         int at = Math.max(level, 0), rgb = ProjectColor.rgb(color);
         for (int i = 0; i < slots.size(); i++) {
+            // The slot a release would shoot, model in white and reasoning in the project's color; the rest dim.
+            float bright = i == at ? shown : rest;
+            // Text nearly transparent draws opaque.
+            if (bright < 0.05F) continue;
             var slot = slots.get(i);
             int y = top + i * row;
-            // The slot a release would shoot, model in white and reasoning in the project's color; the rest dim.
-            float bright = i == at ? shown : shown * 0.4F;
             int end = graphics.drawString(font, slot.modelLabel() + " ", x, y, alpha(0xFFFFFFFF, bright));
             graphics.drawString(font, slot.effort(), end - 1, y, alpha(0xFF000000 | (i == at ? mix(rgb, 0xFFFFFF, flash) : 0xFFFFFF), bright));
         }
-        if (none && !stack.isEmpty()) {
+        if (none && shown > 0.1F) {
             String hint = "Choose presets in mod settings";
             graphics.drawString(font, hint, graphics.guiWidth() / 2 - font.width(hint) / 2, top + row + 2, alpha(0xFFFFFFFF, shown * 0.5F));
         }
@@ -429,5 +435,4 @@ public final class BowCasting {
 
     private static int alpha(int argb, float amount) { return (int) ((argb >>> 24) * amount) << 24 | argb & 0xFFFFFF; }
 
-    private static float smooth(float t) { t = Mth.clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 }
