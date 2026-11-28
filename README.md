@@ -12,7 +12,7 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/openai-light.png"><img src="docs/providers/openai.png" width="18" alt="Codex" title="Codex"></picture>&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/cursor-light.png"><img src="docs/providers/cursor.png" width="18" alt="Cursor" title="Cursor"></picture>&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/opencode-light.png"><img src="docs/providers/opencode.png" width="18" alt="OpenCode" title="OpenCode"></picture>&emsp;&emsp;
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/pi-light.png"><img src="docs/providers/pi.png" width="18" alt="Pi" title="Pi"></picture>&emsp;&emsp;
+<img src="docs/providers/pi.png" width="18" alt="Pi" title="Pi">&emsp;&emsp;
 <img src="docs/providers/omp.png" width="18" alt="Oh My Pi" title="Oh My Pi">&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/grok-light.png"><img src="docs/providers/grok.png" width="18" alt="Grok" title="Grok"></picture>&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/hermes-light.png"><img src="docs/providers/hermes.png" width="18" alt="Hermes Agent" title="Hermes Agent"></picture>
