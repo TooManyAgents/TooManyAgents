@@ -23,7 +23,8 @@ public final class Mobs {
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
             .build("too_many_agents:clawd"));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
-        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F)
+        // Its spark reaches about half a block over its head, so its nametag sits above that, as Small Claude's sits over its own.
+        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F)
             .build("too_many_agents:claude"));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> SMALL_CLAUDE = TYPES.register("small_claude",
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
