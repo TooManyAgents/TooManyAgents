@@ -41,6 +41,13 @@ final class ChatFont {
         return fonts[s];
     }
 
+    /** Loads the fonts the chat draws at this scale, its headings' too, so the first chat opened doesn't wait for them. */
+    static void warm(int scale) {
+        if (!enabled()) return;
+        get(scale).width("a");
+        for (int steps = 1; steps <= HEADINGS; steps++) larger(scale, steps).width("a");
+    }
+
     /** The font for text drawn steps pixels per unit larger than the chat's, scaled up to it. */
     static Font larger(int scale, int steps) {
         int s = Math.clamp(scale + steps, 1, SCALES);

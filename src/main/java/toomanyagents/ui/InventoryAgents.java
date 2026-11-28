@@ -78,6 +78,9 @@ public final class InventoryAgents {
         toomanyagents.Contained.listen(ScreenEvent.CharacterTyped.Pre.class, this::character);
         toomanyagents.Contained.listen(ScreenEvent.RenderInventoryMobEffects.class, this::effects);
         toomanyagents.Contained.listen(ScreenEvent.Closing.class, event -> showCursor());
+        // The smooth chat font takes a moment to load: load it behind the world's loading screen, at the panels' scale.
+        toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn.class, event -> ChatFont.warm(
+            panelGuiScale((int) Minecraft.getInstance().getWindow().getGuiScale(), TooManyAgentsClientSettings.get().panelScaleStep())));
     }
 
     static void wantResize() { resizeWanted = true; }
