@@ -29,7 +29,7 @@ abstract class ServerEntityPairingMixin {
     //? if >=26.3 {
     @Shadow @Final private ServerEntity.Synchronizer synchronizer;
     //?} else
-    /*@Shadow @Final private Consumer<Packet<?>> broadcast;*/
+    //@Shadow @Final private Consumer<Packet<?>> broadcast;
     @Shadow @Final private VecDeltaCodec positionCodec;
 
     @Inject(method = "addPairing", at = @At("HEAD"))
@@ -41,7 +41,7 @@ abstract class ServerEntityPairingMixin {
         //? if >=26.3 {
         synchronizer.sendToTrackingPlayers(ClientboundEntityPositionSyncPacket.of(entity));
         //?} else
-        /*broadcast.accept(new ClientboundTeleportEntityPacket(entity));*/
+        //broadcast.accept(new ClientboundTeleportEntityPacket(entity));
         positionCodec.setBase(now);
     }
 }

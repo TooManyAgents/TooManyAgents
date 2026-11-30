@@ -3,7 +3,7 @@ package toomanyagents.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 //? if <26.3
-/*import net.minecraft.world.entity.EquipmentSlot;*/
+//import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 //? if <26.3 {
 /*import net.minecraft.world.item.ItemStack;

@@ -617,10 +617,7 @@ final class Chromium {
         shared.remove(browser);
         if (views.remove(browser) == null && !hearing.remove(browser)) return;
         closing.add(browser);
-        //? if >=26.3 {
         Minecraft.getInstance().schedule(() -> { if (closing.remove(browser)) browser.close(true); });
-        //?} else
-        /*Minecraft.getInstance().tell(() -> { if (closing.remove(browser)) browser.close(true); });*/
     }
 
     /** Called on the render thread as the game closes, after the world has saved. */
@@ -650,7 +647,7 @@ final class Chromium {
         //? if >=26.3 {
         org.lwjgl.sdl.SDLEvents.SDL_PumpEvents();
         //?} else
-        /*org.lwjgl.glfw.GLFW.glfwPollEvents();*/
+        //org.lwjgl.glfw.GLFW.glfwPollEvents();
         try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 }

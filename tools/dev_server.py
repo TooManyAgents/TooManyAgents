@@ -100,11 +100,12 @@ def prepare():
         values = {**PROPERTIES, 'rcon.password': secrets.token_urlsafe(24)}
         target.write_text(''.join(f'{key}={value}\n' for key, value in values.items()))
         target.chmod(0o600)
-    # NeoForge otherwise announces the server to the local network.
-    neoforge = GAME_DIR / 'config/neoforge-server.toml'
-    if not neoforge.exists():
-        neoforge.parent.mkdir(exist_ok=True)
-        neoforge.write_text('advertiseDedicatedServerToLan = false\n')
+    # NeoForge otherwise announces the server to the local network. 26.3 reads this from its synced config.
+    for name in ('neoforge-server.toml', 'neoforge-synced.toml'):
+        neoforge = GAME_DIR / 'config' / name
+        if not neoforge.exists():
+            neoforge.parent.mkdir(exist_ok=True)
+            neoforge.write_text('advertiseDedicatedServerToLan = false\n')
 
 
 def listening(port):

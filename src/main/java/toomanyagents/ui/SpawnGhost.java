@@ -22,17 +22,15 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.common.NeoForge;
-//? if >=26.3 {
 import net.minecraft.client.renderer.rendertype.RenderType;
+//? if >=26.3 {
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.LightCoordsUtil;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 //?} else {
 /*import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 import toomanyagents.ProjectColor;
@@ -77,7 +75,7 @@ public final class SpawnGhost {
             render(new SurveyMode.Overlay(event.getPoseStack(), event.getSubmitNodeCollector()), camera.pos, camera);
         });
         //?} else
-        /*toomanyagents.Contained.listen(RenderLevelStageEvent.class, SpawnGhost::render);*/
+        //toomanyagents.Contained.listen(RenderLevelStageEvent.class, SpawnGhost::render);
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, SpawnGhost::tick);
         toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, SpawnGhost::click);
     }
@@ -267,7 +265,7 @@ public final class SpawnGhost {
         // The agent spawns where its ghost stands, however you move meanwhile.
         for (var draft : new JsonObject[]{waiting, InventoryAgents.placedDraft()}) if (draft != null) draft.add("spawnAt", spawnAt(spot));
         var position = Vec3.atBottomCenterOf(spot);
-        entity./*? if >=26.3 {*/snapTo/*?} else {*//*moveTo*//*?}*/(position.x, position.y, position.z, 0, 0);
+        entity.snapTo(position.x, position.y, position.z, 0, 0);
         // Ids the server never hands out.
         entity.setId(Integer.MIN_VALUE + ids++);
         face(entity);
@@ -348,7 +346,7 @@ public final class SpawnGhost {
             var spot = ghost == null ? null : spot(shown, ghost);
             if (spot == null) return;
             var at = Vec3.atBottomCenterOf(spot);
-            ghost./*? if >=26.3 {*/snapTo/*?} else {*//*moveTo*//*?}*/(at.x, at.y, at.z, 0, 0);
+            ghost.snapTo(at.x, at.y, at.z, 0, 0);
             face(ghost);
             var dispatcher = client.getEntityRenderDispatcher();
             //? if >=26.3 {
@@ -356,7 +354,7 @@ public final class SpawnGhost {
             state.lightCoords = LightCoordsUtil.getLightCoords(client.level, spot);
             dispatcher.submit(state, cameraState, at.x - camera.x, at.y - camera.y, at.z - camera.z, overlay.pose(), overlay.collector());
             //?} else
-            /*dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, spot));*/
+            //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, spot));
         } else {
             // The placed ghost draws itself; it is outlined until it glows, hearing you, or starts becoming its agent.
             ghost = standing();
@@ -435,9 +433,10 @@ public final class SpawnGhost {
     private static Entity newEntity(String mob) {
         var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        //? if >=26.3 {
-        return type == null ? null : type.create(Minecraft.getInstance().level, EntitySpawnReason.LOAD);
-        //?} else
-        /*return type == null ? null : type.create(Minecraft.getInstance().level);*/
+        var entity = type == null ? null : toomanyagents.Compat.create(type, Minecraft.getInstance().level);
+        // Never added to the level, so it takes the id vanilla gives display entities, which drawing needs.
+        //? if >=26.3
+        if (entity != null) entity.setId(-1);
+        return entity;
     }
 }

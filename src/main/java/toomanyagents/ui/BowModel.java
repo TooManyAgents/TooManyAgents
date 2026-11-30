@@ -63,8 +63,9 @@ import toomanyagents.stations.Stations;
  */
 //? if >=26.3 {
 public final class BowModel implements ItemModel {
-//?} else
-/*public final class BowModel extends BakedModelWrapper<BakedModel> {*/
+//?} else {
+/*public final class BowModel extends BakedModelWrapper<BakedModel> {
+*///?}
     /**
      * Where each frame's chain hangs from, in texels from the sprite's top left: the arrow's tip. Every frame shares one
      * mark texture, drawn hanging from a tip at MARK_TIP, and moved to the frame's tip here.

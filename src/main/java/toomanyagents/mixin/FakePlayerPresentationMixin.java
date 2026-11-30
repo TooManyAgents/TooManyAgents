@@ -3,7 +3,7 @@ package toomanyagents.mixin;
 //? if >=26.3 {
 import io.netty.channel.ChannelFutureListener;
 //?} else
-/*import net.minecraft.network.PacketSendListener;*/
+//import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;

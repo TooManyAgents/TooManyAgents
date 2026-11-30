@@ -80,7 +80,7 @@ public final class StationScreen extends SettingsFormScreen {
             //? if >=1.21.6 {
             instructions = MultiLineEditBox.builder().setPlaceholder(Component.literal("")).build(font, 100, 64, Component.literal("Instructions"));
             //?} else
-            /*instructions = new MultiLineEditBox(font, 0, 0, 100, 64, Component.literal(""), Component.literal("Instructions"));*/
+            //instructions = new MultiLineEditBox(font, 0, 0, 100, 64, Component.literal(""), Component.literal("Instructions"));
             instructions.setCharacterLimit(Station.MAX_INSTRUCTIONS); instructions.setValue(text("instructions"));
             instructions.setValueListener(v -> change("instructions", v));
         }
@@ -229,7 +229,7 @@ public final class StationScreen extends SettingsFormScreen {
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key = event.key();
     //?} else
-    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {*/
+    //@Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE && discardOnEscape && !busy) { leave(); return true; }
         discardOnEscape = false;
         return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/);
@@ -237,7 +237,7 @@ public final class StationScreen extends SettingsFormScreen {
     //? if >=1.21.9 {
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) { discardOnEscape = false; return super.mouseClicked(event, doubleClick); }
     //?} else
-    /*@Override public boolean mouseClicked(double x, double y, int button) { discardOnEscape = false; return super.mouseClicked(x, y, button); }*/
+    //@Override public boolean mouseClicked(double x, double y, int button) { discardOnEscape = false; return super.mouseClicked(x, y, button); }
     @Override public void tick() {
         if (++ticks % 10 != 0 || busy) return;
         String current = live();

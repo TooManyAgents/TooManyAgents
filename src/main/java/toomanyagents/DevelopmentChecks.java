@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 //?} else
-/*import net.minecraft.world.entity.EntityType;*/
+//import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
@@ -166,7 +166,7 @@ final class DevelopmentChecks {
         //? if >=26.2 {
         body = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND);
         //?} else
-        /*body = EntityType.VILLAGER.create(level);*/
+        //body = EntityType.VILLAGER.create(level);
         require(body != null, "fixture_body_creation_failed");
         body.setNoAi(true);
         body.setCanPickUpLoot(false);
@@ -416,7 +416,7 @@ final class DevelopmentChecks {
     }
 
     private void positionBody(BlockPos pos) {
-        body./*? if >=1.21.5 {*/snapTo/*?} else {*//*moveTo*//*?}*/(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        body.snapTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
         body.setYHeadRot(0);
         body.setOnGround(true);
     }

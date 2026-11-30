@@ -1268,10 +1268,7 @@ final class ScreenView implements ScreenBrowser.View {
      * on macOS, and closing or replacing a browser inside one of them aborts the whole game.
      */
     private static void onRender(Runnable task) {
-        //? if >=26.3 {
         Minecraft.getInstance().schedule(task);
-        //?} else
-        /*Minecraft.getInstance().tell(task);*/
     }
 
     /** A texture filled straight from Chromium's BGRA frames, a dirty rectangle at a time. On 26.3 the file picker draws into one too. */
@@ -1291,7 +1288,7 @@ final class ScreenView implements ScreenBrowser.View {
         }
 
         //? if <26.3
-        /*@Override public void load(ResourceManager manager) {}*/
+        //@Override public void load(ResourceManager manager) {}
 
         void upload(Rectangle[] dirty, ByteBuffer frame, int frameWidth, int frameHeight) {
             //? if >=26.3 {

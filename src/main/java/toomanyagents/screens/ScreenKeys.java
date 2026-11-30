@@ -103,7 +103,7 @@ final class ScreenKeys {
         //? if >=26.3 {
         String name = keyName(key);
         //?} else
-        /*String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(key, scanCode);*/
+        //String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(key, scanCode);
         if (name != null) value = (mods & Keys.MOD_SHIFT) != 0 ? name.toUpperCase(java.util.Locale.ROOT) : name;
         if (key == InputConstants.KEY_LSHIFT || key == InputConstants.KEY_LCONTROL || key == InputConstants.KEY_LALT || key == Keys.KEY_LSUPER) location = 1;
         if (key == InputConstants.KEY_RSHIFT || key == InputConstants.KEY_RCONTROL || key == InputConstants.KEY_RALT || key == Keys.KEY_RSUPER) location = 2;

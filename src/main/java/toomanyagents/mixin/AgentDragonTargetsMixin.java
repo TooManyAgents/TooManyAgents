@@ -10,7 +10,7 @@ import net.minecraft.world.entity.boss.enderdragon.phases.DragonLandingApproachP
 import net.minecraft.world.entity.boss.enderdragon.phases.DragonSittingScanningPhase;
 import net.minecraft.world.entity.player.Player;
 //? if <26.3
-/*import net.minecraft.world.level.Level;*/
+//import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentPresence;

@@ -288,7 +288,7 @@ final class HeldItemLayer<S extends LivingEntityRenderState, M extends EntityMod
         //? if >=26.3 {
         pose.rotateDegrees(axis, degrees);
         //?} else
-        /*pose.mulPose(axis.rotationDegrees(degrees));*/
+        //pose.mulPose(axis.rotationDegrees(degrees));
     }
 
     /** Where the holding part is drawn this frame and the box it fills, or null if the model has no such part. */

@@ -34,7 +34,7 @@ public final class Screens {
             //? if >=26.3 {
             return InteractionResult.SUCCESS;
             //?} else
-            /*return InteractionResult.sidedSuccess(context.getLevel().isClientSide());*/
+            //return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
         }
     });
     public static final DeferredHolder<EntityType<?>, EntityType<ScreenEntity>> ENTITY = ENTITIES.register("screen",
@@ -43,7 +43,7 @@ public final class Screens {
             //? if >=26.3 {
             .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "screen"))));
             //?} else
-            /*.build("too_many_agents:screen"));*/
+            //.build("too_many_agents:screen"));
 
     private Screens() {}
 

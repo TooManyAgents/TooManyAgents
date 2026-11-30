@@ -145,8 +145,9 @@ public final class StationBlockEntity extends BlockEntity {
     // A placed item brings its settings; the id and occupant come from the index once the block joins the level.
     //? if >=1.21.5 {
     @Override protected void applyImplicitComponents(DataComponentGetter input) {
-    //?} else
-    /*@Override protected void applyImplicitComponents(DataComponentInput input) {*/
+    //?} else {
+    /*@Override protected void applyImplicitComponents(DataComponentInput input) {
+    *///?}
         // Whose they are, the index records as it is placed (StationBlock.setPlacedBy). Read here, so the block doesn't
         // keep it among its leftover components, which a pick would copy.
         input.get(Stations.STATION_OWNER.get());
@@ -191,7 +192,7 @@ public final class StationBlockEntity extends BlockEntity {
     //? if >=1.21.6 {
     @Override public void removeComponentsFromTag(ValueOutput output) { output.discard("station"); output.discard("owner"); }
     //?} else
-    /*@Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }*/
+    //@Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }
 
     /** Every client gets only what every player sees; its owner's client reads the rest from the world info. */
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {

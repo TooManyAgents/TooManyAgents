@@ -99,13 +99,14 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     public BlockScreen(AgentUiAccess access, StationItemMenu menu, Inventory inventory, Component title) {
         //? if >=26.1 {
         super(menu, inventory, title, station(access, menu) ? StationItemMenu.STATION_WIDTH : 176, station(access, menu) ? 228 : 182);
-        //?} else
-        /*super(menu, inventory, title);*/
+        //?} else {
+        /*super(menu, inventory, title);
+        *///?}
         // The block is the one the server opened, not the last one asked for: a later request may have been refused.
         block = access == null ? null : new Block(access, menu.pos(), inventory.player.level().dimension().identifier().toString(), menu.stationId());
         readProject();
         //? if <26.1
-        /*imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;*/
+        //imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;
         titleLabelX = 8; titleLabelY = 6; inventoryLabelY = imageHeight - 94;
         // Over the inventory's first slot, which a station centres.
         inventoryLabelX = menu.getSlot(2).x;
@@ -300,10 +301,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                 @Override public void insertText(String text) { if (StringUtil.filterText(text).codePoints().noneMatch(Station::unprintable)) super.insertText(text); }
             });
             //?} else
-            /*name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")));*/
+            //name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")));
             name.setMaxLength(32);
             //? if <26.3
-            /*name.setFilter(text -> text.codePoints().noneMatch(Station::unprintable));*/
+            //name.setFilter(text -> text.codePoints().noneMatch(Station::unprintable));
             name.setValue(typed != null ? typed.getValue() : stationName());
             name.setFocused(typed != null && typed.isFocused());
             name.setEditable(block != null);
@@ -449,7 +450,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             try { com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(projectUrl())); }
             catch (java.net.URISyntaxException failure) { com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'", projectUrl(), failure); }
             //?} else
-            /*net.minecraft.util.Util.getPlatform().openUri(projectUrl());*/
+            //net.minecraft.util.Util.getPlatform().openUri(projectUrl());
             return;
         }
         int split = value.lastIndexOf(':');
@@ -491,7 +492,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     @Override public void extractBackground(GuiGraphicsExtractor g, int x, int y, float delta) {
         super.extractBackground(g, x, y, delta);
     //?} else
-    /*@Override protected void renderBg(GuiGraphicsExtractor g, float delta, int x, int y) {*/
+    //@Override protected void renderBg(GuiGraphicsExtractor g, float delta, int x, int y) {
         Panel.frame(g, leftPos, topPos, imageWidth, imageHeight);
         for (var slot : menu.slots) Panel.slot(g, leftPos + slot.x, topPos + slot.y);
         var input = menu.getSlot(0);
@@ -501,7 +502,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             //? if >=1.21.6 {
             g.fill(leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);
             //?} else
-            /*g.fill(net.minecraft.client.renderer.RenderType.guiGhostRecipeOverlay(), leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);*/
+            //g.fill(net.minecraft.client.renderer.rendertype.RenderType.guiGhostRecipeOverlay(), leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);
         }
         if (areaRow != null) areaRow.render(g, font);
         int arrowX = leftPos + input.x + 23, arrowY = topPos + input.y + 1;
@@ -515,7 +516,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             if (net.minecraft.util.Util.getMillis() < problemUntil) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
             // The container draws its own tooltips last.
             //? if <26.1
-            /*renderTooltip(g, x, y);*/
+            //renderTooltip(g, x, y);
         }
     }
     @Override protected void /*? if >=26.1 {*/extractTooltip/*?} else {*//*renderTooltip*//*?}*/(GuiGraphicsExtractor g, int x, int y) {
@@ -593,7 +594,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     @Override public boolean keyPressed(KeyEvent event) {
         int key = event.key();
     //?} else
-    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {*/
+    //@Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (choosing && key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) { choosing = false; return true; }
         // Typing a name or a number takes every key but Escape, so the inventory key doesn't close the screen.
         if (getFocused() instanceof EditBox box && box.isFocused() && key != com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {

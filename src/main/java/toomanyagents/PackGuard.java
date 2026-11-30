@@ -354,7 +354,7 @@ public final class PackGuard {
 
     private static Path world(MinecraftServer server) { return server.getWorldPath(LevelResource.ROOT).normalize(); }
 
-    private static Path datapacks(Path world) { return world.resolve(LevelResource.DATAPACK_DIR./*? if >=26.3 {*/id()/*?} else {*//*getId()*//*?}*/); }
+    private static Path datapacks(Path world) { return world.resolve(LevelResource.DATAPACK_DIR.id()); }
 
     /** This mod's folder in the world, next to datapacks/. */
     private static Path guard(Path world) { return world.resolve(Packs.STAGING); }

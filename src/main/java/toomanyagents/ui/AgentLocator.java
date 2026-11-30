@@ -52,7 +52,7 @@ public final class AgentLocator {
         //? if >=26.3 {
         toomanyagents.Contained.listen(RenderLevelStageEvent.AfterLevel.class, this::renderLevel);
         //?} else
-        /*toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);*/
+        //toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
     }
 
     /** The agent being located, or null. */

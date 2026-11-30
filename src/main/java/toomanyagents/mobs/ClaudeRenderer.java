@@ -2,7 +2,7 @@ package toomanyagents.mobs;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 //? if <26.3
-/*import net.minecraft.client.model.HumanoidArmorModel;*/
+//import net.minecraft.client.model.HumanoidArmorModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -16,7 +16,7 @@ import net.minecraft.client.renderer.entity.ArmorModelSet;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 //?} else
-/*import net.minecraft.client.renderer.RenderType;*/
+//import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
@@ -32,7 +32,7 @@ import net.minecraft.world.entity.HumanoidArm;
 //? if >=26.3 {
 final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderState, ClaudeRenderer.Model> {
 //?} else
-/*final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {*/
+//final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
         Identifier.fromNamespaceAndPath("too_many_agents", "claude"), "main");
     static final ModelLayerLocation BABY_LAYER = new ModelLayerLocation(
@@ -98,7 +98,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
         //? if >=26.3 {
         head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         //?} else
-        /*root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);*/
+        //root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 24).addBox(-4, 0, -2, 8, 12, 4), PartPose.ZERO);
         root.addOrReplaceChild("right_arm", CubeListBuilder.create()
@@ -127,7 +127,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
         //? if >=26.3 {
         head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         //?} else
-        /*root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);*/
+        //root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 34).addBox(-3, 0, -1.5F, 6, 6, 3), PartPose.ZERO);
         root.addOrReplaceChild("right_arm", CubeListBuilder.create()
@@ -175,7 +175,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
     //? if >=26.3 {
     static final class Model extends HumanoidModel<HumanoidRenderState> {
     //?} else
-    /*static final class Model extends HumanoidModel<Claude> {*/
+    //static final class Model extends HumanoidModel<Claude> {
         private final boolean baby;
 
         Model(ModelPart root, boolean baby) {

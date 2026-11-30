@@ -24,6 +24,6 @@ abstract class AgentTamesMixin {
             //? if >=26.3 {
             && ((TamableAnimal) (Object) this).getOwnerReference() instanceof EntityReference<?> owner && hands.owner().equals(owner.getUUID());
             //?} else
-            /*&& hands.owner().equals(((TamableAnimal) (Object) this).getOwnerUUID());*/
+            //&& hands.owner().equals(((TamableAnimal) (Object) this).getOwnerUUID());
     }
 }

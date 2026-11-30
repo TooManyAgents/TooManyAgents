@@ -108,7 +108,7 @@ final class GroundSight {
         //? if >=1.21.9 {
         return new PalettedContainer<>(fill, SECTION_STATES);
         //?} else
-        /*return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES);*/
+        //return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES);
     }
 
     static PalettedContainer<BlockState> unseen(PalettedContainer<BlockState> states, int bottom, BitSet known, BlockState ground, int[] surface) {

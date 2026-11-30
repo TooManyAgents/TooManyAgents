@@ -20,7 +20,7 @@ import net.neoforged.neoforge.common.NeoForge;
 //? if >=26.3 {
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 //?} else
-/*import net.neoforged.neoforge.network.PacketDistributor;*/
+//import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
 
 /** A guest's end of Link, on its client: its requests and events to the world it joined, and what the host sends it. */
@@ -106,7 +106,7 @@ public final class GuestLink {
         //? if >=26.3 {
         Link.split(bytes, Link.TO_SERVER_PART, part -> ClientPacketDistributor.sendToServer(part));
         //?} else
-        /*Link.split(bytes, Link.TO_SERVER_PART, PacketDistributor::sendToServer);*/
+        //Link.split(bytes, Link.TO_SERVER_PART, PacketDistributor::sendToServer);
     }
 
     private static void receive(Link.Part part) {

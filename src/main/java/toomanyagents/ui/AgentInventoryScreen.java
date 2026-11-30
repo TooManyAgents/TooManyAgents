@@ -69,7 +69,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         if (scrollable()) graphics.centeredText(font, "Scroll to view both inventories", leftPos + imageWidth / 2,
             height - 9, 0xFFAEB6B5);
         //? if <26.1
-        /*renderTooltip(graphics, mouseX, mouseY);*/
+        //renderTooltip(graphics, mouseX, mouseY);
     }
 
     //? if >=26.1 {

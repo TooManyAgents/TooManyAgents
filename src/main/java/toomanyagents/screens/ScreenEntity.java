@@ -122,14 +122,14 @@ public final class ScreenEntity extends HangingEntity {
         //? if >=26.3 {
         return Direction.getNearest(x, y, z, null);
         //?} else
-        /*return Direction.fromDelta(x, y, z);*/
+        //return Direction.fromDelta(x, y, z);
     }
 
     @Override protected void setDirection(Direction facing) {
         //? if >=26.3 {
         setDirectionRaw(facing);
         //?} else
-        /*direction = facing;*/
+        //direction = facing;
         setYRot(facing.getAxis().isHorizontal() ? facing.get2DDataValue() * 90 : 0);
         yRotO = getYRot();
         recalculateBoundingBox();
@@ -243,7 +243,7 @@ public final class ScreenEntity extends HangingEntity {
     //? if >=26.3 {
     @Override public void dropItem(ServerLevel level, @Nullable Entity breaker) {
     //?} else
-    /*@Override public void dropItem(@Nullable Entity breaker) {*/
+    //@Override public void dropItem(@Nullable Entity breaker) {
         if (!AgentRules.ENTITY_DROPS.on(level().getServer())) return;
         playSound(SoundEvents.COPPER_BREAK, 1, 1);
         if (breaker instanceof Player player && player.hasInfiniteMaterials()) return;
@@ -253,7 +253,7 @@ public final class ScreenEntity extends HangingEntity {
         //? if >=26.3 {
         spawnAtLocation(level, item, drop);
         //?} else
-        /*spawnAtLocation(item, drop);*/
+        //spawnAtLocation(item, drop);
     }
 
     @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
@@ -301,7 +301,7 @@ public final class ScreenEntity extends HangingEntity {
         // A screen saved by 1.21.1 has only the tile coordinates.
         pos = Nbt.pos(tag, "block_pos").orElse(tile);
         //?} else
-        /*pos = tile;*/
+        //pos = tile;
         entityData.set(WIDTH, Math.clamp(Nbt.integer(tag, "width", 0), 1, MAX_SIZE));
         entityData.set(HEIGHT, Math.clamp(Nbt.integer(tag, "height", 0), 1, MAX_SIZE));
         var face = Direction.byName(Nbt.string(tag, "face"));
@@ -313,12 +313,9 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     // Like a painting, a screen never moves once placed.
-    //? if >=26.3 {
     @Override public void snapTo(double x, double y, double z, float yRot, float xRot) { setPos(x, y, z); }
-    //?} else {
-    /*@Override public void moveTo(double x, double y, double z, float yRot, float xRot) { setPos(x, y, z); }
-    @Override public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) { setPos(x, y, z); }
-    *///?}
+    //? if <26.3
+    //@Override public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) { setPos(x, y, z); }
     @Override public Vec3 trackingPosition() { return Vec3.atLowerCornerOf(pos); }
 
     @Override public Packet<ClientGamePacketListener> getAddEntityPacket(ServerEntity entity) {

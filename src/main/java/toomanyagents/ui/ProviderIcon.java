@@ -1,7 +1,7 @@
 package toomanyagents.ui;
 
 //? if <26.3
-/*import com.mojang.blaze3d.systems.RenderSystem;*/
+//import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
@@ -29,7 +29,7 @@ final class ProviderIcon {
         *///?}
         Draw.blit(g, icon, x, y, SIZE, SIZE, 0, 0, SIZE, SIZE, SIZE, SIZE, argb);
         //? if <26.3
-        /*RenderSystem.disableBlend();*/
+        //RenderSystem.disableBlend();
     }
 
     static Identifier textureFor(String providerId) { return texture("provider", providerId); }

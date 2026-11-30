@@ -24,7 +24,7 @@ import net.minecraft.util.FormattedCharSequence;
 import org.jspecify.annotations.Nullable;
 //?} else {
 /*import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.world.entity.player.Player;
 *///?}
 import org.joml.Quaternionf;
@@ -174,8 +174,9 @@ public final class BlockLabels {
         pose.translate(at.x, at.y, at.z);
         //? if >=26.3 {
         pose.rotate(camera);
-        //?} else
-        /*pose.mulPose(camera);*/
+        //?} else {
+        /*pose.mulPose(camera);
+        *///?}
         // A nametag's size.
         pose.scale(scale, -scale, scale);
         return scale;

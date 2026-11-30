@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 //? if <26.3
-/*import com.mojang.blaze3d.systems.RenderSystem;*/
+//import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -165,7 +165,7 @@ public final class BowPicker {
         //? if >=26.3 {
         @Override public int getHeight(Font font) { return choices.isEmpty() ? 0 : CELL + 3; }
         //?} else
-        /*@Override public int getHeight() { return choices.isEmpty() ? 0 : CELL + 3; }*/
+        //@Override public int getHeight() { return choices.isEmpty() ? 0 : CELL + 3; }
         @Override public int getWidth(Font font) { return Math.max(0, choices.size() * (CELL + GAP) - GAP); }
 
         //? if >=26.3 {
@@ -184,7 +184,7 @@ public final class BowPicker {
                 if (icon != null) Draw.blit(graphics, icon, left + (CELL - ICON) / 2, y + (CELL - ICON) / 2, ICON, ICON, 0, 0, ICON, ICON, ICON, ICON, -1);
             }
             //? if <26.3
-            /*RenderSystem.disableBlend();*/
+            //RenderSystem.disableBlend();
         }
     }
 }

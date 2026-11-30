@@ -38,7 +38,7 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 //?} else {
 /*import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -69,9 +69,9 @@ final class FilePicker {
     private static final int BAR = 15, ROW = 12, MAX_WIDTH = 360, TRACK = 5;
     private static final int HOVER = 0xFF1C1C1C, CHOSEN = 0xFF2E2E2E, BUTTON_HOVER = 0xFF333333, FILE = 0xFF9A9A9A;
     //? if <26.3
-    /*private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 16));*/
+    //private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 16));
     //? if <26.3
-    /*private static int nextId;*/
+    //private static int nextId;
 
     enum Control { MACHINE, BACK, PATH, HIDDEN, OPEN_FOLDER, TERMINAL }
     /** A folder row's own buttons: open it in the files view, or open a terminal there. */
@@ -771,7 +771,7 @@ final class FilePicker {
     //? if >=26.3 {
     Identifier texture() { return target.location; }
     //?} else
-    /*Identifier texture() { return location; }*/
+    //Identifier texture() { return location; }
 
     /**
      * Draws the picker into its texture when what it shows has changed, or when forced for a screenshot. Called before
@@ -1075,10 +1075,7 @@ final class FilePicker {
 
     /** Runs on the render thread as a task of its own, never inline, like ScreenView's. */
     private static void onRender(Runnable task) {
-        //? if >=26.3 {
         Minecraft.getInstance().schedule(task);
-        //?} else
-        /*Minecraft.getInstance().tell(task);*/
     }
 
     //? if <26.3 {

@@ -29,7 +29,7 @@ abstract class HuntAgentsPhantomMixin {
                 //? if >=1.21.2 {
                 body -> AgentRules.isAgent(body) && attackTargeting.test(level, phantom, body) && TargetingConditions.DEFAULT.test(level, phantom, body))
                 //?} else
-                /*body -> AgentRules.isAgent(body) && attackTargeting.test(phantom, body) && phantom.canAttack(body, TargetingConditions.DEFAULT))*/
+                //body -> AgentRules.isAgent(body) && attackTargeting.test(phantom, body) && phantom.canAttack(body, TargetingConditions.DEFAULT))
             .stream().max(Comparator.comparingDouble(Entity::getY))
             .ifPresent(agent -> { phantom.setTarget(agent); callback.setReturnValue(true); });
     }

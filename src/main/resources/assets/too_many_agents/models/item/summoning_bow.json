@@ -2,6 +2,7 @@
   "loader": {"id": "neoforge:item_layers", "optional": true},
   "gui_light": "front",
   "textures": {
+    "particle": "#layer0",
     "layer0": "too_many_agents:item/summoning_bow/rest",
     "layer1": "too_many_agents:item/summoning_bow/rest_head_light",
     "layer2": "too_many_agents:item/summoning_bow/rest_head",

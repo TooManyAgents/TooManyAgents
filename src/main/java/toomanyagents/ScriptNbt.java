@@ -147,7 +147,7 @@ final class ScriptNbt {
         }
         return type;
         //?} else
-        /*return list.getElementType();*/
+        //return list.getElementType();
     }
 
     /** A list's elements as the game writes them: in a list of compounds, each element that isn't one goes in one under "". */
@@ -161,28 +161,28 @@ final class ScriptNbt {
         }
         return written;
         //?} else
-        /*return list;*/
+        //return list;
     }
 
     private static long longOf(LongTag tag) {
         //? if >=1.21.5 {
         return tag.longValue();
         //?} else
-        /*return tag.getAsLong();*/
+        //return tag.getAsLong();
     }
 
     private static Number numberOf(NumericTag tag) {
         //? if >=1.21.5 {
         return tag.box();
         //?} else
-        /*return tag.getAsNumber();*/
+        //return tag.getAsNumber();
     }
 
     private static String textOf(StringTag tag) {
         //? if >=1.21.5 {
         return tag.value();
         //?} else
-        /*return tag.getAsString();*/
+        //return tag.getAsString();
     }
 
     private static JsonArray longValue(long value) {

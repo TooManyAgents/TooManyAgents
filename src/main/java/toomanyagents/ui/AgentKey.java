@@ -24,7 +24,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
 //?} else
-/*import org.lwjgl.glfw.GLFWNativeCocoa;*/
+//import org.lwjgl.glfw.GLFWNativeCocoa;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.macosx.ObjCRuntime;
 
@@ -41,7 +41,7 @@ public final class AgentKey {
     private final AgentAvatars avatars;
     private final Consumer<String> open;
     private final KeyMapping key = new KeyMapping("Agent key", KeyConflictContext.IN_GAME,
-        InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/, InputConstants.KEY_LALT, Keys.CATEGORY);
+        InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, Keys.CATEGORY);
 
     // The agent key held in game, while choosing with numbers or the scroll wheel.
     private boolean held;
@@ -105,7 +105,7 @@ public final class AgentKey {
     public static String keyName() {
         if (instance == null || instance.key.isUnbound()) return "";
         var bound = instance.key.getKey();
-        boolean alt = bound.getType() == InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/ && (bound.getValue() == InputConstants.KEY_LALT || bound.getValue() == InputConstants.KEY_RALT);
+        boolean alt = bound.getType() == InputConstants.Type.KEYBOARD && (bound.getValue() == InputConstants.KEY_LALT || bound.getValue() == InputConstants.KEY_RALT);
         return alt ? /*? if >=26.3 {*/InputQuirks.ON_OSX/*?} else {*//*Minecraft.ON_OSX*//*?}*/ ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
     }
 

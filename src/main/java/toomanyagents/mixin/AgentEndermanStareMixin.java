@@ -8,7 +8,7 @@ import net.minecraft.world.entity.monster.Enderman;
 //? if >=26.3 {
 import net.minecraft.world.entity.EntityReference;
 //?} else
-/*import net.minecraft.world.phys.Vec3;*/
+//import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;

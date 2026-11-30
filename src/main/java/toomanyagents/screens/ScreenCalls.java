@@ -522,7 +522,7 @@ public final class ScreenCalls {
             } catch (IOException e) { throw new UncheckedIOException(e); }
             png = bytes.toByteArray();
             //?} else
-            /*try (image) { png = image.asByteArray(); } catch (IOException e) { throw new UncheckedIOException(e); }*/
+            //try (image) { png = image.asByteArray(); } catch (IOException e) { throw new UncheckedIOException(e); }
             if (png.length > PNG_LIMIT) throw new ScreenError("too_large", "The screenshot is over " + PNG_LIMIT / (1024 * 1024) + " MB as a PNG.");
             var content = new JsonArray();
             content.add(object("type", "text", "text", metadata.toString()));
@@ -544,10 +544,7 @@ public final class ScreenCalls {
     private static <T> CompletableFuture<T> onClient(BooleanSupplier live, Supplier<T> work) {
         var result = new CompletableFuture<T>();
         long deadline = System.nanoTime() + CLIENT_START_NANOS;
-        //? if >=26.3 {
         Minecraft.getInstance().schedule(() -> step(result, deadline, live, work));
-        //?} else
-        /*Minecraft.getInstance().tell(() -> step(result, deadline, live, work));*/
         return result;
     }
 

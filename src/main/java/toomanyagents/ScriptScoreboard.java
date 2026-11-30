@@ -20,13 +20,13 @@ final class ScriptScoreboard {
     ScriptScoreboard(ServerScoreboard source) {
         this.source = source;
         //? if <26.3
-        /*source.addDirtyListener(() -> { cached = null; revision++; });*/
+        //source.addDirtyListener(() -> { cached = null; revision++; });
     }
 
     JsonObject snapshot(ServerLevel level) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("scoreboard_requires_server_thread");
         //? if <26.3
-        /*if (cached != null) return cached;*/
+        //if (cached != null) return cached;
         var result = new JsonObject();
         result.addProperty("revision", Long.toString(revision));
         var positions = new JsonObject();
@@ -66,7 +66,7 @@ final class ScriptScoreboard {
             //? if >=26.3 {
             row.addProperty("formatting", team.getColor().map(net.minecraft.world.scores.TeamColor::ordinal).orElse(-1));
             //?} else
-            /*row.addProperty("formatting", team.getColor().getId());*/
+            //row.addProperty("formatting", team.getColor().getId());
             var members = new JsonArray();
             for (var name : team.getPlayers()) {
                 if (++entries > 4096) throw new IllegalStateException("scoreboard_record_limit");

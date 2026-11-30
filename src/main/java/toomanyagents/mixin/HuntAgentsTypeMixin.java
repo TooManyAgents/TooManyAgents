@@ -20,7 +20,7 @@ import toomanyagents.AgentRules;
 //? if >=26.3 {
 @Mixin({Breeze.class, IronGolem.class})
 //?} else
-/*@Mixin(TargetingConditions.class)*/
+//@Mixin(TargetingConditions.class)
 abstract class HuntAgentsTypeMixin {
     //? if >=26.3 {
     @WrapOperation(method = "canAttack", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;is(Ljava/lang/Object;)Z"))

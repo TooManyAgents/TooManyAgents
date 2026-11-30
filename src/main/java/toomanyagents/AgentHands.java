@@ -437,14 +437,14 @@ public final class AgentHands extends FakePlayer {
     //? if >=1.21.2 {
     @Override public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurtServer(level, source, amount); }
     //?} else
-    /*@Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurt(source, amount); }*/
+    //@Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurt(source, amount); }
 
     /** Hurts an entity on the server, as Entity.hurt did: whether it took the damage. */
     private boolean hurt(Entity target, net.minecraft.world.damagesource.DamageSource source, float amount) {
         //? if >=1.21.2 {
         return target.hurtServer(serverLevel(), source, amount);
         //?} else
-        /*return target.hurt(source, amount);*/
+        //return target.hurt(source, amount);
     }
     // Invulnerable bodies don't tire; food they had stays.
     @Override public void causeFoodExhaustion(float exhaustion) { if (mortal.getAsBoolean()) super.causeFoodExhaustion(exhaustion); }
@@ -759,7 +759,7 @@ public final class AgentHands extends FakePlayer {
         //? if >=1.21.2 {
         if (!LivingEntity.canGlideUsing(body.getItemBySlot(EquipmentSlot.CHEST), EquipmentSlot.CHEST)) throw error("usable_elytra_required");
         //?} else
-        /*if (!body.getItemBySlot(EquipmentSlot.CHEST).canElytraFly(body)) throw error("usable_elytra_required");*/
+        //if (!body.getItemBySlot(EquipmentSlot.CHEST).canElytraFly(body)) throw error("usable_elytra_required");
         body.setSharedFlag(7, true);
         return status("elytra_started");
     }
@@ -859,11 +859,11 @@ public final class AgentHands extends FakePlayer {
     //? if >=26.3 {
     public Either<BedSleepingProblem, Unit> startSleepInBed(AbstractBedBlock bed, BlockState state, BedRule rule, BlockPos pos) {
     //?} else
-    /*public Either<BedSleepingProblem, Unit> startSleepInBed(BlockPos pos) {*/
+    //public Either<BedSleepingProblem, Unit> startSleepInBed(BlockPos pos) {
         syncBody();
         requireIdleHands();
         //? if <26.3
-        /*var state = level().getBlockState(pos);*/
+        //var state = level().getBlockState(pos);
         var problem = sleepProblem(pos, state);
         // As for a player, a bed in reach sets the spawn point even when it's too early or unsafe to sleep.
         //? if >=26.3 {
@@ -903,7 +903,7 @@ public final class AgentHands extends FakePlayer {
         if (!inRange) return BedSleepingProblem.TOO_FAR_AWAY;
         if (!freeAt(pos.above()) || !freeAt(foot.above())) return BedSleepingProblem.OBSTRUCTED;
         //? if <26.3
-        /*if (level().isBrightOutside()) return BedSleepingProblem.NOT_POSSIBLE_NOW;*/
+        //if (level().isBrightOutside()) return BedSleepingProblem.NOT_POSSIBLE_NOW;
         if (!isCreative() && !level().getEntitiesOfClass(Monster.class,
                 new AABB(Vec3.atBottomCenterOf(pos), Vec3.atBottomCenterOf(pos)).inflate(8, 5, 8),
                 monster -> monster != body && monster.isPreventingPlayerRest(/*? if >=1.21.2 {*/ serverLevel(), /*?}*/ this)).isEmpty())
@@ -915,7 +915,7 @@ public final class AgentHands extends FakePlayer {
         //? if >=26.3 {
         return state.getBlock() instanceof AbstractBedBlock;
         //?} else
-        /*return state.isBed(level(), pos, body);*/
+        //return state.isBed(level(), pos, body);
     }
 
     private void requireSleepBounds(Vec3 position) {
@@ -1079,7 +1079,7 @@ public final class AgentHands extends FakePlayer {
         //? if >=1.21.11 {
         boolean still = body.getKnownMovement().horizontalDistanceSqr() < net.minecraft.util.Mth.square(getSpeed() * 2.5);
         //?} else
-        /*boolean still = body.walkDist - body.walkDistO < getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);*/
+        //boolean still = body.walkDist - body.walkDistO < getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
         var weapon = getMainHandItem();
         boolean sweeps = body.onGround() && !body.isSprinting() && still && weapon.canPerformAction(net.neoforged.neoforge.common.ItemAbilities.SWORD_SWEEP);
         if (!CommonHooks.fireSweepAttack(this, target, sweeps).isSweeping()) return;
@@ -1096,7 +1096,7 @@ public final class AgentHands extends FakePlayer {
             //? if >=1.21.2 {
             living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw), source, dealt);
             //?} else
-            /*living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw));*/
+            //living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw));
             if (hurt(living, source, dealt)) EnchantmentHelper.doPostAttackEffects(serverLevel(), living, source);
         }
         level().playSound(null, body.getX(), body.getY(), body.getZ(), net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP, body.getSoundSource(), 1, 1);
@@ -1104,7 +1104,7 @@ public final class AgentHands extends FakePlayer {
         double dx = -net.minecraft.util.Mth.sin(getYRot() * (float) (Math.PI / 180)), dz = net.minecraft.util.Mth.cos(getYRot() * (float) (Math.PI / 180));
         serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.SWEEP_ATTACK, getX() + dx, getY(0.5), getZ() + dz, 0, dx, 0.0, dz, 0.0);
         //?} else
-        /*sweepAttack();*/
+        //sweepAttack();
     }
 
     private boolean plainHit(Entity target) {
@@ -1191,7 +1191,7 @@ public final class AgentHands extends FakePlayer {
         //? if >=1.21.2 {
         if (boat == null) return InteractionResult.FAIL;
         //?} else
-        /*boat.setVariant(item.type);*/
+        //boat.setVariant(item.type);
         boat.setYRot(getYRot());
         if (!level().noCollision(boat, boat.getBoundingBox())) {
             var blocker = level().getEntities(boat, boat.getBoundingBox(), boat::canCollideWith).stream().findFirst();
@@ -1335,7 +1335,7 @@ public final class AgentHands extends FakePlayer {
         //? if >=26.3 {
         var side = front ? SignTextSlot.FRONT : SignTextSlot.BACK;
         //?} else
-        /*boolean side = front;*/
+        //boolean side = front;
         sign.updateSignText(this, side, lines.stream().map(net.minecraft.server.network.FilteredText::passThrough).toList());
         for (int i = 0; i < 4; i++)
             if (!sign.getText(side)./*? if >=26.3 {*/ getMessages(false).get(i) /*?} else {*/ /*getMessage(i, false)*//*?}*/
@@ -2114,7 +2114,7 @@ public final class AgentHands extends FakePlayer {
         //? if >=1.21.6 {
         getFoodData().readAdditionalSaveData(TagValueInput.create(ProblemReporter.DISCARDING, registryAccess(), Nbt.compound(saved, "food")));
         //?} else
-        /*getFoodData().readAdditionalSaveData(saved.getCompound("food"));*/
+        //getFoodData().readAdditionalSaveData(saved.getCompound("food"));
         var spawn = Nbt.compound(saved, "respawn");
         var dimension = net.minecraft.resources.Identifier.tryParse(Nbt.string(spawn, "dimension"));
         var respawn = Nbt.pos(spawn, "pos");
@@ -2124,7 +2124,7 @@ public final class AgentHands extends FakePlayer {
             setRespawnPosition(new RespawnConfig(net.minecraft.world.level.storage.LevelData.RespawnData.of(key, respawn.get(),
                 Nbt.floatValue(spawn, "angle", 0), Nbt.floatValue(spawn, "pitch", 0)), Nbt.flag(spawn, "forced", false)), false);
             //?} else
-            /*setRespawnPosition(key, respawn.get(), spawn.getFloat("angle"), spawn.getBoolean("forced"), false);*/
+            //setRespawnPosition(key, respawn.get(), spawn.getFloat("angle"), spawn.getBoolean("forced"), false);
         }
         if (saved.get("cursor") instanceof CompoundTag cursor) inventoryMenu.setCarried(savedItem(cursor, version));
         Nbt.compounds(saved, "crafting").forEach(entry -> {
@@ -2400,7 +2400,7 @@ public final class AgentHands extends FakePlayer {
         result.addProperty("interaction", outcome instanceof InteractionResult.Success success ? success.shouldSwing() ? "success" : "consume"
             : outcome instanceof InteractionResult.Fail ? "fail" : "pass");
         //?} else
-        /*result.addProperty("interaction", outcome.name().toLowerCase(java.util.Locale.ROOT));*/
+        //result.addProperty("interaction", outcome.name().toLowerCase(java.util.Locale.ROOT));
         return result;
     }
 

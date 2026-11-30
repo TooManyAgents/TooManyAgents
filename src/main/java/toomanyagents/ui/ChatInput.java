@@ -14,7 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.client.input.InputQuirks;
 //?} else {
 /*import net.minecraft.client.gui.components.MultiLineEditBox;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 *///?}
 
 /** Native multiline editing with chat's insertion and read-only behavior. */
@@ -334,7 +334,7 @@ final class ChatInput extends /*? if >=26.3 {*/TextArea/*?} else {*//*MultiLineE
         graphics.text(font, text, 0, 0, color, shadow);
         graphics.pose().popMatrix();
         //?} else
-        /*graphics.text(font, text, x, y, color, shadow);*/
+        //graphics.text(font, text, x, y, color, shadow);
     }
 
     /** The text's wrapped lines, as the native field wraps them. */

@@ -43,7 +43,7 @@ final class ScriptEntities {
             //? if >=1.21.9 {
             for (var property : player.getGameProfile().properties().get("textures")) {
             //?} else
-            /*for (var property : player.getGameProfile().getProperties().get("textures")) {*/
+            //for (var property : player.getGameProfile().getProperties().get("textures")) {
                 if (property.value().length() > 16384) continue;
                 try {
                     var textures = JsonParser.parseString(new String(Base64.getDecoder().decode(property.value()), StandardCharsets.UTF_8))

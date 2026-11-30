@@ -388,7 +388,7 @@ final class Building {
             //? if >=1.21.6 {
             entity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), copy));
             //?} else
-            /*entity.loadWithComponents(copy, level.registryAccess());*/
+            //entity.loadWithComponents(copy, level.registryAccess());
             entity.setChanged();
         }
 
@@ -518,7 +518,7 @@ final class Building {
         if (DERIVED.contains(name)) return true;
         // Connections to neighbours, and which half of a double chest.
         if (SIDES.contains(name)) return block instanceof CrossCollisionBlock || block instanceof WallBlock
-            || block instanceof /*? if >=26.3 {*/ RedstoneWireBlock /*?} else {*/ /*RedStoneWireBlock*//*?}*/ || block instanceof TripWireBlock || block instanceof FireBlock;
+            || block instanceof RedstoneWireBlock || block instanceof TripWireBlock || block instanceof FireBlock;
         return name.equals("type") && block instanceof ChestBlock;
     }
 

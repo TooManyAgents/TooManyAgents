@@ -238,7 +238,7 @@ final class Schematic {
         //? if >=1.21.5 {
         return ints.getIntOr(i, 0);
         //?} else
-        /*return ints.getInt(i);*/
+        //return ints.getInt(i);
     }
 
     private static CompoundTag blockEntity(int x, int y, int z, CompoundTag nbt) {

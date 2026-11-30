@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.At;
 //? if >=26.3 {
 @Mixin({MouseHandler.class, KeyboardHandler.class, Gui.class})
 //?} else
-/*@Mixin(Screen.class)*/
+//@Mixin(Screen.class)
 abstract class ScreenFailureMixin {
     //? if >=26.3 {
     @WrapMethod(method = "onButton", require = 0)

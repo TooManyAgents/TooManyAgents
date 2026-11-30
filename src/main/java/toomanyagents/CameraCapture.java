@@ -163,6 +163,10 @@ final class CameraCapture {
             new View(spawn.add(0, 1.2, 0), spawn.add(10, 0.5, 4), 70, 0, false, 960, 540, null, true),
             new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
         try {
+            //? if >=1.21.9 {
+            // The spawn no longer stays loaded, so load what the views look at.
+            for (var view : views) level.getChunk(BlockPos.containing(view.at()));
+            //?}
             for (var view : views) {
                 var scene = copy(level, null, view, null);
                 WORKER.execute(() -> {
@@ -596,7 +600,7 @@ final class CameraCapture {
             roots.add(Files.isDirectory(root) ? root : FileSystems.newFileSystem(root).getPath("/"));
         return roots;
         //?} else
-        /*return List.of(file.getSecureJar().getRootPath());*/
+        //return List.of(file.getSecureJar().getRootPath());
     }
 
     //? if >=1.21.9 {

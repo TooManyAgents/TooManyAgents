@@ -35,7 +35,7 @@ final class ChatFont {
     //? if >=26.3 {
     private static final Identifier DEFAULT = FontDescription.DEFAULT.id();
     //?} else
-    /*private static final Identifier DEFAULT = Style.DEFAULT_FONT;*/
+    //private static final Identifier DEFAULT = Style.DEFAULT_FONT;
     private static final Font[] fonts = new Font[SCALES + 1];
     private static final Loaded[] loaded = new Loaded[SCALES + 1];
 

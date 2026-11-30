@@ -657,7 +657,7 @@ public final class InventoryAgentSidebar extends Screen {
     //?}
 
     //? if <26.3
-    /*@Override*/
+    //@Override
     public boolean mouseClicked(double x, double y, int button) {
         if (usagePopup.click(x, y) || aboutPopup.click(x, y)) return true;
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
@@ -670,7 +670,7 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     //? if <26.3
-    /*@Override*/
+    //@Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (!resizing) return false;
         preferred = Math.max(minimumWidth(), (int) Math.round(x));
@@ -678,7 +678,7 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     //? if <26.3
-    /*@Override*/
+    //@Override
     public boolean mouseReleased(double x, double y, int button) {
         if (!resizing) return false;
         resizing = false;
@@ -695,7 +695,7 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     //? if <26.3
-    /*@Override*/
+    //@Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == InputConstants.KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
         if (key == InputConstants.KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }

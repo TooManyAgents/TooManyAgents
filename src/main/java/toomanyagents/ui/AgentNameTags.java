@@ -20,7 +20,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 //?} else {
 /*import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.neoforged.neoforge.client.ClientHooks;
 *///?}
 import net.minecraft.network.chat.FormattedText;
@@ -152,7 +152,7 @@ public final class AgentNameTags {
         toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.CanRender.class, this::extract);
         toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.DoRender.class, this::render);
         //?} else
-        /*toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.class, this::render);*/
+        //toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.class, this::render);
     }
 
     /** How high above this body's feet its tag reaches, in blocks: the name and any line above it. */
@@ -252,7 +252,7 @@ public final class AgentNameTags {
         double range = entity instanceof LivingEntity living ? living.getAttributeValue(Attributes.NAME_TAG_DISTANCE) : 64;
         return distanceSq <= range * range;
         //?} else
-        /*return ClientHooks.isNameplateInRenderDistance(entity, distanceSq);*/
+        //return ClientHooks.isNameplateInRenderDistance(entity, distanceSq);
     }
 
     /** The tag's frame: the same as the vanilla name badge's, facing the camera. */
@@ -262,7 +262,7 @@ public final class AgentNameTags {
         //? if >=26.3 {
         pose.rotate(camera);
         //?} else
-        /*pose.mulPose(camera);*/
+        //pose.mulPose(camera);
         pose.scale(UNIT, -UNIT, UNIT);
         var matrix = new Matrix4f(pose.last().pose());
         pose.popPose();

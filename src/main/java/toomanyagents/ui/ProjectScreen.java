@@ -13,14 +13,14 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.DyeColor;
 //? if <26.3
-/*import net.minecraft.world.item.DyeItem;*/
+//import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
 //? if >=26.3 {
 import org.lwjgl.sdl.SDLDialog;
 import org.lwjgl.sdl.SDL_DialogFileCallback;
 import org.lwjgl.system.MemoryUtil;
 //?} else
-/*import org.lwjgl.util.tinyfd.TinyFileDialogs;*/
+//import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 /** One project's name, color and folders; with no project id it creates one. */
 public final class ProjectScreen extends SettingsFormScreen {
@@ -99,7 +99,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         try{com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(url));}
         catch(java.net.URISyntaxException failure){com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'",url,failure);}
         //?} else
-        /*net.minecraft.util.Util.getPlatform().openUri(url);*/
+        //net.minecraft.util.Util.getPlatform().openUri(url);
     }
 
     /** The dyes as inventory slots, wrapping in the control column; the chosen one sits in a slot. */
@@ -116,7 +116,7 @@ public final class ProjectScreen extends SettingsFormScreen {
                 //? if >=26.3 {
                 var icon=new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(name+"_dye")));
                 //?} else
-                /*var icon=new ItemStack(DyeItem.byColor(dye));*/
+                //var icon=new ItemStack(DyeItem.byColor(dye));
                 var swatch=new Button(x+i%perRow*STEP,0,STEP,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
                     @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g,int mx,int my,float delta){
                         int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
@@ -125,7 +125,7 @@ public final class ProjectScreen extends SettingsFormScreen {
                         //? if >=1.21.6 {
                         if(isHoveredOrFocused())g.fill(x0,y0,x0+16,y0+16,0x80FFFFFF);
                         //?} else
-                        /*if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);*/
+                        //if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.rendertype.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
                     }
                 };
                 swatch.setTooltip(Tooltip.create(swatch.getMessage()));
@@ -231,7 +231,7 @@ public final class ProjectScreen extends SettingsFormScreen {
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event){
         int key=event.key();
     //?} else
-    /*@Override public boolean keyPressed(int key,int scan,int modifiers){*/
+    //@Override public boolean keyPressed(int key,int scan,int modifiers){
         if(key==com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE&&discardOnEscape&&!busy){leave();return true;}
         discardOnEscape=false;
         return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key,scan,modifiers*//*?}*/);
@@ -239,5 +239,5 @@ public final class ProjectScreen extends SettingsFormScreen {
     //? if >=1.21.9 {
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick){discardOnEscape=false;return super.mouseClicked(event,doubleClick);}
     //?} else
-    /*@Override public boolean mouseClicked(double x,double y,int button){discardOnEscape=false;return super.mouseClicked(x,y,button);}*/
+    //@Override public boolean mouseClicked(double x,double y,int button){discardOnEscape=false;return super.mouseClicked(x,y,button);}
 }

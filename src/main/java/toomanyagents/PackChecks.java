@@ -176,7 +176,7 @@ final class PackChecks {
             return null;
         }
         //? if <26.3
-        /*if (path.equals(LOOT_MODIFIER_LIST)) return new Data(file, Type.LOOT_MODIFIER_LIST, "loot_modifiers", null, null);*/
+        //if (path.equals(LOOT_MODIFIER_LIST)) return new Data(file, Type.LOOT_MODIFIER_LIST, "loot_modifiers", null, null);
         int slash = rest.indexOf('/');
         String first = slash < 0 ? "" : rest.substring(0, slash);
         Type type = null; String dir = first, extension = ".json";
@@ -243,7 +243,7 @@ final class PackChecks {
         //? if >=26.3 {
         return DataPackRegistriesHooks.getWorldRegistriesWithDimensions();
         //?} else
-        /*return Stream.concat(DataPackRegistriesHooks.getDataPackRegistries().stream(), RegistryDataLoader.DIMENSION_REGISTRIES.stream());*/
+        //return Stream.concat(DataPackRegistriesHooks.getDataPackRegistries().stream(), RegistryDataLoader.DIMENSION_REGISTRIES.stream());
     }
 
     /** The checks themselves, sharing what the pack defines so files can refer to each other. */
@@ -395,7 +395,7 @@ final class PackChecks {
             //? if >=26.3 {
             var parsed = ConditionalOps.createConditionalCodec(reloadableCodec(type.registryKey())).parse(ops, strict(file));
             //?} else
-            /*var parsed = type.conditionalCodec().parse(ops, strict(file));*/
+            //var parsed = type.conditionalCodec().parse(ops, strict(file));
             if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
             var value = parsed.getOrThrow();
             if (value.isEmpty()) { findings.warn(path, SKIPPED); return; }
@@ -452,7 +452,7 @@ final class PackChecks {
             //? if >=26.3 {
             else live(path, server -> server.getServerResources().managers().getConditionContext().isTagLoaded(TagKey.create(registryCast(registry), id)));
             //?} else
-            /*else live(path, server -> server.getServerResources().managers().getConditionContext().getAllTags(registryCast(registry)).containsKey(id));*/
+            //else live(path, server -> server.getServerResources().managers().getConditionContext().getAllTags(registryCast(registry)).containsKey(id));
         }
 
         boolean tagExists(Data file, Identifier id) {
@@ -461,7 +461,7 @@ final class PackChecks {
             //? if >=26.3 {
             return conditions.isTagLoaded(TagKey.create(registryCast(file.registry()), id));
             //?} else
-            /*return conditions.getAllTags(registryCast(file.registry())).containsKey(id);*/
+            //return conditions.getAllTags(registryCast(file.registry())).containsKey(id);
         }
 
         boolean elementExists(Data file, Identifier id) {
@@ -471,7 +471,7 @@ final class PackChecks {
             //? if >=26.3 {
             return exists(registries, registry, id);
             //?} else
-            /*return registries.registry(registry).map(live -> live.containsKey(id)).orElse(false);*/
+            //return registries.registry(registry).map(live -> live.containsKey(id)).orElse(false);
         }
 
         void dataMap(Data file) {
@@ -712,7 +712,7 @@ final class PackChecks {
         //? if >=26.3 {
         return StrictJsonParser.parse(read(file));
         //?} else
-        /*return GsonHelper.fromJson(GSON, read(file), JsonElement.class, false);*/
+        //return GsonHelper.fromJson(GSON, read(file), JsonElement.class, false);
     }
 
     /** JSON as the game's lenient loaders read it. */

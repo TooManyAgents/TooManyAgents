@@ -12,13 +12,13 @@ import java.util.Stack;
 import net.minecraft.client.gui.Gui;
 import org.joml.Matrix3x2f;
 //?} else
-/*import net.minecraft.client.renderer.GameRenderer;*/
+//import net.minecraft.client.renderer.GameRenderer;
 
 /** The game crashes on anything a screen throws while drawing. */
 //? if >=26.3 {
 @Mixin(Gui.class)
 //?} else
-/*@Mixin(GameRenderer.class)*/
+//@Mixin(GameRenderer.class)
 abstract class GameRendererScreenFailureMixin {
     //? if >=26.3 {
     @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/client/ClientHooks;extractScreen(Lnet/minecraft/client/gui/screens/Screen;Ljava/util/Stack;Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"), require = 0)

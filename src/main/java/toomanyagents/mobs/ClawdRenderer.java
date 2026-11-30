@@ -4,7 +4,7 @@ package toomanyagents.mobs;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 //?} else
-/*import net.minecraft.client.model.HierarchicalModel;*/
+//import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -28,7 +28,7 @@ import net.minecraft.util.Mth;
 //? if >=26.3 {
 final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.State, ClawdRenderer.Model> {
 //?} else
-/*final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {*/
+//final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
         Identifier.fromNamespaceAndPath("too_many_agents", "clawd"), "main");
     private static final Identifier TEXTURE =
@@ -39,7 +39,7 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.State, ClawdR
         //? if >=26.3 {
         addLayer(new HeldItemLayer<>(this, "right_arm", 0.9F, 3));
         //?} else
-        /*addLayer(new HeldItemLayer<>(this, context.getItemInHandRenderer(), "right_arm", 0.9F, 3));*/
+        //addLayer(new HeldItemLayer<>(this, context.getItemInHandRenderer(), "right_arm", 0.9F, 3));
     }
 
     //? if >=26.3 {
@@ -111,7 +111,7 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.State, ClawdR
             //? if >=26.3 {
             super(root);
             //?} else
-            /*this.root = root;*/
+            //this.root = root;
             body = root.getChild("body");
             rightArm = body.getChild("right_arm");
             leftArm = body.getChild("left_arm");

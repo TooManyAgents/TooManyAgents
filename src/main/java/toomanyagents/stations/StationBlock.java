@@ -1,7 +1,7 @@
 package toomanyagents.stations;
 
 //? if <26.3
-/*import com.mojang.serialization.MapCodec;*/
+//import com.mojang.serialization.MapCodec;
 import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -19,7 +19,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 //?} else
-/*import net.minecraft.world.level.LevelAccessor;*/
+//import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
@@ -33,7 +33,7 @@ import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 //? if <1.21.2
-/*import net.minecraft.world.level.block.state.properties.DirectionProperty;*/
+//import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -48,7 +48,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public final class StationBlock extends BaseEntityBlock implements SimpleWaterloggedBlock {
     //? if <26.3
-    /*private static final MapCodec<StationBlock> CODEC = simpleCodec(StationBlock::new);*/
+    //private static final MapCodec<StationBlock> CODEC = simpleCodec(StationBlock::new);
 
     public static final EnumProperty<AttachFace> FACE =
         BlockStateProperties.ATTACH_FACE;
@@ -128,7 +128,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     }
 
     //? if <26.3
-    /*@Override protected MapCodec<StationBlock> codec() { return CODEC; }*/
+    //@Override protected MapCodec<StationBlock> codec() { return CODEC; }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new StationBlockEntity(pos, state); }
 

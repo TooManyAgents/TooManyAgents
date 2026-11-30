@@ -12,7 +12,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.AABB;
 import toomanyagents.AgentRules;
 //?} else
-/*import net.minecraft.world.item.ArmorItem;*/
+//import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -24,7 +24,7 @@ import toomanyagents.AgentHands;
 //? if >=26.3 {
 @Mixin(EquipmentDispenseItemBehavior.class)
 //?} else
-/*@Mixin(ArmorItem.class)*/
+//@Mixin(ArmorItem.class)
 abstract class AgentWearsDispensedMixin {
     //? if >=26.3 {
     // Whether the body takes it, as a player does: whenever that slot of its hands is empty. A saddle goes on the body as on any mob.

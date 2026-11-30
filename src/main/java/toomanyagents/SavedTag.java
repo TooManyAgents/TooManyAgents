@@ -42,7 +42,7 @@ public abstract class SavedTag extends SavedData {
             CompoundTag.CODEC.xmap(load, data -> data.write(new CompoundTag())));
         return server.getDataStorage().computeIfAbsent(type);
         //?} else
-        /*return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(create, (tag, registries) -> load.apply(tag)), "too_many_agents_" + name);*/
+        //return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(create, (tag, registries) -> load.apply(tag)), "too_many_agents_" + name);
     }
 
     //? if >=26.1 {

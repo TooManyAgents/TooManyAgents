@@ -316,7 +316,7 @@ public final class ScreenDiagnostics {
                     //? if >=26.3 {
                     var source = player.createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER);
                     //?} else
-                    /*var source = player.createCommandSourceStack().withPermission(4);*/
+                    //var source = player.createCommandSourceStack().withPermission(4);
                     server.getCommands().performPrefixedCommand(source, command);
                 });
             }
@@ -358,7 +358,7 @@ public final class ScreenDiagnostics {
             //? if >=26.3 {
             case "dev_char" -> request.get("text").getAsString().codePoints().forEach(c -> mc.keyboardHandler.charTyped(window, new net.minecraft.client.input.CharacterEvent(c)));
             //?} else
-            /*case "dev_char" -> request.get("text").getAsString().codePoints().forEach(c -> mc.keyboardHandler.charTyped(window, c, 0));*/
+            //case "dev_char" -> request.get("text").getAsString().codePoints().forEach(c -> mc.keyboardHandler.charTyped(window, c, 0));
             default -> throw new IllegalArgumentException("Unknown screen check " + action);
         }
         return status();

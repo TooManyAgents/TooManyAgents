@@ -22,10 +22,10 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Quaternionf;
+import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3 {
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.submit.RenderPhaseKeys;
@@ -35,7 +35,6 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 import toomanyagents.ProjectColor;
@@ -116,7 +115,7 @@ public final class SurveyMode {
         //? if >=26.3 {
         toomanyagents.Contained.listen(SubmitCustomGeometryEvent.class, this::submit);
         //?} else
-        /*toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);*/
+        //toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
         toomanyagents.Contained.listen(RenderGuiEvent.Post.class, this::renderHud);
     }
 
@@ -334,7 +333,7 @@ public final class SurveyMode {
         //? if >=26.3 {
         pose.rotate(rotation);
         //?} else
-        /*pose.mulPose(rotation);*/
+        //pose.mulPose(rotation);
         pose.scale(scale, -scale, scale);
         float x = -font.width(text) / 2F;
         int faint = (int) (0x50 * alpha) << 24 | 0xFFFFFF, solid = Math.max(4, (int) (255 * alpha)) << 24 | 0xFFFFFF;
@@ -348,7 +347,7 @@ public final class SurveyMode {
         //? if >=26.3 {
         boolean hidden = client.gui.hud.isHidden();
         //?} else
-        /*boolean hidden = client.options.hideGui;*/
+        //boolean hidden = client.options.hideGui;
         if (client.gui.screen() != null || hidden || !on) return;
         HudHint.add(HudHint.AREAS, "Showing areas, press Esc to hide");
     }

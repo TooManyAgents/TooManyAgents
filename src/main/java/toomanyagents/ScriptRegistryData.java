@@ -109,7 +109,7 @@ final class ScriptRegistryData {
         //? if >=1.21.2 {
         var registry = level.registryAccess().lookupOrThrow(data.key());
         //?} else
-        /*var registry = level.registryAccess().registryOrThrow(data.key());*/
+        //var registry = level.registryAccess().registryOrThrow(data.key());
         if (registry.size() > MAX_ENTRIES - budget.entries)
             throw new IllegalStateException("script_registry_entry_limit");
         budget.entries += registry.size();

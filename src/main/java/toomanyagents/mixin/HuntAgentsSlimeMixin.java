@@ -6,7 +6,7 @@ import net.minecraft.world.entity.LivingEntity;
 //? if >=26.3 {
 import net.minecraft.world.entity.monster.cubemob.AbstractCubeMob;
 //?} else
-/*import net.minecraft.world.entity.monster.cubemob.Slime;*/
+//import net.minecraft.world.entity.monster.cubemob.Slime;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,12 +18,12 @@ import toomanyagents.AgentRules;
 //? if >=26.3 {
 @Mixin(AbstractCubeMob.class)
 //?} else
-/*@Mixin(Slime.class)*/
+//@Mixin(Slime.class)
 abstract class HuntAgentsSlimeMixin {
     //? if >=26.3 {
     @Shadow protected abstract boolean canDealDamage();
     //?} else
-    /*@Shadow protected abstract boolean isDealsDamage();*/
+    //@Shadow protected abstract boolean isDealsDamage();
     @Shadow protected abstract void dealDamage(LivingEntity target);
 
     @Inject(method = "push(Lnet/minecraft/world/entity/Entity;)V", at = @At("TAIL"))

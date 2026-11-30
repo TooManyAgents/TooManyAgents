@@ -35,7 +35,7 @@ final class Stepper {
         minus = Button.builder(Component.literal("-"), b -> field.setValue(Integer.toString(Math.max(min, current[0] - step)))).size(20, 20).build();
         plus = Button.builder(Component.literal("+"), b -> field.setValue(Integer.toString(Math.min(max, current[0] + step)))).size(20, 20).build();
         //? if <26.3
-        /*field.setFilter(text -> allowed(text, max));*/
+        //field.setFilter(text -> allowed(text, max));
         field.setValue(Integer.toString(value)); field.setEditable(enabled);
         // Only a new value is set, so leaving the field never sets again a value that has since changed elsewhere.
         field.setResponder(text -> {

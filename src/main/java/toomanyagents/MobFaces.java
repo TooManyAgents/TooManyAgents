@@ -22,7 +22,7 @@ public final class MobFaces {
     //? if >=1.21.9 {
     private static final FontDescription FONT = new FontDescription.Resource(Identifier.fromNamespaceAndPath("too_many_agents", "faces"));
     //?} else
-    /*private static final Identifier FONT = Identifier.fromNamespaceAndPath("too_many_agents", "faces");*/
+    //private static final Identifier FONT = Identifier.fromNamespaceAndPath("too_many_agents", "faces");
     private static final String PREFIX = "too_many_agents:gui/mob_face/", PAD = "";
     private static final Map<String, String> GLYPHS = load();
 

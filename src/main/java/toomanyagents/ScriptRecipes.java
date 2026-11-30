@@ -24,7 +24,7 @@ final class ScriptRecipes {
         //? if >=1.21.2 {
         for (var holder : server.getRecipeManager().recipeMap().byType(RecipeType.CRAFTING)) {
         //?} else
-        /*for (var holder : server.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {*/
+        //for (var holder : server.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
             var recipe = holder.value();
             if (recipe.isSpecial()) continue;
             //? if >=1.21.2 {
@@ -32,7 +32,7 @@ final class ScriptRecipes {
             var made = recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe
                 ? recipe.assemble(net.minecraft.world.item.crafting.CraftingInput.EMPTY) : ItemStack.EMPTY;
             //?} else
-            /*var made = recipe.getResultItem(server.registryAccess());*/
+            //var made = recipe.getResultItem(server.registryAccess());
             if (made.isEmpty()) continue;
             var row = JsonState.object("id", /*? if >=1.21.2 {*/ holder.id().identifier().toString() /*?} else {*/ /*holder.id().toString()*//*?}*/,
                 "result", JsonState.object("item", id(made), "count", made.getCount()));
@@ -59,7 +59,7 @@ final class ScriptRecipes {
                 //? if >=1.21.2 {
                 for (var ingredient : shapeless.placementInfo().ingredients()) {
                 //?} else
-                /*for (var ingredient : shapeless.getIngredients()) {*/
+                //for (var ingredient : shapeless.getIngredients()) {
                     if (ingredient.isEmpty()) continue;
                     var items = items(ingredient);
                     if (items == null) { listable = false; break; }

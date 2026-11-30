@@ -157,7 +157,7 @@ public final class AgentEdits {
             //? if >=1.21.6 {
             if (entity != null) { entity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), change.data())); entity.setChanged(); }
             //?} else
-            /*if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }*/
+            //if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }
             undone++;
         }
         sizes.merge(agentId, unloaded.size() - latest.changes().size(), Integer::sum);

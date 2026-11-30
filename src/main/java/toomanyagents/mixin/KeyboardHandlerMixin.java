@@ -11,7 +11,7 @@ import toomanyagents.ui.AgentKey;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.KeyEvent;
 //?} else
-/*import net.minecraft.client.Minecraft;*/
+//import net.minecraft.client.Minecraft;
 
 @Mixin(KeyboardHandler.class)
 abstract class KeyboardHandlerMixin {
@@ -42,7 +42,7 @@ abstract class KeyboardHandlerMixin {
             //? if >=26.3 {
             original.call(window, action, event);
             //?} else
-            /*original.call(window, key, scanCode, action, modifiers);*/
+            //original.call(window, key, scanCode, action, modifiers);
         } finally {
             if (previous == null) KeyboardModifiers.CURRENT.remove();
             else KeyboardModifiers.CURRENT.set(previous);

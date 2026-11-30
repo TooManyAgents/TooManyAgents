@@ -235,7 +235,7 @@ public final class ScriptVehicleControls {
             //? if >=1.21.2 {
             double reach = Math.max(cart.getBehavior().getMaxSpeed((ServerLevel) cart.level()), cart.getDeltaMovement().horizontalDistance()) + 1;
             //?} else
-            /*double reach = Math.max(cart.getMaxSpeedWithRail(), cart.getDeltaMovement().horizontalDistance()) + 1;*/
+            //double reach = Math.max(cart.getMaxSpeedWithRail(), cart.getDeltaMovement().horizontalDistance()) + 1;
             if (!Double.isFinite(reach) || reach > 8) throw error("vehicle_rail_sweep_limit");
             AABB sweep = cart.getBoundingBox().inflate(reach, 2, reach);
             for (int x : new int[]{-1, 1}) for (int z : new int[]{-1, 1}) for (int y : new int[]{-1, 1})

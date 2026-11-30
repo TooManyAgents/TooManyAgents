@@ -16,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
+import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3 {
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -23,7 +24,6 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Style;
@@ -33,14 +33,13 @@ import net.minecraft.util.FormattedCharSequence;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
 *///?}
 
 /** Draws a screen: its stone body, the page, any popup, status, and the chin's fields. */
 //? if >=26.3 {
 final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.State> {
 //?} else
-/*final class ScreenRenderer extends EntityRenderer<ScreenEntity> {*/
+//final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     static final int SURFACE = 0xFF0E1013, SLOT = 0xFF0B0C0E, BAR = 0xFF15171B, FIELD = 0xFF24272D, SELECTION = 0xFF35618F;
     static final int TEXT = 0xFFE6E8EB, STATUS = 0xFF9A9A9A, DIM = 0xFF6B717B, WARN = 0xFFE8A27C;
     /** A nametag's backdrop. */
@@ -76,14 +75,14 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
             //? if >=26.3 {
             out.submitCustomGeometry(pose, type, emit::accept);
             //?} else
-            /*emit.accept(pose.last(), out.getBuffer(type));*/
+            //emit.accept(pose.last(), out.getBuffer(type));
         }
 
         void text(PoseStack pose, String text, float x, float y, int color) {
             //? if >=26.3 {
             out.submitText(pose, x, y, FormattedCharSequence.forward(text, Style.EMPTY), false, Font.DisplayMode.NORMAL, LIGHT, color, 0, 0);
             //?} else
-            /*Minecraft.getInstance().font.drawInBatch(text, x, y, color, false, pose.last().pose(), out, Font.DisplayMode.NORMAL, 0, LIGHT);*/
+            //Minecraft.getInstance().font.drawInBatch(text, x, y, color, false, pose.last().pose(), out, Font.DisplayMode.NORMAL, 0, LIGHT);
         }
     }
 
@@ -92,7 +91,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         //? if >=26.3 {
         return RenderTypes.text(texture);
         //?} else
-        /*return RenderType.text(texture);*/
+        //return RenderType.text(texture);
     }
 
     ScreenRenderer(EntityRendererProvider.Context context) {
@@ -212,7 +211,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
             //? if >=26.3 {
             Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(glow::toString, image));
             //?} else
-            /*Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(image));*/
+            //Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(image));
             return glow;
         });
         float x1 = (float) view.pageWidth, y1 = (float) view.pageHeight;
@@ -320,7 +319,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         //? if >=26.3 {
         boolean hidden = mc.gui.hud.isHidden();
         //?} else
-        /*boolean hidden = mc.options.hideGui;*/
+        //boolean hidden = mc.options.hideGui;
         view.placeLabel(!shown || hidden ? null : editing != null ? editing : text);
         if (view.labelText == null) return;
         double pixel = ScreenView.LABEL_PIXEL, x = view.labelLeft + pixel, y = view.labelTop + pixel, z = ScreenView.LABEL_Z;
@@ -411,7 +410,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         }
         return RenderTypes.text(WHITE);
         //?} else
-        /*return RenderType.textBackground();*/
+        //return RenderType.textBackground();
     }
 
     /** Text whose capital letters are about size blocks tall, left-aligned or centred on x. */

@@ -34,7 +34,7 @@ final class ChatMarkdown {
     //? if >=1.21.9 {
     private static final Style CODE = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("too_many_agents", "code"))).withColor(0xEEEEEE);
     //?} else
-    /*private static final Style CODE = Style.EMPTY.withFont(Identifier.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);*/
+    //private static final Style CODE = Style.EMPTY.withFont(Identifier.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
     //? if >=1.21.6
     private static final Identifier LINK = Identifier.fromNamespaceAndPath("too_many_agents", "link");
     private static final Parser PARSER = Parser.builder().extensions(List.of(
@@ -477,7 +477,7 @@ final class ChatMarkdown {
         //? if >=1.21.6 {
         return style.withClickEvent(new ClickEvent.Custom(LINK, Optional.of(StringTag.valueOf(target))));
         //?} else
-        /*return style.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, target));*/
+        //return style.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, target));
     }
 
     /** The target of the link style carries, or null. */
@@ -486,7 +486,7 @@ final class ChatMarkdown {
         //? if >=1.21.6 {
         return click instanceof ClickEvent.Custom custom && custom.id().equals(LINK) ? custom.payload().flatMap(Tag::asString).orElse(null) : null;
         //?} else
-        /*return click == null ? null : click.getValue();*/
+        //return click == null ? null : click.getValue();
     }
 
     static String plain(FormattedCharSequence sequence) {

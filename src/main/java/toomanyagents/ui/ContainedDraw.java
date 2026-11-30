@@ -16,13 +16,12 @@ import toomanyagents.Contained;
  */
 public final class ContainedDraw {
     //? if <26.3
-    /*private static int seen;*/
+    //private static int seen;
     private ContainedDraw() {}
 
     public static void register() {
-        //? if >=26.3 {
-        // Every frame draws the GUI with fresh graphics, so a failure's clip ends with its frame.
-        //?} else {
+        // On 26.3 every frame draws the GUI with fresh graphics, so a failure's clip ends with its frame.
+        //? if <26.3 {
         /*// A new frame starts unclipped and untinted after any failure, whichever listener or panel it was in.
         Contained.listen(RenderFrameEvent.Pre.class, event -> {
             if (seen == Contained.failures()) return;
@@ -58,6 +57,6 @@ public final class ContainedDraw {
             Contained.report(doing, failure);
         }
         //?} else
-        /*run(g.pose(), doing, work);*/
+        //run(g.pose(), doing, work);
     }
 }

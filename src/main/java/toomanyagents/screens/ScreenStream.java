@@ -170,7 +170,10 @@ public final class ScreenStream {
 
     public static void register(IEventBus modBus, String version) {
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar(version).optional()
-            .playBidirectional(Message.TYPE, Message.CODEC, ScreenStream::receive));
+            //? if >=26.3 {
+            .playBidirectional(Message.TYPE, Message.CODEC, ScreenStream::receive, ScreenStream::receive));
+            //?} else
+            //.playBidirectional(Message.TYPE, Message.CODEC, ScreenStream::receive));
         toomanyagents.Contained.listen(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         toomanyagents.Contained.listen(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             if (!(event.getEntity() instanceof ServerPlayer player)) return;

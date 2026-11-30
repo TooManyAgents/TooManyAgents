@@ -47,10 +47,10 @@ final class ScriptColumns {
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
         if (event.block != null && sight != null) sight.changed();
-        if (event.block != null && sent.contains(/*? if >=26.1 {*/ ChunkPos.pack(event.block) /*?} else {*/ /*ChunkPos.asLong(event.block)*//*?}*/)) {
+        if (event.block != null && sent.contains(ChunkPos.pack(event.block))) {
             // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
             if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
-            else sent.remove(/*? if >=26.1 {*/ ChunkPos.pack(event.block) /*?} else {*/ /*ChunkPos.asLong(event.block)*//*?}*/);
+            else sent.remove(ChunkPos.pack(event.block));
         }
         if (event.light != null && sent.contains(/*? if >=26.1 {*/ event.light.chunk().pack() /*?} else {*/ /*event.light.chunk().toLong()*//*?}*/)) light.add(event.light);
     }
@@ -83,7 +83,7 @@ final class ScriptColumns {
             //? if >=26.1 {
             int x = pos.x(), z = pos.z();
             //?} else
-            /*int x = pos.x, z = pos.z;*/
+            //int x = pos.x, z = pos.z;
             var chunk = level.getChunkSource().getChunkNow(x, z);
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
             long key = /*? if >=26.1 {*/ pos.pack() /*?} else {*/ /*pos.toLong()*//*?}*/;
@@ -98,7 +98,7 @@ final class ScriptColumns {
         var changes = new JsonArray();
         var entities = new JsonArray();
         for (var pos : blocks) {
-            long key = /*? if >=26.1 {*/ ChunkPos.pack(pos) /*?} else {*/ /*ChunkPos.asLong(pos)*//*?}*/;
+            long key = ChunkPos.pack(pos);
             if (!sent.contains(key) || !keep.contains(key)) continue;
             var state = level.getBlockState(pos);
             var shown = sight == null ? state : sight.shown(level.getChunkAt(pos), pos, state);
@@ -143,7 +143,7 @@ final class ScriptColumns {
         //? if >=26.1 {
         var row = JsonState.object("x", pos.x(), "z", pos.z(), "minY", level.getMinY(),
         //?} else
-        /*var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinY(),*/
+        //var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinY(),
             "worldHeight", level.getHeight(), "data", Base64.getEncoder().encodeToString(wire));
         var sky = new JsonArray(); var block = new JsonArray();
         for (int y = level.getMinSectionY() - 1; y <= maxSection(level); y++) {
@@ -175,7 +175,7 @@ final class ScriptColumns {
         //? if >=26.1 {
         var known = sight.known(chunk.x(), sectionY, chunk.z());
         //?} else
-        /*var known = sight.known(chunk.x, sectionY, chunk.z);*/
+        //var known = sight.known(chunk.x, sectionY, chunk.z);
         var states = GroundSight.unseen(section.getStates(), bottom, known, GroundSight.ground(level, bottom), surface);
         return states == section.getStates() ? section : rock(section, states);
     }

@@ -3,7 +3,7 @@ package toomanyagents.ui;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.NativeImage;
 //? if <1.21.6
-/*import com.mojang.blaze3d.systems.RenderSystem;*/
+//import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -90,7 +90,7 @@ final class ChatImages implements AutoCloseable {
                     //? if >=1.21.5 {
                     var texture = new DynamicTexture(() -> "Chat image", nativeImage);
                     //?} else
-                    /*var texture = new DynamicTexture(nativeImage);*/
+                    //var texture = new DynamicTexture(nativeImage);
                     target.texture = Identifier.fromNamespaceAndPath("too_many_agents", "chat_image_" + ++uploads);
                     Minecraft.getInstance().getTextureManager().register(target.texture, texture);
                     target.width = pixels.width(); target.height = pixels.height();
@@ -152,7 +152,7 @@ final class ChatImages implements AutoCloseable {
         Draw.blit(graphics, image.texture, x + (width-w)/2, y + (height-h)/2, w, h, 0, 0,
             image.width, image.height, image.width, image.height, -1);
         //? if <1.21.6
-        /*RenderSystem.disableBlend();*/
+        //RenderSystem.disableBlend();
     }
 
     /** Squishes nearly square images to fill a square; letterboxes the rest on black. */

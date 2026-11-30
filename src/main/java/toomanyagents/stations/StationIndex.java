@@ -407,7 +407,7 @@ public final class StationIndex extends SavedTag {
         var stations = new JsonArray();
         var chunks = new java.util.HashMap<String, Set<Long>>();
         for (var entry : entries.values()) {
-            chunks.computeIfAbsent(entry.dimension, dimension -> new java.util.HashSet<>()).add(/*? if >=26.1 {*/ ChunkPos.pack(entry.pos) /*?} else {*/ /*ChunkPos.asLong(entry.pos)*//*?}*/);
+            chunks.computeIfAbsent(entry.dimension, dimension -> new java.util.HashSet<>()).add(ChunkPos.pack(entry.pos));
             var row = entry.json();
             // Everyone sees a station's color, even where its project is hidden.
             row.addProperty("color", color(entry));

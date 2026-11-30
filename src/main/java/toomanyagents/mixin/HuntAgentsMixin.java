@@ -23,7 +23,7 @@ import toomanyagents.AgentRules;
 abstract class HuntAgentsMixin extends TargetGoal {
     @Shadow @Final protected Class<? extends LivingEntity> targetType;
     @Shadow protected LivingEntity target;
-    @Shadow protected TargetingConditions targetConditions;
+    @Shadow /*? if >=26.1 {*/ @Final /*?}*/ protected TargetingConditions targetConditions;
     @Shadow protected abstract AABB getTargetSearchArea(double distance);
 
     private HuntAgentsMixin() { super(null, false); }

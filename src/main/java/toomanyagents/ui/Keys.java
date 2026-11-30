@@ -29,7 +29,7 @@ public final class Keys {
     //? if >=1.21.9 {
     public static final KeyMapping.Category CATEGORY = new KeyMapping.Category(net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "keys"));
     //?} else
-    /*public static final String CATEGORY = "Too Many Agents";*/
+    //public static final String CATEGORY = "Too Many Agents";
 
     private Keys() {}
 
@@ -157,7 +157,7 @@ public final class Keys {
             default -> -1;
         };
         //?} else
-        /*return key;*/
+        //return key;
     }
 
     /** GLFW modifier bits as this version's, each as its left-hand key. */
@@ -167,7 +167,7 @@ public final class Keys {
             | ((modifiers & 4) != 0 ? SDLKeycode.SDL_KMOD_LALT : 0) | ((modifiers & 8) != 0 ? SDLKeycode.SDL_KMOD_LGUI : 0)
             | ((modifiers & 16) != 0 ? SDLKeycode.SDL_KMOD_CAPS : 0) | ((modifiers & 32) != 0 ? SDLKeycode.SDL_KMOD_NUM : 0);
         //?} else
-        /*return modifiers;*/
+        //return modifiers;
     }
 
     /** A GLFW mouse button (0 left, 1 right, 2 middle) as this version's. */
@@ -180,7 +180,7 @@ public final class Keys {
             default -> button + 1;
         };
         //?} else
-        /*return button;*/
+        //return button;
     }
 
     //? if >=26.3 {

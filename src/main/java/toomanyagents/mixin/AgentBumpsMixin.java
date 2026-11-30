@@ -20,7 +20,7 @@ import toomanyagents.AgentRules;
 //? if >=26.3 {
 @Mixin({AbstractBoat.class, OldMinecartBehavior.class, NewMinecartBehavior.class})
 //?} else
-/*@Mixin({Boat.class, AbstractMinecart.class})*/
+//@Mixin({Boat.class, AbstractMinecart.class})
 abstract class AgentBumpsMixin {
     @WrapOperation(method = /*? if >=26.3 {*/ {"tick", "pushAndPickupEntities", "pickupEntities"} /*?} else {*/ /*"tick"*//*?}*/, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;startRiding(Lnet/minecraft/world/entity/Entity;)Z"))
     private boolean notAgents(Entity passenger, Entity vehicle, Operation<Boolean> original) {

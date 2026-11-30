@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.model.sprite.SpriteId;
 //?} else {
 /*import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.resources.model.Material;
 import net.minecraft.world.inventory.InventoryMenu;
 *///?}
@@ -32,13 +32,14 @@ import toomanyagents.stations.SummoningOrb;
 //? if >=26.3 {
 final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb, SummoningOrbRenderer.State> {
 //?} else
-/*final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {*/
+//final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
     private static final Identifier ARROW = Identifier.fromNamespaceAndPath("too_many_agents", "textures/entity/summoning_arrow.png");
     private static final int LIGHT = 0xF000F0;
     //? if >=26.3 {
     private static final SpriteId[] SOUL_FIRE = {fire("soul_fire_0"), fire("soul_fire_1")}, FIRE = {fire("fire_0"), fire("fire_1")};
-    //?} else
-    /*private static final Material[] SOUL_FIRE = {fire("soul_fire_0"), fire("soul_fire_1")}, FIRE = {fire("fire_0"), fire("fire_1")};*/
+    //?} else {
+    /*private static final Material[] SOUL_FIRE = {fire("soul_fire_0"), fire("soul_fire_1")}, FIRE = {fire("fire_0"), fire("fire_1")};
+    *///?}
     /** Each flame's place along the arrow from its middle, forward positive, and its size, in blocks. */
     private static final float[][] FLAMES = {{-0.55F, 0.22F}, {-0.32F, 0.32F}, {-0.08F, 0.26F}};
 

@@ -14,7 +14,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 //? if <26.3
-/*import net.minecraft.world.InteractionResultHolder;*/
+//import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.Entity;
 //? if >=26.3
 import net.minecraft.world.entity.EquipmentSlot;
@@ -78,7 +78,7 @@ public final class SummoningBow extends Item {
             //? if >=26.3 {
             EquipmentSlotGroup.MAINHAND).build()).component(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT.withHidden(DataComponents.ATTRIBUTE_MODIFIERS, true)));
             //?} else
-            /*EquipmentSlotGroup.MAINHAND).build().withTooltip(false)));*/
+            //EquipmentSlotGroup.MAINHAND).build().withTooltip(false)));
         this.soul = soul;
     }
 
@@ -121,7 +121,7 @@ public final class SummoningBow extends Item {
         //? if >=1.21.2 {
         Stations.BOWS.forEach(each -> caster.getCooldowns().addCooldown(new ItemStack(each.get()), COOLDOWN));
         //?} else
-        /*Stations.BOWS.forEach(each -> caster.getCooldowns().addCooldown(each.get(), COOLDOWN));*/
+        //Stations.BOWS.forEach(each -> caster.getCooldowns().addCooldown(each.get(), COOLDOWN));
         caster.level().playSound(null, caster.getX(), caster.getY(), caster.getZ(), SoundEvents.TRIAL_SPAWNER_OMINOUS_ACTIVATE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 

@@ -12,7 +12,7 @@ import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.sdl.SDL_Rect;
 import org.lwjgl.system.MemoryStack;
 //?} else
-/*import org.lwjgl.glfw.GLFW;*/
+//import org.lwjgl.glfw.GLFW;
 
 /** A development client reopens where its window was when tools/dev last restarted or stopped it. */
 final class DevelopmentWindow {
@@ -56,7 +56,7 @@ final class DevelopmentWindow {
         long handle = window.handle();
         if ((SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_FULLSCREEN) != 0 || !Files.isRegularFile(FILE)) return;
         //?} else
-        /*if (window.isFullscreen() || !Files.isRegularFile(FILE)) return;*/
+        //if (window.isFullscreen() || !Files.isRegularFile(FILE)) return;
         try {
             var saved = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
             int x = saved.get("x").getAsInt(), y = saved.get("y").getAsInt();

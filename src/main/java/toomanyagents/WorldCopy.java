@@ -117,7 +117,7 @@ final class WorldCopy implements World {
         var copy = new WorldCopy(level, 0, 0, (size.getX() - 1) >> 4, (size.getZ() - 1) >> 4, 0, (size.getY() + 15) >> 4);
         var biome = level.getBiome(body);
         //? if <1.21.9
-        /*var biomes = level.registryAccess().registryOrThrow(Registries.BIOME).asHolderIdMap();*/
+        //var biomes = level.registryAccess().registryOrThrow(Registries.BIOME).asHolderIdMap();
         var schematic = plan.schematic();
         for (int y = 0; y < schematic.sizeY; y++) for (int z = 0; z < schematic.sizeZ; z++) for (int x = 0; x < schematic.sizeX; x++) {
             var state = schematic.at(schematic.index(x, y, z));

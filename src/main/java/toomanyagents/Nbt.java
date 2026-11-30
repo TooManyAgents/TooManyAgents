@@ -32,7 +32,7 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
 //?} else
-/*import java.util.function.Function;*/
+//import java.util.function.Function;
 
 /** Reads and writes saved tags the same way on every version: a missing or mistyped value reads as its fallback. */
 public final class Nbt {
@@ -45,35 +45,35 @@ public final class Nbt {
         //? if >=1.21.5 {
         return t.getStringOr(k, "");
         //?} else
-        /*return t.getString(k);*/
+        //return t.getString(k);
     }
 
     public static int integer(CompoundTag t, String k, int fallback) {
         //? if >=1.21.5 {
         return t.getIntOr(k, fallback);
         //?} else
-        /*return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getInt(k) : fallback;*/
+        //return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getInt(k) : fallback;
     }
 
     public static long longValue(CompoundTag t, String k, long fallback) {
         //? if >=1.21.5 {
         return t.getLongOr(k, fallback);
         //?} else
-        /*return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getLong(k) : fallback;*/
+        //return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getLong(k) : fallback;
     }
 
     public static float floatValue(CompoundTag t, String k, float fallback) {
         //? if >=1.21.5 {
         return t.getFloatOr(k, fallback);
         //?} else
-        /*return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getFloat(k) : fallback;*/
+        //return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getFloat(k) : fallback;
     }
 
     public static double doubleValue(CompoundTag t, String k, double fallback) {
         //? if >=1.21.5 {
         return t.getDoubleOr(k, fallback);
         //?} else
-        /*return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getDouble(k) : fallback;*/
+        //return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getDouble(k) : fallback;
     }
 
     /** A boolean saved as a byte: any nonzero number is true. */
@@ -81,7 +81,7 @@ public final class Nbt {
         //? if >=1.21.5 {
         return t.getBooleanOr(k, fallback);
         //?} else
-        /*return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getBoolean(k) : fallback;*/
+        //return t.contains(k, Tag.TAG_ANY_NUMERIC) ? t.getBoolean(k) : fallback;
     }
 
     /** The compound at k, or a new empty one that isn't attached to t. */
@@ -103,7 +103,7 @@ public final class Nbt {
         //? if >=1.21.5 {
         return t.keySet();
         //?} else
-        /*return t.getAllKeys();*/
+        //return t.getAllKeys();
     }
 
     /** The int array at k, or an empty one. */
@@ -151,7 +151,7 @@ public final class Nbt {
         //? if >=1.21.6 {
         return ItemStack.OPTIONAL_CODEC.encodeStart(r.createSerializationContext(NbtOps.INSTANCE), s).getOrThrow();
         //?} else
-        /*return s.saveOptional(r);*/
+        //return s.saveOptional(r);
     }
 
     /** The item stack in t, or an empty one when t is missing or unreadable. */
@@ -162,7 +162,7 @@ public final class Nbt {
         return ItemStack.CODEC.parse(r.createSerializationContext(NbtOps.INSTANCE), c)
             .resultOrPartial(error -> LOG.error("Tried to load invalid item: '{}'", error)).orElse(ItemStack.EMPTY);
         //?} else
-        /*return ItemStack.parseOptional(r, c);*/
+        //return ItemStack.parseOptional(r, c);
     }
 
     /** The entity with its id and passengers, as chunks save it, or null when it isn't saved (a passenger, or removed). */
@@ -185,7 +185,7 @@ public final class Nbt {
         return EntityType.loadEntityRecursive(t, l, new EntitySpawnRequest(EntitySpawnReason.LOAD, true),
             e -> e.getType().isEnabled(l.enabledFeatures()) ? e : null);
         //?} else
-        /*return EntityType.loadEntityRecursive(t, l, Function.identity());*/
+        //return EntityType.loadEntityRecursive(t, l, Function.identity());
     }
 
     //? if >=1.21.6 {

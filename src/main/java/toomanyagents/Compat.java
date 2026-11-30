@@ -30,7 +30,7 @@ public final class Compat {
         //? if >=1.21.11 {
         e.swing(hand, e.getItemInHand(hand).getAttackAnimation(), false);
         //?} else
-        /*e.swing(hand);*/
+        //e.swing(hand);
     }
 
     /** Whether the hand swings for this result. */
@@ -38,7 +38,7 @@ public final class Compat {
         //? if >=1.21.2 {
         return result instanceof InteractionResult.Success success && success.shouldSwing();
         //?} else
-        /*return result.shouldSwing();*/
+        //return result.shouldSwing();
     }
 
     /** Shows message to the player, above the hotbar when overlay, or in chat. */
@@ -47,7 +47,7 @@ public final class Compat {
         if (overlay) player.sendOverlayMessage(message);
         else player.sendSystemMessage(message);
         //?} else
-        /*player.displayClientMessage(message, overlay);*/
+        //player.displayClientMessage(message, overlay);
     }
 
     /** The selected hotbar slot, 0 to 8. */
@@ -55,7 +55,7 @@ public final class Compat {
         //? if >=1.21.5 {
         return inventory.getSelectedSlot();
         //?} else
-        /*return inventory.selected;*/
+        //return inventory.selected;
     }
 
     /** Selects a hotbar slot, 0 to 8. */
@@ -63,7 +63,7 @@ public final class Compat {
         //? if >=1.21.5 {
         inventory.setSelectedSlot(slot);
         //?} else
-        /*inventory.selected = slot;*/
+        //inventory.selected = slot;
     }
 
     /** Whether the player may use gamemaster commands (permission level 2). */
@@ -71,7 +71,7 @@ public final class Compat {
         //? if >=1.21.11 {
         return player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
         //?} else
-        /*return player.hasPermissions(2);*/
+        //return player.hasPermissions(2);
     }
 
     /** Credits player with hurting target for the next ticks, for drops and experience only a player earns. */
@@ -90,7 +90,7 @@ public final class Compat {
         try { return new ClickEvent.OpenUrl(java.net.URI.create(url)); }
         catch (IllegalArgumentException e) { return null; }
         //?} else
-        /*return new ClickEvent(ClickEvent.Action.OPEN_URL, url);*/
+        //return new ClickEvent(ClickEvent.Action.OPEN_URL, url);
     }
 
     /** Puts command in the chat box when clicked. */
@@ -98,7 +98,7 @@ public final class Compat {
         //? if >=1.21.5 {
         return new ClickEvent.SuggestCommand(command);
         //?} else
-        /*return new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command);*/
+        //return new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command);
     }
 
     /** Runs command when clicked. */
@@ -106,7 +106,7 @@ public final class Compat {
         //? if >=1.21.5 {
         return new ClickEvent.RunCommand(command);
         //?} else
-        /*return new ClickEvent(ClickEvent.Action.RUN_COMMAND, command);*/
+        //return new ClickEvent(ClickEvent.Action.RUN_COMMAND, command);
     }
 
     /** Shows text on hover. */
@@ -114,7 +114,7 @@ public final class Compat {
         //? if >=1.21.5 {
         return new HoverEvent.ShowText(text);
         //?} else
-        /*return new HoverEvent(HoverEvent.Action.SHOW_TEXT, text);*/
+        //return new HoverEvent(HoverEvent.Action.SHOW_TEXT, text);
     }
 
     /** The level the player is in. */
@@ -122,7 +122,7 @@ public final class Compat {
         //? if >=1.21.6 {
         return player.level();
         //?} else
-        /*return player.serverLevel();*/
+        //return player.serverLevel();
     }
 
     /** A new entity of type, not yet in the level, in peaceful too; null when the type makes none. */
@@ -130,6 +130,6 @@ public final class Compat {
         //? if >=26.2 {
         return type.create(level, new EntitySpawnRequest(EntitySpawnReason.COMMAND, true));
         //?} else
-        /*return type.create(level);*/
+        //return type.create(level);
     }
 }

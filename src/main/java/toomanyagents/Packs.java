@@ -62,7 +62,7 @@ import net.minecraft.tags.TagLoader;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.NoiseRouterData;
 //?} else
-/*import net.neoforged.neoforge.registries.DataPackRegistriesHooks;*/
+//import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
 import toomanyagents.PackChecks.Effect;
 import toomanyagents.PackChecks.Findings;
 import toomanyagents.PackChecks.PackFile;
@@ -694,7 +694,7 @@ final class Packs {
         written.add("min_format", PackFormat.BOTTOM_CODEC.encodeStart(JsonOps.INSTANCE, format).getOrThrow());
         written.add("max_format", PackFormat.TOP_CODEC.encodeStart(JsonOps.INSTANCE, format).getOrThrow());
         //?} else
-        /*written.addProperty("pack_format", format);*/
+        //written.addProperty("pack_format", format);
         meta.add("pack", written);
         meta.add(MARK, JsonState.object("note", "Installed by a Gamemaster agent in Too Many Agents.", "agent", agent));
         return meta.toString().getBytes(StandardCharsets.UTF_8);

@@ -152,7 +152,7 @@ final class InterGlyphs implements GlyphProvider {
             baked[k] = new BakedSheetGlyph(info, sheet.renderTypes, sheet.textureView,
                 (u + 0.01F) / 256, (u + cellW - 0.01F) / 256, (v + 0.01F) / 256, (v + cellH - 0.01F) / 256, x0, x1, y0, y1);
             //?} else
-            /*baked[k] = new BakedGlyph(sheet.renderTypes, (u + 0.01F) / 256, (u + cellW - 0.01F) / 256, (v + 0.01F) / 256, (v + cellH - 0.01F) / 256, x0, x1, y0, y1);*/
+            //baked[k] = new BakedGlyph(sheet.renderTypes, (u + 0.01F) / 256, (u + cellW - 0.01F) / 256, (v + 0.01F) / 256, (v + cellH - 0.01F) / 256, x0, x1, y0, y1);
         }
         return new Placed(/*? if >=26.3 {*/info/*?} else {*//*sheet.renderTypes*//*?}*/, baked, scale);
     }
@@ -170,7 +170,7 @@ final class InterGlyphs implements GlyphProvider {
                     //? if >=26.3 {
                     MemoryUtil.memPutByte(image.getPointer() + x0 + column + (long) (y0 + row) * sheetW, pixel);
                     //?} else
-                    /*image.setPixelLuminance(x0 + column, y0 + row, pixel);*/
+                    //image.setPixelLuminance(x0 + column, y0 + row, pixel);
                 }
         }
         return image;

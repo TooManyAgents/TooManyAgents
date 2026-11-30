@@ -11,11 +11,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.resources.Identifier;
-//? if >=26.3 {
 import net.minecraft.client.renderer.rendertype.RenderType;
+//? if >=26.3
 import net.minecraft.util.ARGB;
-//?} else
-/*import net.minecraft.client.renderer.RenderType;*/
 
 /**
  * A screen's stone body on the 16-per-block pixel grid: the bezel and its sides, the recesses of the page and the
@@ -132,7 +130,7 @@ final class ScreenBezel {
         //? if >=26.3 {
         return (Minecraft.getInstance().gameRenderer.useImprovedTransparency() ? ModelBakery.DESTROY_TYPES_OIT : ModelBakery.DESTROY_TYPES).get(stage);
         //?} else
-        /*return RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage));*/
+        //return RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage));
     }
 
     /** What a control says while pointed at, in the world and in the screen's GUI. Nothing for the fields, or a key that does nothing. */
@@ -308,7 +306,7 @@ final class ScreenBezel {
             //? if >=26.3 {
             Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
             //?} else
-            /*Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));*/
+            //Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
             view.veins.ids[state] = id;
         }
         canvas.quads(pose, ScreenRenderer.textType(view.veins.ids[state]), (p, out) -> glow(out, p, w, h, ledge, pageRight, tint));
@@ -458,8 +456,9 @@ final class ScreenBezel {
             }
         //? if >=26.3 {
         Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(STONE::toString, stone));
-        //?} else
-        /*Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));*/
+        //?} else {
+        /*Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));
+        *///?}
         // Sampled to 16x16, so a resource pack's crack can be any size.
         try (var crack = read("crack_16")) {
             for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
@@ -472,7 +471,7 @@ final class ScreenBezel {
         //? if >=26.3 {
         return ARGB.toABGR(image.getPixel(x, y));
         //?} else
-        /*return image.getPixelRGBA(x, y);*/
+        //return image.getPixelRGBA(x, y);
     }
 
     /** A resource pack's texture, or the mod's own when the pack's isn't an image. */
@@ -480,7 +479,7 @@ final class ScreenBezel {
         //? if >=26.3 {
         return NativeImage.read(in);
         //?} else
-        /*return NativeImage.read(NativeImage.Format.RGBA, in);*/
+        //return NativeImage.read(NativeImage.Format.RGBA, in);
     }
 
     private static NativeImage read(String name) {

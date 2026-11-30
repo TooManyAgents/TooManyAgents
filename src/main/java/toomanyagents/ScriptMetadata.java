@@ -32,11 +32,11 @@ final class ScriptMetadata {
         //? if >=1.21.5 {
         Map.entry(EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE, "minecraft:optional_living_entity_reference"),
         //?} else
-        /*Map.entry(EntityDataSerializers.OPTIONAL_UUID, "minecraft:optional_uuid"),*/
+        //Map.entry(EntityDataSerializers.OPTIONAL_UUID, "minecraft:optional_uuid"),
         Map.entry(EntityDataSerializers.BLOCK_STATE, "minecraft:block_state"),
         Map.entry(EntityDataSerializers.OPTIONAL_BLOCK_STATE, "minecraft:optional_block_state"),
         //? if <1.21.9
-        /*Map.entry(EntityDataSerializers.COMPOUND_TAG, "minecraft:compound_tag"),*/
+        //Map.entry(EntityDataSerializers.COMPOUND_TAG, "minecraft:compound_tag"),
         Map.entry(EntityDataSerializers.PARTICLE, "minecraft:particle"),
         Map.entry(EntityDataSerializers.PARTICLES, "minecraft:particles"),
         Map.entry(EntityDataSerializers.VILLAGER_DATA, "minecraft:villager_data"),

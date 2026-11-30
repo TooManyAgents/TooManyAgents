@@ -21,7 +21,7 @@ import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.sdl.SDLMouse;
 //?} else {
-/*import net.minecraft.client.renderer.RenderType;
+/*import net.minecraft.client.renderer.rendertype.RenderType;
 import org.lwjgl.glfw.GLFW;
 *///?}
 
@@ -47,7 +47,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     private int left, top, right, bottom, wellLeft, wellTop, wellRight, wellBottom;
     private int shape = -1;
     //? if <26.3
-    /*private long cursor;*/
+    //private long cursor;
 
     ScreenGui(ScreenView view) {
         super(Component.literal(view.screen == null ? "Screen" : view.owned ? view.screen.record().name()
@@ -83,7 +83,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         //? if >=26.3 {
         extractTransparentBackground(graphics);
         //?} else
-        /*renderTransparentBackground(graphics);*/
+        //renderTransparentBackground(graphics);
     }
 
     //? if >=26.3 {
@@ -126,7 +126,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         //? if >=26.3 {
         if (tip != null) graphics.setTooltipForNextFrame(Component.literal(tip), mouseX, mouseY);
         //?} else
-        /*if (tip != null) graphics.renderTooltip(font, Component.literal(tip), mouseX, mouseY);*/
+        //if (tip != null) graphics.renderTooltip(font, Component.literal(tip), mouseX, mouseY);
 
         var window = Minecraft.getInstance().getWindow();
         var mouse = Minecraft.getInstance().mouseHandler;
@@ -136,7 +136,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         //? if >=26.3 {
         setCursor(graphics, shape);
         //?} else
-        /*setCursor(shape);*/
+        //setCursor(shape);
         if (shape == CursorArt.PEN) {
             graphics.pose().pushMatrix();
             Draw.lift(graphics, 500);
@@ -273,7 +273,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     //? if >=26.3 {
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { return clicked(event.x(), event.y(), event.button()); }
     //?} else
-    /*@Override public boolean mouseClicked(double x, double y, int button) { return clicked(x, y, button); }*/
+    //@Override public boolean mouseClicked(double x, double y, int button) { return clicked(x, y, button); }
 
     private boolean clicked(double x, double y, int button) {
         int swatch = swatch(x, y);
@@ -301,7 +301,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         if (shape == CursorArt.PEN) SDLMouse.SDL_ShowCursor();
         shape = -1;
         //?} else
-        /*setCursor(Cursor.DEFAULT_CURSOR);*/
+        //setCursor(Cursor.DEFAULT_CURSOR);
         ScreenInput.closed(view);
     }
 

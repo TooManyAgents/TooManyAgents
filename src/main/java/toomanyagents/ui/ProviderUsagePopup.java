@@ -120,7 +120,7 @@ final class ProviderUsagePopup {
         //? if >=1.21.6 {
         g.enableScissor(x, y + 1, x1, y1 - 1);
         //?} else
-        /*g.enableScissor(Math.round(x * scale), Math.round((y + 1) * scale), Math.round(x1 * scale), Math.round((y1 - 1) * scale));*/
+        //g.enableScissor(Math.round(x * scale), Math.round((y + 1) * scale), Math.round(x1 * scale), Math.round((y1 - 1) * scale));
         int left = x + 6, right = x1 - 6, rowY = y + 3 - scroll;
         String unit = "% used";
         tabs.clear();

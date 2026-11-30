@@ -11,7 +11,7 @@ import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.player.Player;
 //? if <26.3
-/*import net.minecraft.world.level.Level;*/
+//import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentPresence;
@@ -23,7 +23,7 @@ abstract class AgentDragonMixin {
     //? if >=26.3 {
     @ModifyExpressionValue(method = "hurt(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/boss/enderdragon/EnderDragonPart;Lnet/minecraft/world/damagesource/DamageSource;F)Z",
     //?} else
-    /*@ModifyExpressionValue(method = "hurt(Lnet/minecraft/world/entity/boss/EnderDragonPart;Lnet/minecraft/world/damagesource/DamageSource;F)Z",*/
+    //@ModifyExpressionValue(method = "hurt(Lnet/minecraft/world/entity/boss/EnderDragonPart;Lnet/minecraft/world/damagesource/DamageSource;F)Z",
         at = @At(value = "CONSTANT", args = "classValue=net/minecraft/world/entity/player/Player"))
     private boolean orAgent(boolean player, @Local(argsOnly = true) DamageSource source) {
         return player || source.getEntity() instanceof LivingEntity attacker && AgentRules.isAgent(attacker);

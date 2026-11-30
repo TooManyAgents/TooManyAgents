@@ -27,7 +27,6 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.util.ARGB;
-import net.minecraft.world.entity.EntitySpawnReason;
 import org.joml.Vector4f;
 //?} else {
 /*import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -61,8 +60,9 @@ final class AgentPortraits {
         // A model needs a level to be made in, so without one the placeholder stands in until there is.
         if (image == null && Minecraft.getInstance().level == null) image = placeholder();
         if (image == null) {
-            //? if <26.3
-            /*graphics.flush();*/
+            //? if <26.3 {
+            /*graphics.flush();
+            *///?}
             /*? if >=26.3 {*/AbstractTexture/*?} else {*//*NativeImage*//*?}*/ pixels;
             try { pixels = capture(mob); }
             catch (RuntimeException failure) {
@@ -76,19 +76,21 @@ final class AgentPortraits {
         // Pictures the GPU renders are stored from their bottom row up, so every picture here is.
         graphics.blit(image, x, y, x + size, y + size, 0, 1, 1, 0);
         //?} else
-        /*graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);*/
+        //graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);
     }
 
     /** The mob's image, or null for a mob that isn't a living entity this game knows. */
     //? if >=26.3 {
     private static AbstractTexture capture(String mob) {
     //?} else
-    /*private static NativeImage capture(String mob) {*/
+    //private static NativeImage capture(String mob) {
         var client = Minecraft.getInstance();
         var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        if (type == null || !(type.create(client.level/*? if >=26.3 {*/, EntitySpawnReason.LOAD/*?}*/) instanceof LivingEntity model)) return null;
+        if (type == null || !(toomanyagents.Compat.create(type, client.level) instanceof LivingEntity model)) return null;
         // This temporary model is never spawned or ticked. Only its image is retained.
+        //? if >=26.3
+        model.setId(-1);
         model.yBodyRot = model.yHeadRot = model.yHeadRotO = 180;
         model.setYRot(180);
         float scale = SIZE * 0.85F / Math.max(0.5F, model.getBbWidth());
@@ -206,6 +208,6 @@ final class AgentPortraits {
         //? if >=26.3
         image.fillRect(x, SIZE - y - height, width, height, ARGB.fromABGR(abgr));
         //? if <26.3
-        /*image.fillRect(x, y, width, height, abgr);*/
+        //image.fillRect(x, y, width, height, abgr);
     }
 }

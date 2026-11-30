@@ -21,20 +21,20 @@ public final class Draw {
         //? if >=1.21.6 {
         g.pose().translate(x, y);
         //?} else
-        /*g.pose().translate(x, y, 0);*/
+        //g.pose().translate(x, y, 0);
     }
 
     /** Raises what follows above what was drawn before. Later draws are already on top where the GUI is layered by order. */
     public static void lift(GuiGraphicsExtractor g, float z) {
         //? if <1.21.6
-        /*g.pose().translate(0, 0, z);*/
+        //g.pose().translate(0, 0, z);
     }
 
     public static void scale(GuiGraphicsExtractor g, float s) {
         //? if >=1.21.6 {
         g.pose().scale(s, s);
         //?} else
-        /*g.pose().scale(s, s, 1);*/
+        //g.pose().scale(s, s, 1);
     }
 
     /** Where the pose puts the local origin, in screen coordinates. */
@@ -42,21 +42,21 @@ public final class Draw {
         //? if >=1.21.6 {
         return g.pose().m20();
         //?} else
-        /*return g.pose().last().pose().m30();*/
+        //return g.pose().last().pose().m30();
     }
 
     public static float poseY(GuiGraphicsExtractor g) {
         //? if >=1.21.6 {
         return g.pose().m21();
         //?} else
-        /*return g.pose().last().pose().m31();*/
+        //return g.pose().last().pose().m31();
     }
 
     public static float poseScale(GuiGraphicsExtractor g) {
         //? if >=1.21.6 {
         return g.pose().m00();
         //?} else
-        /*return g.pose().last().pose().m00();*/
+        //return g.pose().last().pose().m00();
     }
 
     /** A GUI sprite tinted by argb, -1 for none. */
@@ -126,7 +126,7 @@ public final class Draw {
         //? if >=1.21.6 {
         pixels.run();
         //?} else
-        /*graphics.drawManaged(pixels);*/
+        //graphics.drawManaged(pixels);
     }
 
     static int background() { return Minecraft.getInstance().options.getBackgroundColor(0.25F); }

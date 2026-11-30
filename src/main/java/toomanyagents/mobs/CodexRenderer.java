@@ -6,7 +6,7 @@ import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 //?} else
-/*import net.minecraft.client.model.HierarchicalModel;*/
+//import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -27,7 +27,7 @@ import net.minecraft.world.entity.HumanoidArm;
 //? if >=26.3 {
 final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.State, CodexRenderer.Model> {
 //?} else
-/*final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {*/
+//final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
         Identifier.fromNamespaceAndPath("too_many_agents", "codex"), "main");
     private static final Identifier TEXTURE =
@@ -39,7 +39,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.State, CodexR
         //? if >=26.3 {
         addLayer(new ItemInHandLayer<>(this));
         //?} else
-        /*addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));*/
+        //addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));
     }
 
     //? if >=26.3 {
@@ -118,7 +118,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.State, CodexR
             //? if >=26.3 {
             super(root);
             //?} else
-            /*this.root = root;*/
+            //this.root = root;
             body = root.getChild("body");
             head = root.getChild("head");
             rightArm = root.getChild("right_arm");

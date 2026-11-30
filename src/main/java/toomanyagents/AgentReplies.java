@@ -134,7 +134,7 @@ final class AgentReplies {
         //? if >=26.3 {
         narrator.say(text, true, 1);
         //?} else
-        /*narrator.say(text, true);*/
+        //narrator.say(text, true);
         AgentNameTags.speaking(body, System.currentTimeMillis() + 1000L * text.length() / CHARS_PER_SECOND + 500);
     }
 }

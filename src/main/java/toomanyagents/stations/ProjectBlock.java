@@ -1,7 +1,7 @@
 package toomanyagents.stations;
 
 //? if <26.3
-/*import com.mojang.serialization.MapCodec;*/
+//import com.mojang.serialization.MapCodec;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
@@ -27,7 +27,7 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 //? if >=1.21.2 {
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 //?} else
-/*import net.minecraft.world.level.block.state.properties.DirectionProperty;*/
+//import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -36,7 +36,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** A marker for a BB project, tinted its color. It confines nothing. */
 public final class ProjectBlock extends BaseEntityBlock {
     //? if <26.3
-    /*private static final MapCodec<ProjectBlock> CODEC = simpleCodec(ProjectBlock::new);*/
+    //private static final MapCodec<ProjectBlock> CODEC = simpleCodec(ProjectBlock::new);
 
     public static final BooleanProperty LINKED =
         BooleanProperty.create("linked");
@@ -88,7 +88,7 @@ public final class ProjectBlock extends BaseEntityBlock {
     }
 
     //? if <26.3
-    /*@Override protected MapCodec<ProjectBlock> codec() { return CODEC; }*/
+    //@Override protected MapCodec<ProjectBlock> codec() { return CODEC; }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new ProjectBlockEntity(pos, state); }
 

@@ -15,7 +15,7 @@ abstract class EntityTeleportMixin {
     //? if >=1.21.2 {
     @WrapMethod(method = "teleport(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
     //?} else
-    /*@WrapMethod(method = "changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")*/
+    //@WrapMethod(method = "changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
     private Entity observeSameLevelTransition(TeleportTransition transition, Operation<Entity> original) {
         var entity = (Entity) (Object) this;
         if (transition.newLevel() != entity.level()) return original.call(transition);

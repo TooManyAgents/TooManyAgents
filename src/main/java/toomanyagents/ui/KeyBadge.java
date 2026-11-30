@@ -47,7 +47,7 @@ final class KeyBadge {
         //? if >=26.1 {
         TooltipRenderUtil.extractTooltipBackground(graphics, x, y, width, ROW, null);
         //?} else
-        /*TooltipRenderUtil.renderTooltipBackground(graphics, x, y, width, ROW, 400);*/
+        //TooltipRenderUtil.renderTooltipBackground(graphics, x, y, width, ROW, 400);
         graphics.pose().pushMatrix();
         Draw.lift(graphics, 400);
         if (!name.isEmpty()) graphics.text(font, name, x, y + 1, 0xFFFFFFFF, true);

@@ -223,11 +223,11 @@ public final class AgentChatLines {
         //? if >=1.21.2 {
         if (shaded) rgb = net.minecraft.util.ARGB.srgbLerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
         //?} else
-        /*if (shaded) rgb = net.minecraft.util.FastColor.ARGB32.lerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;*/
+        //if (shaded) rgb = net.minecraft.util.FastColor.ARGB32.lerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
         //? if >=26.1 {
         chat.addMessage(line, null, GuiMessageSource.SYSTEM_CLIENT, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));
         //?} else
-        /*chat.addMessage(line, null, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));*/
+        //chat.addMessage(line, null, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));
         return chat.allMessages.getFirst();
     }
 
@@ -239,7 +239,7 @@ public final class AgentChatLines {
             //? if >=26.1 {
             chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.source(), line.message.tag()));
             //?} else
-            /*chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.tag()));*/
+            //chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.tag()));
             chat.refreshTrimmedMessages();
             return;
         }

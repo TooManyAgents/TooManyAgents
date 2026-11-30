@@ -43,14 +43,14 @@ public final class AgentRules {
             //? if >=1.21.11 {
             return server.getGameRules().get(rule);
             //?} else
-            /*return server.getGameRules().getBoolean(rule);*/
+            //return server.getGameRules().getBoolean(rule);
         }
 
         public void set(MinecraftServer server, boolean value) {
             //? if >=1.21.11 {
             server.getGameRules().set(rule, value, server);
             //?} else
-            /*server.getGameRules().getRule(rule).set(value, server);*/
+            //server.getGameRules().getRule(rule).set(value, server);
         }
     }
 
@@ -60,7 +60,7 @@ public final class AgentRules {
             //? if >=1.21.11 {
             server.getGameRules().set(rule, value, server);
             //?} else
-            /*server.getGameRules().getRule(rule).set(value, server);*/
+            //server.getGameRules().getRule(rule).set(value, server);
         }
     }
 
@@ -70,7 +70,7 @@ public final class AgentRules {
     private static final List<Number> NUMBERS = new ArrayList<>();
     private static final GameRuleCategory PLAYER = GameRuleCategory.PLAYER, MOBS = GameRuleCategory.MOBS, MISC = GameRuleCategory.MISC;
     //?} else
-    /*private static final GameRules.Category PLAYER = GameRules.Category.PLAYER, MOBS = GameRules.Category.MOBS, MISC = GameRules.Category.MISC;*/
+    //private static final GameRules.Category PLAYER = GameRules.Category.PLAYER, MOBS = GameRules.Category.MOBS, MISC = GameRules.Category.MISC;
 
     public static final Flag KEEP_INVENTORY = flag("agentKeepInventory", PLAYER, true);
     /** On: agents respawn at their bed or the world spawn, like players. Off: next to the player, ignoring beds. */
@@ -124,7 +124,7 @@ public final class AgentRules {
         FLAGS.add(flag);
         return flag;
         //?} else
-        /*return new Flag(name, GameRules.register(name, category, GameRules.BooleanValue.create(fallback)), fallback);*/
+        //return new Flag(name, GameRules.register(name, category, GameRules.BooleanValue.create(fallback)), fallback);
     }
 
     /** A number rule that takes the nearest value in its range when set to one outside it, so /gamerule shows what holds. */
@@ -181,7 +181,7 @@ public final class AgentRules {
         //? if >=1.21.11 {
         return rule.range().applyAsInt(server.getGameRules().get(rule.rule()));
         //?} else
-        /*return rule.range().applyAsInt(server.getGameRules().getInt(rule.rule()));*/
+        //return rule.range().applyAsInt(server.getGameRules().getInt(rule.rule()));
     }
 
     public static int workingDistance(MinecraftServer server) { return limit(server, WORKING_DISTANCE); }

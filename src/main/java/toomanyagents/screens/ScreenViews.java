@@ -120,7 +120,7 @@ public final class ScreenViews {
         //? if >=26.3 {
         String online = info == null ? null : info.getProfile().name();
         //?} else
-        /*String online = info == null ? null : info.getProfile().getName();*/
+        //String online = info == null ? null : info.getProfile().getName();
         if (online != null) { knownNames.put(owner, online); return online; }
         // Someone who isn't here now: as last seen, or as the host's world remembers them. A name found is kept, since
         // labels ask every frame.
@@ -278,7 +278,7 @@ public final class ScreenViews {
         //? if >=26.3 {
         var camera = mc.gameRenderer.mainCamera().position();
         //?} else
-        /*var camera = mc.gameRenderer.getMainCamera().getPosition();*/
+        //var camera = mc.gameRenderer.getMainCamera().getPosition();
         double keep = (mc.options.getEffectiveRenderDistance() + 1) * 16;
         long now = System.nanoTime();
         // Pages watch their files about once a second, also while the game is paused.

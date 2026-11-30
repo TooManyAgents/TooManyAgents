@@ -30,7 +30,7 @@ abstract class AgentSpawnChunksMixin {
     // Spawning goes through the private check too, which the public one skips when no player is within eight chunks.
     @ModifyReturnValue(method = {"anyPlayerCloseEnoughForSpawning", "anyPlayerCloseEnoughForSpawningInternal"}, at = @At("RETURN"))
     //?} else
-    /*@ModifyReturnValue(method = "anyPlayerCloseEnoughForSpawning", at = @At("RETURN"))*/
+    //@ModifyReturnValue(method = "anyPlayerCloseEnoughForSpawning", at = @At("RETURN"))
     private boolean orAgent(boolean player, ChunkPos chunk) {
         return player || AgentPresence.near(level, chunk);
     }

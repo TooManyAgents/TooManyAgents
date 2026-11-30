@@ -1,7 +1,7 @@
 package toomanyagents.wards;
 
 //? if <26.3
-/*import com.mojang.serialization.MapCodec;*/
+//import com.mojang.serialization.MapCodec;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -37,7 +37,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public final class GuardianWardBlock extends TransparentBlock {
     //? if <26.3
-    /*private static final MapCodec<GuardianWardBlock> CODEC = simpleCodec(GuardianWardBlock::new);*/
+    //private static final MapCodec<GuardianWardBlock> CODEC = simpleCodec(GuardianWardBlock::new);
     public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
     public static final BooleanProperty PRESSED = BooleanProperty.create("pressed");
     // The axis its buttons face along. Its two ends look alike, so an axis is all a direction needs.

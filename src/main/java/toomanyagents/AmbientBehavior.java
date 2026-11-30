@@ -185,7 +185,7 @@ final class AmbientBehavior {
                     .anyMatch(effect -> effect instanceof net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect);
                 if (properties == null || effects || properties.nutrition() <= most) continue;
                 //?} else
-                /*if (properties == null || !properties.effects().isEmpty() || properties.nutrition() <= most) continue;*/
+                //if (properties == null || !properties.effects().isEmpty() || properties.nutrition() <= most) continue;
                 most = properties.nutrition();
                 best = slot;
             }
@@ -355,7 +355,7 @@ final class AmbientBehavior {
             mob.fallDistance = 0;
             returning = 0;
         } catch (IllegalStateException noSpace) {
-            mob./*? if >=1.21.5 {*/ snapTo /*?} else {*/ /*moveTo*//*?}*/(from.x, from.y, from.z, yaw, pitch);
+            mob.snapTo(from.x, from.y, from.z, yaw, pitch);
             returning = -200;
         }
     }

@@ -30,7 +30,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 
@@ -74,7 +74,7 @@ final class ScreenPlacement {
         toomanyagents.Contained.listen(SubmitCustomGeometryEvent.class, event ->
             render(new SurveyMode.Overlay(event.getPoseStack(), event.getSubmitNodeCollector()), event.getLevelRenderState().cameraRenderState.pos));
         //?} else
-        /*toomanyagents.Contained.listen(RenderLevelStageEvent.class, ScreenPlacement::render);*/
+        //toomanyagents.Contained.listen(RenderLevelStageEvent.class, ScreenPlacement::render);
     }
 
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {
@@ -226,7 +226,7 @@ final class ScreenPlacement {
         //? if >=26.3 {
         var lines = SurveyMode.LINES;
         //?} else
-        /*var lines = LINES;*/
+        //var lines = LINES;
         overlay.draw(lines, (p, vertices) -> SurveyMode.lineBox(p, vertices, slab, (color >> 16 & 255) / 255F, (color >> 8 & 255) / 255F, (color & 255) / 255F, 0.9F));
         pose.popPose();
     }

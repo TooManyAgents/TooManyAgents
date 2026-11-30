@@ -19,7 +19,7 @@ import toomanyagents.AgentPresence;
 //? if >=26.3 {
 @Mixin(EnderDragonFight.class)
 //?} else
-/*@Mixin(EndDragonFight.class)*/
+//@Mixin(EndDragonFight.class)
 abstract class AgentDragonFightMixin {
     @Shadow /*? if <26.3 {*/ /*@Final*//*?}*/ private ServerLevel level;
 

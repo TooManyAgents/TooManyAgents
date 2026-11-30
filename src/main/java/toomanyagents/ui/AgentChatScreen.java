@@ -574,7 +574,7 @@ public final class AgentChatScreen extends Screen {
             try { com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(projectUrl())); }
             catch (java.net.URISyntaxException failure) { LOG.error("Couldn't open link: {}", projectUrl(), failure); }
             //?} else
-            /*net.minecraft.util.Util.getPlatform().openUri(projectUrl());*/
+            //net.minecraft.util.Util.getPlatform().openUri(projectUrl());
             return;
         }
         int split = value.lastIndexOf(':');
@@ -1030,7 +1030,7 @@ public final class AgentChatScreen extends Screen {
     /** Opens the composer's chat in full, by the key that opens it from the world when that is a key. */
     private Composer.Control openChat() {
         var key = InventoryAgents.workspaceKey();
-        var control = key == null || key.isUnbound() || key.getKey().getType() != InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/
+        var control = key == null || key.isUnbound() || key.getKey().getType() != InputConstants.Type.KEYBOARD
             ? new Composer.Control("Open chat")
             : new Composer.Control(key.getTranslatedKeyMessage().getString(), key.getKey().getValue(), "Open chat");
         return control.label(() -> "Open chat").color(Composer.SOFT).shown(this::composerOnly).action(this::expand);
@@ -1721,7 +1721,7 @@ public final class AgentChatScreen extends Screen {
             //? if >=26.1 {
             @Override protected void extractContents(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
             //?} else
-            /*@Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {*/
+            //@Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
                 int color=isHoveredOrFocused()?0xFFEEEEEE:0xFF999999;
                 graphics.text(font,font.plainSubstrByWidth(getMessage().getString(),getWidth()),getX(),getY(),color, ChatFont.shadow(font));
             }
@@ -2171,7 +2171,7 @@ public final class AgentChatScreen extends Screen {
             //? if >=26.1 {
             @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             //?} else
-            /*@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {*/
+            //@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
                 boolean hot = isHoveredOrFocused();
                 int tint = hot ? TIMELINE_HOVER : color;
                 var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
@@ -2403,7 +2403,7 @@ public final class AgentChatScreen extends Screen {
             //? if >=26.1 {
             @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             //?} else
-            /*@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {*/
+            //@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
                 int x0 = getX(), y0 = getY(), x1 = x0 + getWidth(), y1 = y0 + getHeight();
                 graphics.fill(x0, y0, x1, y1, 0x556D98D4);
                 var image = chatImages.get("draft", path);
@@ -2446,7 +2446,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     //? if <26.1
-    /*private record WidgetTooltip(AbstractWidget widget, Tooltip tooltip) {}*/
+    //private record WidgetTooltip(AbstractWidget widget, Tooltip tooltip) {}
 
     private String linkAt(double mouseX, double mouseY) {
         if(mouseY<transcriptTop+4 || mouseY>=transcriptBottom-4

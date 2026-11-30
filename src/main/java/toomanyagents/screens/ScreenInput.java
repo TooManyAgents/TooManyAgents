@@ -162,10 +162,7 @@ public final class ScreenInput {
 
     private static boolean pointing() {
         var mc = Minecraft.getInstance();
-        //? if >=26.3 {
         var overlay = mc.gui.overlay();
-        //?} else
-        /*var overlay = mc.getOverlay();*/
         return mc.gui.screen() == null && overlay == null && mc.player != null && !mc.player.isSpectator() && !ScreenPlacement.placing();
     }
 
@@ -529,7 +526,7 @@ public final class ScreenInput {
             InputConstants.grabMouse(mc.getWindow(), lockedX, lockedY);
             relativeMotion();
             //?} else
-            /*org.lwjgl.glfw.GLFW.glfwSetInputMode(mc.getWindow().handle(), org.lwjgl.glfw.GLFW.GLFW_CURSOR, org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED);*/
+            //org.lwjgl.glfw.GLFW.glfwSetInputMode(mc.getWindow().handle(), org.lwjgl.glfw.GLFW.GLFW_CURSOR, org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED);
         } else if (frame.equals(lockedFrame)) unlockCursor();
     }
 
@@ -852,7 +849,7 @@ public final class ScreenInput {
         //? if >=26.3 {
         return net.minecraft.client.input.InputQuirks.ON_OSX;
         //?} else
-        /*return Minecraft.ON_OSX;*/
+        //return Minecraft.ON_OSX;
     }
 
     private static int awtButton(int button) {
@@ -885,7 +882,7 @@ public final class ScreenInput {
         //? if >=26.3 {
         return InputConstants.isKeyDown(key);
         //?} else
-        /*return org.lwjgl.glfw.GLFW.glfwGetKey(Minecraft.getInstance().getWindow().handle(), key) == InputConstants.PRESS;*/
+        //return org.lwjgl.glfw.GLFW.glfwGetKey(Minecraft.getInstance().getWindow().handle(), key) == InputConstants.PRESS;
     }
 
     /** Status for development checks. */

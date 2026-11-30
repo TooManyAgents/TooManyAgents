@@ -51,7 +51,7 @@ final class Voice {
     private enum Key { UP, HELD, LATCHED, RELEASING }
 
     private final KeyMapping key = new KeyMapping("Talk to agent", KeyConflictContext.IN_GAME,
-        InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/, InputConstants.KEY_Z, toomanyagents.ui.Keys.CATEGORY);
+        InputConstants.Type.KEYBOARD, InputConstants.KEY_Z, toomanyagents.ui.Keys.CATEGORY);
     private final Supplier<AgentService> service;
     private final AgentMentions mentions;
     private final AgentReplies replies;

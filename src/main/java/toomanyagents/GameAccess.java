@@ -924,7 +924,7 @@ final class GameAccess {
                 if (typeId == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(typeId)) throw error("unknown_entity_type");
                 var type = BuiltInRegistries.ENTITY_TYPE./*? if >=1.21.2 {*/getValue/*?} else {*//*get*//*?}*/(typeId);
                 if (!bodyType(type, mob.level().enabledFeatures()) || !(Compat.create(type, mob.level()) instanceof Mob replacement)) throw error("invalid_mob");
-                replacement./*? if >=1.21.5 {*/snapTo/*?} else {*//*moveTo*//*?}*/(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
+                replacement.snapTo(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
                 if (!mob.level().noCollision(replacement, replacement.getBoundingBox().deflate(0.01))) {
                     // Existing body overlaps the same location; block collision is the relevant check.
                     if (mob.level().getBlockCollisions(replacement,replacement.getBoundingBox()).iterator().hasNext()) throw error("new_mob_does_not_fit");
@@ -1385,7 +1385,7 @@ final class GameAccess {
                 : createBody(Compat.level(player), player, lookedAt(player), name, entityType, agentId, actor);
             // Face the player who spawned it.
             float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - mob.getZ(), player.getX() - mob.getX())) - 90);
-            mob./*? if >=1.21.5 {*/snapTo/*?} else {*//*moveTo*//*?}*/(mob.getX(), mob.getY(), mob.getZ(), yaw, 0);
+            mob.snapTo(mob.getX(), mob.getY(), mob.getZ(), yaw, 0);
             mob.setYHeadRot(yaw);
             mob.setYBodyRot(yaw);
             return spawned(mob, remember);
@@ -1607,7 +1607,7 @@ final class GameAccess {
         int wear = event.shieldDamage() >= 0 ? event.shieldDamage() : blocks == null ? 0 : blocks.itemDamage().apply(event.getBlockedDamage());
         if (wear > 0) shield.hurtAndBreak(wear, level, mob, item -> mob.stopUsingItem());
         //?} else
-        /*if (event.shieldDamage() >= 3) shield.hurtAndBreak(1 + net.minecraft.util.Mth.floor(event.shieldDamage()), level, mob, item -> mob.stopUsingItem());*/
+        //if (event.shieldDamage() >= 3) shield.hurtAndBreak(1 + net.minecraft.util.Mth.floor(event.shieldDamage()), level, mob, item -> mob.stopUsingItem());
         var source = event.getDamageSource();
         if (!source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE) && source.getDirectEntity() instanceof LivingEntity attacker
             && attacker./*? if >=1.21.5 {*/getSecondsToDisableBlocking() > 0/*?} else {*//*canDisableShield()*//*?}*/ && !shield.isEmpty() && hands(mob) instanceof AgentHands hands) {
@@ -2504,7 +2504,7 @@ final class GameAccess {
             if (!level.noCollision(mob, box) || level.containsAnyLiquid(box)
                 || !level.getEntities(mob, box, Entity::isAlive).isEmpty()) continue;
             stopFollowingMotion(mob);
-            mob./*? if >=1.21.5 {*/snapTo/*?} else {*//*moveTo*//*?}*/(target.x, target.y, target.z, mob.getYRot(), mob.getXRot());
+            mob.snapTo(target.x, target.y, target.z, mob.getYRot(), mob.getXRot());
             mob.setDeltaMovement(Vec3.ZERO);
             mob.fallDistance = 0;
             mob.setOnGround(true);

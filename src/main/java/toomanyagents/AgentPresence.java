@@ -102,7 +102,7 @@ public final class AgentPresence {
             for (long chunk : at) {
                 int cx = ChunkPos.getX(chunk), cz = ChunkPos.getZ(chunk);
                 for (int x = cx - SPAWN_CHUNKS; x <= cx + SPAWN_CHUNKS; x++)
-                    for (int z = cz - SPAWN_CHUNKS; z <= cz + SPAWN_CHUNKS; z++) level.near.add(ChunkPos./*? if >=26.1 {*/ pack /*?} else {*/ /*asLong*//*?}*/(x, z));
+                    for (int z = cz - SPAWN_CHUNKS; z <= cz + SPAWN_CHUNKS; z++) level.near.add(ChunkPos.pack(x, z));
             }
             level.countedAt = Long.MIN_VALUE;
         }

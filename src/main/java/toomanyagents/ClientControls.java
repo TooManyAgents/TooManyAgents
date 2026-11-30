@@ -52,7 +52,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.sdl.SDLVideo;
 //?} else
-/*import org.lwjgl.glfw.GLFW;*/
+//import org.lwjgl.glfw.GLFW;
 
 /** Native client entry points. All screen and framebuffer access runs on the client thread. */
 public final class ClientControls {
@@ -61,7 +61,7 @@ public final class ClientControls {
     private final toomanyagents.ui.InventoryAgents inventoryAgents;
     private final toomanyagents.ui.SurveyMode survey;
     private final KeyMapping chatKey = new KeyMapping("Open chat interface", KeyConflictContext.IN_GAME,
-        InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/, InputConstants.KEY_G, Keys.CATEGORY);
+        InputConstants.Type.KEYBOARD, InputConstants.KEY_G, Keys.CATEGORY);
     private boolean openInventoryOnTick;
     private String openChatOnTick, answerOnTick;
     private String selectedAgent;
@@ -95,7 +95,7 @@ public final class ClientControls {
         Contained.listen(RegisterClientCommandsEvent.class, this::registerCommands);
         Contained.listen(ClientTickEvent.Post.class, this::tick);
         //? if <26.3
-        /*Contained.listen(PlayerInteractEvent.EntityInteractSpecific.class, this::interactSpecific);*/
+        //Contained.listen(PlayerInteractEvent.EntityInteractSpecific.class, this::interactSpecific);
         Contained.listen(PlayerInteractEvent.EntityInteract.class, this::interact);
         Contained.listen(net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class, event -> otherAgent(event.getEntity(), event.getTarget(), true));
         Contained.listen(PlayerInteractEvent.RightClickBlock.class, this::interactBlock);
@@ -106,7 +106,7 @@ public final class ClientControls {
         toomanyagents.ui.HudHint.register();
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
         //? if <26.3
-        /*toomanyagents.ui.LateOverlays.register();*/
+        //toomanyagents.ui.LateOverlays.register();
         toomanyagents.ui.ContainedDraw.register();
         var nameTags = new toomanyagents.ui.AgentNameTags(() -> {
             var agents = service.get();
@@ -538,7 +538,7 @@ public final class ClientControls {
                         //? if >=26.3 {
                         if (!server.isPublished() && !server.publishServer(net.minecraft.server.MinecraftServer.MultiplayerScope.LAN, request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))
                         //?} else
-                        /*if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))*/
+                        //if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))
                             throw new IllegalStateException("Could not open the world to LAN");
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
@@ -644,13 +644,13 @@ public final class ClientControls {
                                 //? if >=26.3 {
                                 client.getWindow().onFocus(request.get("active").getAsBoolean());
                                 //?} else
-                                /*client.setWindowActive(request.get("active").getAsBoolean());*/
+                                //client.setWindowActive(request.get("active").getAsBoolean());
                                 if (client.isWindowActive()) client.mouseHandler.grabMouse();
                             } else {
                                 //? if >=26.3 {
                                 SDLVideo.SDL_RaiseWindow(client.getWindow().handle());
                                 //?} else
-                                /*GLFW.glfwFocusWindow(client.getWindow().handle());*/
+                                //GLFW.glfwFocusWindow(client.getWindow().handle());
                             }
                         }
                         else if (action.equals("dev_window_size")) {
@@ -673,7 +673,7 @@ public final class ClientControls {
                             //? if >=26.3 {
                             client.gameMode.handleContainerInput(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);
                             //?} else
-                            /*client.gameMode.handleInventoryMouseClick(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);*/
+                            //client.gameMode.handleInventoryMouseClick(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);
                         }
                         else if (action.equals("dev_key")) {
                             // The tools send GLFW key codes and modifiers on every version.
@@ -681,7 +681,7 @@ public final class ClientControls {
                             //? if >=26.3 {
                             if (key < 0) throw new IllegalArgumentException("Invalid key");
                             //?} else
-                            /*if (key < InputConstants.KEY_SPACE || key > GLFW.GLFW_KEY_LAST) throw new IllegalArgumentException("Invalid key");*/
+                            //if (key < InputConstants.KEY_SPACE || key > GLFW.GLFW_KEY_LAST) throw new IllegalArgumentException("Invalid key");
                             long window = client.getWindow().handle();
                             int modifiers = Keys.glfwModifiers(request.has("modifiers") ? request.get("modifiers").getAsInt() : 0);
                             String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
@@ -727,14 +727,15 @@ public final class ClientControls {
                             //? if >=26.3 {
                             client.resizeGui();
                             //?} else
-                            /*client.resizeDisplay();*/
+                            //client.resizeDisplay();
                         }
                         else if (action.equals("dev_pause")) client.gui.setScreen(new PauseScreen(true));
                         // F1, for clean recordings.
                         //? if >=26.3 {
                         else if (action.equals("dev_hide_gui")) { if (client.gui.hud.isHidden() != request.get("hidden").getAsBoolean()) client.gui.hud.toggle(); }
-                        //?} else
-                        /*else if (action.equals("dev_hide_gui")) client.options.hideGui = request.get("hidden").getAsBoolean();*/
+                        //?} else {
+                        /*else if (action.equals("dev_hide_gui")) client.options.hideGui = request.get("hidden").getAsBoolean();
+                        *///?}
                         // Quit Game and Cmd+Q both end here; the game disconnects and saves on its way out.
                         else if (action.equals("dev_quit")) client.stop();
                         else if (action.equals("dev_leave")) {
@@ -863,7 +864,7 @@ public final class ClientControls {
                             //? if >=26.3 {
                             value.chars().forEach(c -> inputScreen.charTyped(new CharacterEvent(c)));
                             //?} else
-                            /*value.chars().forEach(c -> inputScreen.charTyped((char) c, 0));*/
+                            //value.chars().forEach(c -> inputScreen.charTyped((char) c, 0));
                             break;
                         }
                         if (!(inputScreen.getFocused() instanceof EditBox edit)) {
@@ -997,7 +998,7 @@ public final class ClientControls {
             //? if >=1.21.5 {
             Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> save(image, path, reply, result));
             //?} else
-            /*save(Screenshot.takeScreenshot(client.getMainRenderTarget()), path, reply, result);*/
+            //save(Screenshot.takeScreenshot(client.getMainRenderTarget()), path, reply, result);
         } catch (Exception failure) {
             result.completeExceptionally(failure);
         }

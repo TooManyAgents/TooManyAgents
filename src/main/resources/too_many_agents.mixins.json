@@ -56,6 +56,7 @@
     "AgentMobCapMixin",
     "AgentSpawnDistanceMixin",
     "AgentDespawnMixin",
+    "PeacefulBodiesMixin",
     "AgentDragonFightMixin",
     "AgentDragonMixin",
     "AgentDragonTargetsMixin",

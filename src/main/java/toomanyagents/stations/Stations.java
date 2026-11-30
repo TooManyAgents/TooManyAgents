@@ -57,7 +57,7 @@ public final class Stations {
     //? if >=1.21.2 {
     public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.registerItem("station", properties -> new StationItem(STATION.get(), properties), Item.Properties::useBlockDescriptionPrefix);
     //?} else
-    /*public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));*/
+    //public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));
     public static final DeferredItem<BlockItem> PROJECT_ITEM = ITEMS.registerSimpleBlockItem(PROJECT);
     public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.registerItem("summoning_bow", properties -> new SummoningBow(properties, true), /*? if >=1.21.2 {*/ () -> /*?}*/ new Item.Properties().stacksTo(1));
     public static final DeferredItem<SummoningBow> SPAWN_BOW = ITEMS.registerItem("spawn_bow", properties -> new SummoningBow(properties, false), /*? if >=1.21.2 {*/ () -> /*?}*/ new Item.Properties().stacksTo(1));
@@ -68,7 +68,7 @@ public final class Stations {
             //? if >=1.21.2 {
             .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("too_many_agents", "summoning_orb"))));
             //?} else
-            /*.build("too_many_agents:summoning_orb"));*/
+            //.build("too_many_agents:summoning_orb"));
     //? if >=1.21.2 {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<StationBlockEntity>> STATION_ENTITY = BLOCK_ENTITIES.register("station",
         () -> new BlockEntityType<>(StationBlockEntity::new, STATION.get()));
@@ -257,6 +257,6 @@ public final class Stations {
         //? if >=1.21.9 {
         return hostPlayer.name();
         //?} else
-        /*return hostPlayer.getName();*/
+        //return hostPlayer.getName();
     }
 }

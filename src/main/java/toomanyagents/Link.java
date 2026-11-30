@@ -128,7 +128,10 @@ public final class Link {
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar(version)
                 .optional()
                 .executesOn(HandlerThread.NETWORK)
-                .playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
+                //? if >=26.3 {
+                .playBidirectional(Part.TYPE, Part.CODEC, Link::receive, Link::receive));
+                //?} else
+                //.playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
         Contained.listen(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             serverPartials.remove(event.getEntity().getUUID());
             queues.remove(event.getEntity().getUUID());

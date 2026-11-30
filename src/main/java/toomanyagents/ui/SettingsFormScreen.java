@@ -648,7 +648,7 @@ public abstract class SettingsFormScreen extends Screen {
         //? if >=1.21.6 {
         if (hovered != null) g.setTooltipForNextFrame(font, explanation(hovered), below(tipX, tipTop, tipBottom), mouseX, mouseY, true);
         //?} else
-        /*if (hovered != null) setTooltipForNextRenderPass(explanation(hovered), below(tipX, tipTop, tipBottom), true);*/
+        //if (hovered != null) setTooltipForNextRenderPass(explanation(hovered), below(tipX, tipTop, tipBottom), true);
         if (!feedback.isBlank()) {
             String shown = font.plainSubstrByWidth(feedback, width - 16);
             g.centeredText(font, shown, width / 2, height - 40, 0xFFE0E0E0);
@@ -667,7 +667,7 @@ public abstract class SettingsFormScreen extends Screen {
         //? if >=1.21.6 {
         g.setTooltipForNextFrame(font, Tooltip.splitTooltip(minecraft, text), DefaultTooltipPositioner.INSTANCE, mouseX, mouseY, true);
         //?} else
-        /*setTooltipForNextRenderPass(text);*/
+        //setTooltipForNextRenderPass(text);
     }
 
     /** Centers a tooltip under what it explains, or above it when there's no room below. */
@@ -759,7 +759,7 @@ public abstract class SettingsFormScreen extends Screen {
         double x = event.x(), y = event.y();
         int button = event.button();
     //?} else
-    /*@Override public boolean mouseClicked(double x, double y, int button) {*/
+    //@Override public boolean mouseClicked(double x, double y, int button) {
         if (mobPicker != null) { if (!mobPicker.mouseClicked(x, y)) mobPicker = null; return true; }
         if (anchor != null) {
             for (var item : List.copyOf(popupButtons)) if (item.mouseClicked(/*? if >=1.21.9 {*/event, doubleClick/*?} else {*//*x, y, button*//*?}*/)) return true;
@@ -788,7 +788,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         double y = event.y();
     //?} else
-    /*@Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {*/
+    //@Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (draggingScroll) { dragScroll(y); return true; }
         return anchor != null || mobPicker != null || super.mouseDragged(/*? if >=1.21.9 {*/event/*?} else {*//*x, y, button*//*?}*/, dx, dy);
     }
@@ -796,7 +796,7 @@ public abstract class SettingsFormScreen extends Screen {
     //? if >=1.21.9 {
     @Override public boolean mouseReleased(MouseButtonEvent event) {
     //?} else
-    /*@Override public boolean mouseReleased(double x, double y, int button) {*/
+    //@Override public boolean mouseReleased(double x, double y, int button) {
         draggingScroll = false;
         return super.mouseReleased(/*? if >=1.21.9 {*/event/*?} else {*//*x, y, button*//*?}*/);
     }
@@ -812,7 +812,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         int key = event.key();
     //?} else
-    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {*/
+    //@Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (mobPicker != null) { if (!mobPicker.keyPressed(key)) mobPicker = null; return true; }
         if (anchor != null) {
             if (key == InputConstants.KEY_ESCAPE) { closeDropdown(); return true; }
@@ -836,7 +836,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override public boolean charTyped(CharacterEvent event) {
         int character = event.codepoint();
     //?} else
-    /*@Override public boolean charTyped(char character, int modifiers) {*/
+    //@Override public boolean charTyped(char character, int modifiers) {
         if (mobPicker != null) { mobPicker.charTyped(character); return true; }
         if (anchor != null) return true;
         // Typing with nothing focused searches, as in the creative inventory.

@@ -18,8 +18,9 @@ abstract class ScreenTypingMixin {
     //? if >=26.3 {
     private void typeOnScreen(long window, int action, KeyEvent event, CallbackInfo info) {
         int key = event.key();
-    //?} else
-    /*private void typeOnScreen(long window, int key, int scanCode, int action, int modifiers, CallbackInfo info) {*/
+    //?} else {
+    /*private void typeOnScreen(long window, int key, int scanCode, int action, int modifiers, CallbackInfo info) {
+    *///?}
         // Esc ends locating first, whose hint is the upper one, then the areas.
         if (toomanyagents.ui.AgentLocator.keyPress(key, action) || toomanyagents.ui.SurveyMode.keyPress(key, action)) info.cancel();
     }

@@ -41,7 +41,7 @@ public final class SummoningOrb extends ThrowableProjectile {
         super(Stations.SUMMONING_ORB.get(), caster.getX(), caster.getEyeY() - 0.1F, caster.getZ(), caster.level());
         setOwner(caster);
         //?} else
-        /*super(Stations.SUMMONING_ORB.get(), caster, caster.level());*/
+        //super(Stations.SUMMONING_ORB.get(), caster, caster.level());
         entityData.set(COLOR, rgb);
         this.spawn = spawn;
         entityData.set(FULL, power >= 1);

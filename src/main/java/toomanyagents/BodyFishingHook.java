@@ -25,7 +25,7 @@ public final class BodyFishingHook extends FishingHook {
             //? if >=1.21.2 {
             .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, net.minecraft.resources.Identifier.parse("too_many_agents:fishing_bobber"))));
             //?} else
-            /*.build("too_many_agents:fishing_bobber"));*/
+            //.build("too_many_agents:fishing_bobber"));
 
     private Mob body;
     private Player visualOwner;

@@ -3,7 +3,7 @@ package toomanyagents;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 //? if <1.21.5
-/*import java.util.Comparator;*/
+//import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -39,7 +39,7 @@ public final class RemoteChunks {
     private static final DeferredHolder<TicketType, TicketType> TICKET = TICKETS.register("remote",
         () -> new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION, true));
     //?} else
-    /*private static final TicketType<ChunkPos> TICKET = TicketType.create("too_many_agents_remote", Comparator.comparingLong(ChunkPos::toLong));*/
+    //private static final TicketType<ChunkPos> TICKET = TicketType.create("too_many_agents_remote", Comparator.comparingLong(ChunkPos::toLong));
     private static final Map<MinecraftServer, RemoteChunks> instances = new HashMap<>();
     private static final int MAX_CHUNKS = 1024, STARTS_PER_TICK = 2, MAX_LOADING = 8;
     private static final long GRACE_NANOS = 10_000_000_000L, PREPARE_NANOS = 20_000_000_000L, IDLE_RETRY_NANOS = 1_000_000_000L;
@@ -176,8 +176,9 @@ public final class RemoteChunks {
         var result = new LinkedHashSet<Chunk>();
         //? if >=26.1 {
         int middleX = bounds.middle.x(), middleZ = bounds.middle.z();
-        //?} else
-        /*int middleX = bounds.middle.x, middleZ = bounds.middle.z;*/
+        //?} else {
+        /*int middleX = bounds.middle.x, middleZ = bounds.middle.z;
+        *///?}
         // Load the center first, then work outward to the farthest corner.
         int rings = Math.max(Math.max(middleX - bounds.x0, bounds.x1 - middleX), Math.max(middleZ - bounds.z0, bounds.z1 - middleZ));
         for (int ring = 0; ring <= rings; ring++)
@@ -221,7 +222,7 @@ public final class RemoteChunks {
             //? if >=1.21.5 {
             chunk.level.getChunkSource().addTicketWithRadius(TICKET.get(), chunk.pos, 2);
             //?} else
-            /*chunk.level.getChunkSource().addRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);*/
+            //chunk.level.getChunkSource().addRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
             tickets.add(chunk);
             if (!chunk.ready()) { loading++; started++; }
         }
@@ -244,7 +245,7 @@ public final class RemoteChunks {
         //? if >=1.21.5 {
         chunk.level.getChunkSource().removeTicketWithRadius(TICKET.get(), chunk.pos, 2);
         //?} else
-        /*chunk.level.getChunkSource().removeRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);*/
+        //chunk.level.getChunkSource().removeRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
     }
 
     private void close() {
