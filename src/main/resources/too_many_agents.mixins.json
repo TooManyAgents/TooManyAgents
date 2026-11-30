@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "LevelMixin",
+    "BlockChangesMixin",
     "ServerLevelMixin",
     "ContainerOpenersCounterMixin",
     "EntityTeleportMixin",
@@ -57,6 +58,7 @@
     "AgentSpawnDistanceMixin",
     "AgentDespawnMixin",
     "PeacefulBodiesMixin",
+    "PeacefulBodiesTravelMixin",
     "AgentDragonFightMixin",
     "AgentDragonMixin",
     "AgentDragonTargetsMixin",

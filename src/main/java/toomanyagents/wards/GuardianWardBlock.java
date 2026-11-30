@@ -115,21 +115,16 @@ public final class GuardianWardBlock extends TransparentBlock {
         level.playSound(null, pos, SoundEvents.STONE_BUTTON_CLICK_OFF, SoundSource.BLOCKS);
     }
 
-    @Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
+    // On 26.3 the chunk tells Wards of every change (BlockChangesMixin), since these callbacks can be skipped there.
+    //? if <26.3 {
+    /*@Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
         super.onPlace(state, level, pos, old, moved);
         if (!(level instanceof ServerLevel server)) return;
         if (old.is(this)) Wards.get(server.getServer()).switched(server, pos, state.getValue(ACTIVE));
         else Wards.get(server.getServer()).placed(server, pos, state.getValue(ACTIVE));
     }
 
-    //? if >=1.21.5 {
-    // Called only when the block becomes another one.
-    @Override protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean moved) {
-        Wards.get(level.getServer()).removed(level, pos);
-        super.affectNeighborsAfterRemoval(state, level, pos, moved);
-    }
-    //?} else {
-    /*@Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
+    @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
         if (level instanceof ServerLevel server && !replacement.is(this)) Wards.get(server.getServer()).removed(server, pos);
         super.onRemove(state, level, pos, replacement, moved);
     }

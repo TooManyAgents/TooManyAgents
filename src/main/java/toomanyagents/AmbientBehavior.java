@@ -177,7 +177,7 @@ final class AmbientBehavior {
             int best = -1, most = 0;
             for (int slot = 0; slot < 36; slot++) {
                 var item = hands.getInventory().getItem(slot);
-                var properties = item.get(net.minecraft.core.component.DataComponents.FOOD);
+                var properties = /*? if >=26.3 {*/ item.get(net.minecraft.core.component.DataComponents.FOOD) /*?} else {*/ /*item.getFoodProperties(hands)*//*?}*/;
                 // Nothing that poisons or sickens.
                 //? if >=26.3 {
                 var consumable = item.get(net.minecraft.core.component.DataComponents.CONSUMABLE);

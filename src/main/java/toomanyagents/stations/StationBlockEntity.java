@@ -177,16 +177,11 @@ public final class StationBlockEntity extends BlockEntity {
         if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
     }
 
-    /** Server: the block is gone, so the index forgets it. */
-    void removed() { index().removed(this); }
-
-    //? if >=1.21.5 {
-    /** However the block goes, including commands, the index forgets it. Unloading isn't removal. */
-    @Override public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        super.preRemoveSideEffects(pos, state);
-        removed();
-    }
-    //?}
+    /**
+     * Server: the block is gone, however it went, commands and structures too, so the index forgets it. Unloading isn't
+     * removal. StationBlock calls this on 1.21.1, the chunk on 26.3 (BlockChangesMixin).
+     */
+    public void removed() { index().removed(this); }
 
     // Neither travels in an item or a creative pick: whoever places one owns the new station.
     //? if >=1.21.6 {

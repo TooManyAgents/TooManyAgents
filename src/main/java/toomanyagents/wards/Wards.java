@@ -14,6 +14,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
@@ -141,6 +142,18 @@ public final class Wards extends SavedTag {
     void removed(ServerLevel level, BlockPos pos) {
         if (wards.remove(key(level, pos)) != null) changed(level.getServer());
     }
+
+    //? if >=26.3 {
+    /** Server thread: a block here became another, by any means. A ward's record appears and goes with its block, and keeps whether it's on. */
+    public static void blockChanged(ServerLevel level, BlockPos pos, BlockState old, BlockState now) {
+        boolean was = old.getBlock() instanceof GuardianWardBlock, is = now.getBlock() instanceof GuardianWardBlock;
+        if (!was && !is) return;
+        var wards = get(level.getServer());
+        if (!is) wards.removed(level, pos);
+        else if (was) wards.switched(level, pos, now.getValue(GuardianWardBlock.ACTIVE));
+        else wards.placed(level, pos, now.getValue(GuardianWardBlock.ACTIVE));
+    }
+    //?}
 
     /** Applies the ward screen's size, reach up and down, and whether it's on, which it switches on the block. */
     public Ward configure(ServerLevel level, BlockPos pos, JsonObject fields) {
