@@ -13,10 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # Gradle runs on Java 25, and each target builds and runs on its own: 21 for 1.21.1, 25 for 26.3.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            21
+            25
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -27,7 +30,7 @@ jobs:
           path: |
             .gradle-user/caches
             .gradle-user/wrapper
-          key: gradle-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ hashFiles('*.gradle.kts', 'stonecutter.properties.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/gradle-daemon-jvm.properties') }}
           restore-keys: gradle-
       # Node's release archives for the BB runtime each JAR carries.
       - uses: actions/cache@v4
@@ -55,36 +58,47 @@ jobs:
             if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
           '
 
-      # Type checks the plugin, builds its bundles, compiles the mod and packs the JAR, which carries every
-      # platform's BB runtime.
+      # Type checks the plugin, builds its bundles, compiles the mod for every Minecraft version and packs each
+      # version's JAR, which carries every platform's BB runtime.
       - name: Build
         run: tools/build build
 
-      - name: Load the mod on a dedicated server
+      - name: Load the mod on a dedicated server of each Minecraft version
         run: |
-          tools/dev server start
-          tools/dev server stop
+          for target in 1.21.1 26.3; do
+            tools/dev server start --target "$target"
+            tools/dev server stop
+          done
       - name: Show the server log
         if: failure()
         run: cat run/dev/server/server.log || true
 
+      - name: Collect the JARs
+        run: mkdir jars && cp versions/*/build/libs/too-many-agents-*.jar jars/
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           name: too-many-agents
-          path: build/libs/too-many-agents-*.jar
+          path: jars
           if-no-files-found: error
 
-  # Starts a test client on a virtual display, like tools/dev locally, and fails unless the client
-  # starts the mod's own BB and reaches the development world connected to it.
+  # Starts a test client of each Minecraft version on a virtual display, like tools/dev locally, and fails unless
+  # the client starts the mod's own BB and reaches the development world connected to it.
   client:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['1.21.1', '26.3']
     steps:
       - uses: actions/checkout@v5
+      # Gradle runs on Java 25, and each target builds and runs on its own: 21 for 1.21.1, 25 for 26.3.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            21
+            25
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -95,7 +109,7 @@ jobs:
           path: |
             .gradle-user/caches
             .gradle-user/wrapper
-          key: gradle-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ hashFiles('*.gradle.kts', 'stonecutter.properties.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/gradle-daemon-jvm.properties') }}
           restore-keys: gradle-
       # Node's release archives for the BB runtime each JAR carries.
       - uses: actions/cache@v4
@@ -112,7 +126,7 @@ jobs:
 
       - name: Start a test client
         run: |
-          tools/dev start ci
+          tools/dev start ci --target ${{ matrix.target }}
           tools/dev status ci --json | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("ready") else "The client never became ready.")'
 
       - name: Open the agent list
@@ -133,10 +147,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: client-boot
+          name: client-boot-${{ matrix.target }}
           path: logs
 
-  # Releases the JAR the build job built and tested, to GitHub and then to the mod sites gradle.properties names.
+  # Releases the JARs the build job built and tested, one for each Minecraft version under the same release number,
+  # to GitHub and then to the mod sites gradle.properties names.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, client]
@@ -148,23 +163,26 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
+      # Gradle runs on Java 25, and each target builds and runs on its own: 21 for 1.21.1, 25 for 26.3.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            21
+            25
       - uses: actions/download-artifact@v5
         with:
           name: too-many-agents
           path: release
       - name: Release on GitHub
         run: |
-          jar="release/too-many-agents-${TAG#v}.jar"
-          if [ ! -f "$jar" ]; then
-            echo "The tag $TAG doesn't match the version built: $(ls release)" >&2
-            exit 1
-          fi
-          gh release create "$TAG" "$jar" --title "Too Many Agents ${TAG#v}" --generate-notes
-          echo "JAR=$jar" >> "$GITHUB_ENV"
+          for target in 1.21.1 26.3; do
+            if [ ! -f "release/too-many-agents-${TAG#v}+$target.jar" ]; then
+              echo "The tag $TAG doesn't match the version built: $(ls release)" >&2
+              exit 1
+            fi
+          done
+          gh release create "$TAG" release/too-many-agents-"${TAG#v}"+*.jar --title "Too Many Agents ${TAG#v}" --generate-notes
 
       # NeoForge reads update.json from the latest release to show players when a newer version is out.
       - name: Add the update check file
@@ -172,8 +190,12 @@ jobs:
           gh release view "$TAG" --json body --jq .body > release/notes.md
           node -e '
             const [version, notes, repository] = process.argv.slice(1);
-            const latest = { "1.21.1-latest": version, "1.21.1-recommended": version };
-            console.log(JSON.stringify({ homepage: `https://github.com/${repository}/releases/latest`, promos: latest, "1.21.1": { [version]: notes } }, null, 2));
+            const update = { homepage: `https://github.com/${repository}/releases/latest`, promos: {} };
+            for (const minecraft of ["1.21.1", "26.3"]) {
+              update.promos[`${minecraft}-latest`] = update.promos[`${minecraft}-recommended`] = version;
+              update[minecraft] = { [version]: notes };
+            }
+            console.log(JSON.stringify(update, null, 2));
           ' "${TAG#v}" "$(cat release/notes.md)" "$GITHUB_REPOSITORY" > release/update.json
           gh release upload "$TAG" release/update.json
 
@@ -182,4 +204,4 @@ jobs:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
         run: |
-          RELEASE_NOTES="$(cat release/notes.md)" tools/build publishMods -PreleaseJar="$JAR"
+          RELEASE_NOTES="$(cat release/notes.md)" tools/build publishMods -PreleaseJars=release

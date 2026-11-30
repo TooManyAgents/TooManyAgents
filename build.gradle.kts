@@ -280,12 +280,16 @@ tasks.withType<AbstractArchiveTask>().configureEach {
     isReproducibleFileOrder = true
 }
 
-// A version tag's CI run uploads the JAR it built and tested to the mod sites named in gradle.properties, with the
-// GitHub release's notes. -PdryRun writes what would be uploaded into the target's build/ instead.
+// A version tag's CI run uploads the JARs it built and tested (-PreleaseJars names their folder) to the mod sites
+// named in gradle.properties, with the GitHub release's notes. -PdryRun writes what would be uploaded into each
+// target's build/ instead.
 publishMods {
-    file = providers.gradleProperty("releaseJar").map { rootProject.layout.projectDirectory.file(it) }
+    file = providers.gradleProperty("releaseJars")
+        .map { rootProject.layout.projectDirectory.dir(it).file("too-many-agents-${project.version}+$minecraft.jar") }
         .orElse(tasks.jar.flatMap { it.archiveFile })
     displayName = "Too Many Agents ${project.version} for Minecraft $minecraft"
+    // Every target shares the release number, so the sites tell their files apart by Minecraft version, as the JARs do.
+    version = "${project.version}+$minecraft"
     changelog = providers.environmentVariable("RELEASE_NOTES").orElse("")
     type = STABLE
     modLoaders.add("neoforge")
