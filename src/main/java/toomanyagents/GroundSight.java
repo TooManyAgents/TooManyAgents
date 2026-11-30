@@ -72,9 +72,9 @@ final class GroundSight {
         return y - SURFACE;
     }
 
-    /** Ground the world is made of, as against what is built or grows on it. */
+    /** Ground the world is made of, as against what is built or grows on it. 26.3's dirt tag no longer holds grass, podzol, mycelium, moss or mud; its substrate does. */
     private static boolean natural(BlockState state) {
-        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.TERRACOTTA)
+        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(/*? if >=26.3 {*/BlockTags.SUBSTRATE_OVERWORLD/*?} else {*//*BlockTags.DIRT*//*?}*/) || state.is(BlockTags.SAND) || state.is(BlockTags.TERRACOTTA)
             || state.is(BlockTags.ICE) || state.is(Tags.Blocks.GRAVELS) || state.is(Tags.Blocks.SANDSTONE_BLOCKS) || state.is(Tags.Blocks.END_STONES)
             || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.CLAY);
     }
