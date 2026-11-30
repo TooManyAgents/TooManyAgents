@@ -51,6 +51,9 @@ final class DevelopmentWindow {
     static void restore() {
         if (restored) return;
         restored = true;
+        // 26.3 slows a window nobody has touched for a while to 10 frames a second, which a test client always is.
+        //? if >=26.3
+        if (DevelopmentWorld.ENABLED) Minecraft.getInstance().options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
         var window = Minecraft.getInstance().getWindow();
         //? if >=26.3 {
         long handle = window.handle();
