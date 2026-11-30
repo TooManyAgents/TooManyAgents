@@ -27,10 +27,14 @@ import toomanyagents.ui.Errors;
 //? if >=26.3 {
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.util.Optional;
+import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 //?} else {
 /*import com.mojang.renderpearl.backend.opengl.GlStateManager;
@@ -1277,10 +1281,20 @@ final class ScreenView implements ScreenBrowser.View {
         int width, height;
         private boolean registered, mipmapsStale;
         //? if >=26.3 {
+        /** Draws Chromium's BGRA bytes, held in an RGBA texture, with red and blue back in place. */
+        static final RenderPipeline SWAP_RED_BLUE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath("too_many_agents", "pipeline/swap_red_blue"))
+            .withVertexShader("core/screenquad")
+            .withFragmentShader(Identifier.fromNamespaceAndPath("too_many_agents", "core/swap_red_blue"))
+            .withBindGroupLayout(BindGroupLayouts.IN_SAMPLER)
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .build();
         /** Each mip level on its own, to draw one from the level above. */
         private GpuTextureView[] levels = new GpuTextureView[0];
-        /** A dirty rectangle's pixels, packed and swapped to RGBA, as 26.3 has no BGRA format. */
-        private ByteBuffer packed;
+        /** Chromium's frames as they come, as 26.3 has no BGRA format: the GPU swaps them into the top level. */
+        private GpuTexture bgra;
+        private GpuTextureView bgraView;
         //?}
 
         Texture(String kind) {
@@ -1292,24 +1306,32 @@ final class ScreenView implements ScreenBrowser.View {
 
         void upload(Rectangle[] dirty, ByteBuffer frame, int frameWidth, int frameHeight) {
             //? if >=26.3 {
-            if (fit(frameWidth, frameHeight)) dirty = new Rectangle[] {new Rectangle(0, 0, frameWidth, frameHeight)};
-            var encoder = RenderSystem.getDevice().createCommandEncoder();
-            long from = MemoryUtil.memAddress(frame);
+            var device = RenderSystem.getDevice();
+            fit(frameWidth, frameHeight);
+            if (bgra == null) {
+                bgra = device.createTexture(() -> location + " bgra", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                    GpuFormat.RGBA8_UNORM, frameWidth, frameHeight, 1, 1);
+                bgraView = device.createTextureView(bgra);
+                dirty = new Rectangle[] {new Rectangle(0, 0, frameWidth, frameHeight)};
+            }
+            var frameBounds = new Rectangle(0, 0, frameWidth, frameHeight);
+            var encoder = device.createCommandEncoder();
+            // Each changed rectangle's whole rows, as they lie in the frame.
             for (var rect : dirty) {
-                var r = rect.intersection(new Rectangle(0, 0, frameWidth, frameHeight));
-                if (r.isEmpty()) continue;
-                int size = r.width * r.height * 4;
-                if (packed == null || packed.capacity() < size) {
-                    if (packed != null) MemoryUtil.memFree(packed);
-                    packed = MemoryUtil.memAlloc(size);
+                var r = rect.intersection(frameBounds);
+                if (!r.isEmpty()) encoder.writeToTexture(bgra, frame.slice(r.y * frameWidth * 4, r.height * frameWidth * 4), 0, 0, 0, r.y, frameWidth, r.height);
+            }
+            // Then into the top level with red and blue swapped, inside the changed rectangles only.
+            try (var pass = encoder.createRenderPass(() -> location + " bgra", levels[0], Optional.empty())) {
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setPipeline(RenderSystem.getCompiledPipeline(SWAP_RED_BLUE));
+                pass.setUniform("InSampler", bgraView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                for (var rect : dirty) {
+                    var r = rect.intersection(frameBounds);
+                    if (r.isEmpty()) continue;
+                    pass.enableScissor(r.x, r.y, r.width, r.height);
+                    pass.draw(3, 1, 0, 0);
                 }
-                long to = MemoryUtil.memAddress0(packed);
-                for (int y = 0; y < r.height; y++)
-                    for (int x = 0; x < r.width; x++) {
-                        int p = MemoryUtil.memGetInt(from + ((long) (r.y + y) * frameWidth + r.x + x) * 4);
-                        MemoryUtil.memPutInt(to + ((long) y * r.width + x) * 4, p & 0xFF00FF00 | p >>> 16 & 0xFF | (p & 0xFF) << 16);
-                    }
-                encoder.writeToTexture(texture, packed.clear().limit(size), 0, 0, r.x, r.y, r.width, r.height);
             }
             //?} else {
             /*if (!registered) {
@@ -1396,6 +1418,12 @@ final class ScreenView implements ScreenBrowser.View {
         @Override protected void releaseTextures() {
             for (var level : levels) level.close();
             levels = new GpuTextureView[0];
+            if (bgra != null) {
+                bgraView.close();
+                bgra.close();
+            }
+            bgra = null;
+            bgraView = null;
             super.releaseTextures();
         }
         //?}
@@ -1449,10 +1477,6 @@ final class ScreenView implements ScreenBrowser.View {
             if (registered) Minecraft.getInstance().getTextureManager().release(location);
             registered = mipmapsStale = false;
             width = height = 0;
-            //? if >=26.3 {
-            if (packed != null) MemoryUtil.memFree(packed);
-            packed = null;
-            //?}
         }
     }
 }

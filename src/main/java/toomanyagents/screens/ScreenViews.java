@@ -35,8 +35,10 @@ public final class ScreenViews {
 
     public static void register(IEventBus modBus) {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Screens.ENTITY.get(), ScreenRenderer::new));
-        //? if >=26.3
+        //? if >=26.3 {
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent event) -> event.register(ScreenGui.Page.class, ScreenGui.PageRenderer::new));
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) -> event.registerPipeline(ScreenView.Texture.SWAP_RED_BLUE));
+        //?}
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> tick());
         ScreenInput.register();
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> ScreenMining.tick());
