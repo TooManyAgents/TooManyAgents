@@ -50,8 +50,8 @@ final class ScriptItems {
         if (bytes > 1024 * 1024) throw new IllegalStateException("script_item_exceeds_1_MiB");
         bytesUsed += bytes;
         if (bytesUsed > 2 * 1024 * 1024) throw new IllegalStateException("script_inventory_exceeds_2_MiB");
-        // The stack's identity, for an action that must find it unchanged, such as editing a book.
-        result.addProperty("key", com.google.common.hash.Hashing.sha256().hashString(written, java.nio.charset.StandardCharsets.UTF_8).toString());
+        // The stack's identity, for an action that must find it unchanged, such as editing a book. The plugin keys every empty stack alike.
+        if (!stack.isEmpty()) result.addProperty("key", com.google.common.hash.Hashing.sha256().hashString(written, java.nio.charset.StandardCharsets.UTF_8).toString());
         stacks.put(stack, result);
         return result;
     }
