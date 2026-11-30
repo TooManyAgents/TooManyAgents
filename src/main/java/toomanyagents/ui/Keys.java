@@ -37,7 +37,7 @@ public final class Keys {
 
     private Keys() {}
 
-    /** A GLFW key code as this version's key, or -1 when it has none. */
+    /** A GLFW key code, as the development tools send on every version, as this version's key, or -1 when it has none. */
     public static int glfwKey(int key) {
         //? if >=26.3 {
         return switch (key) {

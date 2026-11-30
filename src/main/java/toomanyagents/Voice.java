@@ -137,7 +137,7 @@ final class Voice {
         long now = System.currentTimeMillis();
         boolean blocked = state == Key.HELD && recording == null || now < blockedUntil;
         boolean waiting = recording == null && transcribing != null;
-        if (client./*? if >=26.2 {*/gui.hud.isHidden()/*?} else {*//*options.hideGui*//*?}*/ || client.gui.screen() != null || recording == null && !blocked && !waiting) return;
+        if (client.gui.hud.isHidden() || client.gui.screen() != null || recording == null && !blocked && !waiting) return;
         int x = (graphics.guiWidth() - BARS * 2 + 1) / 2, middle = graphics.guiHeight() / 2 + 13;
         // Transcribing: a light running along the flat line, like a working agent's border.
         int running = (int) (now / 80 % BARS);

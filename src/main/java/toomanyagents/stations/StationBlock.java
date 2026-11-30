@@ -169,7 +169,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     }
 
     //? if <1.21.5 {
-    /*// However the block goes, including commands, the index forgets it. Unloading isn't removal.
+    /*/^* However the block goes, including commands, the index forgets it. Unloading isn't removal. ^/
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
         if (!level.isClientSide() && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof StationBlockEntity block)
             block.removed();

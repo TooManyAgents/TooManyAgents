@@ -25,8 +25,6 @@ abstract class AgentSpawnChunksMixin {
     @Shadow @Final ServerLevel level;
 
     //? if >=26.3 {
-    @Shadow public abstract ChunkHolder getVisibleChunkIfPresent(long key);
-
     // Spawning goes through the private check too, which the public one skips when no player is within eight chunks.
     @ModifyReturnValue(method = {"anyPlayerCloseEnoughForSpawning", "anyPlayerCloseEnoughForSpawningInternal"}, at = @At("RETURN"))
     //?} else
@@ -36,6 +34,8 @@ abstract class AgentSpawnChunksMixin {
     }
 
     //? if >=26.3 {
+    @Shadow public abstract ChunkHolder getVisibleChunkIfPresent(long key);
+
     // Only chunks near players are candidates to spawn in; those near bodies join them.
     @Inject(method = "collectSpawningChunks", at = @At("TAIL"))
     private void andAgentChunks(List<LevelChunk> output, CallbackInfo callback) {

@@ -140,7 +140,7 @@ public final class AgentLocator {
     private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         faceX = faceY = -1;
-        if (target == null || access.get() == null || /*? if >=26.2 {*/client.gui.hud.isHidden()/*?} else {*//*client.options.hideGui*//*?}*/ || client.player == null || !AgentAvatars.visibleOver(client.gui.screen())) return;
+        if (target == null || access.get() == null || client.gui.hud.isHidden() || client.player == null || !AgentAvatars.visibleOver(client.gui.screen())) return;
         if (clip != null) face(graphics);
         hint();
     }

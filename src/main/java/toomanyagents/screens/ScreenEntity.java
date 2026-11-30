@@ -23,7 +23,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 //? if >=26.3 {
-import com.mojang.serialization.MapCodec;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 //?}
@@ -228,16 +227,9 @@ public final class ScreenEntity extends HangingEntity {
 
     /** Server: mined like deepslate, so it drops only for a pickaxe. Removing it closes its page, fails waiting calls and ends its lease. */
     void mined(Player player) {
-        //? if >=26.3 {
-        var level = (ServerLevel) level();
-        if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(level, player);
+        if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(/*? if >=26.3 {*/(ServerLevel) level(), /*?}*/player);
         else playSound(SoundEvents.COPPER_BREAK, 1, 1);
-        kill(level);
-        //?} else {
-        /*if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(player);
-        else playSound(SoundEvents.COPPER_BREAK, 1, 1);
-        kill();
-        *///?}
+        kill(/*? if >=26.3 {*/(ServerLevel) level()/*?}*/);
     }
 
     //? if >=26.3 {
@@ -259,18 +251,16 @@ public final class ScreenEntity extends HangingEntity {
     @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
 
     //? if >=26.3 {
-    /** The saved fields as one tag, as 1.21.1 saved them. */
-    private static final MapCodec<CompoundTag> TAG = MapCodec.assumeMapUnsafe(CompoundTag.CODEC);
-
+    // The saved fields as one tag, as 1.21.1 saved them.
     @Override protected void addAdditionalSaveData(ValueOutput out) {
-        if (newer != null) { out.store(TAG, newer); return; }
+        if (newer != null) { Nbt.write(out, newer); return; }
         var tag = new CompoundTag();
         write(tag);
-        out.store(TAG, tag);
+        Nbt.write(out, tag);
         super.addAdditionalSaveData(out);
     }
 
-    @Override protected void readAdditionalSaveData(ValueInput in) { read(in.read(TAG).orElseGet(CompoundTag::new)); }
+    @Override protected void readAdditionalSaveData(ValueInput in) { read(Nbt.read(in)); }
     //?} else {
     /*@Override public void addAdditionalSaveData(CompoundTag tag) {
         if (newer != null) { tag.merge(newer); return; }

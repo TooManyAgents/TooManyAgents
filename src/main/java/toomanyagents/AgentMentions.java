@@ -437,7 +437,7 @@ final class AgentMentions {
         var client = Minecraft.getInstance();
         // The answer can come after this player left the world.
         if (client.player == null) return;
-        client.gui.hud.getChat()./*? if >=26.1 {*/addClientSystemMessage/*?} else {*//*addMessage*//*?}*/(Component.translatable("chat.type.text",
+        client.gui.hud.getChat().addClientSystemMessage(Component.translatable("chat.type.text",
             client.player.getDisplayName(), ProjectColor.tint(token, projectColor).append(" " + body)));
     }
 

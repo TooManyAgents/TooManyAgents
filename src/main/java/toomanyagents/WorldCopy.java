@@ -8,13 +8,9 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -26,6 +22,12 @@ import toomanyagents.bluemap.util.Key;
 import toomanyagents.bluemap.world.Chunk;
 import toomanyagents.bluemap.world.LightData;
 import toomanyagents.bluemap.world.World;
+//? if <26.3 {
+/*import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+*///?}
 
 /**
  * Blocks and biomes copied on the server thread, for rays and meshing on any thread. Each section with blocks also

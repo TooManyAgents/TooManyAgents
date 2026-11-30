@@ -708,8 +708,7 @@ public final class InventoryAgents {
 
     private void draw(GuiGraphicsExtractor graphics, Pane pane, int mouseX, int mouseY, float partialTick) {
         if (pane == null) return;
-        //? if <1.21.6
-        //graphics.flush();
+        Draw.flush(graphics);
         //? if >=26.3 {
         var local = new PanelGraphics(graphics, pane, (int) pane.localX(mouseX), (int) pane.localY(mouseY));
         //?} else {
@@ -723,8 +722,7 @@ public final class InventoryAgents {
         else if (pane == right && standalone()) local.enableScissor(0, (int) Math.floor(-pane.y / pane.scale), width, (int) Math.ceil((screenHeight - pane.y) / pane.scale));
         else local.enableScissor(0, 0, width, pane.screen.height);
         pane.screen./*? if >=26.1 {*/extractRenderStateWithTooltipAndSubtitles/*?} else {*//*renderWithTooltip*//*?}*/(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
-        //? if <1.21.6
-        //local.flush();
+        Draw.flush(local);
         local.disableScissor();
     }
 
@@ -822,17 +820,10 @@ public final class InventoryAgents {
         //boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
         if ((!text || Composer.keys()) && leave) parent.onClose();
         // Escape dismisses a popup, then anything the chat has open, then leaves the whole screen.
-        //? if >=26.3 {
-        else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(event.getKeyEvent());
-        else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(event.getKeyEvent());
+        else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
+        else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
         else if (key == InputConstants.KEY_ESCAPE) parent.onClose();
-        else focus.screen.keyPressed(event.getKeyEvent());
-        //?} else {
-        /*else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
-        else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(key, event.getScanCode(), event.getModifiers());
-        else if (key == InputConstants.KEY_ESCAPE) parent.onClose();
-        else focus.screen.keyPressed(key, event.getScanCode(), event.getModifiers());
-        *///?}
+        else focus.screen.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
     }
 
     private void keyReleased(ScreenEvent.KeyReleased.Pre event) {

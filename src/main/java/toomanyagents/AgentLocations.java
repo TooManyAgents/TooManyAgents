@@ -160,7 +160,7 @@ final class AgentLocations extends SavedTag {
             row.putString("agent", location.agent);
             row.putString("world", location.world);
             row.putString("dimension", location.dimension);
-            row.putLong("chunk", /*? if >=26.1 {*/ location.chunk.pack() /*?} else {*/ /*location.chunk.toLong()*//*?}*/);
+            row.putLong("chunk", Compat.key(location.chunk));
             if (location.owner != null) row.putString("owner", location.owner.toString());
             rows.add(row);
         });
@@ -179,14 +179,11 @@ final class AgentLocations extends SavedTag {
         if (TooManyAgents.newer(tag)) result.newer = tag.copy();
         Nbt.compounds(tag, "bodies").forEach(row -> {
             var id = Nbt.uuid(row, "id");
-            //? if >=26.1 {
-            var chunk = ChunkPos.unpack(Nbt.longValue(row, "chunk", 0));
-            //?} else
-            //var chunk = new ChunkPos(Nbt.longValue(row, "chunk", 0));
+            var chunk = Compat.chunk(Nbt.longValue(row, "chunk", 0));
             if (id != null) result.entries.put(id, new Location(Nbt.string(row, "agent"),
                 Nbt.string(row, "world"), Nbt.string(row, "dimension"), chunk, toomanyagents.stations.Stations.owner(Nbt.string(row, "owner"))));
         });
-        result.key = tag.get("key") instanceof net.minecraft.nbt.ByteArrayTag bytes ? bytes.getAsByteArray() : new byte[0];
+        result.key = Nbt.bytes(tag, "key");
         // A malformed id is skipped: a throw here would replace the whole record with an empty one.
         for (var value : Nbt.list(tag, "lost")) if (Nbt.uuid(value) instanceof UUID id) result.lost.add(id);
         loadBodies(Nbt.list(tag, "away"), result.away);

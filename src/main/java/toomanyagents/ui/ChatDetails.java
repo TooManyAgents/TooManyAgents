@@ -276,8 +276,8 @@ final class ChatDetails {
             y = end;
         }
         g.disableScissor();
-        if (!hovered.isEmpty()) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, hovered, hoverX, hoverY);
-        if (!tip.isEmpty()) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
+        if (!hovered.isEmpty()) g.setTooltipForNextFrame(font, hovered, hoverX, hoverY);
+        if (!tip.isEmpty()) g.setTooltipForNextFrame(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
         int height = y + scroll - TOP;
         maxScroll = Math.max(0, height + 8 - (bottom - TOP));
         scroll = Math.clamp(scroll, 0, maxScroll);

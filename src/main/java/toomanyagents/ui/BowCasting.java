@@ -364,7 +364,7 @@ public final class BowCasting {
     private void renderCharge(GuiGraphicsExtractor graphics, DeltaTracker delta) {
         var client = Minecraft.getInstance();
         var player = client.player;
-        if (player == null || /*? if >=26.3 {*/client.gui.hud.isHidden()/*?} else {*//*client.options.hideGui*//*?}*/) return;
+        if (player == null || client.gui.hud.isHidden()) return;
         float partial = delta.getGameTimeDeltaPartialTick(false);
         var stack = charging(player);
         boolean charging = !stack.isEmpty();

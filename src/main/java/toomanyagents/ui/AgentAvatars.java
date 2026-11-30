@@ -117,7 +117,7 @@ public final class AgentAvatars {
     private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         numberedIds = List.of();
-        if (faces.isEmpty() || /*? if >=26.3 {*/client.gui.hud.isHidden()/*?} else {*//*client.options.hideGui*//*?}*/ || client.player == null || !visibleOver(client.gui.screen())
+        if (faces.isEmpty() || client.gui.hud.isHidden() || client.player == null || !visibleOver(client.gui.screen())
             || focus == null && !numbered && !TooManyAgentsClientSettings.get().agentFaces()) return;
         float scale = InventoryAgents.faceScale();
         int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
@@ -275,16 +275,10 @@ public final class AgentAvatars {
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
     static void face(GuiGraphicsExtractor graphics, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
-        //? if >=26.3 {
-        border(graphics, activity, rgb, x, y, now);
+        // The border pixel by pixel, drawn together rather than a draw each.
+        Draw.managed(graphics, () -> border(graphics, activity, rgb, x, y, now));
         AgentPortraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
-        vitals(graphics, vitals, x, y);
-        //?} else {
-        /*// The border pixel by pixel, drawn together rather than a draw each.
-        graphics.drawManaged(() -> border(graphics, activity, rgb, x, y, now));
-        AgentPortraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
-        graphics.drawManaged(() -> vitals(graphics, vitals, x, y));
-        *///?}
+        Draw.managed(graphics, () -> vitals(graphics, vitals, x, y));
     }
 
     /** A face's border in the project's color: circling while it works, breathing while a script runs. */

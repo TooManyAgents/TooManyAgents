@@ -19,13 +19,15 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
-// Translucent overlays above entities, drawn once every entity and block entity has been. Drawn among entities, one
-// would hide whatever happened to render after it, such as a screen behind a nametag.
-//
-// The game's shared buffer draws whenever the render type changes, which a nametag does several times. Here each type
-// gathers every nametag and draws once: what shows through walls, then what doesn't; in each, backgrounds
-// first, so text lands on them, then the rest in the order first used. A type the game sorts draws far to near, as in
-// the game's own buffer; the rest in the order given.
+/^*
+ * Translucent overlays above entities, drawn once every entity and block entity has been. Drawn among entities, one
+ * would hide whatever happened to render after it, such as a screen behind a nametag.
+ *
+ * <p>The game's shared buffer draws whenever the render type changes, which a nametag does several times. Here each type
+ * gathers every nametag and draws once: what shows through walls, then what doesn't; in each, backgrounds
+ * first, so text lands on them, then the rest in the order first used. A type the game sorts draws far to near, as in
+ * the game's own buffer; the rest in the order given.
+ ^/
 public final class LateOverlays {
     private static final List<Consumer<MultiBufferSource>> pending = new ArrayList<>();
     private static final List<RenderType> BACKGROUNDS = List.of(RenderType.textBackground(), RenderType.textBackgroundSeeThrough());
@@ -41,7 +43,7 @@ public final class LateOverlays {
         toomanyagents.Contained.listen(RenderFrameEvent.Pre.class, event -> { inLevel = false; pending.clear(); });
     }
 
-    // Defers the drawing while the level renders; anywhere else, such as an entity in a GUI, draws now.
+    /^* Defers the drawing while the level renders; anywhere else, such as an entity in a GUI, draws now. ^/
     static void draw(MultiBufferSource buffers, Consumer<MultiBufferSource> draw) {
         if (inLevel) pending.add(draw);
         else draw.accept(buffers);

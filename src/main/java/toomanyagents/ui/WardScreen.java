@@ -57,17 +57,13 @@ public final class WardScreen extends Screen {
 
     //? if >=1.21.9 {
     @Override public boolean keyPressed(KeyEvent event) {
-        // Like a container, the inventory key closes it, unless a number is being typed.
-        if (!(getFocused() instanceof EditBox) && minecraft.options.keyInventory.matches(event)) { onClose(); return true; }
-        return super.keyPressed(event);
-    }
     //?} else {
     /*@Override public boolean keyPressed(int key, int scan, int modifiers) {
-        // Like a container, the inventory key closes it, unless a number is being typed.
-        if (!(getFocused() instanceof EditBox) && minecraft.options.keyInventory.matches(key, scan)) { onClose(); return true; }
-        return super.keyPressed(key, scan, modifiers);
-    }
     *///?}
+        // Like a container, the inventory key closes it, unless a number is being typed.
+        if (!(getFocused() instanceof EditBox) && minecraft.options.keyInventory.matches(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan*//*?}*/)) { onClose(); return true; }
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/);
+    }
 
     @Override public boolean isPauseScreen() { return false; }
 

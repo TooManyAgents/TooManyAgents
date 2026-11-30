@@ -18,7 +18,6 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 //? if >=26.3
 import net.minecraft.util.StringUtil;
 import net.minecraft.world.entity.player.Inventory;
@@ -319,14 +318,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                     : AgentModels.text(stationMachine(), "name") + " is offline. Reconnect it in BB, or choose another machine.")));
             } else addRenderableWidget(occupantButton(agent, right, topPos + 7, half)).active = ready;
         }
-        var project = addRenderableWidget(new Button(leftPos + 7, projectY(), station() ? half : inner(), 20, Component.literal("Project"), b -> toggleDropdown(false), n -> n.get()) {
-            //? if >=26.1 {
-            @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-                extractDefaultSprite(g);
-                renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
-            }
-            //?}
-            /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, Font font, int color) {
+        var project = addRenderableWidget(new LabelButton(leftPos + 7, projectY(), station() ? half : inner(), 20, Component.literal("Project"), b -> toggleDropdown(false)) {
+            @Override public void renderString(GuiGraphicsExtractor g, Font font, int color) {
                 var choice = current();
                 int x = getX() + 6, y = getY() + (getHeight() - 8) / 2;
                 if (!choice.color().isBlank()) { g.fill(x, y, x + 8, y + 8, 0xFF000000 | ProjectColor.rgb(choice.color())); x += 12; }
@@ -340,14 +333,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         else if (!agent.isBlank() && !projectId.isBlank()) project.setTooltip(Tooltip.create(Component.literal("Archive the agent here to change the station's project.")));
         if (station()) {
             // Where the station's agents run: a machine, and its checkout or a worktree.
-            var where = addRenderableWidget(new Button(right, projectY(), half, 20, Component.literal("Where"), b -> toggleDropdown(true), n -> n.get()) {
-                //? if >=26.1 {
-            @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-                extractDefaultSprite(g);
-                renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
-            }
-            //?}
-            /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, Font font, int color) {
+            var where = addRenderableWidget(new LabelButton(right, projectY(), half, 20, Component.literal("Where"), b -> toggleDropdown(true)) {
+                @Override public void renderString(GuiGraphicsExtractor g, Font font, int color) {
                     int x = getX() + 6, ty = getY() + (getHeight() - 8) / 2;
                     g.text(font, font.plainSubstrByWidth(whereLabel(), getX() + getWidth() - 16 - x), x, ty, machineOffline() ? 0xFFFF9A9A : color);
                     if (active) chevron(g, getX() + getWidth() - 12, ty + 2, color);
@@ -382,14 +369,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         var snapshot = block.access().snapshot(agent);
         String name = AgentModels.text(snapshot, "name").isBlank() ? agent : AgentModels.text(snapshot, "name");
         boolean working = AgentOrder.working(snapshot);
-        return new Button(x, y, width, 20, Component.literal(name), b -> { InventoryAgents.leaveContainer(); minecraft.gui.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
-            //? if >=26.1 {
-            @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-                extractDefaultSprite(g);
-                renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
-            }
-            //?}
-            /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, Font font, int color) {
+        return new LabelButton(x, y, width, 20, Component.literal(name), b -> { InventoryAgents.leaveContainer(); minecraft.gui.setScreen(new AgentWorkspaceScreen(agent)); }) {
+            @Override public void renderString(GuiGraphicsExtractor g, Font font, int color) {
                 String state = working ? "working" : "idle";
                 int ty = getY() + (getHeight() - 8) / 2, right = getX() + getWidth() - 6 - font.width(state);
                 g.text(font, font.plainSubstrByWidth(name, right - getX() - 12), getX() + 6, ty, color);
@@ -446,11 +427,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private void chooseWhere(String value) {
         choosing = false;
         if (value.equals("setup")) {
-            //? if >=26.3 {
-            try { com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(projectUrl())); }
-            catch (java.net.URISyntaxException failure) { com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'", projectUrl(), failure); }
-            //?} else
-            //net.minecraft.util.Util.getPlatform().openUri(projectUrl());
+            ProjectScreen.open(projectUrl());
             return;
         }
         int split = value.lastIndexOf(':');
@@ -513,9 +490,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g, x, y, delta);
         if (choosing) dropdown(g, x, y);
         else {
-            if (net.minecraft.util.Util.getMillis() < problemUntil) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
+            if (net.minecraft.util.Util.getMillis() < problemUntil) g.setTooltipForNextFrame(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
+            //? if >=26.1 {
             // The container draws its own tooltips last.
-            //? if <26.1
+            //?} else
             //renderTooltip(g, x, y);
         }
     }
@@ -524,7 +502,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (choosing) return;
         var input = menu.getSlot(0);
         if (menu.getCarried().isEmpty() && !input.hasItem() && isHovering(input.x, input.y, 16, 16, x, y))
-            g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(station()
+            g.setTooltipForNextFrame(font, font.split(Component.literal(station()
                 ? "Put a station item here, then take a copy carrying this station's settings. No agent comes with it."
                 : projectId.isBlank() ? "Choose a project, then put a station item here to assign it."
                 : "Put a station item here, then take it back assigned to " + current().name() + ". Its other settings are kept."), 160), x, y);

@@ -28,11 +28,10 @@ abstract class ScreenTypingMixin {
     @Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
     //? if >=26.3 {
     private void typeTextOnScreen(long window, CharacterEvent event, CallbackInfo info) {
-        if (ScreenInput.charTyped(event.codepoint(), 0)) info.cancel();
-    }
+        int codePoint = event.codepoint(), modifiers = 0;
     //?} else {
     /*private void typeTextOnScreen(long window, int codePoint, int modifiers, CallbackInfo info) {
+    *///?}
         if (ScreenInput.charTyped(codePoint, modifiers)) info.cancel();
     }
-    *///?}
 }

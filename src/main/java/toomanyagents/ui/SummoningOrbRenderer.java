@@ -122,9 +122,9 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb, SummoningO
 
     /** Turns the pose along the arrow's flight, at vanilla's arrow size. yRot and xRot are in degrees. */
     private static void aim(PoseStack pose, float yRot, float xRot) {
-        turn(pose.last(), Axis.YP.rotationDegrees(yRot - 90));
-        turn(pose.last(), Axis.ZP.rotationDegrees(xRot));
-        turn(pose.last(), Axis.XP.rotationDegrees(45));
+        Draw.turn(pose.last(), Axis.YP.rotationDegrees(yRot - 90));
+        Draw.turn(pose.last(), Axis.ZP.rotationDegrees(xRot));
+        Draw.turn(pose.last(), Axis.XP.rotationDegrees(45));
         pose.scale(0.05625F, 0.05625F, 0.05625F);
         pose.translate(-4, 0, 0);
     }
@@ -134,7 +134,7 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb, SummoningO
         float y = yRot * Mth.DEG_TO_RAD, x = xRot * Mth.DEG_TO_RAD, along = FLAMES[flame][0];
         float dx = Mth.sin(y) * Mth.cos(x), dy = Mth.sin(x), dz = Mth.cos(y) * Mth.cos(x);
         pose.translate(dx * along, dy * along, dz * along);
-        turn(pose.last(), facing);
+        Draw.turn(pose.last(), facing);
     }
 
     /** Fire burning up off the shaft, tallest in the middle; every other flame is mirrored. */
@@ -163,18 +163,13 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb, SummoningO
             vertex(last, buffer, -7, -2, -2, u0, side, 1, argb);
             // Four turns of a quarter each, back where it started for the next tone.
             for (int j = 0; j < 4; j++) {
-                turn(last, Axis.XP.rotationDegrees(90));
+                Draw.turn(last, Axis.XP.rotationDegrees(90));
                 vertex(last, buffer, -8, -2, 0, 0, v, 0, argb);
                 vertex(last, buffer, 8, -2, 0, 0.5F, v, 0, argb);
                 vertex(last, buffer, 8, 2, 0, 0.5F, side, 0, argb);
                 vertex(last, buffer, -8, 2, 0, 0, side, 0, argb);
             }
         }
-    }
-
-    private static void turn(PoseStack.Pose pose, Quaternionf by) {
-        pose.pose().rotate(by);
-        pose.normal().rotate(by);
     }
 
     private static void vertex(PoseStack.Pose pose, VertexConsumer buffer, float x, float y, float z, float u, float v, int normalX, int argb) {

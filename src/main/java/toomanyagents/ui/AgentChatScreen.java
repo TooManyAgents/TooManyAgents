@@ -15,8 +15,9 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+//? if <26.1
+//import net.minecraft.client.gui.components.Tooltip;
 //? if >=1.21.9 {
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -570,11 +571,7 @@ public final class AgentChatScreen extends Screen {
 
     private void selectEnvironment(String value) {
         if (value.startsWith("setup:")) {
-            //? if >=26.3 {
-            try { com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(projectUrl())); }
-            catch (java.net.URISyntaxException failure) { LOG.error("Couldn't open link: {}", projectUrl(), failure); }
-            //?} else
-            //net.minecraft.util.Util.getPlatform().openUri(projectUrl());
+            ProjectScreen.open(projectUrl());
             return;
         }
         int split = value.lastIndexOf(':');
@@ -2437,10 +2434,10 @@ public final class AgentChatScreen extends Screen {
 
     private void renderTooltip(GuiGraphicsExtractor graphics, List<FormattedCharSequence> text, int mouseX, int mouseY) {
         if (!docked()) {
-            graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, text, mouseX, mouseY);
+            graphics.setTooltipForNextFrame(font, text, mouseX, mouseY);
             return;
         }
-        graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, text, (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) ->
+        graphics.setTooltipForNextFrame(font, text, (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) ->
             new org.joml.Vector2i(Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
                 Math.max(4, Math.min(y + 10, height - tooltipHeight - 4))), mouseX, mouseY/*? if >=1.21.6 {*/, false/*?}*/);
     }
@@ -2468,7 +2465,7 @@ public final class AgentChatScreen extends Screen {
                 var uri=net.minecraft.util.Util.parseAndValidateUntrustedUri(target);
                 if(uri.getHost()==null)throw new java.net.URISyntaxException(target,"Missing host");
                 if(!minecraft.options.chatLinks().get()){fail("Web links are off in Chat Settings.");return;}
-                /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D/*?} else {*//*net.minecraft.util.Util.getPlatform()*//*?}*/.openUri(uri);
+                com.mojang.blaze3d.Blaze3D.openUri(uri);
             } else if(!target.matches("(?i)^[a-z][\\w+.-]*:.*") || target.matches("(?i)^[a-z]:[\\\\/].*") || target.startsWith("@thread:") || target.matches(".*:\\d+(?::\\d+)?$")) {
                 if(preview!=null){note("Would open in BB: "+target);return;}
                 note("Opening in BB…");

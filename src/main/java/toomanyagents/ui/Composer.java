@@ -622,13 +622,11 @@ final class Composer {
             if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
                 .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
             hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.get().isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
-                .ifPresent(hit -> graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
+                .ifPresent(hit -> graphics.setTooltipForNextFrame(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
             return;
         }
-        //? if <1.21.6 {
-        /*// Anything the host draws later can't fall through the open panel.
-        graphics.flush();
-        *///?}
+        // Anything the host draws later can't fall through the open panel.
+        Draw.flush(graphics);
     }
 
     /** A control's name in its tooltip, left out where the chip already says it. */
@@ -953,7 +951,7 @@ final class Composer {
             graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
         graphics.pose().popMatrix();
-        if (reason != null && !reason.isEmpty()) graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, Component.literal(reason), mouseX, mouseY);
+        if (reason != null && !reason.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(reason), mouseX, mouseY);
     }
 
     private void behaviorPanel(GuiGraphicsExtractor graphics, int widest, int mouseX, int mouseY) {

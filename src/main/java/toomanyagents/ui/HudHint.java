@@ -39,7 +39,7 @@ public final class HudHint {
 
     private static void draw(GuiGraphicsExtractor graphics) {
         var mc = Minecraft.getInstance();
-        shown = !LINES.isEmpty() && !/*? if >=26.2 {*/mc.gui.hud.isHidden()/*?} else {*//*mc.options.hideGui*//*?}*/;
+        shown = !LINES.isEmpty() && !mc.gui.hud.isHidden();
         if (shown) {
             var font = mc.font;
             // As the game places a held item's name: above the health and food bars, lower when they aren't drawn.

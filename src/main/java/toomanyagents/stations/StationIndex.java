@@ -19,6 +19,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import toomanyagents.Compat;
 import toomanyagents.Nbt;
 import toomanyagents.SavedTag;
 import toomanyagents.ui.Errors;
@@ -124,7 +125,7 @@ public final class StationIndex extends SavedTag {
         var current = published;
         if (current == null || current.server != level.getServer()) return true;
         var chunks = current.chunks.get(level.dimension().identifier().toString());
-        return chunks != null && chunks.contains(/*? if >=26.1 {*/ chunk.pack() /*?} else {*/ /*chunk.toLong()*//*?}*/);
+        return chunks != null && chunks.contains(Compat.key(chunk));
     }
 
     public Collection<Entry> entries() { return entries.values(); }
@@ -197,7 +198,7 @@ public final class StationIndex extends SavedTag {
     /** Forgets stations in a loaded chunk whose block is gone, e.g. removed by an external world edit. */
     void chunkLoaded(ServerLevel level, ChunkPos chunk) {
         String dimension = level.dimension().identifier().toString();
-        var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && /*? if >=26.1 {*/ ChunkPos.containing(entry.pos) /*?} else {*/ /*new ChunkPos(entry.pos)*//*?}*/.equals(chunk)
+        var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && Compat.chunk(entry.pos).equals(chunk)
             && level.isLoaded(entry.pos) && !level.getBlockState(entry.pos).is(Stations.STATION.get())).toList();
         if (gone.isEmpty()) return;
         gone.forEach(entry -> drop(entry.station.id()));

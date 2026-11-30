@@ -94,7 +94,8 @@ public final class ProjectScreen extends SettingsFormScreen {
         if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->open(url),true));
     }
 
-    private static void open(String url){
+    /** Opens a web address in the browser; one that isn't valid is logged. */
+    static void open(String url){
         //? if >=26.3 {
         try{com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(url));}
         catch(java.net.URISyntaxException failure){com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'",url,failure);}

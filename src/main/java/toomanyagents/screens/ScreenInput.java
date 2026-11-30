@@ -51,7 +51,7 @@ public final class ScreenInput {
     private static int lastClickButton = -1;
     /** The screen open in its GUI, where every key goes to it. */
     private static ScreenView opened;
-    /** The page's frame holding a pointer lock, and where the hidden cursor last was, or on 26.3 where the lock found it. */
+    /** The page's frame holding a pointer lock, and where the hidden cursor last was */
     private static String lockedFrame;
     private static double lockedX, lockedY;
     private static final Set<Integer> openKeys = new HashSet<>();
@@ -162,8 +162,7 @@ public final class ScreenInput {
 
     private static boolean pointing() {
         var mc = Minecraft.getInstance();
-        var overlay = mc.gui.overlay();
-        return mc.gui.screen() == null && overlay == null && mc.player != null && !mc.player.isSpectator() && !ScreenPlacement.placing();
+        return mc.gui.screen() == null && mc.gui.overlay() == null && mc.player != null && !mc.player.isSpectator() && !ScreenPlacement.placing();
     }
 
     /** The sneak key is down, so clicks go to the screen itself rather than its page. */
@@ -824,7 +823,7 @@ public final class ScreenInput {
     private static boolean pageShortcut(ScreenView view, int key, int action, int mods) {
         if (view.browser == null || !shortcut(mods) || action == InputConstants.RELEASE) return false;
         // Terminal Ctrl-C/A/Z belong to the shell. On Windows/Linux, copying and pasting use Ctrl-Shift-C/V.
-        if (TerminalPages.location(view.url) && !onMac()
+        if (TerminalPages.location(view.url) && !net.minecraft.client.input.InputQuirks.ON_OSX
                 && ((mods & Keys.MOD_SHIFT) == 0 || key != InputConstants.KEY_C && key != InputConstants.KEY_V)) return false;
         var frame = view.browser.getFocusedFrame();
         if (frame == null) frame = view.browser.getMainFrame();
@@ -843,14 +842,7 @@ public final class ScreenInput {
         return true;
     }
 
-    static boolean shortcut(int mods) { return (mods & (onMac() ? Keys.MOD_SUPER : InputConstants.MOD_CONTROL)) != 0; }
-
-    private static boolean onMac() {
-        //? if >=26.3 {
-        return net.minecraft.client.input.InputQuirks.ON_OSX;
-        //?} else
-        //return Minecraft.ON_OSX;
-    }
+    static boolean shortcut(int mods) { return (mods & (net.minecraft.client.input.InputQuirks.ON_OSX ? Keys.MOD_SUPER : InputConstants.MOD_CONTROL)) != 0; }
 
     private static int awtButton(int button) {
         return switch (button) {

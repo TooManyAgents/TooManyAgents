@@ -1,9 +1,11 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
+import org.joml.Quaternionf;
 //? if >=1.21.6 {
 import net.minecraft.client.renderer.RenderPipelines;
 //?}
@@ -88,6 +90,12 @@ public final class Draw {
     }
     *///?}
 
+    /** Rotates a pose and its normals. */
+    public static void turn(PoseStack.Pose pose, Quaternionf by) {
+        pose.pose().rotate(by);
+        pose.normal().rotate(by);
+    }
+
     /** Clips to a rectangle in the pose's local coordinates. */
     public static void clip(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1) {
         //? if >=1.21.6 {
@@ -111,9 +119,23 @@ public final class Draw {
     /** The worktree mark: a branch splitting off, nine pixels square at scale 1. */
     static void worktree(GuiGraphicsExtractor graphics, float x, float y, float scale, int color) { pattern(graphics, WORKTREE, x, y, scale, color); }
 
+    /** Runs draws as one batch, where the GUI doesn't already batch them. */
+    static void managed(GuiGraphicsExtractor g, Runnable draws) {
+        //? if >=1.21.6 {
+        draws.run();
+        //?} else
+        //g.drawManaged(draws);
+    }
+
+    /** Draws what is batched so far, so later draws land on top of it, where the GUI doesn't already order them. */
+    static void flush(GuiGraphicsExtractor g) {
+        //? if <1.21.6
+        //g.flush();
+    }
+
     /** A pixel icon from rows of '#', each pixel scale units square. */
     static void pattern(GuiGraphicsExtractor graphics, String[] rows, float x, float y, float scale, int color) {
-        Runnable pixels = () -> {
+        managed(graphics, () -> {
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++) {
                 if (rows[row].charAt(col) != '#') continue;
                 graphics.pose().pushMatrix();
@@ -122,11 +144,7 @@ public final class Draw {
                 graphics.fill(0, 0, 1, 1, color);
                 graphics.pose().popMatrix();
             }
-        };
-        //? if >=1.21.6 {
-        pixels.run();
-        //?} else
-        //graphics.drawManaged(pixels);
+        });
     }
 
     static int background() { return Minecraft.getInstance().options.getBackgroundColor(0.25F); }

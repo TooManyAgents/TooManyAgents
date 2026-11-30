@@ -20,7 +20,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.phys.Vec3;
 import org.cef.browser.ScreenBrowser;
 import org.lwjgl.system.MemoryUtil;
@@ -36,6 +35,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 //?} else {
 /*import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import java.nio.IntBuffer;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL30;
@@ -1271,7 +1271,7 @@ final class ScreenView implements ScreenBrowser.View {
         Minecraft.getInstance().schedule(task);
     }
 
-    /** A texture filled straight from Chromium's BGRA frames, a dirty rectangle at a time. On 26.3 the file picker draws into one too. */
+    /** A texture filled straight from Chromium's BGRA frames, a dirty rectangle at a time. */
     static final class Texture extends AbstractTexture {
         final Identifier location;
         int width, height;

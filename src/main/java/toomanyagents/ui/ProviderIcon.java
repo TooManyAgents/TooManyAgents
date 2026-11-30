@@ -20,8 +20,6 @@ final class ProviderIcon {
         if (icon != null) draw(g, icon, x, textY - 1, argb);
     }
 
-    static void draw(GuiGraphicsExtractor g, Identifier icon, int x, int y) { draw(g, icon, x, y, -1); }
-
     private static void draw(GuiGraphicsExtractor g, Identifier icon, int x, int y, int argb) {
         //? if <26.3 {
         /*RenderSystem.enableBlend();

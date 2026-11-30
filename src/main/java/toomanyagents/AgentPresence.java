@@ -88,7 +88,7 @@ public final class AgentPresence {
         standIn.getStats().setValue(standIn, Stats.CUSTOM.get(Stats.TIME_SINCE_REST), sinceRest);
         var present = levels.computeIfAbsent(level, ignored -> new Present());
         present.standIns.add(standIn);
-        present.at.add(standIn.chunkPosition()./*? if >=26.1 {*/ pack() /*?} else {*/ /*toLong()*//*?}*/);
+        present.at.add(Compat.key(standIn.chunkPosition()));
     }
 
     static void finish() {
@@ -149,7 +149,7 @@ public final class AgentPresence {
     /** Whether a body is close enough to a chunk for it to spawn mobs and random tick. */
     public static boolean near(ServerLevel level, ChunkPos chunk) {
         var present = levels.get(level);
-        return present != null && present.near.contains(chunk./*? if >=26.1 {*/ pack() /*?} else {*/ /*toLong()*//*?}*/);
+        return present != null && present.near.contains(Compat.key(chunk));
     }
 
     //? if >=26.3 {
@@ -178,7 +178,7 @@ public final class AgentPresence {
         if (now - present.countedAt < 20) return present.spawnChunks;
         int count = 0;
         for (long chunk : present.near)
-            if (!counted.test(chunk) && level./*? if >=26.3 {*/ canSpawnEntitiesInChunk /*?} else {*/ /*isNaturalSpawningAllowed*//*?}*/(/*? if >=26.1 {*/ ChunkPos.unpack(chunk) /*?} else {*/ /*new ChunkPos(chunk)*//*?}*/)) count++;
+            if (!counted.test(chunk) && level./*? if >=26.3 {*/ canSpawnEntitiesInChunk /*?} else {*/ /*isNaturalSpawningAllowed*//*?}*/(Compat.chunk(chunk))) count++;
         present.countedAt = now;
         present.spawnChunks = count;
         return count;

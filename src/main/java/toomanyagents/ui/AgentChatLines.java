@@ -97,7 +97,7 @@ public final class AgentChatLines {
         // Open chat shows every line. Otherwise chat shows a line until it fades, and not behind another screen, with
         // chat or the HUD hidden, or with the window away.
         boolean open = mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen;
-        boolean showing = mc.isWindowActive() && !/*? if >=26.2 {*/mc.gui.hud.isHidden()/*?} else {*//*mc.options.hideGui*//*?}*/ && (open || mc.gui.screen() == null)
+        boolean showing = mc.isWindowActive() && !mc.gui.hud.isHidden() && (open || mc.gui.screen() == null)
             && mc.options.chatVisibility().get() != net.minecraft.world.entity.player.ChatVisiblity.HIDDEN;
         for (var each = waiting.iterator(); each.hasNext();) {
             var line = each.next();
@@ -143,7 +143,7 @@ public final class AgentChatLines {
     private static AgentRequest request(AgentUiAccess access, String agentId, String name, JsonObject interaction) {
         return AgentRequest.of(interaction, (asked, resolution) -> AgentInteractions.respond(access, agentId, asked, resolution)
             .whenComplete((unused, failure) -> {
-                if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.hud.getChat()./*? if >=26.1 {*/addClientSystemMessage/*?} else {*//*addMessage*//*?}*/(
+                if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(
                     Component.literal("Could not answer " + name + ": " + Errors.sentence(failure)).withStyle(ChatFormatting.GRAY)));
             }), () -> {});
     }
@@ -220,10 +220,7 @@ public final class AgentChatLines {
         // Every other line a shade darker, so two from one project don't run together.
         shaded = !shaded;
         int rgb = ProjectColor.rgb(color);
-        //? if >=1.21.2 {
-        if (shaded) rgb = net.minecraft.util.ARGB.srgbLerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
-        //?} else
-        //if (shaded) rgb = net.minecraft.util.FastColor.ARGB32.lerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
+        if (shaded) rgb = ProjectColor.lerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
         //? if >=26.1 {
         chat.addMessage(line, null, GuiMessageSource.SYSTEM_CLIENT, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));
         //?} else

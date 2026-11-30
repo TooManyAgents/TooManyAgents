@@ -434,9 +434,10 @@ public final class SpawnGhost {
         var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
         var entity = type == null ? null : toomanyagents.Compat.create(type, Minecraft.getInstance().level);
+        //? if >=26.3 {
         // Never added to the level, so it takes the id vanilla gives display entities, which drawing needs.
-        //? if >=26.3
         if (entity != null) entity.setId(-1);
+        //?}
         return entity;
     }
 }

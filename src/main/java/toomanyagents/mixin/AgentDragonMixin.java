@@ -29,19 +29,13 @@ abstract class AgentDragonMixin {
         return player || source.getEntity() instanceof LivingEntity attacker && AgentRules.isAgent(attacker);
     }
 
-    //? if >=26.3 {
     @WrapOperation(method = "onCrystalDestroyed", at = @At(value = "INVOKE",
+        //? if >=26.3 {
         target = "Lnet/minecraft/server/level/ServerLevel;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;DDD)Lnet/minecraft/world/entity/player/Player;"))
-    private Player orAgent(ServerLevel level, TargetingConditions conditions, double x, double y, double z, Operation<Player> original) {
+        //?} else
+        //target = "Lnet/minecraft/world/level/Level;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;DDD)Lnet/minecraft/world/entity/player/Player;"))
+    private Player orAgent(/*? if >=26.3 {*/ ServerLevel /*?} else {*/ /*Level*//*?}*/ level, TargetingConditions conditions, double x, double y, double z, Operation<Player> original) {
         var player = original.call(level, conditions, x, y, z);
-        return AgentPresence.nearest(level, player, x, y, z, body -> conditions.test(level, null, body));
+        return level instanceof ServerLevel server ? AgentPresence.nearest(server, player, x, y, z, body -> conditions.test(/*? if >=26.3 {*/ server, /*?}*/ null, body)) : player;
     }
-    //?} else {
-    /*@WrapOperation(method = "onCrystalDestroyed", at = @At(value = "INVOKE",
-        target = "Lnet/minecraft/world/level/Level;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;DDD)Lnet/minecraft/world/entity/player/Player;"))
-    private Player orAgent(Level level, TargetingConditions conditions, double x, double y, double z, Operation<Player> original) {
-        var player = original.call(level, conditions, x, y, z);
-        return level instanceof ServerLevel server ? AgentPresence.nearest(server, player, x, y, z, body -> conditions.test(null, body)) : player;
-    }
-    *///?}
 }

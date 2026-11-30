@@ -35,7 +35,6 @@ import net.minecraft.sounds.SoundEvents;
 //? if >=1.21.6
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Vector2i;
 
@@ -446,17 +445,11 @@ public abstract class SettingsFormScreen extends Screen {
             for (String mob : mobs) all.add(new MobPicker.Choice(mob, Composer.mobLabel(mob)));
             if (!selected.isBlank() && !mobs.contains(selected)) all.add(new MobPicker.Choice(selected, Composer.mobLabel(selected)));
             String label = selected.isBlank() ? fallback : Composer.mobLabel(selected);
-            var button = new Button(x, 0, width, 20, Component.literal(label), b -> {
+            var button = new LabelButton(x, 0, width, 20, Component.literal(label), b -> {
                 closeDropdown();
                 mobPicker = new MobPicker(all, selected, v -> { mobPicker = null; change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
-            }, n -> n.get()) {
-                //? if >=26.1 {
-                @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-                    extractDefaultSprite(g);
-                    renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
-                }
-                //?}
-                /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
+            }) {
+                @Override public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
                     String text = font.plainSubstrByWidth(label, getWidth() - 40) + " ▾";
                     int at = getX() + (getWidth() - 14 - 4 - font.width(text)) / 2;
                     MobPicker.icon(g, selected, at, getY() + (getHeight() - 14) / 2, 14);
@@ -476,17 +469,11 @@ public abstract class SettingsFormScreen extends Screen {
             for (String mob : selected) if (!mobs.contains(mob)) all.add(new MobPicker.Choice(mob, Composer.mobLabel(mob)));
             // The button follows the open list without rebuilding the form.
             var current = new ArrayList<>(selected);
-            var button = new Button(x, 0, width, 20, Component.empty(), b -> {
+            var button = new LabelButton(x, 0, width, 20, Component.empty(), b -> {
                 closeDropdown();
                 mobPicker = new MobPicker(all, current, v -> { current.clear(); current.addAll(v); change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
-            }, n -> n.get()) {
-                //? if >=26.1 {
-                @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-                    extractDefaultSprite(g);
-                    renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
-                }
-                //?}
-                /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
+            }) {
+                @Override public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
                     // Up to three portraits, overlapping, then the names when they fit or else a count.
                     int icons = Math.min(3, current.size()), iconsWidth = icons == 0 ? 0 : 14 + (icons - 1) * 8 + 4;
                     String names = current.isEmpty() ? "Random" : String.join(", ", current.stream().map(Composer::mobLabel).toList());
@@ -727,7 +714,7 @@ public abstract class SettingsFormScreen extends Screen {
         for (int i = 0; i < popupButtons.size(); i++) {
             var option = choices.get(choiceOffset + i);
             if (!option.enabled() && !option.reason().isEmpty() && popupButtons.get(i).isMouseOver(mouseX, mouseY))
-                g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, Component.literal(option.reason()), mouseX, mouseY);
+                g.setTooltipForNextFrame(font, Component.literal(option.reason()), mouseX, mouseY);
         }
     }
 

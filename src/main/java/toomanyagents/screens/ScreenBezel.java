@@ -8,7 +8,6 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -303,10 +302,7 @@ final class ScreenBezel {
                     image.setPixelABGR(c, r, a << 24 | gray << 16 | gray << 8 | gray);
                 }
             var id = Identifier.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
-            //? if >=26.3 {
-            Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
-            //?} else
-            //Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+            ScreenRenderer.register(id, image);
             view.veins.ids[state] = id;
         }
         canvas.overlay(pose, ScreenRenderer.textType(view.veins.ids[state]), (p, out) -> glow(out, p, w, h, ledge, pageRight, tint));
@@ -454,11 +450,7 @@ final class ScreenBezel {
                 for (int shift = 0; shift < 24; shift += 8) doubled |= Math.min(255, (pixel >>> shift & 0xFF) * 2) << shift;
                 stone.setPixelABGR(x, y, doubled);
             }
-        //? if >=26.3 {
-        Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(STONE::toString, stone));
-        //?} else {
-        /*Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));
-        *///?}
+        ScreenRenderer.register(STONE, stone);
         // Sampled to 16x16, so a resource pack's crack can be any size.
         try (var crack = read("crack_16")) {
             for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
@@ -474,7 +466,6 @@ final class ScreenBezel {
         //return image.getPixelRGBA(x, y);
     }
 
-    /** A resource pack's texture, or the mod's own when the pack's isn't an image. */
     private static NativeImage read(java.io.InputStream in) throws IOException {
         //? if >=26.3 {
         return NativeImage.read(in);
@@ -482,6 +473,7 @@ final class ScreenBezel {
         //return NativeImage.read(NativeImage.Format.RGBA, in);
     }
 
+    /** A resource pack's texture, or the mod's own when the pack's isn't an image. */
     private static NativeImage read(String name) {
         String path = "textures/screen/" + name + ".png";
         try (var in = Minecraft.getInstance().getResourceManager().open(Identifier.fromNamespaceAndPath("too_many_agents", path))) {

@@ -51,10 +51,11 @@ stonecutter parameters {
         // Entity's, every overload; a path navigation's moveTo keeps its name.
         swap("1.21.5", "\\b(?<!avigation\\(\\)\\.|avigation\\.)moveTo\\(", "moveTo(", "\\bsnapTo\\(", "snapTo(")
         method("1.21.5", "setPixelRGBA", "setPixelABGR")
-        swap("1.21.6", "\\b(g|graphics)\\.pose\\(\\)\\.pushPose\\(", "$1.pose().pushPose(", "\\b(g|graphics)\\.pose\\(\\)\\.pushMatrix\\(", "$1.pose().pushMatrix(")
-        swap("1.21.6", "\\b(g|graphics)\\.pose\\(\\)\\.popPose\\(", "$1.pose().popPose(", "\\b(g|graphics)\\.pose\\(\\)\\.popMatrix\\(", "$1.pose().popMatrix(")
         method("1.21.5", "isDay", "isBrightOutside")
         swap("1.21.5", "\\bMobEffects\\.DAMAGE_RESISTANCE\\b", "MobEffects.DAMAGE_RESISTANCE", "\\bMobEffects\\.RESISTANCE\\b", "MobEffects.RESISTANCE")
+        swap("1.21.6", "\\b(g|graphics)\\.pose\\(\\)\\.pushPose\\(", "$1.pose().pushPose(", "\\b(g|graphics)\\.pose\\(\\)\\.pushMatrix\\(", "$1.pose().pushMatrix(")
+        swap("1.21.6", "\\b(g|graphics)\\.pose\\(\\)\\.popPose\\(", "$1.pose().popPose(", "\\b(g|graphics)\\.pose\\(\\)\\.popMatrix\\(", "$1.pose().popMatrix(")
+        draw("1.21.6", "renderTooltip", "setTooltipForNextFrame")
         method("1.21.11", "canInteractWithBlock", "isWithinBlockInteractionRange")
         method("1.21.11", "canInteractWithEntity", "isWithinEntityInteractionRange")
         renamed("1.21.11", "ResourceLocation", "Identifier")
@@ -81,6 +82,7 @@ stonecutter parameters {
         moved("1.21.11", "net.minecraft.world.entity.vehicle.Boat", "net.minecraft.world.entity.vehicle.boat.Boat")
         renamed("26.1", "GuiGraphics", "GuiGraphicsExtractor")
         renamed("26.1", "ClickType", "ContainerInput")
+        renamed("26.1", "EndDragonFight", "EnderDragonFight")
         draw("26.1", "drawString", "text")
         draw("26.1", "drawCenteredString", "centeredText")
         draw("26.1", "drawWordWrap", "textWithWordWrap")
@@ -93,20 +95,31 @@ stonecutter parameters {
         renamed("26.1", "DANGER_FIRE", "FIRE_IN_NEIGHBOR")
         renamed("26.1", "DANGER_OTHER", "DAMAGING_IN_NEIGHBOR")
         renamed("26.1", "DANGER_TRAPDOOR", "ON_TOP_OF_TRAPDOOR")
+        // A system message, called straight on getChat(); the four-argument addMessage keeps its name. Only the method
+        // is matched, as the getChat() swap below matches the call before it.
+        swap("26.1", "(?<=getChat\\(\\))\\.addMessage\\(", ".addMessage(", "\\.addClientSystemMessage\\(", ".addClientSystemMessage(")
         swap("26.1", "\\bChunkPos\\.asLong\\(", "ChunkPos.asLong(", "\\bChunkPos\\.pack\\(", "ChunkPos.pack(")
+        moved("26.1", "net.minecraft.client.GuiMessage", "net.minecraft.client.multiplayer.chat.GuiMessage")
+        moved("26.1", "net.minecraft.client.GuiMessageTag", "net.minecraft.client.multiplayer.chat.GuiMessageTag")
+        moved("26.1", "net.minecraft.client.renderer.block.model.BakedQuad", "net.minecraft.client.resources.model.geometry.BakedQuad")
         swap("26.1", "\\bLevelResource\\.(\\w+)\\.getId\\(\\)", "LevelResource.$1.getId()", "\\bLevelResource\\.(\\w+)\\.id\\(\\)", "LevelResource.$1.id()")
         swap("26.2", "$minecraft\\.screen\\b", "$1.screen", "$minecraft\\.gui\\.screen\\(\\)", "$1.gui.screen()")
         swap("26.2", "$minecraft\\.setScreen\\(", "$1.setScreen(", "$minecraft\\.gui\\.setScreen\\(", "$1.gui.setScreen(")
         swap("26.2", "\\.gui\\.getChat\\(\\)", ".gui.getChat()", "\\.gui\\.hud\\.getChat\\(\\)", ".gui.hud.getChat()")
         swap("26.2", "$minecraft\\.getOverlay\\(\\)", "$1.getOverlay()", "$minecraft\\.gui\\.overlay\\(\\)", "$1.gui.overlay()")
-        moved("26.1", "net.minecraft.client.GuiMessage", "net.minecraft.client.multiplayer.chat.GuiMessage")
-        moved("26.1", "net.minecraft.client.GuiMessageTag", "net.minecraft.client.multiplayer.chat.GuiMessageTag")
-        moved("26.1", "net.minecraft.client.renderer.block.model.BakedQuad", "net.minecraft.client.resources.model.geometry.BakedQuad")
         moved("26.2", "net.minecraft.world.entity.monster.Slime", "net.minecraft.world.entity.monster.cubemob.Slime")
+        // Reads only: 26.2 hides the GUI with a toggle, not by setting the field.
+        swap("26.2", "$minecraft\\.options\\.hideGui\\b(?!\\s*=[^=])", "$1.options.hideGui", "$minecraft\\.gui\\.hud\\.isHidden\\(\\)", "$1.gui.hud.isHidden()")
         renamed("26.3", "EnderMan", "Enderman")
         renamed("26.3", "RedStoneWireBlock", "RedstoneWireBlock")
         swap("26.3", "\\bInputConstants\\.Type\\.KEYSYM\\b", "InputConstants.Type.KEYSYM", "\\bInputConstants\\.Type\\.KEYBOARD\\b", "InputConstants.Type.KEYBOARD")
         swap("26.3", "\\.getWindow\\(\\)\\.getWindow\\(\\)", ".getWindow().getWindow()", "\\.getWindow\\(\\)\\.handle\\(\\)", ".getWindow().handle()")
+        // Opening a URI or Path in the system's browser or file manager. Util is matched in either package, whichever
+        // replacement runs first.
+        swap("26.3", "\\bnet\\.minecraft\\.(?:util\\.)?Util\\.getPlatform\\(\\)\\.open(Uri|Path)\\(", "net.minecraft.Util.getPlatform().open$1(",
+            "\\bcom\\.mojang\\.blaze3d\\.Blaze3D\\.open(Uri|Path)\\(", "com.mojang.blaze3d.Blaze3D.open$1(")
+        swap("26.3", "\\bnet\\.minecraft\\.client\\.Minecraft\\.ON_OSX\\b", "net.minecraft.client.Minecraft.ON_OSX",
+            "\\bnet\\.minecraft\\.client\\.input\\.InputQuirks\\.ON_OSX\\b", "net.minecraft.client.input.InputQuirks.ON_OSX")
         method("26.3", "setInvulnerable", "setPermanentlyInvulnerable")
         method("26.3", "getGuiLeft", "getLeftPos")
         method("26.3", "getGuiTop", "getTopPos")

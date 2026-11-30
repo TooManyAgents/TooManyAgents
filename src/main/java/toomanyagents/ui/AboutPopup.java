@@ -42,7 +42,7 @@ final class AboutPopup {
         if (px < x || px >= x + width || py < y || py >= y + height) return false;
         int row = (int) Math.floor((py - linksTop()) / ROW);
         if (py >= linksTop() && row < LINKS.size()) {
-            /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri*//*?}*/(TooManyAgents.github(LINKS.get(row).page()));
+            com.mojang.blaze3d.Blaze3D.openUri(TooManyAgents.github(LINKS.get(row).page()));
             open = false;
         }
         return true;

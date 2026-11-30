@@ -86,8 +86,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         tab(OVERVIEW, new ItemStack(Items.COMPASS));
         bbConnection();
         keyBinds();
-        row("Website", "", button("toomanyagents.net", () -> /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri*//*?}*/(java.net.URI.create("https://toomanyagents.net")), true));
-        row("Source", "", button("GitHub", () -> /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri*//*?}*/(toomanyagents.TooManyAgents.github("")), true));
+        row("Website", "", button("toomanyagents.net", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create("https://toomanyagents.net")), true));
+        row("Source", "", button("GitHub", () -> com.mojang.blaze3d.Blaze3D.openUri(toomanyagents.TooManyAgents.github("")), true));
 
         tab(INTERFACE, new ItemStack(Items.PAINTING));
         if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
@@ -118,7 +118,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (access != null) {
             var workspace = access.worldWorkspace();
             if (workspace != null) row("World workspace", "The folder world agents share on this computer.", button("Open folder", () -> {
-                try { /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openPath/*?} else {*//*net.minecraft.util.Util.getPlatform().openPath*//*?}*/(java.nio.file.Files.createDirectories(workspace)); }
+                try { com.mojang.blaze3d.Blaze3D.openPath(java.nio.file.Files.createDirectories(workspace)); }
                 catch (java.io.IOException failure) { feedback = "Could not open the world workspace: " + failure.getMessage(); rebuildForm(); }
             }, true));
             if (Players.guest() && all.stream().noneMatch(s -> s.section() == ModSettings.Section.WORLD_AGENTS && !s.locked().isBlank()))
@@ -345,19 +345,19 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 }));
         }
         if (!bb.address().isBlank())
-            row("Speech settings", "", button("Open in BB…", () -> /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri*//*?}*/(java.net.URI.create(bb.address() + "/settings/ai-services")), true));
+            row("Speech settings", "", button("Open in BB…", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(bb.address() + "/settings/ai-services")), true));
     }
 
     //? if >=1.21.9 {
     @Override public boolean keyPressed(KeyEvent event) {
         if (listening == null) return super.keyPressed(event);
         listening.setKey(event.key() == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(event));
-        minecraft.options.save();
     //?} else {
     /*@Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (listening == null) return super.keyPressed(key, scan, modifiers);
-        minecraft.options.setKey(listening, key == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(key, scan));
+        listening.setKey(key == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(key, scan));
     *///?}
+        minecraft.options.save();
         KeyMapping.resetMapping();
         listening = null;
         rebuildForm();
@@ -374,7 +374,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             case RETRY -> button("Try again", setup::retry, true);
             case REPLACE -> button("Use this mod's plugin", setup::replace, true);
             default -> bb.address().isBlank() ? null
-                : button("Open BB…", () -> /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri*//*?}*/(java.net.URI.create(bb.address())), true);
+                : button("Open BB…", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(bb.address())), true);
         });
         row("Keep BB running", "Keep the BB server running in the background after closing Minecraft so you can keep up with agents in the BB app.",
             checkbox(setup.keepRunning(), keep -> {

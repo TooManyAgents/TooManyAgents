@@ -272,7 +272,7 @@ tasks.processResources {
 }
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    // A port to another Minecraft version sees every error in one compile.
+    // Shows every compile error, not the first hundred.
     options.compilerArgs.addAll(listOf("-Xmaxerrs", "10000", "-Xmaxwarns", "10000"))
 }
 tasks.withType<AbstractArchiveTask>().configureEach {

@@ -180,7 +180,7 @@ public final class DevelopmentClient {
             catch (Exception failure) { throw new IllegalStateException("Could not preserve restart state", failure); }
         }
         // Saving the world can outlast the request, so it's acknowledged first and leaves on the next task.
-        mc./*? if >=26.3 {*/schedule/*?} else {*//*tell*//*?}*/(() -> {
+        mc.schedule(() -> {
             if (mc.level != null) {
                 // A guest just leaves; the world it was in is its host's to resume.
                 boolean hosted = mc.hasSingleplayerServer();
@@ -220,7 +220,7 @@ public final class DevelopmentClient {
             titleUpdatedAt = now;
         }
         if (shutdownTicks > 0 && --shutdownTicks == 0) { mc.stop(); return; }
-        if (!startupHandled && mc.gui.screen() instanceof TitleScreen && mc./*? if >=26.2 {*/gui.overlay/*?} else {*//*getOverlay*//*?}*/() == null) {
+        if (!startupHandled && mc.gui.screen() instanceof TitleScreen && mc.gui.overlay() == null) {
             startupHandled = true;
             String name = JsonState.text(resume, "world");
             if (!name.isBlank()) {
@@ -270,7 +270,7 @@ public final class DevelopmentClient {
     static void openWorld() {
         if (!DevelopmentWorld.ENABLED || opened || hasStartupWorld()) return;
         var mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof TitleScreen) || mc./*? if >=26.2 {*/gui.overlay/*?} else {*//*getOverlay*//*?}*/() != null) return;
+        if (!(mc.gui.screen() instanceof TitleScreen) || mc.gui.overlay() != null) return;
         opened = true;
         mc.options.pauseOnLostFocus = false;
         mc.options.renderDistance().set(6);

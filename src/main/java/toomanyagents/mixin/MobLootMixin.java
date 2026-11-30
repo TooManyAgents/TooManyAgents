@@ -2,20 +2,17 @@ package toomanyagents.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-//? if <26.3
-//import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
-//? if <26.3 {
-/*import net.minecraft.world.item.ItemStack;
-*///?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import toomanyagents.AgentRules;
 //? if <26.3 {
-/*import org.spongepowered.asm.mixin.injection.Inject;
+/*import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import toomanyagents.AgentHands;
 *///?}
-import toomanyagents.AgentRules;
 
 /**
  * An agent body never takes items as its mob type would: not from the ground, as a fox, allay, villager or zombie does.

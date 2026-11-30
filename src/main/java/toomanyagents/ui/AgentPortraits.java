@@ -60,9 +60,7 @@ final class AgentPortraits {
         // A model needs a level to be made in, so without one the placeholder stands in until there is.
         if (image == null && Minecraft.getInstance().level == null) image = placeholder();
         if (image == null) {
-            //? if <26.3 {
-            /*graphics.flush();
-            *///?}
+            Draw.flush(graphics);
             /*? if >=26.3 {*/AbstractTexture/*?} else {*//*NativeImage*//*?}*/ pixels;
             try { pixels = capture(mob); }
             catch (RuntimeException failure) {
@@ -205,9 +203,9 @@ final class AgentPortraits {
 
     /** Fills a rectangle of the picture, its corner x, y from the top left; abgr has red in its low byte. */
     private static void fill(NativeImage image, int x, int y, int width, int height, int abgr) {
-        //? if >=26.3
+        //? if >=26.3 {
         image.fillRect(x, SIZE - y - height, width, height, ARGB.fromABGR(abgr));
-        //? if <26.3
+        //?} else
         //image.fillRect(x, y, width, height, abgr);
     }
 }

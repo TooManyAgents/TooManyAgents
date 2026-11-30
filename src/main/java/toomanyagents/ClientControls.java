@@ -24,6 +24,7 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.GenericMessageScreen;
+import net.minecraft.client.gui.screens.ProgressScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.commands.Commands;
@@ -94,7 +95,7 @@ public final class ClientControls {
         *///?}
         Contained.listen(RegisterClientCommandsEvent.class, this::registerCommands);
         Contained.listen(ClientTickEvent.Post.class, this::tick);
-        //? if <26.3
+        //? if <26.1
         //Contained.listen(PlayerInteractEvent.EntityInteractSpecific.class, this::interactSpecific);
         Contained.listen(PlayerInteractEvent.EntityInteract.class, this::interact);
         Contained.listen(net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class, event -> otherAgent(event.getEntity(), event.getTarget(), true));
@@ -325,7 +326,7 @@ public final class ClientControls {
 
     // Clicking your own agent's body opens its chat; sneaking, its inventory, or just the composer for an agent without one.
     // The server refuses what the click would do to a mob (AgentRules.register).
-    //? if <26.3 {
+    //? if <26.1 {
     /*private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         String agent = event.getLevel().isClientSide() ? managed(event.getTarget()) : null;
         if (agent == null) return;
@@ -455,13 +456,7 @@ public final class ClientControls {
                 if ("dev_disconnect".equals(action)) {
                     if (!DevelopmentWorld.ENABLED || client.level == null || client.hasSingleplayerServer())
                         throw new IllegalStateException("Not in a joined test world");
-                    //? if >=26.3 {
-                    client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
-                    client.disconnectWithProgressScreen();
-                    //?} else {
-                    /*client.level.disconnect();
-                    client.disconnect();
-                    *///?}
+                    leave(client, new ProgressScreen(true));
                     client.gui.setScreen(new TitleScreen());
                     result.complete(new JsonObject());
                     return;
@@ -517,13 +512,7 @@ public final class ClientControls {
                         if (!DevelopmentWorld.ENABLED || (!current.equals(DevelopmentWorld.NAME) && !current.equals(DevelopmentWorld.OTHER_NAME)))
                             throw new IllegalStateException("World switching requires one of the two development worlds");
                         String next = current.equals(DevelopmentWorld.NAME) ? DevelopmentWorld.OTHER_NAME : DevelopmentWorld.NAME;
-                        //? if >=26.3 {
-                        client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
-                        client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")), false);
-                        //?} else {
-                        /*client.level.disconnect();
-                        client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
-                        *///?}
+                        leave(client, new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                         client.gui.setScreen(new TitleScreen());
                         DevelopmentClient.open(next, null, false);
                     }
@@ -657,9 +646,10 @@ public final class ClientControls {
                             int width = request.get("width").getAsInt(), height = request.get("height").getAsInt();
                             if (width < 640 || width > 2560 || height < 480 || height > 1600) throw new IllegalArgumentException("Use a window between 640×480 and 2560×1600");
                             client.getWindow().setWindowed(width, height);
+                            //? if >=26.3 {
                             // Resize the GUI now, not at SDL's later resize event: a frame between would draw the old layout in the new window.
-                            //? if >=26.3
                             client.framebufferSizeChanged();
+                            //?}
                         }
                         else if (action.equals("dev_render_distance")) {
                             int chunks = request.get("chunks").getAsInt();
@@ -679,7 +669,6 @@ public final class ClientControls {
                             //client.gameMode.handleInventoryMouseClick(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);
                         }
                         else if (action.equals("dev_key")) {
-                            // The tools send GLFW key codes and modifiers on every version.
                             int key = Keys.glfwKey(request.get("key").getAsInt());
                             //? if >=26.3 {
                             if (key < 0) throw new IllegalArgumentException("Invalid key");
@@ -743,13 +732,7 @@ public final class ClientControls {
                         else if (action.equals("dev_quit")) client.stop();
                         else if (action.equals("dev_leave")) {
                             // Follow the singleplayer PauseScreen disconnect lifecycle, including saving.
-                            //? if >=26.3 {
-                            client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
-                            client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")), false);
-                            //?} else {
-                            /*client.level.disconnect();
-                            client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
-                            *///?}
+                            leave(client, new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                             client.gui.setScreen(new TitleScreen());
                         }
                         else {
@@ -881,7 +864,6 @@ public final class ClientControls {
                         edit.insertText(value);
                     }
                     case "key" -> {
-                        // The tools send GLFW key codes and modifiers on every version.
                         int key = Keys.glfwKey(request.get("key").getAsInt());
                         int modifiers = Keys.glfwModifiers(request.has("modifiers") ? request.get("modifiers").getAsInt() : 0);
                         //? if >=26.3 {
@@ -920,6 +902,12 @@ public final class ClientControls {
 
     private static net.minecraft.core.BlockPos blockPos(JsonObject request) {
         return new net.minecraft.core.BlockPos(request.get("x").getAsInt(), request.get("y").getAsInt(), request.get("z").getAsInt());
+    }
+
+    /** Leaves the world for screen, as the pause screen's Disconnect does. */
+    private static void leave(Minecraft client, Screen screen) {
+        client.level.disconnect(/*? if >=26.3 {*/ ClientLevel.DEFAULT_QUIT_MESSAGE /*?}*/);
+        client.disconnect(screen, false);
     }
 
     private static boolean ours(Screen screen) {

@@ -12,8 +12,6 @@ import net.minecraft.nbt.Tag;
 //?}
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-//? if >=1.21.9
-import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
@@ -31,10 +29,7 @@ import org.commonmark.parser.Parser;
 final class ChatMarkdown {
     static final int LINE_HEIGHT = 12;
     private static final int QUOTE_BAR = 0xFF5C5C5C;
-    //? if >=1.21.9 {
-    private static final Style CODE = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("too_many_agents", "code"))).withColor(0xEEEEEE);
-    //?} else
-    //private static final Style CODE = Style.EMPTY.withFont(Identifier.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
+    private static final Style CODE = ChatFont.code(Style.EMPTY).withColor(0xEEEEEE);
     //? if >=1.21.6
     private static final Identifier LINK = Identifier.fromNamespaceAndPath("too_many_agents", "link");
     private static final Parser PARSER = Parser.builder().extensions(List.of(

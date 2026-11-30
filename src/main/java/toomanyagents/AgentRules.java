@@ -16,10 +16,13 @@ import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 //? if >=1.21.11 {
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.logging.LogUtils;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.serialization.Codec;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -148,7 +151,7 @@ public final class AgentRules {
     //? if >=1.21.11 {
     /** A rule's registry id, under too_many_agents: its name in snake case. */
     private static String id(String name) {
-        return name.replaceAll("([A-Z])", "_$1").toLowerCase(java.util.Locale.ROOT);
+        return name.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -157,12 +160,12 @@ public final class AgentRules {
      */
     private static void upgrade(MinecraftServer server) {
         var file = server.getWorldPath(LevelResource.DATA).resolve("minecraft/game_rules.dat");
-        if (!java.nio.file.Files.exists(file)) return;
+        if (!Files.exists(file)) return;
         CompoundTag saved;
         try {
             saved = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()).getCompoundOrEmpty("data");
         } catch (java.io.IOException failure) {
-            com.mojang.logging.LogUtils.getLogger().warn("Could not read the game rules a world saved before its upgrade", failure);
+            LogUtils.getLogger().warn("Could not read the game rules a world saved before its upgrade", failure);
             return;
         }
         var rules = server.getGameRules();

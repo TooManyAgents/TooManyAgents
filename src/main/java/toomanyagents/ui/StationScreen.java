@@ -151,7 +151,7 @@ public final class StationScreen extends SettingsFormScreen {
                 if (!terminalFolders.containsKey(terminal)) {
                     terminalFolders.put(terminal, "");
                     // Queued even when it has already failed, so the form never rebuilds while it is being built.
-                    access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance()./*? if >=26.3 {*/schedule/*?} else {*//*tell*//*?}*/(() -> {
+                    access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().schedule(() -> {
                         terminalFolders.put(terminal, error == null ? AgentModels.text(result, "cwd") : "");
                         if (minecraft != null && minecraft.gui.screen() == this) rebuildForm();
                     }));
@@ -194,7 +194,7 @@ public final class StationScreen extends SettingsFormScreen {
             return access.catalog(provider, "", machine).thenApply(result -> {
                 var copy = result.deepCopy(); copy.addProperty("stationCatalogProvider", provider); copy.addProperty("stationInheritedModel", model); return copy;
             });
-        }).whenComplete((result, error) -> Minecraft.getInstance()./*? if >=26.3 {*/schedule/*?} else {*//*tell*//*?}*/(() -> {
+        }).whenComplete((result, error) -> Minecraft.getInstance().schedule(() -> {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
             else feedback = Errors.couldNot("load models", error);

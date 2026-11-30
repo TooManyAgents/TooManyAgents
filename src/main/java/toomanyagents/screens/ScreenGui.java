@@ -88,13 +88,8 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         //renderTransparentBackground(graphics);
     }
 
-    //? if >=26.3 {
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-    //?} else {
-    /*@Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-    *///?}
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partialTick);
         panel(graphics);
         graphics.text(font, ScreenView.fit(title.getString(), t -> font.width(t) <= right - left - 2 * PAD - 2), left + PAD + 1, top + 6, 0xFF404040, false);
         graphics.fill(wellLeft + 1, wellTop + 1, wellRight - 1, wellBottom - 1, ScreenRenderer.SURFACE);
@@ -125,10 +120,7 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         address(graphics);
         swatches(graphics);
         String tip = hovered == null ? null : ScreenBezel.hint(view, hovered);
-        //? if >=26.3 {
-        if (tip != null) graphics.setTooltipForNextFrame(Component.literal(tip), mouseX, mouseY);
-        //?} else
-        //if (tip != null) graphics.renderTooltip(font, Component.literal(tip), mouseX, mouseY);
+        if (tip != null) graphics.setTooltipForNextFrame(font, Component.literal(tip), mouseX, mouseY);
 
         var window = Minecraft.getInstance().getWindow();
         var mouse = Minecraft.getInstance().mouseHandler;
@@ -249,7 +241,7 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         String shown = font.plainSubstrByWidth(editing, room - 6, true);
         //? if >=26.3 {
         graphics.text(font, shown, textX, textY, 0xFFE0E0E0, true);
-        // Where 1.21.1's text call said it ended: past the text and its shadow.
+        // Past the text and its shadow.
         int end = textX + font.width(shown) + 1;
         if (ScreenInput.fieldSelected() && !shown.isEmpty()) graphics.textHighlight(textX, textY - 1, end - 1, textY + 9, true);
         //?} else {
@@ -334,7 +326,7 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         shape = awt;
     }
     //?} else {
-    /*// A cursor that shows nothing, while the GUI draws the pen in its place.
+    /*/^* A cursor that shows nothing, while the GUI draws the pen in its place. ^/
     private static long hidden() {
         try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
             var image = org.lwjgl.glfw.GLFWImage.malloc(stack).set(1, 1, stack.calloc(4));
@@ -342,7 +334,7 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         }
     }
 
-    // The page's cursor as the system's own; the pen is drawn by the GUI.
+    /^* The page's cursor as the system's own; the pen is drawn by the GUI. ^/
     private void setCursor(int awt) {
         if (awt == shape) return;
         shape = awt;

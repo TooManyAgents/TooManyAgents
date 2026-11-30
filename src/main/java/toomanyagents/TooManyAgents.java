@@ -103,7 +103,7 @@ public final class TooManyAgents {
             toomanyagents.screens.ScreenStream.relays = ClientAssets::relayLiveScreens;
         }
         Contained.listen(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate.class, AgentEdits::explosion);
-        RemoteChunks.register(/*? if >=1.21.5 {*/ modBus /*?}*/);
+        RemoteChunks.register(modBus);
         // Once a server has stopped, nothing of it is kept; and a server that crashed never said it was stopping.
         Contained.listen(net.neoforged.neoforge.event.server.ServerStoppedEvent.class, event -> forgetServer());
         Contained.listen(net.neoforged.neoforge.event.server.ServerAboutToStartEvent.class, event -> forgetServer());

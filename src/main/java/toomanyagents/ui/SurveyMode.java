@@ -51,7 +51,7 @@ public final class SurveyMode {
     private static final int FULL_BRIGHT = 0xF000F0;
     private static SurveyMode instance;
     //? if >=26.3 {
-    /** Translucent lines behind the depth they test against; drawn always on top, they show through blocks. */
+    /** Translucent lines that test depth without writing it; ghosts submit them always on top, so they show through blocks. */
     public static final RenderType LINES = RenderTypes.linesTranslucentNoDepthWrite();
     /** Translucent faces, as area boxes fill. */
     public static final RenderType FACES = RenderTypes.debugFilledBox();
@@ -59,7 +59,7 @@ public final class SurveyMode {
     /*// Lines and faces draw straight to the main target so they also show under Fabulous graphics.
     public static final RenderType LINES = lines("too_many_agents_survey_lines", RenderStateShard.LEQUAL_DEPTH_TEST);
     private static final RenderType GHOST_LINES = lines("too_many_agents_survey_ghost_lines", RenderStateShard.NO_DEPTH_TEST);
-    // Translucent faces, as area boxes fill.
+    /^* Translucent faces, as area boxes fill. ^/
     public static final RenderType FACES = RenderType.create("too_many_agents_survey_faces", DefaultVertexFormat.POSITION_COLOR,
         VertexFormat.Mode.QUADS, 1536, false, true, RenderType.CompositeState.builder()
             .setShaderState(RenderStateShard.POSITION_COLOR_SHADER).setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
@@ -350,10 +350,7 @@ public final class SurveyMode {
         float scale = 0.018F * (float) Math.max(1, distance / 10);
         pose.pushPose();
         pose.translate(at.x - camera.x, at.y - camera.y, at.z - camera.z);
-        //? if >=26.3 {
-        pose.rotate(rotation);
-        //?} else
-        //pose.mulPose(rotation);
+        Draw.turn(pose.last(), rotation);
         pose.scale(scale, -scale, scale);
         float x = -font.width(text) / 2F;
         int faint = (int) (0x50 * alpha) << 24 | 0xFFFFFF, solid = Math.max(4, (int) (255 * alpha)) << 24 | 0xFFFFFF;
@@ -364,11 +361,7 @@ public final class SurveyMode {
 
     private void renderHud(RenderGuiEvent.Post event) {
         var client = Minecraft.getInstance();
-        //? if >=26.3 {
-        boolean hidden = client.gui.hud.isHidden();
-        //?} else
-        //boolean hidden = client.options.hideGui;
-        if (client.gui.screen() != null || hidden || !on) return;
+        if (client.gui.screen() != null || client.gui.hud.isHidden() || !on) return;
         HudHint.add(HudHint.AREAS, "Showing areas, press Esc to hide");
     }
 

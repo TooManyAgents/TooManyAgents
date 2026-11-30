@@ -313,10 +313,7 @@ public final class ScreenDiagnostics {
                 server.execute(() -> {
                     var player = server.getPlayerList().getPlayer(playerId);
                     if (System.nanoTime() > deadline || !server.isRunning() || player == null) return;
-                    //? if >=26.3 {
-                    var source = player.createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER);
-                    //?} else
-                    //var source = player.createCommandSourceStack().withPermission(4);
+                    var source = player.createCommandSourceStack().withPermission(/*? if >=1.21.11 {*/net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER/*?} else {*//*4*//*?}*/);
                     server.getCommands().performPrefixedCommand(source, command);
                 });
             }

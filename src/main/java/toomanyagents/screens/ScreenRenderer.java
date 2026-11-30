@@ -219,10 +219,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
                     image.setPixelABGR(c, r, 0xFF000000 | blue << 16 | green << 8 | red);
                 }
             var glow = Identifier.fromNamespaceAndPath("too_many_agents", "screen/off_" + key);
-            //? if >=26.3 {
-            Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(glow::toString, image));
-            //?} else
-            //Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(image));
+            register(glow, image);
             return glow;
         });
         float x1 = (float) view.pageWidth, y1 = (float) view.pageHeight;
@@ -327,11 +324,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         // Another player's screen says whose it is, never its name, the same for every player.
         String text = view.owned ? ScreenView.label(view.screen.record().name(), view.screen.holder())
             : ScreenView.label(toomanyagents.stations.Stations.atStart(ScreenViews.ownerName(view.screen.owner())) + "'s screen", view.screen.holder());
-        //? if >=26.3 {
-        boolean hidden = mc.gui.hud.isHidden();
-        //?} else
-        //boolean hidden = mc.options.hideGui;
-        view.placeLabel(!shown || hidden ? null : editing != null ? editing : text);
+        view.placeLabel(!shown || mc.gui.hud.isHidden() ? null : editing != null ? editing : text);
         if (view.labelText == null) return;
         double pixel = ScreenView.LABEL_PIXEL, x = view.labelLeft + pixel, y = view.labelTop + pixel, z = ScreenView.LABEL_Z;
         rect(canvas, pose, view.labelLeft, view.labelTop, view.labelRight, view.labelBottom, z, LABEL);
@@ -411,13 +404,21 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         });
     }
 
+    /** Makes image the texture id, owned by the texture manager from then on. */
+    static void register(Identifier id, NativeImage image) {
+        //? if >=26.3 {
+        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
+        //?} else
+        //Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+    }
+
     private static RenderType rectType() {
         //? if >=26.3 {
         if (!whiteLoaded) {
             whiteLoaded = true;
             var image = new NativeImage(1, 1, false);
             image.setPixelABGR(0, 0, -1);
-            Minecraft.getInstance().getTextureManager().register(WHITE, new DynamicTexture(WHITE::toString, image));
+            register(WHITE, image);
         }
         return RenderTypes.text(WHITE);
         //?} else

@@ -56,9 +56,8 @@ public final class GuardianWardBlock extends TransparentBlock {
         registerDefaultState(stateDefinition.any().setValue(ACTIVE, false).setValue(PRESSED, false).setValue(AXIS, Direction.Axis.Z));
     }
 
-    //? if <26.3 {
-    /*@Override protected MapCodec<GuardianWardBlock> codec() { return CODEC; }
-    *///?}
+    //? if <26.3
+    //@Override protected MapCodec<GuardianWardBlock> codec() { return CODEC; }
 
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(ACTIVE, PRESSED, AXIS); }
 

@@ -788,7 +788,6 @@ final class FilePicker {
             drawn = look;
             return false;
         }
-        var mc = Minecraft.getInstance();
         int w = view.pixelWidth, h = view.pixelHeight;
         //? if >=26.3 {
         if (target == null) {
@@ -797,7 +796,8 @@ final class FilePicker {
         }
         paint(w, h, look);
         //?} else {
-        /*if (target == null) {
+        /*var mc = Minecraft.getInstance();
+        if (target == null) {
             target = new TextureTarget(w, h, false, Minecraft.ON_OSX);
             mc.getTextureManager().register(location, new Canvas(target.getColorTextureId()));
         }
@@ -1082,7 +1082,7 @@ final class FilePicker {
     }
 
     //? if <26.3 {
-    /*// Lets the panel's render type sample the target's colour texture, which the target owns and deletes.
+    /*/^* Lets the panel's render type sample the target's colour texture, which the target owns and deletes. ^/
     private static final class Canvas extends AbstractTexture {
         Canvas(int id) { this.id = id; }
         @Override public void load(ResourceManager manager) {}

@@ -10,9 +10,7 @@ import net.minecraft.client.gui.components.Whence;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-//? if >=26.3 {
-import net.minecraft.client.input.InputQuirks;
-//?} else {
+//? if <26.3 {
 /*import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.renderer.rendertype.RenderType;
 *///?}
@@ -144,7 +142,7 @@ final class ChatInput extends /*? if >=26.3 {*/TextArea/*?} else {*//*MultiLineE
     }
 
     private boolean navigate(int key, int modifiers) {
-        boolean mac = /*? if >=26.3 {*/InputQuirks.ON_OSX/*?} else {*//*Minecraft.ON_OSX*//*?}*/;
+        boolean mac = net.minecraft.client.input.InputQuirks.ON_OSX;
         boolean shift = (modifiers & Keys.MOD_SHIFT) != 0;
         boolean macCommand = mac && (modifiers & Keys.MOD_SUPER) != 0;
         boolean word = (modifiers & InputConstants.MOD_CONTROL) != 0
@@ -312,17 +310,13 @@ final class ChatInput extends /*? if >=26.3 {*/TextArea/*?} else {*//*MultiLineE
     /** A fill at fractional positions, which the native fill can't take; a highlight inverts the text under it. */
     private static void fill(GuiGraphicsExtractor graphics, boolean highlight, float x0, float y0, float x1, float y1, int color) {
         graphics.pose().pushMatrix();
+        Draw.translate(graphics, x0, y0);
+        graphics.pose().scale(x1 - x0, y1 - y0/*? if <1.21.6 {*//*, 1*//*?}*/);
+        if (!highlight) graphics.fill(0, 0, 1, 1, color);
         //? if >=1.21.6 {
-        graphics.pose().translate(x0, y0);
-        graphics.pose().scale(x1 - x0, y1 - y0);
-        if (!highlight) graphics.fill(0, 0, 1, 1, color);
         else graphics.textHighlight(0, 0, 1, 1, true);
-        //?} else {
-        /*graphics.pose().translate(x0, y0, 0);
-        graphics.pose().scale(x1 - x0, y1 - y0, 1);
-        if (!highlight) graphics.fill(0, 0, 1, 1, color);
-        else graphics.fill(RenderType.guiTextHighlight(), 0, 0, 1, 1, color);
-        *///?}
+        //?} else
+        //else graphics.fill(RenderType.guiTextHighlight(), 0, 0, 1, 1, color);
         graphics.pose().popMatrix();
     }
 

@@ -183,9 +183,9 @@ final class AmbientBehavior {
                 var consumable = item.get(net.minecraft.core.component.DataComponents.CONSUMABLE);
                 boolean effects = consumable != null && consumable.onConsumeEffects().stream()
                     .anyMatch(effect -> effect instanceof net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect);
-                if (properties == null || effects || properties.nutrition() <= most) continue;
                 //?} else
-                //if (properties == null || !properties.effects().isEmpty() || properties.nutrition() <= most) continue;
+                //boolean effects = properties != null && !properties.effects().isEmpty();
+                if (properties == null || effects || properties.nutrition() <= most) continue;
                 most = properties.nutrition();
                 best = slot;
             }

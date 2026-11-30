@@ -22,6 +22,7 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
 import toomanyagents.Compat;
+import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3 {
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 //?} else {
@@ -30,7 +31,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 
@@ -45,7 +45,9 @@ final class ScreenPlacement {
     private static final int VALID = 0xE8E8E8, INVALID = 0xE0705A;
     /** A placement that hasn't started on the server by then is dropped. */
     private static final long EXPIRY_NANOS = 2_000_000_000L;
-    //? if <26.3 {
+    //? if >=26.3 {
+    private static final RenderType LINES = SurveyMode.LINES;
+    //?} else {
     /*private static final RenderType LINES = RenderType.create("too_many_agents_screen_preview_lines", DefaultVertexFormat.POSITION_COLOR_NORMAL,
         VertexFormat.Mode.LINES, 256, false, false, RenderType.CompositeState.builder().setShaderState(RenderStateShard.RENDERTYPE_LINES_SHADER)
             .setLineState(new RenderStateShard.LineStateShard(OptionalDouble.empty()))
@@ -223,11 +225,7 @@ final class ScreenPlacement {
             // Blocked cells show stronger on the surface, edge to edge.
             for (var cell : blocked) quad(faces, p.pose(), Vec3.atCenterOf(cell).add(out.scale(-0.5 + 0.01)), right, up, INVALID, 0.35F);
         });
-        //? if >=26.3 {
-        var lines = SurveyMode.LINES;
-        //?} else
-        //var lines = LINES;
-        overlay.draw(lines, (p, vertices) -> SurveyMode.lineBox(p, vertices, slab, (color >> 16 & 255) / 255F, (color >> 8 & 255) / 255F, (color & 255) / 255F, 0.9F));
+        overlay.draw(LINES, (p, vertices) -> SurveyMode.lineBox(p, vertices, slab, (color >> 16 & 255) / 255F, (color >> 8 & 255) / 255F, (color & 255) / 255F, 0.9F));
         pose.popPose();
     }
 

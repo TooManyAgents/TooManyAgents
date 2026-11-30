@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -12,6 +13,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 //? if >=1.21.11
@@ -84,15 +86,6 @@ public final class Compat {
         *///?}
     }
 
-    /** Opens url when clicked; null when url isn't one, which then does nothing, as before. */
-    public static @Nullable ClickEvent openUrl(String url) {
-        //? if >=1.21.5 {
-        try { return new ClickEvent.OpenUrl(java.net.URI.create(url)); }
-        catch (IllegalArgumentException e) { return null; }
-        //?} else
-        //return new ClickEvent(ClickEvent.Action.OPEN_URL, url);
-    }
-
     /** Puts command in the chat box when clicked. */
     public static ClickEvent suggest(String command) {
         //? if >=1.21.5 {
@@ -123,6 +116,30 @@ public final class Compat {
         return player.level();
         //?} else
         //return player.serverLevel();
+    }
+
+    /** The chunk's position as one number, as chunk sets and saves key it. */
+    public static long key(ChunkPos chunk) {
+        //? if >=26.1 {
+        return chunk.pack();
+        //?} else
+        //return chunk.toLong();
+    }
+
+    /** The chunk at a position from key. */
+    public static ChunkPos chunk(long key) {
+        //? if >=26.1 {
+        return ChunkPos.unpack(key);
+        //?} else
+        //return new ChunkPos(key);
+    }
+
+    /** The chunk that holds pos. */
+    public static ChunkPos chunk(BlockPos pos) {
+        //? if >=26.1 {
+        return ChunkPos.containing(pos);
+        //?} else
+        //return new ChunkPos(pos);
     }
 
     /** A new entity of type, not yet in the level, in peaceful too; null when the type makes none. */

@@ -189,13 +189,6 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
             super.setupAnim(claude);
             if (baby) placeBaby(this);
         }
-
-        // Held items are placed for a player's 10px reach to the hand; at half size they sit in the baby's 5px one.
-        @Override
-        public void translateToHand(HumanoidRenderState claude, HumanoidArm arm, PoseStack pose) {
-            super.translateToHand(claude, arm, pose);
-            if (baby) pose.scale(0.5F, 0.5F, 0.5F);
-        }
         //?} else {
         /*@Override
         public void setupAnim(Claude claude, float walk, float walkAmount, float age, float headYaw, float headPitch) {
@@ -210,14 +203,14 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
             fitArmor(armor, baby);
             armor.hat.copyFrom(armor.head);
         }
+        *///?}
 
         // Held items are placed for a player's 10px reach to the hand; at half size they sit in the baby's 5px one.
         @Override
-        public void translateToHand(HumanoidArm arm, PoseStack pose) {
-            super.translateToHand(arm, pose);
+        public void translateToHand(/*? if >=26.3 {*/HumanoidRenderState claude, /*?}*/HumanoidArm arm, PoseStack pose) {
+            super.translateToHand(/*? if >=26.3 {*/claude, /*?}*/arm, pose);
             if (baby) pose.scale(0.5F, 0.5F, 0.5F);
         }
-        *///?}
     }
 
     //? if >=26.3 {

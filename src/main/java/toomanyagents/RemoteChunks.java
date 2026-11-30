@@ -21,9 +21,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.bus.api.IEventBus;
 //? if >=1.21.5 {
 import net.minecraft.core.registries.Registries;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 //?}
@@ -44,7 +44,7 @@ public final class RemoteChunks {
     private static final int MAX_CHUNKS = 1024, STARTS_PER_TICK = 2, MAX_LOADING = 8;
     private static final long GRACE_NANOS = 10_000_000_000L, PREPARE_NANOS = 20_000_000_000L, IDLE_RETRY_NANOS = 1_000_000_000L;
     private record Chunk(ServerLevel level, ChunkPos pos) {
-        boolean ready() { return level.areEntitiesLoaded(/*? if >=26.1 {*/ pos.pack() /*?} else {*/ /*pos.toLong()*//*?}*/) && level.isPositionEntityTicking(pos.getWorldPosition()); }
+        boolean ready() { return level.areEntitiesLoaded(Compat.key(pos)) && level.isPositionEntityTicking(pos.getWorldPosition()); }
     }
     /** Which chunks an area covers, and the chunk it loads outward from. */
     private record Bounds(ServerLevel level, int x0, int z0, int x1, int z1, ChunkPos middle) {}
@@ -63,7 +63,7 @@ public final class RemoteChunks {
 
     private RemoteChunks() {}
 
-    static void register(/*? if >=1.21.5 {*/ IEventBus modBus /*?}*/) {
+    static void register(IEventBus modBus) {
         //? if >=1.21.5
         TICKETS.register(modBus);
         Contained.listen(ServerTickEvent.Pre.class, event -> get(event.getServer()).tick());
@@ -169,21 +169,17 @@ public final class RemoteChunks {
         if (level == null || radius < 0 || radius > 128 || !level.getWorldBorder().isWithinBounds(center))
             throw new IllegalArgumentException("invalid_remote_area");
         return new Bounds(level, Math.floorDiv(center.getX() - radius, 16), Math.floorDiv(center.getZ() - radius, 16),
-            Math.floorDiv(center.getX() + radius, 16), Math.floorDiv(center.getZ() + radius, 16), /*? if >=26.1 {*/ ChunkPos.containing(center) /*?} else {*/ /*new ChunkPos(center)*//*?}*/);
+            Math.floorDiv(center.getX() + radius, 16), Math.floorDiv(center.getZ() + radius, 16), Compat.chunk(center));
     }
 
     private static Set<Chunk> area(Bounds bounds) {
         var result = new LinkedHashSet<Chunk>();
-        //? if >=26.1 {
-        int middleX = bounds.middle.x(), middleZ = bounds.middle.z();
-        //?} else {
-        /*int middleX = bounds.middle.x, middleZ = bounds.middle.z;
-        *///?}
+        var middle = bounds.middle;
         // Load the center first, then work outward to the farthest corner.
-        int rings = Math.max(Math.max(middleX - bounds.x0, bounds.x1 - middleX), Math.max(middleZ - bounds.z0, bounds.z1 - middleZ));
+        int rings = Math.max(middle.getChessboardDistance(bounds.x0, bounds.z0), middle.getChessboardDistance(bounds.x1, bounds.z1));
         for (int ring = 0; ring <= rings; ring++)
             for (int x = bounds.x0; x <= bounds.x1; x++) for (int z = bounds.z0; z <= bounds.z1; z++)
-                if (Math.max(Math.abs(x - middleX), Math.abs(z - middleZ)) == ring)
+                if (middle.getChessboardDistance(x, z) == ring)
                     result.add(new Chunk(bounds.level, new ChunkPos(x, z)));
         return result;
     }

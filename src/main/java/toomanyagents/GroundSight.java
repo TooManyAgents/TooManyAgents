@@ -94,12 +94,6 @@ final class GroundSight {
         return (ore(state) ? knows(pos) : pos.getY() >= surface(chunk, pos.getX(), pos.getZ()) || knows(pos)) ? state : ground(chunk.getLevel(), pos.getY());
     }
 
-    /**
-     * A section's states as the body knows them: what it doesn't know under the surface, and ore it hasn't reached,
-     * turned to rock. The states themselves when it knows all of them; otherwise new ones, which can be built off the
-     * server thread from copies. bottom is the section's lowest y, known its known cells or null, and surface each
-     * column's lowest height that shows from above.
-     */
     //? if >=1.21.9
     private static final Strategy<BlockState> SECTION_STATES = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
 
@@ -111,6 +105,12 @@ final class GroundSight {
         //return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES);
     }
 
+    /**
+     * A section's states as the body knows them: what it doesn't know under the surface, and ore it hasn't reached,
+     * turned to rock. The states themselves when it knows all of them; otherwise new ones, which can be built off the
+     * server thread from copies. bottom is the section's lowest y, known its known cells or null, and surface each
+     * column's lowest height that shows from above.
+     */
     static PalettedContainer<BlockState> unseen(PalettedContainer<BlockState> states, int bottom, BitSet known, BlockState ground, int[] surface) {
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
         for (int height : surface) { lowest = Math.min(lowest, height); highest = Math.max(highest, height); }

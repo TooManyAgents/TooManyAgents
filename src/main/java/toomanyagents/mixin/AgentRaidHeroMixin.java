@@ -3,7 +3,9 @@ package toomanyagents.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.world.entity.Entity;
-//? if <26.3
+//? if >=26.3 {
+import net.minecraft.world.entity.EntityTypes;
+//?} else
 //import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.raid.Raid;
@@ -19,7 +21,7 @@ abstract class AgentRaidHeroMixin {
     //? if >=26.3 {
     @WrapOperation(method = "die", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;is(Ljava/lang/Object;)Z"))
     private boolean asPlayer(Entity killer, Object type, Operation<Boolean> original) {
-        return killer instanceof LivingEntity living && AgentRules.isAgent(living) || original.call(killer, type);
+        return killer instanceof LivingEntity living && AgentRules.isAgent(living) ? type == EntityTypes.PLAYER : original.call(killer, type);
     }
     //?} else {
     /*@WrapOperation(method = "die", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getType()Lnet/minecraft/world/entity/EntityType;"))

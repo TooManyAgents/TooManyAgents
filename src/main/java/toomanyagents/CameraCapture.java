@@ -5,7 +5,6 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -164,7 +163,7 @@ final class CameraCapture {
             new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
         try {
             //? if >=1.21.9 {
-            // The spawn no longer stays loaded, so load what the views look at.
+            // Spawn chunks aren't kept loaded, so load what the views look at.
             for (var view : views) level.getChunk(BlockPos.containing(view.at()));
             //?}
             for (var view : views) {
@@ -597,17 +596,20 @@ final class CameraCapture {
         //? if >=26.1 {
         var roots = new ArrayList<Path>();
         for (var root : file.getContents().getContentRoots())
-            roots.add(Files.isDirectory(root) ? root : FileSystems.newFileSystem(root).getPath("/"));
+            roots.add(Files.isDirectory(root) ? root : java.nio.file.FileSystems.newFileSystem(root).getPath("/"));
         return roots;
         //?} else
         //return List.of(file.getSecureJar().getRootPath());
     }
 
-    //? if >=1.21.9 {
-    private static PackVersion pack(net.minecraft.server.packs.metadata.pack.PackFormat format) {
+    /** The game's own pack format for type. */
+    private static PackVersion pack(PackType type) {
+        //? if >=1.21.9 {
+        var format = SharedConstants.getCurrentVersion().packVersion(type);
         return new PackVersion(format.major(), format.minor());
+        //?} else
+        //return new PackVersion(SharedConstants.getCurrentVersion().getPackVersion(type), 0);
     }
-    //?}
 
     /**
      * Loads other mods' resources, the camera's own models, this mod's, then Minecraft's; the first of each wins. A
@@ -631,10 +633,9 @@ final class CameraCapture {
             own.stream().map(root -> root.resolve("too_many_agents/camera")).filter(Files::isDirectory).forEach(roots::add);
             roots.addAll(own);
             roots.addAll(vanilla);
-            var version = SharedConstants.getCurrentVersion();
-            var pack = new ResourcePack(/*? if >=1.21.9 {*/pack(version.packVersion(PackType.CLIENT_RESOURCES))/*?} else {*//*new PackVersion(version.getPackVersion(PackType.CLIENT_RESOURCES), 0)*//*?}*/);
+            var pack = new ResourcePack(pack(PackType.CLIENT_RESOURCES));
             pack.loadResources(roots);
-            var data = new DataPack(/*? if >=1.21.9 {*/pack(version.packVersion(PackType.SERVER_DATA))/*?} else {*//*new PackVersion(version.getPackVersion(PackType.SERVER_DATA), 0)*//*?}*/);
+            var data = new DataPack(pack(PackType.SERVER_DATA));
             data.loadResources(roots);
             var gallery = new TextureGallery();
             gallery.put(pack.getTextures());

@@ -225,7 +225,7 @@ public final class AgentNameTags {
     /** The tag an agent's body shows this frame, or null when it shows none: hidden by someone else, out of range or out of view. */
     private Shown shown(Entity entity, NameTag agent, float partialTick, boolean hidden) {
         var client = Minecraft.getInstance();
-        if (hidden || /*? if >=26.3 {*/client.gui.hud.isHidden()/*?} else {*//*!Minecraft.renderNames()*//*?}*/ || entity == client.getCameraEntity()
+        if (hidden || client.gui.hud.isHidden() || entity == client.getCameraEntity()
                 || entity.isVehicle() || entity.isInvisibleTo(client.player)) return null;
         var dispatcher = client.getEntityRenderDispatcher();
         if (!inRange(entity, dispatcher.distanceToSqr(entity))) return null;
@@ -260,10 +260,7 @@ public final class AgentNameTags {
     private static Matrix4f frame(PoseStack pose, Vec3 anchor, Quaternionf camera) {
         pose.pushPose();
         pose.translate(anchor.x, anchor.y + 0.5, anchor.z);
-        //? if >=26.3 {
-        pose.rotate(camera);
-        //?} else
-        //pose.mulPose(camera);
+        Draw.turn(pose.last(), camera);
         pose.scale(UNIT, -UNIT, UNIT);
         var matrix = new Matrix4f(pose.last().pose());
         pose.popPose();

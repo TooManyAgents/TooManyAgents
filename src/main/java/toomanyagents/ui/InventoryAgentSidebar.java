@@ -312,7 +312,7 @@ public final class InventoryAgentSidebar extends Screen {
         else if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()));
         usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
         aboutPopup.render(g, font, type(), w, height, mouseX, mouseY);
-        if (!actionTooltip.isBlank()) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
+        if (!actionTooltip.isBlank()) g.setTooltipForNextFrame(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 // A slid-out row's actions lie beyond the rail.
                 Math.max(4, Math.min(x + 10, (popped == null ? width : screenWidth()) - tooltipWidth - 4)),
@@ -576,19 +576,13 @@ public final class InventoryAgentSidebar extends Screen {
             g.pose().pushMatrix();
             Draw.translate(g, markX, y);
             Draw.scale(g, 7 / 9F);
-            //? if >=1.21.6 {
             ProviderIcon.render(g, mark, 0, 1, Math.round(alpha * 255) << 24 | 0xFFFFFF);
-            //?} else {
-            /*g.setColor(1, 1, 1, alpha);
-            ProviderIcon.draw(g, ProviderIcon.textureFor(mark), 0, 0);
-            g.setColor(1, 1, 1, 1);
-            *///?}
             g.pose().popMatrix();
             markX += MARK;
         }
         if (updates.size() > marks.size()) label(g, "+", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
         if (over) actionTooltip = "Open in BB";
-        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(updatesUrl))/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri(updatesUrl)*//*?}*/; }));
+        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) ProjectScreen.open(updatesUrl); }));
     }
 
     // --- actions
@@ -656,9 +650,7 @@ public final class InventoryAgentSidebar extends Screen {
     @Override public boolean keyPressed(KeyEvent event) { return keyPressed(event.key(), event.keycode(), event.modifiers()); }
     //?}
 
-    //? if <26.3
-    //@Override
-    public boolean mouseClicked(double x, double y, int button) {
+    /*? if <26.3 {*//*@Override*//*?}*/ public boolean mouseClicked(double x, double y, int button) {
         if (usagePopup.click(x, y) || aboutPopup.click(x, y)) return true;
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
         if (!onUsage) usagePopup.close();
@@ -669,17 +661,13 @@ public final class InventoryAgentSidebar extends Screen {
         return false;
     }
 
-    //? if <26.3
-    //@Override
-    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+    /*? if <26.3 {*//*@Override*//*?}*/ public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (!resizing) return false;
         preferred = Math.max(minimumWidth(), (int) Math.round(x));
         return true;
     }
 
-    //? if <26.3
-    //@Override
-    public boolean mouseReleased(double x, double y, int button) {
+    /*? if <26.3 {*//*@Override*//*?}*/ public boolean mouseReleased(double x, double y, int button) {
         if (!resizing) return false;
         resizing = false;
         // Dragged past what the screen allows, it keeps the width it reached.
@@ -694,9 +682,7 @@ public final class InventoryAgentSidebar extends Screen {
         return false;
     }
 
-    //? if <26.3
-    //@Override
-    public boolean keyPressed(int key, int scanCode, int modifiers) {
+    /*? if <26.3 {*//*@Override*//*?}*/ public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == InputConstants.KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
         if (key == InputConstants.KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }
         return shortcut(key);

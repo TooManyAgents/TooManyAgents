@@ -33,7 +33,8 @@ public final class ProjectColor {
         //?} else
         //return (0.2126F * FastColor.ARGB32.red(color) + 0.7152F * FastColor.ARGB32.green(color) + 0.0722F * FastColor.ARGB32.blue(color)) / 255F;
     }
-    private static int lerp(float delta, int from, int to) {
+    /** A colour delta of the way from one ARGB colour to another. */
+    public static int lerp(float delta, int from, int to) {
         //? if >=26.3 {
         return ARGB.srgbLerp(delta, from, to);
         //?} else

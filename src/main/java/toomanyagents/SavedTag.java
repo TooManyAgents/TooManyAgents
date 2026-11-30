@@ -13,7 +13,9 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.storage.LevelResource;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 //?} else {
 /*import net.minecraft.core.HolderLookup;
@@ -47,13 +49,13 @@ public abstract class SavedTag extends SavedData {
 
     //? if >=26.1 {
     /** The record 1.21.1 saved as data/too_many_agents_name.dat, or null when there is none. */
-    private static CompoundTag legacy(MinecraftServer server, String name) {
+    private static @Nullable CompoundTag legacy(MinecraftServer server, String name) {
         var file = server.getWorldPath(LevelResource.DATA).resolve("too_many_agents_" + name + ".dat");
         if (!Files.exists(file)) return null;
         try {
             var root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
             var data = root.getCompoundOrEmpty("data");
-            if (root.get("DataVersion") instanceof net.minecraft.nbt.Tag version) data.put("DataVersion", version.copy());
+            if (root.get("DataVersion") instanceof Tag version) data.put("DataVersion", version.copy());
             return data;
         } catch (IOException e) {
             LOG.error("Could not read {}", file, e);

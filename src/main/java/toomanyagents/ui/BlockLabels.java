@@ -87,7 +87,7 @@ public final class BlockLabels {
                 float left = -font.width(state.name) / 2F, back = -0.003F / scale;
                 int backdrop = (int) (mc.options.getBackgroundOpacity(0.25F) * 255) << 24;
                 pose.pushPose();
-                // The backdrop sits a few millimetres behind the text, where a text background sits a hundredth of a unit behind.
+                // A text background draws a hundredth of a unit behind; moved forward by that, the backdrop sits a few millimetres behind the text.
                 pose.translate(0, 0, back + 0.01F);
                 collector.submitTextBackground(pose, left - 1, -5, -left + 1, 4, backdrop, Font.DisplayMode.NORMAL, LIGHT);
                 pose.popPose();
@@ -156,7 +156,7 @@ public final class BlockLabels {
     /** Whether a label shows this frame: it has a name, the HUD is up, and you look at its block or chose to see them all. */
     private static boolean shows(BlockPos pos, Text text) {
         var mc = Minecraft.getInstance();
-        if (text.name().isBlank() || /*? if >=26.3 {*/mc.gui.hud.isHidden()/*?} else {*//*mc.options.hideGui*//*?}*/ || mc.level == null) return false;
+        if (text.name().isBlank() || mc.gui.hud.isHidden() || mc.level == null) return false;
         boolean looking = mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos);
         return text.always() || looking;
     }
@@ -172,11 +172,7 @@ public final class BlockLabels {
         float scale = (float) (0.025 * (distance - pull) / Math.max(distance, 1e-6));
         at = at.subtract(Vec3.atLowerCornerOf(pos));
         pose.translate(at.x, at.y, at.z);
-        //? if >=26.3 {
-        pose.rotate(camera);
-        //?} else {
-        /*pose.mulPose(camera);
-        *///?}
+        Draw.turn(pose.last(), camera);
         // A nametag's size.
         pose.scale(scale, -scale, scale);
         return scale;
