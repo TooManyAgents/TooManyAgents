@@ -11,7 +11,7 @@ One source tree builds the mod for Minecraft 1.21.1 and 26.3, both on NeoForge, 
 
 ## Development
 
-- Start from the player's experience and one working end-to-end slice. One Gradle module, one mod JAR per platform, ordinary Java; a new interface, layer, library or module needs a concrete simplification to justify it.
+- Start from the player's experience and one working end-to-end slice. One source tree, one mod JAR per Minecraft version, ordinary Java; a new interface, layer, library or module needs a concrete simplification to justify it.
 - Build with `tools/build` (every target), `tools/build :26.3:build` (one target) or `tools/build :26.3:compileJava` (compile only). Gradle runs on Java 25 and downloads it, and each target's toolchain (21 for 1.21.1, 25 for 26.3), when missing.
 - When a Minecraft API is uncertain, read the generated sources: `versions/<target>/build/moddev/artifacts/*-sources.jar`, after `tools/build :<target>:createMinecraftArtifacts`.
 - Code is the source of truth. Don't write feature inventories, implementation summaries or milestone reports unless asked.
@@ -19,7 +19,7 @@ One source tree builds the mod for Minecraft 1.21.1 and 26.3, both on NeoForge, 
 
 ## Verifying changes
 
-Compiling proves nothing about runtime. Verify what you changed by doing it in a test client on the target it affects: use the `minecraft-dev` skill. A test client keeps the Minecraft version of its first game, since another version would upgrade its worlds for good. There is no test suite to run, and don't write unit tests after implementing. `tools/eval` is not a test: it measures agents on tasks, and runs only when the user asks for a run. Report what you actually exercised and what you couldn't.
+Compiling proves nothing about runtime. Verify what you changed by doing it in a test client on the target it affects: use the `minecraft-dev` skill. A test client keeps the Minecraft version of its first game, since another version would upgrade its worlds for good. There is no unit test suite, and don't write unit tests after implementing. A change to the scripting API, the agent tools or what they do in the world is checked on both targets with `tools/conformance/run` (see its README): it drives every API member through a real game with no model turns, and `--compare 1.21.1 26.3` shows where the versions disagree. `tools/eval` is not a test: it measures agents on tasks, and runs only when the user asks for a run. Report what you actually exercised and what you couldn't.
 
 Test game agents run Claude Code on Sonnet 5.5 at medium effort: `spawn --provider claude-code --model claude-sonnet-5-5 --effort medium`.
 
