@@ -59,14 +59,13 @@ const readers = {
   instrument: data => native('instrument', data.instrumentId),
 };
 
-// structures/inventory_items.nbt: a chest of 27 stacks, each with different item data (see the facts). 26.3's data
-// fixer drops or garbles several of its 1.21.1 components (enchantments, dyed colour, block predicates, text as JSON), so
-// 26.3 places the same chest saved there, inventory_items_26.3.nbt.
+// structures/inventory_items.nbt: a chest of 27 stacks, each with different item data (see the facts), saved on 1.21.1.
+// Later versions upgrade it as they load it.
 test('a chest of rich items decodes', ['bot.openContainer', 'bot.nativeRegistries', 'Window.containerItems', 'Window.close', 'Item.name',
   'Item.count', 'Item.slot', 'Item.type', 'Item.stackSize', 'Item.displayName', 'Item.metadata', 'Item.componentMap', 'Item.components',
   'Item.removedComponents', 'Item.nbt', 'Item.customName', 'Item.customLore', 'Item.enchants', 'Item.durabilityUsed', 'Item.maxDurability',
   'Item.repairCost', 'Item.spawnEggMobName', 'Item.blocksCanDestroy', 'Item.blocksCanPlaceOn', 'Registry.items', 'Registry.items[].name'],
-  { setup: ['setblock ~2 ~ ~2 minecraft:air', `place template conformance:inventory_items${bot.version === '1.21.1' ? '' : '_26.3'} ~2 ~ ~2`] }, async t => {
+  { setup: ['setblock ~2 ~ ~2 minecraft:air', 'place template conformance:inventory_items ~2 ~ ~2'] }, async t => {
     const window = await bot.openContainer(bot.blockAt(at(2, 0, 2)));
     const stacks = window.containerItems();
     await window.close();

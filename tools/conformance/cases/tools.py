@@ -67,9 +67,10 @@ def wait_idle(t):
         time.sleep(0.25)
     for _ in range(90):
         if t.agent()['idleRunning']:
+            # The one running may still be the one before, ending as this looks: then look again.
             looked, _ = t.call('minecraft_run', {'look': 'return 1'})
-            assert isinstance(looked, dict) and 'idle' in looked, looked
-            return looked['idle']
+            if isinstance(looked, dict) and 'idle' in looked:
+                return looked['idle']
         time.sleep(1)
     return None
 

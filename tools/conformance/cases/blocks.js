@@ -35,7 +35,9 @@ test('blockAt reads a block and its state', ['bot.blockAt', 'Block.name', 'Block
 test('blocks describe themselves as the game sees them', ['Block.displayName', 'Block.type', 'Block.diggable', 'Block.stateId',
   'Block.hardness', 'Block.transparent', 'Block.isWaterlogged', 'Block.material', 'Block.boundingBox', 'Block.shapes', 'Block.drops'],
   { setup: [...reset, 'setblock ~2 ~ ~ minecraft:stone', 'setblock ~2 ~ ~1 minecraft:glass', 'setblock ~2 ~ ~2 minecraft:oak_slab[type=bottom,waterlogged=true]',
-    'setblock ~2 ~ ~-1 minecraft:torch', 'setblock ~2 ~ ~-2 minecraft:bedrock', 'setblock ~-2 ~ ~ minecraft:dirt'] }, async t => {
+    'setblock ~2 ~ ~-1 minecraft:torch', 'setblock ~2 ~ ~-2 minecraft:bedrock',
+    // The dirt stands on stone, so grass can't spread onto it.
+    'fill ~-3 ~-1 ~-1 ~-1 ~-1 ~1 minecraft:stone', 'setblock ~-2 ~ ~ minecraft:dirt'] }, async t => {
     const names = id => bot.registry.items[id]?.name;
     const read = (dx, dz) => {
       const block = bot.blockAt(at(dx, 0, dz));

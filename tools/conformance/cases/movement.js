@@ -183,7 +183,9 @@ test('a saddled horse carries the agent forward', ['bot.mount', 'bot.moveVehicle
     await bot.waitForTicks(20);
     bot.moveVehicle(0, 0);
     // Still riding: the oracle sees it, and the next case's setup dismounts.
-    return { vehicle: bot.vehicle?.name, saddled: !!(horse.metadata[bot.registry.entitiesByName.horse.metadataKeys.indexOf('flags')] & 4), north: horse.position.z < start.z - 2 };
+    // 1.21.1 flags a saddled horse; from 1.21.5 the saddle is its equipment.
+    const saddled = old ? !!(horse.metadata[bot.registry.entitiesByName.horse.metadataKeys.indexOf('flags')] & 4) : horse.equipment[7]?.name === 'saddle';
+    return { vehicle: bot.vehicle?.name, saddled, north: horse.position.z < start.z - 2 };
   });
 
 test('a minecart takes the agent and lets it off', ['bot.mount', 'bot.dismount', 'bot.vehicle', 'Entity.passengers'],

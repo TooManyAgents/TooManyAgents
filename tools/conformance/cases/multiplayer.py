@@ -211,10 +211,20 @@ class Agent:
             return False
 
     def ready(self):
-        """Waits until it can run scripts after its player joins: its client's plugin has the world and its record says
-        it has Minecraft access."""
+        """Waits until it can run scripts after its player joins: its client's plugin has the world, its record says
+        it has Minecraft access, and it isn't in a turn of its own."""
         until(self.connected, 30, f'{self.client.id}\'s plugin reaching the world')
         until(lambda: self.record().get('minecraftAccess'), 30, f'{self.name} getting Minecraft access')
+        # Back in a world, an agent is woken to check on a script its last leave cut off, then to keep playing. Its
+        # own scripts would take the body from the cases' ones, so wait until it has been quiet for five seconds.
+        quiet = [0]
+
+        def settled():
+            row = self.record()
+            busy = row.get('status') != 'idle' or row.get('queuedWork') != 'none' or row.get('scriptRunning')
+            quiet[0] = 0 if busy else quiet[0] + 1
+            return quiet[0] >= 10
+        until(settled, 180, f'{self.name} ending turns of its own')
 
 
 def value(body):
@@ -447,6 +457,8 @@ def mention(t):
 
 
 SLICE = """const bin = at(4, 0, -3), chest = at(10, 0, 0);
+// What an earlier run cut off left in hand goes to the bin first.
+const leftApples = bot.inventory.items().filter(item => item.name === 'apple').reduce((sum, item) => sum + item.count, 0);
 if (bot.inventory.items().length) await bot.store(bin, () => true);
 await bot.moveTo(at(8, 0, 0));
 const dirt = bot.blockAt(at(9, 0, 1));
@@ -465,7 +477,7 @@ await bot.store(bin, () => true);
 // Collecting and storing walk about; it ends on the gold block again.
 await bot.moveTo(at(8, 0, 0));
 return { at: rel(bot.entity.position), dug: dirt.name, placed: [placed.name, rel(placed.position)], inside, carried, stairs: [stairs.name, stairs.getProperties()],
-  sheep: sheep && { uuid: sheep.uuid, at: rel(sheep.position) }, left: bot.inventory.items().length };"""
+  sheep: sheep && { uuid: sheep.uuid, at: rel(sheep.position) }, left: bot.inventory.items().length, leftApples };"""
 # The script's helpers, as the runner's prelude has them.
 HELPERS = """const origin = new Vec3(...args.origin);
 const at = (dx = 0, dy = 0, dz = 0) => origin.offset(dx, dy, dz);
@@ -474,7 +486,9 @@ const rel = position => { const p = position.floored().minus(origin); return [p.
 
 
 # The slice's fixtures, from the origin: a gold block to walk to, dirt to dig, a chest of apples, an empty bin, stairs, a sheep.
+# The floor is stone, so grass can't spread onto the dirt before it is dug or after it is placed.
 SLICE_SETUP = ['kill @e[tag=conf,distance=..30]', 'kill @e[type=minecraft:item,distance=..30]', 'fill ~5 ~ ~-4 ~12 ~3 ~4 minecraft:air',
+               'fill ~5 ~-1 ~-4 ~12 ~-1 ~4 minecraft:stone',
                'setblock ~8 ~-1 ~ minecraft:gold_block', 'setblock ~9 ~ ~1 minecraft:dirt',
                'setblock ~10 ~ ~ minecraft:chest[facing=west]', 'item replace block ~10 ~ ~ container.0 with minecraft:apple 5',
                'setblock ~4 ~ ~-3 minecraft:air', 'setblock ~4 ~ ~-3 minecraft:chest',
@@ -495,7 +509,7 @@ def physical(t):
     t.oracle('execute if block ~8 ~ ~2 minecraft:dirt')
     t.oracle('execute if items block ~10 ~ ~ container.* minecraft:apple', 3)
     # What it carried went to the bin.
-    t.oracle('execute if items block ~4 ~ ~-3 container.* minecraft:apple', 2)
+    t.oracle('execute if items block ~4 ~ ~-3 container.* minecraft:apple', 2 + got.pop('leftApples'))
     t.oracle(f'execute if data entity {hands}[0]', False)
     t.oracle(f'execute if block ~8 ~ ~-2 minecraft:{got["stairs"][0]}[facing={got["stairs"][1]["facing"]},half={got["stairs"][1]["half"]}]')
     t.oracle(f'execute as {got["sheep"]["uuid"]} if entity @s[type=minecraft:sheep,tag=conf]')

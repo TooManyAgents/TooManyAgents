@@ -150,7 +150,7 @@ def physical(t):
                check('execute if block ~9 ~ ~1 minecraft:air'),
                check('execute if block ~8 ~ ~2 minecraft:dirt'),
                check('execute if items block ~10 ~ ~ container.* minecraft:apple', 3),
-               check('execute if items block ~4 ~ ~-3 container.* minecraft:apple', 2),
+               check('execute if items block ~4 ~ ~-3 container.* minecraft:apple', 2 + got.pop('leftApples')),
                check(f'execute if data entity {hands}[0]', False),
                check(f'execute if block ~8 ~ ~-2 minecraft:{got["stairs"][0]}[facing={got["stairs"][1]["facing"]},half={got["stairs"][1]["half"]}]'),
                check(f'execute as {got["sheep"]["uuid"]} if entity @s[type=minecraft:sheep,tag=conf]')]
