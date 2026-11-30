@@ -55,11 +55,11 @@ async function discoverReasoning(bb: BbPluginApi, listed: Listed, data: ObjectVa
 }
 
 /** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
-/** The game a world says it runs in, refused when this plugin doesn't play that version. */
+/** The game a world says it runs in, refused when this plugin doesn't play that version. A version's hotfixes, 26.3.1 for 26.3, play as it does. */
 function minecraft(value: unknown): Minecraft {
   const game = object(value, "minecraft");
   const version = string(game.version, "minecraft.version");
-  if (!MINECRAFT_VERSIONS.includes(version))
+  if (!MINECRAFT_VERSIONS.some((plays) => version === plays || version.startsWith(`${plays}.`)))
     throw new ApiError("unsupported_minecraft_version",
       `This plugin plays Minecraft ${MINECRAFT_VERSIONS.join(" and ")}; this game is ${version}.`);
   return { version, dataPack: object(game.dataPack, "minecraft.dataPack"), resourcePack: object(game.resourcePack, "minecraft.resourcePack"),

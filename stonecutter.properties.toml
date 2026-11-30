@@ -10,7 +10,7 @@ game.data_version = 3955
 
 ["26.3"]
 deps.neoforge = "26.3.0.118"
-mod.minecraft_range = "[26.3]"
+mod.minecraft_range = "[26.3,26.4)"
 mod.neoforge_range = "[26.3.0.118,26.4)"
 game.java = 25
 game.data_version = 5023
