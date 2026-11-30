@@ -174,6 +174,35 @@ def same_process(identity, marker):
     return bool(info and abs(info[0] - identity['startedAt']) < 2 and marker in info[1])
 
 
+# Focus. A test client is driven through its dev tools, so its window must not take the desktop from whoever is using it.
+
+def front_app():
+    """The frontmost app as (pid, bundle id), or None where the system can't say."""
+    if sys.platform != 'darwin':
+        return None
+    try:
+        front = subprocess.run(['lsappinfo', 'front'], capture_output=True, text=True, timeout=5).stdout.strip()
+        info = subprocess.run(['lsappinfo', 'info', '-only', 'pid', '-only', 'bundleid', front],
+                              capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    pid, bundle = re.search(r'"pid"=(\d+)', info), re.search(r'"CFBundleIdentifier"="([^"]+)"', info)
+    return (int(pid.group(1)), bundle.group(1) if bundle else None) if pid else None
+
+
+def keep_focus_from(pid, started):
+    """Until the game has started, hands the desktop back to the app it was taken from."""
+    previous = front_app()
+    while not started.wait(0.2):
+        front = front_app()
+        if not front:
+            return
+        if front[0] != pid:
+            previous = front
+        elif previous and previous[1]:
+            subprocess.run(['open', '-b', previous[1]], capture_output=True)
+
+
 class Game:
     """The JVM a supervisor launched, or one it adopted after the supervisor itself restarted."""
 
@@ -354,15 +383,30 @@ class Supervisor:
         log = self.c.state_dir / 'game.log'
         if log.exists():
             log.replace(self.c.state_dir / 'game.previous.log')
+        started = threading.Event()
+        if self.c.test:
+            # 26.3's window opens without asking for the desktop. 1.21.1's can't be told, so focus is handed back.
+            env['SDL_WINDOW_ACTIVATE_WHEN_SHOWN'] = '0'
         with log.open('w') as output:
             child = subprocess.Popen(command, cwd=self.c.game_dir, env=env, stdin=subprocess.DEVNULL,
                                      stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        if self.c.test:
+            threading.Thread(target=keep_focus_from, args=(child.pid, started), daemon=True).start()
         info = process_info(child.pid)
         self.game = Game(self.c, child.pid, info[0] if info else time.time(), artifact['id'], child)
         self.publish(running={'artifact': artifact['id'], 'builtAt': artifact['builtAt'], 'version': artifact['version'],
                               **artifact['components']}, ready=False)
         self.say(f'Started Minecraft (pid {child.pid}) from artifact {artifact["id"]}; waiting for it to be ready...',
                  phase='starting', launchedAt=int(time.time() * 1000))
+        try:
+            if self.wait_ready(log):
+                return
+        finally:
+            started.set()
+        self.say(f'Minecraft is running but not ready after {READY_TIMEOUT}s; check BB setup in its mod settings.',
+                 phase='running')
+
+    def wait_ready(self, log):
         deadline = time.monotonic() + READY_TIMEOUT
         while time.monotonic() < deadline:
             code = self.game.exit_code()
@@ -373,10 +417,9 @@ class Supervisor:
             if self.probe():
                 self.refresh_generation()
                 self.say('Minecraft is ready.', phase='running')
-                return
+                return True
             time.sleep(1)
-        self.say(f'Minecraft is running but not ready after {READY_TIMEOUT}s; check BB setup in its mod settings.',
-                 phase='running')
+        return False
 
     def probe(self):
         try:

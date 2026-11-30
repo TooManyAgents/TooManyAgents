@@ -54,6 +54,9 @@ final class DevelopmentWindow {
         var window = Minecraft.getInstance().getWindow();
         //? if >=26.3 {
         long handle = window.handle();
+        // tools/dev opens a test client's window without the desktop's focus. No focus event says so, and Minecraft
+        // assumes it has it, so it would take the mouse on entering a world.
+        window.onFocus((SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_INPUT_FOCUS) != 0);
         if ((SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_FULLSCREEN) != 0 || !Files.isRegularFile(FILE)) return;
         //?} else
         //if (window.isFullscreen() || !Files.isRegularFile(FILE)) return;
