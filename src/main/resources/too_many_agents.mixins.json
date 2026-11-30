@@ -41,6 +41,7 @@
     "SunBurnMixin",
     "AgentCopperStatueMixin",
     "AgentFreezesMixin",
+    "AgentDragMixin",
     "AgentBumpsMixin",
     "AgentDropsMixin",
     "AgentClimbsMixin",
