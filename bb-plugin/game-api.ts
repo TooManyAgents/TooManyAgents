@@ -1,4 +1,4 @@
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftProjects } from "./projects.js";
@@ -78,6 +78,7 @@ export function registerGameApi(
   projects: MinecraftProjects,
   checkVersion: (data: ObjectValue) => void,
   stopScript: (threadId: string) => Promise<void>,
+  devTools?: Map<string, (args: unknown, ctx: PluginAgentToolContext) => Promise<PluginAgentToolResult>>,
 ) {
   const chat = chatAssets(bb);
   const composer = composerSuggestions(bb);
@@ -381,6 +382,13 @@ export function registerGameApi(
           threadId: threadId(),
           interactionId: string(data.interactionId, "interactionId"),
         });
+      // tools/game's tool calls in a development game (Java sends them only there): the tool runs as its agent's own call.
+      case "dev.tool": {
+        const run = devTools?.get(string(data.tool, "tool"));
+        if (!run) throw new ApiError("unknown_operation", `Unknown operation ${op}`);
+        const thread = await bb.sdk.threads.get({ threadId: string(requireAgent().threadId, "threadId") });
+        return run(data.arguments ?? {}, { threadId: thread.id, projectId: thread.projectId, signal: new AbortController().signal });
+      }
       default:
         throw new ApiError("unknown_operation", `Unknown operation ${op}`);
     }

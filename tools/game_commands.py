@@ -77,6 +77,7 @@ def main():
     tool.add_argument('id')
     tool.add_argument('name')
     tool.add_argument('arguments', help='JSON object, quoted as one argument')
+    tool.add_argument('--raw', action='store_true', help="Development games run the plugin's tool as the agent's own call; raw sends it to Java's operations instead")
     ui = commands.add_parser('ui')
     ui.add_argument('ui_action')
     ui.add_argument('--agent')
@@ -188,6 +189,7 @@ def main():
                 if not isinstance(arguments, dict):
                     raise ValueError('tool arguments must be a JSON object')
                 data = {'tool': args.name, 'arguments': arguments}
+                if args.raw: data['raw'] = True
         result = game.request(path, data)
         if args.action == 'stations':
             result = result.get('world', {}).get('stations', [])

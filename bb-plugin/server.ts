@@ -26,7 +26,9 @@ export default async function tma(bb: BbPluginApi) {
   const development = await loadDevelopment(bb);
   const scripts = minecraftScripts(bb, worlds, agents);
   const setup = gameSetup(bb, worlds, development);
-  registerGameApi(bb, worlds, threads, agents, projects, setup.check, scripts.stopped);
+  // A development plugin lets tools/game call each tool as an agent's thread would, without a model turn.
+  const devTools = new Map<string, (args: unknown, ctx: PluginAgentToolContext) => Promise<PluginAgentToolResult>>();
+  registerGameApi(bb, worlds, threads, agents, projects, setup.check, scripts.stopped, development ? devTools : undefined);
   communicationNotices(bb, worlds);
   // Not awaited: BB is still loading this plugin, and changing plugins waits for that.
   void bbDefaults(bb).catch((error) => bb.log.warn(`Could not set BB's defaults: ${describe(error)}`));
@@ -84,15 +86,15 @@ export default async function tma(bb: BbPluginApi) {
         };
       }
     }
+    const execute = async (args: unknown, ctx: PluginAgentToolContext) => named(await run(args, ctx));
+    devTools.set(tool.name, execute);
     bb.agents.registerTool({
       name: names.tool(tool.name),
       description: names.rewrite(tool.description),
       parameters: tool.inputSchema,
       ...(tool.name === "minecraft_run" ? { instructions: scriptingInstructions } : {}),
       ...(tool.name === "minecraft_idle" ? { instructions: playingInstructions } : {}),
-      async execute(args, ctx) {
-        return named(await run(args, ctx));
-      },
+      execute,
     });
   }
 
