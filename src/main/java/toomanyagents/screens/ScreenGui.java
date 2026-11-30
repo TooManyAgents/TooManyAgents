@@ -37,8 +37,10 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         BUTTON_DISABLED = Identifier.withDefaultNamespace("widget/button_disabled"),
         FIELD = Identifier.withDefaultNamespace("widget/text_field"),
         FIELD_FOCUSED = Identifier.withDefaultNamespace("widget/text_field_highlighted"),
-        PANEL = Identifier.withDefaultNamespace("textures/gui/demo_background.png"),
         SLOT = Identifier.withDefaultNamespace("textures/gui/container/inventory.png");
+    //? if <26.3 {
+    /*private static final Identifier PANEL = Identifier.withDefaultNamespace("textures/gui/demo_background.png");
+    *///?}
 
     final ScreenView view;
     /** GUI units per block of page, and the page's top-left corner. */
@@ -199,7 +201,13 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
 
     /** The game's own panel, with the page in an inventory slot's well. */
     private void panel(GuiGraphicsExtractor graphics) {
-        nineSlice(graphics, PANEL, 0, 0, 248, 166, 4, left, top, right - left, bottom - top);
+        //? if >=26.3 {
+        // 26.3 has no demo panel: the inventory's frame, its middle the panel's plain grey.
+        nineSlice(graphics, SLOT, 0, 0, 176, 166, 4, left, top, right - left, bottom - top);
+        graphics.fill(left + 4, top + 4, right - 4, bottom - 4, 0xFFC6C6C6);
+        //?} else {
+        /*nineSlice(graphics, PANEL, 0, 0, 248, 166, 4, left, top, right - left, bottom - top);
+        *///?}
         nineSlice(graphics, SLOT, 7, 83, 18, 18, 1, wellLeft, wellTop, wellRight - wellLeft, wellBottom - wellTop);
     }
 
@@ -243,7 +251,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         graphics.text(font, shown, textX, textY, 0xFFE0E0E0, true);
         // Where 1.21.1's text call said it ended: past the text and its shadow.
         int end = textX + font.width(shown) + 1;
-        if (ScreenInput.fieldSelected() && !shown.isEmpty()) graphics.textHighlight(textX, textY - 1, end - 1, textY + 9, false);
+        if (ScreenInput.fieldSelected() && !shown.isEmpty()) graphics.textHighlight(textX, textY - 1, end - 1, textY + 9, true);
         //?} else {
         /*int end = graphics.text(font, shown, textX, textY, 0xFFE0E0E0, true);
         if (ScreenInput.fieldSelected() && !shown.isEmpty()) graphics.fill(RenderType.guiTextHighlight(), textX, textY - 1, end - 1, textY + 9, 0xFF0000FF);

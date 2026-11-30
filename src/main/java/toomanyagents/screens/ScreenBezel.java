@@ -114,7 +114,7 @@ final class ScreenBezel {
         boolean typing = ScreenInput.typing(view);
         if (typing || ScreenInput.pointing(view) && !ScreenInput.sneaking()) veins(canvas, pose, view, typing, tint);
         int stage = view.screen == null ? -1 : ScreenMining.stage(view.screen);
-        if (stage >= 0) canvas.quads(pose, crumbling(stage), (p, crack) -> {
+        if (stage >= 0) canvas.overlay(pose, crumbling(stage), (p, crack) -> {
             // The glass cracks too: the bezel alone is too thin to show it.
             for (var r : regions) face(crack, p, r[0], r[1], r[2], r[3], FRONT, -1, light);
             face(crack, p, 1, 1, pageRight, ledge, GLASS, -1, light);
@@ -309,7 +309,7 @@ final class ScreenBezel {
             //Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
             view.veins.ids[state] = id;
         }
-        canvas.quads(pose, ScreenRenderer.textType(view.veins.ids[state]), (p, out) -> glow(out, p, w, h, ledge, pageRight, tint));
+        canvas.overlay(pose, ScreenRenderer.textType(view.veins.ids[state]), (p, out) -> glow(out, p, w, h, ledge, pageRight, tint));
     }
 
     private static void glow(VertexConsumer out, PoseStack.Pose p, int w, int h, int ledge, double pageRight, int tint) {

@@ -78,6 +78,17 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
             //emit.accept(pose.last(), out.getBuffer(type));
         }
 
+        /**
+         * Translucent quads laid over what the screen has drawn so far. 26.3 draws a phase's render types in no fixed
+         * order, so these go in a later one.
+         */
+        void overlay(PoseStack pose, RenderType type, BiConsumer<PoseStack.Pose, VertexConsumer> emit) {
+            //? if >=26.3 {
+            out.order(1).submitCustomGeometry(pose, type, emit::accept);
+            //?} else
+            //emit.accept(pose.last(), out.getBuffer(type));
+        }
+
         void text(PoseStack pose, String text, float x, float y, int color) {
             //? if >=26.3 {
             out.submitText(pose, x, y, FormattedCharSequence.forward(text, Style.EMPTY), false, Font.DisplayMode.NORMAL, LIGHT, color, 0, 0);

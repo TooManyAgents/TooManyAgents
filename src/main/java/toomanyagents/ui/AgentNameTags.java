@@ -14,6 +14,7 @@ import net.minecraft.client.gui.Font;
 import java.util.WeakHashMap;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.feature.TextFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.LivingEntity;
@@ -450,14 +451,16 @@ public final class AgentNameTags {
             var pose = at(matrix);
             // A text background sits a hundredth of a unit behind where it is placed.
             pose.translate(0, 0, z + 0.01F);
-            collector.submitTextBackground(pose, x0, y0, x1, y1, color, seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.NORMAL, light);
+            SurveyMode.Overlay.layered(collector, pose, seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.NORMAL, light,
+                new TextFeatureRenderer.Content.StandaloneBackground(x0, y0, x1, y1, color));
         }
 
         void text(String text, float x, float y, int color, float scale, Matrix4f matrix) {
             var pose = at(new Matrix4f(matrix).translate(x, y, 0).scale(scale, scale, 1));
             var line = FormattedCharSequence.forward(text, Style.EMPTY);
-            if (seeThrough) collector.submitText(pose, 0, 0, line, false, Font.DisplayMode.SEE_THROUGH, light, (color & 0xFFFFFF) | 0x20000000, 0, 0);
-            collector.submitText(pose, 0, 0, line, false, Font.DisplayMode.NORMAL, light, color, 0, 0);
+            if (seeThrough) SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.SEE_THROUGH, light,
+                new TextFeatureRenderer.Content.Text(0, 0, line, false, (color & 0xFFFFFF) | 0x20000000, 0, 0));
+            SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.NORMAL, light, new TextFeatureRenderer.Content.Text(0, 0, line, false, color, 0, 0));
         }
 
         /** A provider's 9px icon with its top left at the frame's origin. */

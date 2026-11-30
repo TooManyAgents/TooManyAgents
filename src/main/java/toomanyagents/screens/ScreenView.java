@@ -1374,7 +1374,8 @@ final class ScreenView implements ScreenBrowser.View {
             if (frameWidth == width && frameHeight == height) return false;
             releaseTextures();
             var device = RenderSystem.getDevice();
-            int mips = 32 - Integer.numberOfLeadingZeros(Math.max(frameWidth, frameHeight));
+            // Down to where the shorter side is one texel: the backend halves each side without stopping at one.
+            int mips = 32 - Integer.numberOfLeadingZeros(Math.min(frameWidth, frameHeight));
             texture = device.createTexture(location::toString,
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
                 GpuFormat.RGBA8_UNORM, frameWidth, frameHeight, 1, mips);

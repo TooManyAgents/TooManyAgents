@@ -24,8 +24,11 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Quaternionf;
 import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3 {
+import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
+import net.minecraft.client.renderer.feature.TextFeatureRenderer;
+import org.joml.Matrix4f;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.submit.RenderPhaseKeys;
@@ -70,7 +73,10 @@ public final class SurveyMode {
      */
     //? if >=26.3 {
     public record Overlay(PoseStack pose, SubmitNodeCollector collector) {
-        public void draw(RenderType type, BiConsumer<PoseStack.Pose, VertexConsumer> emit) { collector.submitCustomGeometry(pose, type, emit::accept); }
+        /** After entities and nametags (order 1), as 1.21.1 draws these once the level is done. */
+        private static final int ORDER = 2;
+
+        public void draw(RenderType type, BiConsumer<PoseStack.Pose, VertexConsumer> emit) { collector.order(ORDER).submitCustomGeometry(pose, type, emit::accept); }
 
         /** Lines that show through blocks. */
         public void ghosts(BiConsumer<PoseStack.Pose, VertexConsumer> emit) {
@@ -78,7 +84,21 @@ public final class SurveyMode {
         }
 
         public void text(Component text, float x, int color, Font.DisplayMode mode, int background) {
-            collector.submitText(pose, x, 0, text.getVisualOrderText(), false, mode, FULL_BRIGHT, color, background, 0);
+            layered(collector.order(ORDER), pose, mode, FULL_BRIGHT, new TextFeatureRenderer.Content.Text(x, 0, text.getVisualOrderText(), false, color, background, 0));
+        }
+
+        /**
+         * Text or a text backdrop, layered as 1.21.1 layers them: each kind in the order first drawn, so what shows
+         * through walls, drawn first, lies under the rest. 26.3 would draw see-through text after everything else, over
+         * it; with improved transparency on, that is the only way it can.
+         */
+        static void layered(OrderedSubmitNodeCollector collector, PoseStack pose, Font.DisplayMode mode, int light, TextFeatureRenderer.Content content) {
+            if (!Minecraft.getInstance().gameRenderer.useImprovedTransparency())
+                collector.submitSpecial(RenderPhaseKeys.TEXTS, new TextFeatureRenderer.Submit(new Matrix4f(pose.last().pose()), mode, light, content));
+            else if (content instanceof TextFeatureRenderer.Content.Text t)
+                collector.submitText(pose, t.x(), t.y(), t.string(), t.dropShadow(), mode, light, t.color(), t.backgroundColor(), t.outlineColor());
+            else if (content instanceof TextFeatureRenderer.Content.StandaloneBackground b)
+                collector.submitTextBackground(pose, b.x0(), b.y0(), b.x1(), b.y1(), b.color(), mode, light);
         }
     }
     //?} else {
