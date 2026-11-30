@@ -538,7 +538,7 @@ public final class AgentChatScreen extends Screen {
                     var machine=item.getAsJsonObject();
                     if(AgentModels.flag(machine,"setUp")&&AgentModels.flag(machine,"connected")){creationSettings.addProperty("machine",AgentModels.text(machine,"id"));reloadProviders();break;}
                 }
-            if(font!=null)refreshButtons();
+            if(controls!=null)refreshButtons();
         }));
     }
 
@@ -1349,7 +1349,7 @@ public final class AgentChatScreen extends Screen {
 
     @Override public void tick() {
         // A host can hold a chat it had no room to lay out yet.
-        if (minecraft == null) return;
+        if (controls == null) return;
         // The modern chat font setting changed while this chat was open.
         if (font != ChatFont.get(textPixels())) rebuildWidgets();
         if (draft()) readCreationProject();
@@ -2204,7 +2204,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void rebuildTranscript() {
-        if(font==null)return;
+        if(controls==null)return;
         String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state);
         if(key.equals(transcriptKey))return;
         if(selectingText)return;

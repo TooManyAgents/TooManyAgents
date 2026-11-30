@@ -657,6 +657,9 @@ public final class ClientControls {
                             int width = request.get("width").getAsInt(), height = request.get("height").getAsInt();
                             if (width < 640 || width > 2560 || height < 480 || height > 1600) throw new IllegalArgumentException("Use a window between 640×480 and 2560×1600");
                             client.getWindow().setWindowed(width, height);
+                            // Resize the GUI now, not at SDL's later resize event: a frame between would draw the old layout in the new window.
+                            //? if >=26.3
+                            client.framebufferSizeChanged();
                         }
                         else if (action.equals("dev_render_distance")) {
                             int chunks = request.get("chunks").getAsInt();
