@@ -212,12 +212,9 @@ class Agent:
 
     def ready(self):
         """Waits until it can run scripts after its player joins: its client's plugin has the world and its record says
-        it has Minecraft access. The host goes by what the guest last sent, every quarter second, and a script started
-        before the host has heard that access can lose its body at once (script_no_longer_controls_character), so this
-        waits out two more sends."""
+        it has Minecraft access."""
         until(self.connected, 30, f'{self.client.id}\'s plugin reaching the world')
         until(lambda: self.record().get('minecraftAccess'), 30, f'{self.name} getting Minecraft access')
-        time.sleep(0.6)
 
 
 def value(body):

@@ -203,11 +203,11 @@ test('a minecart takes the agent and lets it off', ['bot.mount', 'bot.dismount',
   });
 
 test('elytraFly glides from a height and a rocket boosts it', ['bot.elytraFly', 'Entity.elytraFlying', 'bot.fireworkRocketDuration'],
-  { setup: [...clear, 'tp {agent} ~ ~20 ~ 180 0'] }, async t => {
-    await bot.creative.clearInventory();
-    await bot.creative.setInventorySlot(6, new Item('elytra', 1));
+  { setup: clear }, async t => {
     await hold('firework_rocket', 4);
     await bot.creative.setInventorySlot(6, new Item('elytra', 1));
+    // Up only once equipped: a body that fell while the inventory was set, as it can under load, glided from too low to last.
+    await bot.command('tp @s ~ ~20 ~ 180 0');
     for (let tick = 0; tick < 20 && bot.entity.onGround; tick++) await bot.waitForTicks(1);
     await bot.waitForTicks(4);
     await bot.elytraFly();

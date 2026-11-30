@@ -18,7 +18,8 @@ const forms = old
 const boatWood = boat => old ? ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'cherry', 'dark_oak', 'mangrove', 'bamboo'][boat.metadata[11] ?? 0]
   : boat.name.replace(/_(chest_)?(boat|raft)$/, '');
 
-const clear = ['kill @e[tag=conf]', 'kill @e[type=minecraft:item,distance=..40]', 'kill @e[type=minecraft:experience_orb,distance=..40]',
+// Peaceful again after a case that needed monsters: they stay until its oracles have run.
+const clear = ['difficulty peaceful', 'kill @e[tag=conf]', 'kill @e[type=minecraft:item,distance=..40]', 'kill @e[type=minecraft:experience_orb,distance=..40]',
   'kill @e[type=minecraft:arrow,distance=..60]', 'fill ~-8 ~ ~-8 ~8 ~5 ~8 minecraft:air', 'fill ~-8 ~-1 ~-8 ~8 ~-1 ~8 minecraft:grass_block'];
 // A still creature at (dx, 0, dz), then its own data.
 const summon = (kind, dx, dz, data, dy = 0) => [`summon minecraft:${kind} ~${dx} ~${dy} ~${dz} {Tags:["conf"],NoAI:1b}`,
@@ -96,16 +97,14 @@ test('metadata of monsters', ['Entity.metadata'],
     'fill ~-1 ~3 ~-5 ~1 ~3 ~-3 minecraft:stone', ...summon('enderman', 0, -4, '{carriedBlockState:{Name:"minecraft:melon"}}'),
     ...summon('slime', 4, -4, '{Size:2}')] },
   async t => {
-    try {
-      const creeper = near('creeper', -4, -4), enderman = near('enderman', 0, -4), slime = near('slime', 4, -4);
-      const facts = { powered: creeper.metadata[17], carried: stateName(enderman.metadata[16]),
-        slimeSize: slime.metadata[16], types: [creeper.type, enderman.type, slime.type] };
-      t.oracle(`data get entity ${creeper.uuid} powered`, facts.powered ? 1 : 0);
-      t.oracle(`execute if data entity ${enderman.uuid} {carriedBlockState:{Name:"minecraft:${facts.carried}"}}`);
-      // The saved Size counts from 0.
-      t.oracle(`data get entity ${slime.uuid} Size`, facts.slimeSize - 1);
-      return facts;
-    } finally { await bot.command('difficulty peaceful'); }
+    const creeper = near('creeper', -4, -4), enderman = near('enderman', 0, -4), slime = near('slime', 4, -4);
+    const facts = { powered: creeper.metadata[17], carried: stateName(enderman.metadata[16]),
+      slimeSize: slime.metadata[16], types: [creeper.type, enderman.type, slime.type] };
+    t.oracle(`data get entity ${creeper.uuid} powered`, facts.powered ? 1 : 0);
+    t.oracle(`execute if data entity ${enderman.uuid} {carriedBlockState:{Name:"minecraft:${facts.carried}"}}`);
+    // The saved Size counts from 0.
+    t.oracle(`data get entity ${slime.uuid} Size`, facts.slimeSize - 1);
+    return facts;
   });
 
 test('metadata of other creatures', ['Entity.metadata'],
@@ -269,8 +268,11 @@ test('activateEntity shears, feeds and leashes', ['bot.activateEntity'],
     t.oracle(`data get entity ${sheep.uuid} Sheared`, sheep.metadata[17] & 16 ? 1 : 0);
     t.oracle(`execute unless data entity ${fed.uuid} {InLove:0}`);
     t.oracle(`execute as ${leashed.uuid} on leasher if entity @s[name=${bot.username}]`);
-    const wool = Object.values(bot.entities).filter(e => e.name === 'item').map(e => e.getDroppedItem().name);
-    return { sheared: !!(sheep.metadata[17] & 16), wool: [...new Set(wool)] };
+    // The shorn wool, once it has appeared, lying or picked up: not a lead a cow leashed by an earlier run dropped when it was cleared.
+    const wool = () => [...Object.values(bot.entities).filter(e => e.name === 'item').map(e => e.getDroppedItem().name), ...bot.inventory.items().map(item => item.name)]
+      .filter(name => name.endsWith('_wool'));
+    for (let tick = 0; tick < 20 && !wool().length; tick++) await bot.waitForTicks(1);
+    return { sheared: !!(sheep.metadata[17] & 16), wool: [...new Set(wool())] };
   });
 
 test('a name tag names a sheep', ['bot.activateEntity', 'Entity.getCustomName', 'ChatMessage.toString'],

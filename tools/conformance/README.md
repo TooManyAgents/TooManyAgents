@@ -16,6 +16,7 @@ tools/conformance/run --client conf1 blocks    # one area
 tools/conformance/run --client conf1 'blocks/dig breaks a block and reports the update' -v   # one case, with its facts
 tools/conformance/run --coverage 1.21.1        # coverage of the saved results, every uncovered id listed
 tools/conformance/run --compare 1.21.1 26.3    # the same cases on two targets
+CONFORMANCE_GUEST=conf2 tools/conformance/run --client conf1 multiplayer multiplayer_server   # with a second client on the same target as guest
 ```
 
 The first run spawns the `Conformance` agent with one short model turn, since a tool call needs its BB thread. After

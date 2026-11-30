@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Compare a test client's game tables, as scripts get them, with minecraft-data's for the same Minecraft version.
+
+The plugin builds the guest's tables from the game itself (ScriptGameData); minecraft-data is an independent record of
+the same game, though some of its tables are older versions' data. Each difference is a line: table, entry, field,
+minecraft-data's value -> the game's. Item ids are compared by name.
+
+  tools/conformance/gamedata-diff --client conf3 [--version 1.21.1] [TABLE ...]
+"""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from conformance import Game, run_script, ROOT  # noqa: E402
+
+DATA = ROOT / 'bb-plugin/node_modules/minecraft-data/minecraft-data/data'
+TABLES = ['blocks', 'blockCollisionShapes', 'items', 'foods', 'enchantments', 'effects', 'attributes', 'entities', 'particles',
+          'instruments', 'materials', 'biomes', 'language', 'blockLoot', 'entityLoot']
+
+
+def minecraft_data(version, table):
+    folder = json.loads((DATA / 'dataPaths.json').read_text())['pc'][version][table]
+    return json.loads((DATA / folder / f'{table}.json').read_text()), folder.split('/')[-1]
+
+
+def game_tables(client):
+    """The tables the guest has, written by a script to the agent's working folder."""
+    game = Game(client)
+    run_script(game, "await fs.writeFile('gamedata.json', JSON.stringify(__mcGameData)); return 0", {})
+    folder = Path(game.http.request(f'/v1/agents/{game.agent}')['environment']['path'])
+    return json.loads((folder / 'gamedata.json').read_text())
+
+
+def show(value):
+    text = json.dumps(value, sort_keys=True)
+    return text if len(text) <= 160 else text[:157] + '...'
+
+
+def differences(a, b, path=''):
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in sorted(set(a) | set(b), key=str):
+            if key not in a: yield f'{path}.{key}', '<none>', b[key]
+            elif key not in b: yield f'{path}.{key}', a[key], '<none>'
+            else: yield from differences(a[key], b[key], f'{path}.{key}')
+    elif isinstance(a, float) or isinstance(b, float):
+        if not (isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) <= 1e-6 * max(1, abs(a))):
+            yield path, a, b
+    elif a != b:
+        yield path, a, b
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--client', required=True)
+    parser.add_argument('--version', default='1.21.1')
+    parser.add_argument('tables', nargs='*', default=TABLES)
+    args = parser.parse_args()
+    ours = game_tables(args.client)
+
+    def item_names(items):
+        return {item['id']: item['name'] for item in items}
+    theirs_items = item_names(minecraft_data(args.version, 'items')[0])
+    our_items = item_names(ours['itemsArray'])
+
+    def by_name(rows, key='name'):
+        return {row[key]: row for row in rows}
+
+    def named_ids(row, names):
+        """A block or material's item ids as names, for comparing across item tables."""
+        row = dict(row)
+        if 'harvestTools' in row: row['harvestTools'] = sorted(names.get(int(i), i) for i in row['harvestTools'])
+        if 'drops' in row: row['drops'] = sorted(names.get(i, i) for i in row['drops'])
+        return row
+
+    lines = []
+    for table in args.tables:
+        theirs, source = minecraft_data(args.version, table)
+        label = f'{table} (minecraft-data {source})'
+        if table == 'blockCollisionShapes':
+            def states(data):
+                shapes = data['shapes']
+                return {name: [shapes[str(i)] for i in (ids if isinstance(ids, list) else [ids])] for name, ids in data['blocks'].items()}
+            a, b = states(theirs), states(ours['blockCollisionShapes'])
+            for name in sorted(set(a) | set(b)):
+                x, y = a.get(name), b.get(name)
+                if x is None or y is None: lines.append((label, name, '', '<none>' if x is None else 'listed', '<none>' if y is None else 'listed'))
+                # A block whose states all share one shape may list it once.
+                elif len(x) != len(y) and 1 in (len(x), len(y)): x, y = (x * len(y), y) if len(x) == 1 else (x, y * len(x))
+                if x is not None and y is not None and x != y:
+                    lines.append((label, name, 'states', f'{sum(s != t for s, t in zip(x, y))} of {len(y)} differ', show(next((t for s, t in zip(x, y) if s != t), y))))
+            continue
+        if table == 'materials':
+            a = {k: {theirs_items.get(int(i), i): v for i, v in m.items()} for k, m in theirs.items()}
+            b = {k: {our_items.get(int(i), i): v for i, v in m.items()} for k, m in ours['materials'].items()}
+            for path, x, y in differences(a, b):
+                lines.append((label, path.split('.')[1], '.'.join(path.split('.')[2:]), show(x), show(y)))
+            continue
+        if table == 'language':
+            a, b = theirs, ours['language']
+            for key in sorted(set(a) | set(b)):
+                if a.get(key) != b.get(key): lines.append((label, key, '', show(a.get(key, '<none>')), show(b.get(key, '<none>'))))
+            continue
+        key = {'blockLoot': 'block', 'entityLoot': 'entity'}.get(table, 'name')
+        a = by_name(theirs, key)
+        b = by_name(ours[f'{table}Array'], key)
+        for name in sorted(set(a) | set(b)):
+            if name not in a: lines.append((label, name, '', '<none>', 'listed')); continue
+            if name not in b: lines.append((label, name, '', 'listed', '<none>')); continue
+            x, y = a[name], b[name]
+            if table == 'blocks':
+                # The guest's registry adds each block's shapes to its row.
+                y = {k: v for k, v in y.items() if k not in ('shapes', 'stateShapes')}
+                x, y = named_ids(x, theirs_items), named_ids(y, our_items)
+            for path, p, q in differences(x, y):
+                lines.append((label, name, path.lstrip('.'), show(p), show(q)))
+    for line in lines:
+        print(' | '.join(str(part) for part in line))
+    counts = {}
+    for line in lines:
+        counts[line[0]] = counts.get(line[0], 0) + 1
+    print(f'\n{len(lines)} differences: ' + ', '.join(f'{table} {n}' for table, n in counts.items()), file=sys.stderr)
+
+
+if __name__ == '__main__':
+    main()
