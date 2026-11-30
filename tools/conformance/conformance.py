@@ -328,11 +328,11 @@ def compare(a, b):
         for name in sorted(set(left.get(area, {})) | set(right.get(area, {}))):
             key = f'{area}/{name}'
             x, y = left.get(area, {}).get(name), right.get(area, {}).get(name)
-            if x is None or y is None:
-                failures.append(f'{key}: only on {a if y is None else b}')
-                continue
             if key in allowed:
                 allowed_used.append(f'{key}: {allowed[key]}')
+                continue
+            if x is None or y is None:
+                failures.append(f'{key}: only on {a if y is None else b}')
                 continue
             diffs = []
             if x['status'] != y['status']:

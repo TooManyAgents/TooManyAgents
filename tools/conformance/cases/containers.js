@@ -101,6 +101,26 @@ for (const [name, block, type] of [['shulker box', 'minecraft:shulker_box[facing
       return { ...facts, expected: facts.layout.type === type };
     });
 
+// 26.3's copper chests of any age, waxed or not, are chests. Halves placed at two ages join as one double chest: the
+// game gives both one age. The window's first 27 slots are its right half.
+if (bot.version !== '1.21.1') test('copper chests of any age store, take and open as chests', ['bot.openContainer', 'bot.store', 'bot.take', 'Window.type'],
+  { setup: ['setblock ~-3 ~ ~3 minecraft:air', 'setblock ~3 ~ ~3 minecraft:air',
+    ...station([0, 'minecraft:copper_chest[facing=north,type=left]'], [1, 'minecraft:oxidized_copper_chest[facing=north,type=right]']),
+    ...supply('minecraft:oak_planks 9'), 'setblock ~-3 ~ ~3 minecraft:copper_chest[facing=north]', 'setblock ~3 ~ ~3 minecraft:waxed_oxidized_copper_chest[facing=north]'] }, async t => {
+    await stocked();
+    const facts = {};
+    for (const [name, dx, held] of [['single', -3, -3], ['waxed', 3, 3], ['double', 0, 1]]) {
+      const block = bot.blockAt(at(dx, 0, 3));
+      const moved = [await bot.store(block, 'oak_planks', 3), await bot.take(block, 'oak_planks', 1)];
+      const window = await bot.openContainer(block);
+      const planks = window.containerCount('oak_planks');
+      facts[name] = { blocks: [block.name, bot.blockAt(at(held, 0, 3)).name], layout: layout(window), planks, moved };
+      await window.close();
+      t.oracle(`execute if items block ~${held} ~ ~3 container.* minecraft:oak_planks`, planks);
+    }
+    return facts;
+  });
+
 test('openContainer refuses blocks that are not storage', ['bot.openContainer'],
   { setup: [...supply(), ...station([-1, 'minecraft:furnace[facing=north]'], [0, 'minecraft:stone'], [1, 'minecraft:crafting_table'])] }, async () => {
     await stocked();

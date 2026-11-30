@@ -171,17 +171,17 @@ final class ScriptGameData {
         //return item instanceof net.minecraft.world.item.SwordItem;
     }
 
-    private static List<TagKey<Block>> toolTags(Item item) {
-        var tags = new ArrayList<TagKey<Block>>();
+    /** The block tags a tool has rules for, each with its rule's speed, else the tool's tier speed. */
+    private static Map<TagKey<Block>, Float> toolTags(Item item) {
+        var tags = new LinkedHashMap<TagKey<Block>, Float>();
         var component = item.components().get(DataComponents.TOOL);
-        if (component != null) for (var rule : component.rules()) rule.blocks().unwrapKey().ifPresent(tags::add);
+        if (component != null) for (var rule : component.rules())
+            rule.blocks().unwrapKey().ifPresent(tag -> tags.putIfAbsent(tag, rule.speed().orElseGet(() -> tierSpeed(item))));
         return tags;
     }
 
     private static final List<List<String>> COMPOSITES = List.of(
-        List.of("plant", "mineable/axe"), List.of("gourd", "mineable/axe"),
-        //? if >=1.21.5
-        List.of("sword_instantly_mines", "mineable/axe"),
+        List.of("plant", "mineable/axe"), List.of("gourd", "mineable/axe"), List.of("sword_instantly_mines", "mineable/axe"),
         List.of("leaves", "mineable/hoe"), List.of("leaves", "mineable/axe", "mineable/hoe"), List.of("vine_or_glow_lichen", "plant", "mineable/axe"));
 
     /** The materials a block's default state may fall in, as minecraft-data's generator orders them: composites first. */
@@ -193,10 +193,13 @@ final class ScriptGameData {
         result.add(new Material("wool", state -> state.is(BlockTags.WOOL)));
         result.add(new Material("gourd", state -> state.is(Blocks.MELON) || state.is(Blocks.PUMPKIN) || state.is(Blocks.JACK_O_LANTERN)));
         result.add(new Material("plant", state -> state.is(BlockTags.SWORD_EFFICIENT)));
+        // Before 1.21.5's sword_instantly_mines tag, a sword cut bamboo at once by NeoForge's sword dig ability.
+        //? if <1.21.5
+        //result.add(new Material("sword_instantly_mines", state -> state.is(Blocks.BAMBOO) || state.is(Blocks.BAMBOO_SAPLING)));
         var seen = new java.util.HashSet<String>();
         for (var item : BuiltInRegistries.ITEM) {
             if (!tool(item)) continue;
-            for (var tag : toolTags(item))
+            for (var tag : toolTags(item).keySet())
                 if (seen.add(tag.location().getPath())) result.add(new Material(tag.location().getPath(), state -> state.is(tag)));
         }
         for (var names : COMPOSITES) {
@@ -211,7 +214,7 @@ final class ScriptGameData {
         return matching.isEmpty() ? "default" : matching.getFirst().name();
     }
 
-    /** Each material's tools by item id with their speed, as minecraft-data has them: by tier name, with shears and swords on their own. */
+    /** Each material's tools by item id with their speed, as minecraft-data has them, with shears and swords on their own. */
     private static JsonObject toolSpeeds() {
         var speeds = new LinkedHashMap<String, Map<Item, Float>>();
         speeds.put("default", new LinkedHashMap<>());
@@ -222,9 +225,13 @@ final class ScriptGameData {
         speeds.put("vine_or_glow_lichen", new LinkedHashMap<>(Map.of(Items.SHEARS, 2f)));
         speeds.put("wool", new LinkedHashMap<>(Map.of(Items.SHEARS, 5f)));
         for (var item : BuiltInRegistries.ITEM) {
-            if (tool(item)) for (var tag : toolTags(item))
-                speeds.computeIfAbsent(tag.location().getPath(), key -> new LinkedHashMap<>()).put(item, tierSpeed(item));
-            if (sword(item)) { coweb.put(item, 15f); plant.put(item, 1.5f); leaves.put(item, 1.5f); gourd.put(item, 1.5f); }
+            if (tool(item)) toolTags(item).forEach((tag, speed) ->
+                speeds.computeIfAbsent(tag.location().getPath(), key -> new LinkedHashMap<>()).put(item, speed));
+            if (sword(item)) {
+                coweb.put(item, 15f); plant.put(item, 1.5f); leaves.put(item, 1.5f); gourd.put(item, 1.5f);
+                //? if <1.21.5
+                //speeds.computeIfAbsent("sword_instantly_mines", key -> new LinkedHashMap<>()).put(item, Float.MAX_VALUE);
+            }
         }
         for (var names : COMPOSITES) {
             var combined = new LinkedHashMap<Item, Float>();

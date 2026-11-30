@@ -85,6 +85,36 @@ test('canHarvest and digTime follow the held tool', ['Block.canHarvest', 'bot.di
       bedrock: bot.digTime(bot.blockAt(at(2, 0, -1))) === Infinity };
   });
 
+// Shears, a sword and a pickaxe on blocks each has its own speed for, at x 2 and -2; the vine hangs on stone to its south.
+// 26.3 adds wool slabs and stairs, which shears cut as fast as wool.
+const DIGS = [['shears', 'white_wool', 2, -2], ['shears', 'oak_leaves[persistent=true]', 2, -1], ['shears', 'cobweb', 2, 0],
+  ['shears', 'vine[south=true]', 2, 2], ['iron_sword', 'cobweb', -2, -2], ['iron_sword', 'bamboo', -2, -1],
+  ['iron_sword', 'pumpkin', -2, 0], ['iron_pickaxe', 'stone', -2, 1]];
+const WOOL_SHAPES = bot.version === '1.21.1' ? [] : [['shears', 'white_wool_slab', 2, 1], ['shears', 'white_wool_stairs', -2, 2]];
+test('digTime is how long a dig with shears, a sword or a pickaxe takes', ['bot.digTime', 'bot.dig', 'bot.equip'],
+  { setup: [...reset, 'setblock ~2 ~ ~3 minecraft:stone', ...[...DIGS, ...WOOL_SHAPES].map(([, block, dx, dz]) => `setblock ~${dx} ~ ~${dz} minecraft:${block}`),
+    ...stock([['shears'], ['iron_sword'], ['iron_pickaxe']])] }, async t => {
+    await stocked();
+    // Each dig's ticks as digTime has them, and whether the dig took that long: it takes a few ticks more to report,
+    // more on a busy computer, where a wrong speed is many ticks out.
+    const timed = async digs => {
+      const facts = {};
+      for (const [tool, , dx, dz] of digs) {
+        await bot.equip(tool);
+        const target = bot.blockAt(at(dx, 0, dz)), predicted = bot.digTime(target) / 50, started = bot.time.age;
+        await bot.dig(target);
+        const took = bot.time.age - started;
+        facts[`${tool} ${target.name}`] = [predicted, took >= predicted && took <= predicted + 6];
+        t.oracle(`execute if block ${xyz(target.position)} minecraft:air`);
+      }
+      return facts;
+    };
+    const facts = { ...await timed(DIGS), woolShapes: await timed(WOOL_SHAPES) };
+    await bot.waitForTicks(10);
+    await emptied();
+    return facts;
+  });
+
 test('tool.equipForBlock holds the fastest tool that drops the block', ['bot.tool', 'bot.tool.equipForBlock'],
   { setup: [...reset, 'setblock ~2 ~ ~ minecraft:stone', 'setblock ~2 ~ ~1 minecraft:obsidian', 'setblock ~2 ~ ~-1 minecraft:dirt',
     ...stock([['wooden_pickaxe'], ['stone_pickaxe'], ['wooden_shovel']])] }, async t => {
@@ -310,21 +340,28 @@ async function until(check, ticks = 40) {
   return check();
 }
 
+// What chestLidMove reports as a chest is opened and closed.
+async function lid(block) {
+  const opened = nextEvent('chestLidMove', { where: (b, n) => n > 0 });
+  const window = await bot.openContainer(block);
+  const [chest, count, partner] = await opened;
+  const closed = nextEvent('chestLidMove', { where: (b, n) => n === 0 });
+  await window.close();
+  const [, after] = await closed;
+  return { chest: [chest.name, rel(chest.position)], count, partner: partner && [partner.name, rel(partner.position)], after };
+}
+
 test('chestLidMove reports a chest opening and closing', ['bot.event:chestLidMove'],
   { setup: [...reset, 'setblock ~2 ~ ~ minecraft:chest[facing=west]', 'setblock ~-1 ~ ~2 minecraft:chest[facing=north,type=left]',
-    'setblock ~ ~ ~2 minecraft:chest[facing=north,type=right]'] }, async t => {
-    const lid = async block => {
-      const opened = nextEvent('chestLidMove', { where: (b, n) => n > 0 });
-      const window = await bot.openContainer(block);
-      const [chest, count, partner] = await opened;
-      const closed = nextEvent('chestLidMove', { where: (b, n) => n === 0 });
-      await window.close();
-      const [, after] = await closed;
-      return { chest: rel(chest.position), count, partner: partner && rel(partner.position), after };
-    };
+    'setblock ~ ~ ~2 minecraft:chest[facing=north,type=right]'] }, async t =>
     // The double chest reports at its right half, with its left half as partner, whichever half was opened.
-    return { single: await lid(bot.blockAt(at(2, 0, 0))), double: await lid(bot.blockAt(at(-1, 0, 2))) };
-  });
+    ({ single: await lid(bot.blockAt(at(2, 0, 0))), double: await lid(bot.blockAt(at(-1, 0, 2))) }));
+
+// 26.3's copper chests move their lids as chests do. Halves placed at two ages join as one: the game gives both one age.
+if (bot.version !== '1.21.1') test('chestLidMove reports copper chests of any age', ['bot.event:chestLidMove'],
+  { setup: [...reset, 'setblock ~2 ~ ~ minecraft:waxed_oxidized_copper_chest[facing=west]',
+    'setblock ~-1 ~ ~2 minecraft:copper_chest[facing=north,type=left]', 'setblock ~ ~ ~2 minecraft:weathered_copper_chest[facing=north,type=right]'] },
+  async t => ({ single: await lid(bot.blockAt(at(2, 0, 0))), double: await lid(bot.blockAt(at(-1, 0, 2))) }));
 
 test('build waits for materials a Survival agent lacks', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed',
   'BuildResult.remaining', 'BuildResult.waiting', 'BuildResult.examples', 'BuildResult.need', 'BuildResult.need[].need',

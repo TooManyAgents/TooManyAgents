@@ -263,6 +263,23 @@ test('fight ends a weak husk and gives up on an unharmed chicken', ['bot.fight']
     } finally { await bot.command('difficulty peaceful'); }
   });
 
+// 26.3's copper sword ranks between iron and stone. Each fight is one blow at a chicken left with 1 health.
+if (!old) test('fight draws the best sword carried, copper between iron and stone', ['bot.fight'],
+  { setup: [...clear, ...[3, -3, 0].map((dx, i) => `summon minecraft:chicken ~${dx} ~ ~${i === 2 ? 3 : 0} {Tags:["conf"],NoAI:1b,Health:1f}`)] },
+  async t => {
+    const drawn = [];
+    for (const [swords, dx, dz] of [[['copper_sword'], 3, 0], [['copper_sword', 'iron_sword'], -3, 0], [['stone_sword', 'copper_sword'], 0, 3]]) {
+      await hold('stick');
+      for (const [i, sword] of swords.entries()) await bot.creative.setInventorySlot(9 + i, new Item(sword, 1));
+      await bot.waitForTicks(1);
+      const outcome = await bot.fight(near('chicken', dx, dz));
+      drawn.push([swords.join(' and '), bot.heldItem?.name ?? null, outcome]);
+    }
+    await buried();
+    t.oracle(`execute if items entity {agent} weapon.mainhand minecraft:${drawn.at(-1)[1]}`);
+    return { drawn };
+  });
+
 test('activateEntity shears, feeds and leashes', ['bot.activateEntity'],
   { setup: [...clear, ...summon('sheep', 2, 0), ...summon('cow', -2, 0), ...summon('cow', 0, 2)] }, async t => {
     const sheep = near('sheep', 2, 0), fed = near('cow', -2, 0), leashed = near('cow', 0, 2);

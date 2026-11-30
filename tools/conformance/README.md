@@ -68,7 +68,8 @@ Facts are compared across targets, so they are values both versions should agree
 codes, positions relative to the origin and rounded to blocks. Never ids, UUIDs, ticks, times, exact coordinates after
 movement, velocities, registry sizes, display names or translated text, or whole registry or tab-completion dumps:
 take a fixed sample (`registry.blocksByName.stone.name`). Sort anything whose order isn't defined. A real version
-difference goes in `differences.json` (`{"case": "area/name", "fact": "key", "reason": "..."}`); keep it tiny.
+difference goes in `differences.json` (`{"case": "area/name", "fact": "key", "reason": "..."}`); keep it tiny. A case
+for something only one version has (26.3's copper chests) is defined behind `bot.version` and listed there without a fact.
 
 ### Check against an oracle
 

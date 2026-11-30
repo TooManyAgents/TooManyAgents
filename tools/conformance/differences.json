@@ -1,5 +1,9 @@
 [
   {"case": "containers/a stonecutter lists its cuts and makes one", "fact": "cuts", "reason": "26.3's stonecutter also cuts stone into cobblestone and its slab, stairs and wall"},
   {"case": "entities/equipment, effects and attributes", "fact": "worn", "reason": "from 1.21.5 equipment also has a mount's body armour and saddle at 6 and 7, as mineflayer has it"},
-  {"case": "world/game reports the dimension, mode, world limits and difficulty", "fact": "version", "reason": "each game reports its own Minecraft version"}
+  {"case": "world/game reports the dimension, mode, world limits and difficulty", "fact": "version", "reason": "each game reports its own Minecraft version"},
+  {"case": "blocks/chestLidMove reports copper chests of any age", "reason": "copper chests came in 1.21.9"},
+  {"case": "blocks/digTime is how long a dig with shears, a sword or a pickaxe takes", "fact": "woolShapes", "reason": "wool slabs and stairs came after 1.21.1"},
+  {"case": "containers/copper chests of any age store, take and open as chests", "reason": "copper chests came in 1.21.9"},
+  {"case": "entities/fight draws the best sword carried, copper between iron and stone", "reason": "copper swords came in 1.21.9"}
 ]
