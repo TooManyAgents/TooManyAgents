@@ -55,7 +55,7 @@ final class ScriptColumns {
             if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
             else sent.remove(ChunkPos.pack(event.block));
         }
-        if (event.light != null && sent.contains(/*? if >=26.1 {*/ event.light.chunk().pack() /*?} else {*/ /*event.light.chunk().toLong()*//*?}*/)) light.add(event.light);
+        if (event.light != null && sent.contains(Compat.key(event.light.chunk()))) light.add(event.light);
     }
 
     /** sight is what the body knows of the ground around it, or null for a body that sees all of it. */
@@ -89,7 +89,7 @@ final class ScriptColumns {
             //int x = pos.x, z = pos.z;
             var chunk = level.getChunkSource().getChunkNow(x, z);
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
-            long key = /*? if >=26.1 {*/ pos.pack() /*?} else {*/ /*pos.toLong()*//*?}*/;
+            long key = Compat.key(pos);
             if (sent.contains(key)) { keep.add(key); continue; }
             if (columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
             columns.add(x + "," + z, column(level, chunk, nbtBudget, sight));
@@ -113,7 +113,7 @@ final class ScriptColumns {
         }
         var lights = new JsonArray();
         for (var section : light) {
-            long key = /*? if >=26.1 {*/ section.chunk().pack() /*?} else {*/ /*section.chunk().toLong()*//*?}*/;
+            long key = Compat.key(section.chunk());
             if (!sent.contains(key) || !keep.contains(key)) continue;
             if (section.y() < level.getMinSectionY() - 1 || section.y() > maxSection(level)) continue;
             lights.add(JsonState.object("x", section.x(), "y", section.y(), "z", section.z(),

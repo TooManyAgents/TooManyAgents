@@ -7,7 +7,6 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -298,6 +297,7 @@ public final class AgentHands extends FakePlayer {
         if (messageSink != null) messageSink.accept(message, overlay);
     }
 
+    // 26.3's player has neither; on 1.21.1 these replace its own, with the same result.
     public MinecraftServer getServer() { return serverLevel().getServer(); }
 
     public ServerLevel serverLevel() { return (ServerLevel) level(); }
@@ -436,7 +436,7 @@ public final class AgentHands extends FakePlayer {
     //?} else
     //@Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurt(source, amount); }
 
-    /** Hurts an entity on the server, as Entity.hurt did: whether it took the damage. */
+    /** Hurts an entity on the server: whether it took the damage. */
     private boolean hurt(Entity target, net.minecraft.world.damagesource.DamageSource source, float amount) {
         //? if >=1.21.2 {
         return target.hurtServer(serverLevel(), source, amount);
@@ -1600,7 +1600,7 @@ public final class AgentHands extends FakePlayer {
         menuProperties = new int[0];
         // Only menus belonging to this FakePlayer reach here. Initial data includes zeros.
         containerMenu.setSynchronizer(new ContainerSynchronizer() {
-            @Override public void sendInitialData(AbstractContainerMenu menu, /*? if >=1.21.5 {*/ List<ItemStack> /*?} else {*/ /*NonNullList<ItemStack>*//*?}*/ slots,
+            @Override public void sendInitialData(AbstractContainerMenu menu, /*? if >=1.21.5 {*/ List<ItemStack> /*?} else {*/ /*net.minecraft.core.NonNullList<ItemStack>*//*?}*/ slots,
                                                   ItemStack carried, int[] data) {
                 requireThread();
                 if (menu == observedMenu) menuProperties = data.clone();

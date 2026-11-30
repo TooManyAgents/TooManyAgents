@@ -662,7 +662,7 @@ final class GameAccess {
             var viewer=player(current, actor);
             var xyz=request.getAsJsonArray("pos");
             var pos=new BlockPos(xyz.get(0).getAsInt(),xyz.get(1).getAsInt(),xyz.get(2).getAsInt());
-            var level=Compat.level(viewer);
+            var level = (ServerLevel) viewer.level();
             if (!level.dimension().identifier().toString().equals(JsonState.text(request,"dimension"))
                 || !level.isLoaded(pos) || viewer.distanceToSqr(Vec3.atCenterOf(pos))>64)
                 throw error("That block is too far away.");
@@ -828,7 +828,7 @@ final class GameAccess {
     /** Check distance first: a far body may be loaded or not, and either way it is simply out of reach. */
     private static void requireInReach(MinecraftServer current, Body ref, ServerPlayer viewer, String name) {
         var id = UUID.fromString(ref.entityUuid());
-        var entity = Compat.level(viewer).getEntity(id);
+        var entity = ((ServerLevel) viewer.level()).getEntity(id);
         var location = AgentLocations.get(current).entries.get(id);
         BlockPos at;
         if (entity != null) at = entity.blockPosition();
@@ -923,7 +923,7 @@ final class GameAccess {
             if (!typeName.equals(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString())) {
                 var typeId = Identifier.tryParse(typeName);
                 if (typeId == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(typeId)) throw error("unknown_entity_type");
-                var type = BuiltInRegistries.ENTITY_TYPE./*? if >=1.21.2 {*/getValue/*?} else {*//*get*//*?}*/(typeId);
+                var type = BuiltInRegistries.ENTITY_TYPE.getOptional(typeId).orElseThrow();
                 if (!bodyType(type, mob.level().enabledFeatures()) || !(Compat.create(type, mob.level()) instanceof Mob replacement)) throw error("invalid_mob");
                 replacement.snapTo(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
                 if (!mob.level().noCollision(replacement, replacement.getBoundingBox().deflate(0.01))) {
@@ -1186,10 +1186,10 @@ final class GameAccess {
             var human = player(current, toomanyagents.stations.Stations.host(current));
             if (!current.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME)) throw error("not_development_world");
             return switch (action) {
-                case "native_checks" -> DevelopmentChecks.start(Compat.level(human),human);
+                case "native_checks" -> DevelopmentChecks.start((ServerLevel) human.level(),human);
                 case "presentation", "sounds" -> {
                     var uuid = UUID.fromString(string(request, "bodyUuid", 36));
-                    var entity = Compat.level(human).getEntity(uuid);
+                    var entity = ((ServerLevel) human.level()).getEntity(uuid);
                     if (!(entity instanceof Mob mob)) throw error("development_body_missing");
                     var ref = ref(mob);
                     var controller = actions.get(ref);
@@ -1214,7 +1214,7 @@ final class GameAccess {
      * how the planner did: for measuring it. The body is made for this and never enters the world.
      */
     private static JsonObject developmentFlight(ServerPlayer human, JsonObject request) {
-        var level = Compat.level(human);
+        var level = (ServerLevel) human.level();
         var type = java.util.Optional.ofNullable(Identifier.tryParse(string(request, "mob", 80))).flatMap(BuiltInRegistries.ENTITY_TYPE::getOptional).orElseThrow(() -> error("unknown_mob"));
         if (!(Compat.create(type, level) instanceof Mob mob)) throw error("not_a_mob");
         if (request.has("pairs")) return developmentFlights(human, mob, request);
@@ -1228,7 +1228,7 @@ final class GameAccess {
     // Plans between random pairs of points with room for the body around the player, each within a radius of them
     // and up to 30 blocks above or below the ground there: the starts and ends of a stress test.
     private static JsonObject developmentFlights(ServerPlayer human, Mob mob, JsonObject request) {
-        var level = Compat.level(human);
+        var level = (ServerLevel) human.level();
         var random = new java.util.Random(request.has("seed") ? request.get("seed").getAsLong() : 1);
         int pairs = Math.clamp(request.get("pairs").getAsInt(), 1, 500), radius = request.has("radius") ? request.get("radius").getAsInt() : 60;
         java.util.function.Supplier<Vec3> somewhere = () -> {
@@ -1296,7 +1296,7 @@ final class GameAccess {
     private CompletableFuture<JsonObject> developmentPov(String session) {
         return schedule(session, current -> {
             if (!current.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString().equals(DevelopmentWorld.NAME)) throw error("not_development_world");
-            var level = Compat.level(player(current, toomanyagents.stations.Stations.host(current)));
+            var level = (ServerLevel) player(current, toomanyagents.stations.Stations.host(current)).level();
             var snapshot = DevelopmentChecks.snapshot();
             if (!snapshot.has("bodyUuid")) throw error("run_native_checks_first");
             var fixture = level.getEntity(UUID.fromString(snapshot.get("bodyUuid").getAsString()));
@@ -1308,7 +1308,7 @@ final class GameAccess {
     /** One body's camera image from any viewpoint, or of a plan captured from the world. */
     private CompletableFuture<JsonObject> developmentCamera(String session, JsonObject request) {
         return schedule(session, current -> {
-            var level = Compat.level(player(current, toomanyagents.stations.Stations.host(current)));
+            var level = (ServerLevel) player(current, toomanyagents.stations.Stations.host(current)).level();
             if (!(level.getEntity(UUID.fromString(string(request, "bodyUuid", 36))) instanceof Mob mob)) throw error("development_body_missing");
             CameraCapture.Plan plan = null;
             if (request.has("planFrom")) {
@@ -1348,7 +1348,7 @@ final class GameAccess {
         String session = worldSession.get();
         if (known != null && known.session().equals(session)) return CompletableFuture.completedFuture(known.types().deepCopy());
         return schedule(session, Long.MAX_VALUE, true, ignored -> {
-            var level = Compat.level(player(current, actor));
+            var level = (ServerLevel) player(current, actor).level();
             var result = new JsonArray();
             BuiltInRegistries.ENTITY_TYPE.stream()
                 .filter(type -> bodyType(type, level.enabledFeatures()))
@@ -1382,8 +1382,8 @@ final class GameAccess {
             var player = player(current, actor);
             requireRoom(current, actor);
             // A chosen spot, such as where its ghost stood, is used as is; otherwise it appears where the player looks, clear of them.
-            var mob = target != null ? createBody(Compat.level(player), null, target, name, entityType, agentId, actor)
-                : createBody(Compat.level(player), player, lookedAt(player), name, entityType, agentId, actor);
+            var mob = target != null ? createBody((ServerLevel) player.level(), null, target, name, entityType, agentId, actor)
+                : createBody((ServerLevel) player.level(), player, lookedAt(player), name, entityType, agentId, actor);
             // Face the player who spawned it.
             float yaw = (float) (Math.toDegrees(Math.atan2(player.getZ() - mob.getZ(), player.getX() - mob.getX())) - 90);
             mob.snapTo(mob.getX(), mob.getY(), mob.getZ(), yaw, 0);
@@ -1505,7 +1505,7 @@ final class GameAccess {
         if (agentId == null || agentId.isBlank()) throw error("invalid_agent_id");
         var id = Identifier.tryParse(entityType);
         if (id == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(id)) throw error("unknown_entity_type: " + entityType);
-        var type = BuiltInRegistries.ENTITY_TYPE./*? if >=1.21.2 {*/getValue/*?} else {*//*get*//*?}*/(id);
+        var type = BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElseThrow();
         if (!bodyType(type, level.enabledFeatures())) throw error("entity_type_not_spawnable: " + entityType);
         if (!(Compat.create(type, level) instanceof Mob mob)) throw error("entity_type_is_not_a_mob: " + entityType);
         mob.setCustomName(Component.literal(name));
@@ -1734,12 +1734,12 @@ final class GameAccess {
             var player = player(current, actor);
             if (!player.level().dimension().identifier().toString().equals(ref.dimension()))
                 throw error("Go to the agent's dimension to restore it.");
-            var mob = createBody(Compat.level(player), player, null, string(saved,"name",80), string(saved, "mob", 200), agentId, actor);
+            var mob = createBody((ServerLevel) player.level(), player, null, string(saved,"name",80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
             // A body that died and couldn't respawn keeps what its death left it.
             var death = deaths.get(mob.getUUID());
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            if (!addNewBody(Compat.level(player), mob)) throw error("character_recovery_spawn_rejected");
+            if (!addNewBody((ServerLevel) player.level(), mob)) throw error("character_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
             return new Respawn(ref, "");
@@ -1757,8 +1757,8 @@ final class GameAccess {
             return new Respawn(new Body(made.toString(), world(current), locations.entries.get(made).dimension()), "");
         requireRoom(current, actor);
         var player = player(current, actor);
-        var mob = createBody(Compat.level(player), player, null, name, type, agentId, actor);
-        if (!addNewBody(Compat.level(player), mob)) throw error("character_recovery_spawn_rejected");
+        var mob = createBody((ServerLevel) player.level(), player, null, name, type, agentId, actor);
+        if (!addNewBody((ServerLevel) player.level(), mob)) throw error("character_recovery_spawn_rejected");
         var ref = ref(mob);
         cacheBody(ref, mob);
         return new Respawn(ref, "This world no longer kept your " + kind + " character, so you're back as a new one beside your player. Your ender chest, experience and health start over.");
@@ -2605,8 +2605,16 @@ final class GameAccess {
         mob.getLookControl().tick(); mob.getJumpControl().tick();
     }
 
-    static void stopFollowingMotion(Mob mob) {
+    // Mob.stopInPlace, keeping the body's motion: 26.3's also zeroes it, which takes a standing body off the ground
+    // for a tick and slows a fall.
+    static void stopInPlace(Mob mob) {
+        var motion = mob.getDeltaMovement();
         mob.stopInPlace();
+        mob.setDeltaMovement(motion);
+    }
+
+    static void stopFollowingMotion(Mob mob) {
+        stopInPlace(mob);
         mob.getMoveControl().setWantedPosition(mob.getX(), mob.getY(), mob.getZ(), 0);
         mob.getJumpControl().tick();
         mob.setJumping(false);
@@ -2772,7 +2780,7 @@ final class GameAccess {
         var locations = AgentLocations.get(current);
         var location = locations.entries.get(id);
         var level = location == null ? null : savedLevel(current, location.dimension());
-        if (level != null && !level.areEntitiesLoaded(location.chunk()./*? if >=26.1 {*/pack()/*?} else {*//*toLong()*//*?}*/)) return;
+        if (level != null && !level.areEntitiesLoaded(Compat.key(location.chunk()))) return;
         var saved = locations.giveBack(id);
         if (location == null) return;
         for (var other : current.getAllLevels()) if (other.getEntity(id) != null) return;
@@ -3145,7 +3153,7 @@ final class GameAccess {
             var death = deaths.get(uuid);
             var at = death == null || death.dimension() == null ? null : current.getLevel(death.dimension());
             var player = player(current, actor);
-            var level = at == null ? Compat.level(player) : at;
+            var level = at == null ? (ServerLevel) player.level() : at;
             var mob = createBody(level, at == null ? player : null, at == null ? null : BlockPos.containing(death.respawn()),
                 string(saved, "name", 80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(uuid);
@@ -3197,7 +3205,7 @@ final class GameAccess {
         if (sender.level().getServer() != server.get()) return;
         if (!sender.level().getServer().isSameThread()) throw error("chat_requires_server_thread");
         var formatted = Component.translatable("chat.type.text", sender.getDisplayName(), message);
-        var record = chatRecord(Compat.level(sender), formatted, "chat", sender.getUUID());
+        var record = chatRecord((ServerLevel) sender.level(), formatted, "chat", sender.getUUID());
         // A player's chat reaches only the agents whose owner hears them.
         for (var controller : actions.values())
             if (hears(ownerId(controller.mob), sender.getUUID())) controller.recordMessage(record);

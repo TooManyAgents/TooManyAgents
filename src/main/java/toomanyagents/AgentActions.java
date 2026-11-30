@@ -1197,7 +1197,7 @@ final class AgentActions {
         boolean airborne = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
             && !mob.onGround() && !mob.isInWater() && !mob.isInLava();
         if (airborne && mob.getNavigation().isDone()) {
-            mob.stopInPlace();
+            GameAccess.stopInPlace(mob);
             travelled = true;
             GameAccess.travelFollowingBody(mob, null);
             action.addProperty("phase","landing");

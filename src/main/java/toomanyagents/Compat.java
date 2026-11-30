@@ -6,8 +6,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -108,14 +106,6 @@ public final class Compat {
         return new HoverEvent.ShowText(text);
         //?} else
         //return new HoverEvent(HoverEvent.Action.SHOW_TEXT, text);
-    }
-
-    /** The level the player is in. */
-    public static ServerLevel level(ServerPlayer player) {
-        //? if >=1.21.6 {
-        return player.level();
-        //?} else
-        //return player.serverLevel();
     }
 
     /** The chunk's position as one number, as chunk sets and saves key it. */

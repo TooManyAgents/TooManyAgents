@@ -7,7 +7,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PlayerRideableJumping;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.animal.equine.Llama;
@@ -114,8 +113,6 @@ public final class ScriptVehicleControls {
         }
     }
 
-    // Cancel this rejected call only. Once ownership is removed, later native
-    // movement is unguarded; a replacement rider must never inherit our fence.
     //? if >=26.3 {
     /** Whether an agent drives this mount. A driven mount travels even with NoAI. */
     public static boolean owned(Entity vehicle) {
@@ -123,6 +120,8 @@ public final class ScriptVehicleControls {
     }
     //?}
 
+    // Cancel this rejected call only. Once ownership is removed, later native
+    // movement is unguarded; a replacement rider must never inherit our fence.
     private static boolean sameRider(Entity vehicle, ScriptVehicleControls previous) {
         return previous != null && previous.body.level() == vehicle.level()
             && previous.body.getVehicle() == vehicle && vehicle.getFirstPassenger() == previous.body
@@ -201,7 +200,7 @@ public final class ScriptVehicleControls {
             float oldSpeed = body.getSpeed(), oldForward = body.zza;
             float acceleration;
             try {
-                body.setSpeed((float) body.getAttributeValue(Attributes.MOVEMENT_SPEED));
+                body.setSpeed((float) body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
                 acceleration = body.getFrictionInfluencedSpeed(friction);
             } finally { body.setSpeed(oldSpeed); body.setZza(oldForward); }
             if (!Float.isFinite(acceleration) || !Float.isFinite(friction) || friction <= 0)
