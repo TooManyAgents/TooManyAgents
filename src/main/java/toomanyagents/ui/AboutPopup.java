@@ -8,7 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import toomanyagents.BbSetup;
 import toomanyagents.TooManyAgents;
 
@@ -42,14 +42,14 @@ final class AboutPopup {
         if (px < x || px >= x + width || py < y || py >= y + height) return false;
         int row = (int) Math.floor((py - linksTop()) / ROW);
         if (py >= linksTop() && row < LINKS.size()) {
-            net.minecraft.Util.getPlatform().openUri(TooManyAgents.github(LINKS.get(row).page()));
+            net.minecraft.util.Util.getPlatform().openUri(TooManyAgents.github(LINKS.get(row).page()));
             open = false;
         }
         return true;
     }
 
     /** Rises from just above the sidebar's footer, at the chat's text size, like the usage popup. */
-    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY) {
         this.scale = scale;
         if (!open) return;
         int bottom = (int) ((sidebarHeight - 22) / scale);
@@ -59,25 +59,25 @@ final class AboutPopup {
         y = bottom - height;
         int x1 = x + width, left = x + 6, right = x1 - 6;
         double px = mouseX / scale, py = mouseY / scale;
-        g.pose().pushPose();
+        g.pose().pushMatrix();
         g.pose().translate(0, 0, 500);
         g.pose().scale(scale, scale, 1);
         g.fill(x, y, x1, y + height, 0xFF101010);
         Composer.panel(g, x, y, x1, y + height, Composer.EDGE);
-        g.drawString(font, "Too Many Agents", left, y + 5, WHITE, false);
+        g.text(font, "Too Many Agents", left, y + 5, WHITE, false);
         String version = BbSetup.version();
-        g.drawString(font, version, right - font.width(version), y + 5, DIM, false);
+        g.text(font, version, right - font.width(version), y + 5, DIM, false);
         g.fill(x + 4, y + 3 + ROW + 1, x1 - 4, y + 3 + ROW + 2, 0x20FFFFFF);
         int rowY = linksTop();
         for (var link : LINKS) {
             boolean over = px >= x && px < x1 && py >= rowY && py < rowY + ROW;
             if (over) g.fill(x + 2, rowY, x1 - 2, rowY + ROW, Composer.HOVER);
             Draw.pattern(g, link.icon(), left, rowY + 2, 7 / 9F, over ? WHITE : SOFT);
-            g.drawString(font, link.label(), left + 13, rowY + 2, over ? WHITE : SOFT, false);
-            if (link.icon() == STAR && !stars.isEmpty()) g.drawString(font, stars, right - font.width(stars), rowY + 2, DIM, false);
+            g.text(font, link.label(), left + 13, rowY + 2, over ? WHITE : SOFT, false);
+            if (link.icon() == STAR && !stars.isEmpty()) g.text(font, stars, right - font.width(stars), rowY + 2, DIM, false);
             rowY += ROW;
         }
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     private int linksTop() { return y + 3 + ROW + 4; }

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Account limits share one percent-used scale; opening this never starts an agent turn. Each BB machine has its own
@@ -58,7 +58,7 @@ final class ProviderUsagePopup {
     }
 
     /** Rises from just above the sidebar's footer, its text at scale like the chat's lists, until clicked away. */
-    void render(GuiGraphics g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor g, Font font, float scale, int sidebarWidth, int sidebarHeight, int mouseX, int mouseY) {
         this.scale = scale;
         int bottom = (int) ((sidebarHeight - 22) / scale);
         if (!open) return;
@@ -111,7 +111,7 @@ final class ProviderUsagePopup {
         y = bottom - height;
         scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - height));
         int x1 = x + width, y1 = y + height;
-        g.pose().pushPose();
+        g.pose().pushMatrix();
         g.pose().translate(0, 0, 500);
         g.pose().scale(scale, scale, 1);
         // Over the agents' own text, the list needs a darker ground to read.
@@ -121,7 +121,7 @@ final class ProviderUsagePopup {
         int left = x + 6, right = x1 - 6, rowY = y + 3 - scroll;
         String unit = "% used";
         tabs.clear();
-        if (machines.size() <= 1) g.drawString(font, "Usage", left, rowY + 2, MUTED, false);
+        if (machines.size() <= 1) g.text(font, "Usage", left, rowY + 2, MUTED, false);
         else {
             // One tab per machine, the shown one bright; names are cut short only when they don't all fit beside the unit.
             int at = left, room = right - font.width(unit) - 8 - left, natural = 0;
@@ -132,30 +132,30 @@ final class ProviderUsagePopup {
                 String id = AgentModels.flag(row, "local") ? "" : AgentModels.text(row, "id");
                 String name = font.plainSubstrByWidth(tabName(row), share);
                 boolean shown = id.equals(host);
-                g.drawString(font, name, at, rowY + 2, shown ? WHITE : AgentModels.flag(row, "connected") ? MUTED : DIM, false);
+                g.text(font, name, at, rowY + 2, shown ? WHITE : AgentModels.flag(row, "connected") ? MUTED : DIM, false);
                 if (shown) g.fill(at, rowY + ROW - 1, at + font.width(name), rowY + ROW, WHITE);
                 tabs.add(new Tab(at - 3, at + font.width(name) + 4, id));
                 at += font.width(name) + 8;
             }
         }
-        g.drawString(font, unit, right - font.width(unit), rowY + 2, DIM, false);
+        g.text(font, unit, right - font.width(unit), rowY + 2, DIM, false);
         rowY += ROW + 1;
         g.fill(x + 4, rowY, x1 - 4, rowY + 1, 0x20FFFFFF);
         rowY += 3;
         if (offline) {
-            g.drawString(font, machine.has("lastSeenAt") && machine.get("lastSeenAt").isJsonPrimitive() ? "Disconnected, " + AgentModels.lastSeen(machine) : "Disconnected", left, rowY + 2, DIM, false);
+            g.text(font, machine.has("lastSeenAt") && machine.get("lastSeenAt").isJsonPrimitive() ? "Disconnected, " + AgentModels.lastSeen(machine) : "Disconnected", left, rowY + 2, DIM, false);
         } else if (providers().isEmpty()) {
-            g.drawString(font, loading || !listed ? "Loading…" : "Usage unavailable", left, rowY + 2, DIM, false);
+            g.text(font, loading || !listed ? "Loading…" : "Usage unavailable", left, rowY + 2, DIM, false);
         } else for (var entry : providers()) {
             JsonObject provider = entry.getValue();
             String id = entry.getKey();
             ProviderIcon.render(g, id, left, rowY + 2);
-            g.drawString(font, providerName(id), left + 13, rowY + 2, WHITE, false);
+            g.text(font, providerName(id), left + 13, rowY + 2, WHITE, false);
             rowY += ROW;
             int at = left + 13;
             var windows = AgentModels.array(provider, "windows");
             if (windows.isEmpty()) for (var line : note(font, entry, textWidth)) {
-                g.drawString(font, line, at, rowY + 2, DIM, false);
+                g.text(font, line, at, rowY + 2, DIM, false);
                 rowY += ROW;
             }
             for (var limit : windows) {
@@ -168,17 +168,17 @@ final class ProviderUsagePopup {
                 int labelWidth = right - at - font.width(percent) - 6;
                 // Providers' own labels may use middle dots; the game's separator is a hyphen.
                 String label = AgentModels.text(window, "label").replace(" · ", " - ");
-                g.drawString(font, font.plainSubstrByWidth(label, labelWidth), at, rowY + 2, SOFT, false);
-                g.drawString(font, percent, right - font.width(percent), rowY + 2, high ? WHITE : MUTED, false);
+                g.text(font, font.plainSubstrByWidth(label, labelWidth), at, rowY + 2, SOFT, false);
+                g.text(font, percent, right - font.width(percent), rowY + 2, high ? WHITE : MUTED, false);
                 int barY = rowY + ROW + 1;
                 g.fill(at, barY, right, barY + 2, 0x20FFFFFF);
                 if (known) g.fill(at, barY, at + (int) Math.round((right - at) * Math.clamp(used, 0, 100) / 100), barY + 2, high ? WHITE : MUTED);
-                g.drawString(font, font.plainSubstrByWidth(reset(window, now), right - at), at, barY + 4 + 2, DIM, false);
+                g.text(font, font.plainSubstrByWidth(reset(window, now), right - at), at, barY + 4 + 2, DIM, false);
                 rowY += WINDOW;
             }
             rowY += 4;
         }
-        if (!offline && loading && !providers().isEmpty()) g.drawString(font, "Loading…", left, rowY + 2, DIM, false);
+        if (!offline && loading && !providers().isEmpty()) g.text(font, "Loading…", left, rowY + 2, DIM, false);
         g.disableScissor();
         if (contentHeight > height) {
             // A thin bar shows where the visible part sits, as in the chat's lists.
@@ -186,7 +186,7 @@ final class ProviderUsagePopup {
             int top = y + 3 + (track - thumb) * scroll / (contentHeight - height);
             g.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     /** The providers set up on the shown machine, or BB's available ones until the machines load. */

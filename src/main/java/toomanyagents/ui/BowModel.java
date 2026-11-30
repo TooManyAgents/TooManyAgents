@@ -9,13 +9,13 @@ import java.util.Map;
 import java.util.HashMap;
 import javax.annotation.Nullable;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -57,11 +57,11 @@ public final class BowModel extends BakedModelWrapper<BakedModel> {
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> {
             for (var bow : Stations.BOWS) {
                 var item = bow.get();
-                ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "pulling"),
+                ItemProperties.register(item, Identifier.fromNamespaceAndPath("too_many_agents", "pulling"),
                     (stack, level, entity, seed) -> BowSway.frame(entity, stack) > 0 ? 1 : 0);
-                ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "pull"),
+                ItemProperties.register(item, Identifier.fromNamespaceAndPath("too_many_agents", "pull"),
                     (stack, level, entity, seed) -> BowSway.frame(entity, stack) == 2 ? 1 : 0);
-                ItemProperties.register(item, ResourceLocation.fromNamespaceAndPath("too_many_agents", "charge"),
+                ItemProperties.register(item, Identifier.fromNamespaceAndPath("too_many_agents", "charge"),
                     (stack, level, entity, seed) -> BowSway.frame(entity, stack) == 2 ? BowCasting.lit(entity) : 0);
             }
         }));

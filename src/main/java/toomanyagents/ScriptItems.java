@@ -82,8 +82,8 @@ final class ScriptItems {
             "instrument", "trim_material", "trim_pattern", "armor_material", "banner_pattern", "jukebox_song", "worldgen/biome",
             "cat_variant", "wolf_variant", "frog_variant", "painting_variant", "villager_type", "villager_profession");
         level.registryAccess().registries().forEach(entry -> {
-            if (entry.key().location().getNamespace().equals("minecraft") && needed.contains(entry.key().location().getPath()))
-                references.add(entry.key().location().toString(), names(entry.value()));
+            if (entry.key().identifier().getNamespace().equals("minecraft") && needed.contains(entry.key().identifier().getPath()))
+                references.add(entry.key().identifier().toString(), names(entry.value()));
         });
         result.add("references", references);
         return result;

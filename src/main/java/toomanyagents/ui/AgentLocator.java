@@ -1,11 +1,12 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonObject;
 import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -14,7 +15,6 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Finds one agent. Its face leaves the strip, keeping its slot, and points the way: at the screen's edge while the agent
@@ -46,8 +46,8 @@ public final class AgentLocator {
         this.avatars = avatars;
         this.tags = tags;
         instance = this;
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the locator", () -> render(graphics))));
+        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
+            Identifier.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the locator", () -> render(graphics))));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
     }
@@ -66,8 +66,8 @@ public final class AgentLocator {
     /** Esc in the game stops locating instead of pausing. Returns whether the key was taken. */
     public static boolean keyPress(int key, int action) {
         var self = instance;
-        if (self == null || self.target == null || Minecraft.getInstance().screen != null || key != GLFW.GLFW_KEY_ESCAPE) return false;
-        if (action == GLFW.GLFW_PRESS) self.stop();
+        if (self == null || self.target == null || Minecraft.getInstance().gui.screen() != null || key != InputConstants.KEY_ESCAPE) return false;
+        if (action == InputConstants.PRESS) self.stop();
         return true;
     }
 
@@ -118,21 +118,21 @@ public final class AgentLocator {
             return entity.getPosition(partial).add(0, tags.top(entity, partial), 0);
         }
         var position = AgentModels.object(agent, "position");
-        if (position.isEmpty() || !AgentModels.text(position, "dimension").equals(client.level.dimension().location().toString())) return null;
+        if (position.isEmpty() || !AgentModels.text(position, "dimension").equals(client.level.dimension().identifier().toString())) return null;
         // An unloaded body has no height; level with the player keeps it pointing sideways.
         double y = position.has("y") ? position.get("y").getAsDouble() : camera.y;
         return new Vec3(position.get("x").getAsDouble(), y, position.get("z").getAsDouble());
     }
 
-    private void render(GuiGraphics graphics) {
+    private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         faceX = faceY = -1;
-        if (target == null || access.get() == null || client.options.hideGui || client.player == null || !AgentAvatars.visibleOver(client.screen)) return;
+        if (target == null || access.get() == null || client.options.hideGui || client.player == null || !AgentAvatars.visibleOver(client.gui.screen())) return;
         if (clip != null) face(graphics);
         hint();
     }
 
-    private void face(GuiGraphics graphics) {
+    private void face(GuiGraphicsExtractor graphics) {
         float width = graphics.guiWidth(), height = graphics.guiHeight();
         float half = AgentAvatars.CELL * InventoryAgents.faceScale() / 2;
         float left = MARGIN + half, right = width - MARGIN - half, top = MARGIN + half, bottom = height - MARGIN - half;
@@ -173,12 +173,12 @@ public final class AgentLocator {
     private String elsewhere() {
         var level = Minecraft.getInstance().level;
         String dimension = AgentModels.text(AgentModels.object(agent, "position"), "dimension");
-        if (dimension.isBlank() || level == null || dimension.equals(level.dimension().location().toString())) return "";
+        if (dimension.isBlank() || level == null || dimension.equals(level.dimension().identifier().toString())) return "";
         return " in " + switch (dimension) {
             case "minecraft:overworld" -> "the Overworld";
             case "minecraft:the_nether" -> "the Nether";
             case "minecraft:the_end" -> "the End";
-            default -> ResourceLocation.parse(dimension).getPath().replace('_', ' ');
+            default -> Identifier.parse(dimension).getPath().replace('_', ' ');
         };
     }
 

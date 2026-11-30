@@ -86,7 +86,7 @@ final class ScriptStations {
     }
     private static JsonObject located(JsonObject row, BlockPos pos, ServerLevel level) {
         row.add("pos", Observations.coordinates(pos.getX(), pos.getY(), pos.getZ()));
-        row.addProperty("dimension", level.dimension().location().toString());
+        row.addProperty("dimension", level.dimension().identifier().toString());
         return row;
     }
     private ScriptStations() {}

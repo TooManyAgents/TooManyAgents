@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import toomanyagents.BodySettings;
@@ -85,7 +85,7 @@ final class ChatDetails {
     private Cover cover;
 
     /** Draws between x0 and x1, its first row where the details' first row would be, at top. */
-    interface Cover { void render(GuiGraphics g, int x0, int x1, int top, int bottom, int mouseX, int mouseY); }
+    interface Cover { void render(GuiGraphicsExtractor g, int x0, int x1, int top, int bottom, int mouseX, int mouseY); }
 
     /** A world agent's inventory as last read: its 36 slots and selected hotbar slot, or why it couldn't be read. */
     record Carried(List<ItemStack> slots, int selected, String unread) {
@@ -180,24 +180,24 @@ final class ChatDetails {
     private boolean onEdge(double x) { return !docked && !narrow && open >= 1 && x >= x0 - 2 && x < x0 + 3; }
 
     /** A bar a whole number of GUI pixels wide, to the right of x or, for negative pixels, its left, matching the sidebar's lines. */
-    static void guiBar(GuiGraphics g, int x, int y0, int y1, int pixels, int color) {
-        g.pose().pushPose();
+    static void guiBar(GuiGraphicsExtractor g, int x, int y0, int y1, int pixels, int color) {
+        g.pose().pushMatrix();
         g.pose().translate(x, 0, 0);
         g.pose().scale(1 / g.pose().last().pose().m00(), 1, 1);
         g.fill(Math.min(0, pixels), y0, Math.max(0, pixels), y1, color);
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     // --- drawing
 
-    void render(GuiGraphics g, int screenWidth, int bottom, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor g, int screenWidth, int bottom, int mouseX, int mouseY) {
         // Over the chat, the column sits above the chat's own text.
-        g.pose().pushPose();
+        g.pose().pushMatrix();
         g.pose().translate(0, 0, 150);
-        try { draw(g, screenWidth, bottom, mouseX, mouseY); } finally { g.pose().popPose(); }
+        try { draw(g, screenWidth, bottom, mouseX, mouseY); } finally { g.pose().popMatrix(); }
     }
 
-    private void draw(GuiGraphics g, int screenWidth, int bottom, int mouseX, int mouseY) {
+    private void draw(GuiGraphicsExtractor g, int screenWidth, int bottom, int mouseX, int mouseY) {
         long now = System.currentTimeMillis();
         float dt = frameMs == 0 ? 0 : Math.min(100, now - frameMs);
         frameMs = now;
@@ -234,7 +234,7 @@ final class ChatDetails {
     }
 
     /** Docked, the column is simply open where it was put, its own height. */
-    private void drawDocked(GuiGraphics g, int bottom, int mouseX, int mouseY, long now) {
+    private void drawDocked(GuiGraphicsExtractor g, int bottom, int mouseX, int mouseY, long now) {
         open = 1;
         hits.clear();
         x0 = dockX0;
@@ -243,13 +243,13 @@ final class ChatDetails {
     }
 
     /** The cover at its full width, sliding in and out from under the edge with the column. */
-    private void covered(GuiGraphics g, int left, int x1, int bottom, int mouseX, int mouseY) {
+    private void covered(GuiGraphicsExtractor g, int left, int x1, int bottom, int mouseX, int mouseY) {
         g.enableScissor(x0 + 1, 0, x1, bottom);
         try { cover.render(g, left, x1, TOP, bottom, mouseX, mouseY); } finally { g.disableScissor(); }
     }
 
     /** The column's rows between left and right, scrolled, with rules across to x1. */
-    private void content(GuiGraphics g, int left, int right, int x1, int bottom, int mouseX, int mouseY, long now) {
+    private void content(GuiGraphicsExtractor g, int left, int right, int x1, int bottom, int mouseX, int mouseY, long now) {
         g.enableScissor(x0 + 1, TOP - 4, x1, bottom);
         viewTop = TOP - 4;
         viewBottom = bottom;
@@ -291,29 +291,29 @@ final class ChatDetails {
      * The corner toggle mirrors the agents sidebar's at the faces' scale, whatever the chat's scale: the same size, as
      * far from the pane's top right corner as the sidebar's is from the screen's top left.
      */
-    private void toggleButton(GuiGraphics g, int x1, float e, int mouseX, int mouseY) {
+    private void toggleButton(GuiGraphicsExtractor g, int x1, float e, int mouseX, int mouseY) {
         var m = g.pose().last().pose();
         float s = m.m00(), tx = m.m30(), ty = m.m31(), f = InventoryAgents.faceScale();
         int right = Math.round(tx + x1 * s), top = Math.round(ty);
         float fx = (tx + mouseX * s - right) / f, fy = (ty + mouseY * s - top) / f;
         boolean over = fx >= -18 && fx < -2 && fy >= 2 && fy < 17;
         int ink = over ? WHITE : TEXT;
-        g.pose().pushPose();
+        g.pose().pushMatrix();
         g.pose().translate(-tx / s, -ty / s, 0);
         g.pose().scale(1 / s, 1 / s, 1);
         g.pose().translate(right, top, 0);
         g.pose().scale(f, f, 1);
-        g.renderOutline(-16, 6, 12, 9, ink);
+        g.outline(-16, 6, 12, 9, ink);
         int bar = Math.round(3 + 2 * e);
         g.fill(-4 - bar, 6, -4, 15, ink);
-        g.pose().popPose();
+        g.pose().popMatrix();
         hits.add(new Hit((int) ((right - 18 * f - tx) / s), (int) ((top + 2 * f - ty) / s), x1, (int) Math.ceil((top + 17 * f - ty) / s), this::toggle));
     }
 
-    private interface Section { int draw(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now); }
+    private interface Section { int draw(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now); }
 
     /** Project, station, machine, folder and branch, each an icon and its value. */
-    private int environment(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+    private int environment(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
         String station = composer.get().stationName();
         // A draft picks its project with the composer's own P.
         if (draft.getAsBoolean()) return station.isBlank() ? y : row(g, STATION, station, x, y, x1, at) - ROW + LINE;
@@ -350,7 +350,7 @@ final class ChatDetails {
      * Whether Keep agents going wakes this world agent when it stops, for its game mode. One with an idle script runs that
      * instead, so the row stays hidden. Clicking opens the setting.
      */
-    private int keptGoing(GuiGraphics g, int x, int y, int x1, int at, int mouseX, int mouseY) {
+    private int keptGoing(GuiGraphicsExtractor g, int x, int y, int x1, int at, int mouseX, int mouseY) {
         if (!worldAgent()) return y;
         var settings = AgentModels.settings(state.get());
         if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
@@ -370,7 +370,7 @@ final class ChatDetails {
         return y + ROW;
     }
 
-    private int row(GuiGraphics g, String[] icon, String value, int x, int y, int x1, int at) {
+    private int row(GuiGraphicsExtractor g, String[] icon, String value, int x, int y, int x1, int at) {
         if (value.isBlank()) return y;
         Draw.pattern(g, icon, x, y, 1, PAST);
         text(g, Draw.ellipsis(value, x1 - at), at, y, SOFT);
@@ -381,7 +381,7 @@ final class ChatDetails {
      * A world agent's inventory, laid out as the player's own: three rows of storage, then the hotbar with its selected
      * slot lit. Clicking it opens the inventory to trade items, when the agent is near enough.
      */
-    private int inventory(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+    private int inventory(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
         var carried = this.carried.get();
         if (carried == null) return y;
         y = header(g, CHEST, "Inventory", List.of(), inventoryOpen, () -> inventoryOpen = !inventoryOpen, x, y, x1, at, mouseX, mouseY);
@@ -398,16 +398,16 @@ final class ChatDetails {
             int cx = x + column * cell, cy = y + row * cell + (i < 9 ? 3 : 0);
             boolean selected = i == carried.selected();
             g.fill(cx, cy, cx + cell - 1, cy + cell - 1, selected ? 0x30FFFFFF : over ? 0x1CFFFFFF : 0x12FFFFFF);
-            if (selected) g.renderOutline(cx - 1, cy - 1, cell + 1, cell + 1, 0x80FFFFFF);
+            if (selected) g.outline(cx - 1, cy - 1, cell + 1, cell + 1, 0x80FFFFFF);
             var stack = carried.slots().get(i);
             if (stack.isEmpty()) continue;
             float scale = (cell - 1) / 17F;
-            g.pose().pushPose();
+            g.pose().pushMatrix();
             g.pose().translate(cx, cy, 0);
             g.pose().scale(scale, scale, 1);
-            g.renderItem(stack, 0, 0);
-            g.renderItemDecorations(font, stack, 0, 0);
-            g.pose().popPose();
+            g.item(stack, 0, 0);
+            g.itemDecorations(font, stack, 0, 0);
+            g.pose().popMatrix();
             if (Composer.within(mouseX, mouseY, cx, cy, cx + cell - 1, cy + cell - 1) && mouseY >= viewTop && mouseY < viewBottom) { hovered = stack; hoverX = mouseX; hoverY = mouseY; }
         }
         y += gridHeight + 5;
@@ -418,12 +418,12 @@ final class ChatDetails {
             return y + LINE;
         }
         var lines = font.split(Component.literal(blocked), x1 - x);
-        for (var line : lines) { g.drawString(font, line, x, y, PAST, false); y += LINE; }
+        for (var line : lines) { g.text(font, line, x, y, PAST, false); y += LINE; }
         return y;
     }
 
     /** Uncommitted changes, closed until asked: the totals, then each file. */
-    private int changes(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+    private int changes(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
         var changes = changes();
         if (changes.isEmpty()) return y;
         var stats = new ArrayList<Stat>();
@@ -456,7 +456,7 @@ final class ChatDetails {
     }
 
     /** BB's goal card shows only while the goal is active: its objective, tokens and time so far. */
-    private int goal(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+    private int goal(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
         var goal = AgentModels.object(transcript.get(), "goal");
         if (!AgentModels.text(goal, "status").equals("active")) return y;
         // The provider reports time only now and then; while the agent works, count on from its last report.
@@ -470,7 +470,7 @@ final class ChatDetails {
         y += 3;
         String objective = AgentModels.text(goal, "objective").strip();
         var lines = font.split(Component.literal(objective.isEmpty() ? "No goal objective." : objective), x1 - at);
-        for (int i = 0; i < Math.min(lines.size(), 8); i++) { g.drawString(font, lines.get(i), at, y, BRIGHT, false); y += LINE; }
+        for (int i = 0; i < Math.min(lines.size(), 8); i++) { g.text(font, lines.get(i), at, y, BRIGHT, false); y += LINE; }
         String tokens = String.format(Locale.ROOT, "%,d", number(goal, "tokensUsed"));
         if (goal.has("tokenBudget") && !goal.get("tokenBudget").isJsonNull()) tokens += String.format(Locale.ROOT, " / %,d", number(goal, "tokenBudget"));
         text(g, Draw.ellipsis(tokens + " tokens", x1 - at), at, y + 2, PAST);
@@ -478,7 +478,7 @@ final class ChatDetails {
     }
 
     /** The agent's to-do list, in progress first as BB orders it: filled when done, lit while current, open when not. */
-    private int tasks(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+    private int tasks(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
         var todos = todos();
         if (todos.isEmpty()) return y;
         y = header(g, TASKS, "Tasks", List.of(new Stat(done(todos) + "/" + todos.size(), SOFT)), tasksOpen, () -> tasksOpen = !tasksOpen, x, y, x1, at, mouseX, mouseY);
@@ -487,7 +487,7 @@ final class ChatDetails {
         for (var todo : todos) {
             String status = AgentModels.text(todo, "status");
             int box = switch (status) { case "completed" -> 0xFF4E4E4E; case "in_progress" -> BRIGHT; default -> 0xFF5A5A5A; };
-            if (status.equals("pending")) g.renderOutline(x + 1, y + 1, 5, 5, box);
+            if (status.equals("pending")) g.outline(x + 1, y + 1, 5, 5, box);
             else g.fill(x + 1, y + 1, x + 6, y + 6, box);
             int color = switch (status) { case "completed" -> PAST; case "in_progress" -> WHITE; default -> TEXT; };
             text(g, Draw.ellipsis(AgentModels.text(todo, "text"), x1 - at), at, y, color);
@@ -497,7 +497,7 @@ final class ChatDetails {
     }
 
     /** Commands and agents still running in the background, each with how long it has run. */
-    private int background(GuiGraphics g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
+    private int background(GuiGraphicsExtractor g, int x, int y, int x1, int at, int bottom, int mouseX, int mouseY, long now) {
         var background = AgentModels.array(transcript.get(), "activeBackgroundCommands");
         if (background.isEmpty()) return y;
         y = header(g, PLAY, "Background", List.of(new Stat(String.valueOf(background.size()), SOFT)), backgroundOpen,
@@ -519,7 +519,7 @@ final class ChatDetails {
     private record Stat(String text, int color) {}
 
     /** A section's icon and title, its figures on the right, and a disclosure; clicking anywhere on it toggles. */
-    private int header(GuiGraphics g, String[] icon, String title, List<Stat> stats, boolean open, Runnable toggle,
+    private int header(GuiGraphicsExtractor g, String[] icon, String title, List<Stat> stats, boolean open, Runnable toggle,
                        int x, int y, int x1, int at, int mouseX, int mouseY) {
         boolean over = Composer.within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + 10);
         if (over) g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
@@ -544,7 +544,7 @@ final class ChatDetails {
     boolean showsInventory() { return (docked || open > 0) && cover == null && inventoryOpen; }
 
     /** Draws figures right-aligned to right, returning where they start. */
-    private int stats(GuiGraphics g, List<Stat> stats, int right, int y) {
+    private int stats(GuiGraphicsExtractor g, List<Stat> stats, int right, int y) {
         for (int i = stats.size() - 1; i >= 0; i--) {
             var stat = stats.get(i);
             right -= font.width(stat.text());
@@ -620,7 +620,7 @@ final class ChatDetails {
 
     // --- helpers
 
-    private void text(GuiGraphics g, String text, int x, int y, int color) { g.drawString(font, text, x, y, color, false); }
+    private void text(GuiGraphicsExtractor g, String text, int x, int y, int color) { g.text(font, text, x, y, color, false); }
 
 
     private static float ease(float t) { return t < 0.5F ? 4 * t * t * t : 1 - (float) Math.pow(-2 * t + 2, 3) / 2; }

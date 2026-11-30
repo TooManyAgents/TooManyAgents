@@ -15,7 +15,6 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWNativeCocoa;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.macosx.ObjCRuntime;
@@ -33,7 +32,7 @@ public final class AgentKey {
     private final AgentAvatars avatars;
     private final Consumer<String> open;
     private final KeyMapping key = new KeyMapping("Agent key", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "Too Many Agents");
+        InputConstants.Type.KEYSYM, InputConstants.KEY_LALT, "Too Many Agents");
 
     // The agent key held in game, while choosing with numbers or the scroll wheel.
     private boolean held;
@@ -64,12 +63,12 @@ public final class AgentKey {
 
     /** Sees every key, before anything can take it, so a release is never missed. */
     public static void track(long window, int key, int scanCode, int action) {
-        if (instance == null || window != Minecraft.getInstance().getWindow().getWindow()) return;
+        if (instance == null || window != Minecraft.getInstance().getWindow().handle()) return;
         if (instance.key.matches(key, scanCode)) {
-            if (action == GLFW.GLFW_PRESS) instance.chorded = false;
-            if (action == GLFW.GLFW_RELEASE && instance.chorded) dropAccent(window);
-            instance.down = action == GLFW.GLFW_RELEASE ? null : instance.key.getKey();
-        } else if (action == GLFW.GLFW_PRESS && down()) instance.chorded = true;
+            if (action == InputConstants.PRESS) instance.chorded = false;
+            if (action == InputConstants.RELEASE && instance.chorded) dropAccent(window);
+            instance.down = action == InputConstants.RELEASE ? null : instance.key.getKey();
+        } else if (action == InputConstants.PRESS && down()) instance.chorded = true;
     }
 
     /**
@@ -91,45 +90,45 @@ public final class AgentKey {
     public static String keyName() {
         if (instance == null || instance.key.isUnbound()) return "";
         var bound = instance.key.getKey();
-        boolean alt = bound.getType() == InputConstants.Type.KEYSYM && (bound.getValue() == GLFW.GLFW_KEY_LEFT_ALT || bound.getValue() == GLFW.GLFW_KEY_RIGHT_ALT);
+        boolean alt = bound.getType() == InputConstants.Type.KEYSYM && (bound.getValue() == InputConstants.KEY_LALT || bound.getValue() == InputConstants.KEY_RALT);
         return alt ? Minecraft.ON_OSX ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
     }
 
     private boolean key(long window, int code, int scanCode, int action) {
         var client = Minecraft.getInstance();
-        if (window != client.getWindow().getWindow() || !playing()) return false;
+        if (window != client.getWindow().handle() || !playing()) return false;
         if (key.matches(code, scanCode)) {
             agentKey(action);
             return false;
         }
-        if (action == GLFW.GLFW_RELEASE || !held) return false;
+        if (action == InputConstants.RELEASE || !held) return false;
         // Other keys, like walking, pass through while the agent key is down; it takes only the numbers.
         int slot = hotbarSlot(client, code, scanCode);
         if (slot < 0) return false;
         var faces = avatars.numbered();
-        if (action == GLFW.GLFW_PRESS && slot < faces.size()) { choosing = null; open.accept(faces.get(slot)); }
+        if (action == InputConstants.PRESS && slot < faces.size()) { choosing = null; open.accept(faces.get(slot)); }
         return true;
     }
 
     /** The agent key may be a mouse button, which Minecraft would only count as clicks. */
     private void mouse(InputEvent.MouseButton.Pre event) {
         if (!key.matchesMouse(event.getButton())) return;
-        down = event.getAction() == GLFW.GLFW_RELEASE ? null : key.getKey();
+        down = event.getAction() == InputConstants.RELEASE ? null : key.getKey();
         if (playing()) agentKey(event.getAction());
     }
 
     /** In game with agents; otherwise the agent key lets go. */
     private boolean playing() {
         var client = Minecraft.getInstance();
-        if (client.level != null && client.screen == null && access.get() != null) return true;
+        if (client.level != null && client.gui.screen() == null && access.get() != null) return true;
         held = false;
         choosing = null;
         return false;
     }
 
     private void agentKey(int action) {
-        if (action == GLFW.GLFW_PRESS) held = true;
-        else if (action == GLFW.GLFW_RELEASE && held) {
+        if (action == InputConstants.PRESS) held = true;
+        else if (action == InputConstants.RELEASE && held) {
             held = false;
             if (choosing != null) { open.accept(choosing); choosing = null; }
         }
@@ -144,7 +143,7 @@ public final class AgentKey {
     private void scroll(InputEvent.MouseScrollingEvent event) {
         var client = Minecraft.getInstance();
         // Without the agent key the wheel stays the hotbar's.
-        if (client.screen != null || client.level == null || !held) return;
+        if (client.gui.screen() != null || client.level == null || !held) return;
         event.setCanceled(true);
         var order = avatars.order();
         if (order.isEmpty()) return;
@@ -159,7 +158,7 @@ public final class AgentKey {
     private void use(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         var current = access.get();
-        if (!held || client.screen != null || current == null) return;
+        if (!held || client.gui.screen() != null || current == null) return;
         // On one of your agents or the waiting ghost, the click is theirs.
         if (!event.isUseItem() || BowCasting.hovering() || SpawnGhost.aimed()) return;
         event.setCanceled(true);

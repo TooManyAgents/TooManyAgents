@@ -1,7 +1,8 @@
 package toomanyagents.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -18,13 +19,13 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
@@ -130,7 +131,7 @@ final class FilePicker {
     /** Where the scrollbar's thumb was grabbed, in units below its top, while it is dragged. */
     private double grabbed = -1;
 
-    private final ResourceLocation location = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/picker/" + nextId++);
+    private final Identifier location = Identifier.fromNamespaceAndPath("too_many_agents", "screen/picker/" + nextId++);
     private TextureTarget target;
     private Look drawn;
 
@@ -316,18 +317,18 @@ final class FilePicker {
         int page = Math.max(1, layout().rows - 1);
         boolean shift = (mods & GLFW.GLFW_MOD_SHIFT) != 0;
         switch (key) {
-            case GLFW.GLFW_KEY_UP -> { if (selected <= 0) focusPath(); else select(selected - 1); }
-            case GLFW.GLFW_KEY_DOWN -> select(selected + 1);
-            case GLFW.GLFW_KEY_PAGE_UP -> select(selected - page);
-            case GLFW.GLFW_KEY_PAGE_DOWN -> select(Math.max(0, selected) + page);
-            case GLFW.GLFW_KEY_HOME -> select(0);
-            case GLFW.GLFW_KEY_END -> select(shown.size() - 1);
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+            case InputConstants.KEY_UP -> { if (selected <= 0) focusPath(); else select(selected - 1); }
+            case InputConstants.KEY_DOWN -> select(selected + 1);
+            case InputConstants.KEY_PAGEUP -> select(selected - page);
+            case InputConstants.KEY_PAGEDOWN -> select(Math.max(0, selected) + page);
+            case InputConstants.KEY_HOME -> select(0);
+            case InputConstants.KEY_END -> select(shown.size() - 1);
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
                 if (selected >= 0 && action != null) act(selected, action);
                 else if (selected >= 0) activate(selected);
             }
-            case GLFW.GLFW_KEY_BACKSPACE -> parent();
-            case GLFW.GLFW_KEY_TAB -> tab(shift);
+            case InputConstants.KEY_BACKSPACE -> parent();
+            case InputConstants.KEY_TAB -> tab(shift);
             default -> {}
         }
     }
@@ -363,30 +364,30 @@ final class FilePicker {
         var keyboard = Minecraft.getInstance().keyboardHandler;
         if (ScreenInput.shortcut(mods)) {
             switch (key) {
-                case GLFW.GLFW_KEY_A -> { anchor = 0; caret = field.length(); }
-                case GLFW.GLFW_KEY_C -> keyboard.setClipboard(selection().isEmpty() ? field.toString() : selection());
-                case GLFW.GLFW_KEY_X -> { keyboard.setClipboard(selection()); insert(""); }
-                case GLFW.GLFW_KEY_V -> insert(keyboard.getClipboard().replaceAll("[\\r\\n]+", "").strip());
-                case GLFW.GLFW_KEY_LEFT -> moveCaret(0, shift);
-                case GLFW.GLFW_KEY_RIGHT -> moveCaret(field.length(), shift);
+                case InputConstants.KEY_A -> { anchor = 0; caret = field.length(); }
+                case InputConstants.KEY_C -> keyboard.setClipboard(selection().isEmpty() ? field.toString() : selection());
+                case InputConstants.KEY_X -> { keyboard.setClipboard(selection()); insert(""); }
+                case InputConstants.KEY_V -> insert(keyboard.getClipboard().replaceAll("[\\r\\n]+", "").strip());
+                case InputConstants.KEY_LEFT -> moveCaret(0, shift);
+                case InputConstants.KEY_RIGHT -> moveCaret(field.length(), shift);
                 default -> {}
             }
             return;
         }
         int low = Math.min(caret, anchor), high = Math.max(caret, anchor);
         switch (key) {
-            case GLFW.GLFW_KEY_LEFT -> moveCaret(low != high && !shift ? low : step(caret, -1), shift);
-            case GLFW.GLFW_KEY_RIGHT -> moveCaret(low != high && !shift ? high : step(caret, 1), shift);
-            case GLFW.GLFW_KEY_HOME -> moveCaret(0, shift);
-            case GLFW.GLFW_KEY_END -> moveCaret(field.length(), shift);
-            case GLFW.GLFW_KEY_BACKSPACE -> { if (low == high) anchor = step(caret, -1); insert(""); }
-            case GLFW.GLFW_KEY_DELETE -> { if (low == high) anchor = step(caret, 1); insert(""); }
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> go();
-            case GLFW.GLFW_KEY_TAB -> {
+            case InputConstants.KEY_LEFT -> moveCaret(low != high && !shift ? low : step(caret, -1), shift);
+            case InputConstants.KEY_RIGHT -> moveCaret(low != high && !shift ? high : step(caret, 1), shift);
+            case InputConstants.KEY_HOME -> moveCaret(0, shift);
+            case InputConstants.KEY_END -> moveCaret(field.length(), shift);
+            case InputConstants.KEY_BACKSPACE -> { if (low == high) anchor = step(caret, -1); insert(""); }
+            case InputConstants.KEY_DELETE -> { if (low == high) anchor = step(caret, 1); insert(""); }
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> go();
+            case InputConstants.KEY_TAB -> {
                 if (shift) { focus = Focus.LIST; select(Math.max(selected, 0)); }
                 else complete();
             }
-            case GLFW.GLFW_KEY_DOWN -> { focus = Focus.LIST; select(Math.max(selected, 0)); }
+            case InputConstants.KEY_DOWN -> { focus = Focus.LIST; select(Math.max(selected, 0)); }
             default -> {}
         }
     }
@@ -741,7 +742,7 @@ final class FilePicker {
     // Drawing.
 
     boolean painted() { return drawn != null && target != null; }
-    ResourceLocation texture() { return location; }
+    Identifier texture() { return location; }
 
     /**
      * Draws the picker into its texture when what it shows has changed, or when forced for a screenshot. Called before
@@ -774,7 +775,7 @@ final class FilePicker {
         modelView.translation(0, 0, -11000);
         RenderSystem.applyModelViewMatrix();
         try {
-            var graphics = new GuiGraphics(mc, BUFFERS);
+            var graphics = new GuiGraphicsExtractor(mc, BUFFERS);
             var layout = layout();
             graphics.pose().scale(layout.scale, layout.scale, 1);
             draw(graphics, layout, look);
@@ -808,7 +809,7 @@ final class FilePicker {
         drawn = null;
     }
 
-    private void draw(GuiGraphics g, Layout l, Look look) {
+    private void draw(GuiGraphicsExtractor g, Layout l, Look look) {
         var font = Minecraft.getInstance().font;
         g.fill(0, 0, l.width, l.height, ScreenRenderer.SURFACE);
         var over = look.over();
@@ -817,7 +818,7 @@ final class FilePicker {
         var m = l.machine;
         if (m.width() > 0) {
             fill(g, m, menu || over == Control.MACHINE ? BUTTON_HOVER : ScreenRenderer.FIELD);
-            g.drawString(font, font.plainSubstrByWidth(look.machine(), m.width() - 17), m.x() + 5, m.y() + 4, ScreenRenderer.TEXT, false);
+            g.text(font, font.plainSubstrByWidth(look.machine(), m.width() - 17), m.x() + 5, m.y() + 4, ScreenRenderer.TEXT, false);
             int ax = m.x() + m.width() - 10, ay = m.y() + 6;
             for (int j = 0; j < 3; j++) g.fill(ax + j, ay + j, ax + 5 - j, ay + j + 1, ScreenRenderer.TEXT);
         }
@@ -826,7 +827,7 @@ final class FilePicker {
         fill(g, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
         int arrowColor = look.back() ? ScreenRenderer.TEXT : ScreenRenderer.DIM;
         icon(g, PARENT_ICON, l.back.x() + 6, l.back.y() + 3, arrowColor);
-        g.drawString(font, PARENT_LABEL, l.back.x() + 21, l.back.y() + 4, arrowColor, false);
+        g.text(font, PARENT_LABEL, l.back.x() + 21, l.back.y() + 4, arrowColor, false);
 
         // The path field: while it has the keyboard, the caret stays in view; at rest it shows the path's end.
         var p = l.path;
@@ -844,7 +845,7 @@ final class FilePicker {
         int low = Math.clamp(Math.min(caret, anchor), fieldStart, end), high = Math.clamp(Math.max(caret, anchor), fieldStart, end);
         if (editing && low < high)
             g.fill(textX + font.width(text.substring(fieldStart, low)), textY - 1, textX + font.width(text.substring(fieldStart, high)), textY + 9, ScreenRenderer.SELECTION);
-        g.drawString(font, visible, textX, textY, ScreenRenderer.TEXT, false);
+        g.text(font, visible, textX, textY, ScreenRenderer.TEXT, false);
         if (look.caretOn() && caret >= fieldStart && caret <= end) {
             int at = textX + font.width(text.substring(fieldStart, caret));
             g.fill(at, textY - 1, at + 1, textY + 9, ScreenRenderer.TEXT);
@@ -860,7 +861,7 @@ final class FilePicker {
                 boolean current = local ? remote == null : remote != null && machine.get("id").getAsString().equals(remote.hostId());
                 if (current) fill(g, box, CHOSEN);
                 else if (row == look.overRow()) fill(g, box, HOVER);
-                g.drawString(font, font.plainSubstrByWidth(name, box.width() - 6), box.x() + 3, box.y() + 2,
+                g.text(font, font.plainSubstrByWidth(name, box.width() - 6), box.x() + 3, box.y() + 2,
                     local || connected ? ScreenRenderer.TEXT : ScreenRenderer.DIM, false);
             }
         }
@@ -878,22 +879,22 @@ final class FilePicker {
                     var button = actionBox(l, row, each);
                     boolean keyed = row == selected && look.action() == each && look.typing() && focus == Focus.LIST;
                     fill(g, button, row == look.overRow() && look.overAction() == each ? BUTTON_HOVER : ScreenRenderer.FIELD);
-                    if (keyed) g.renderOutline(button.x(), button.y(), button.width(), button.height(), ScreenRenderer.TEXT);
+                    if (keyed) g.outline(button.x(), button.y(), button.width(), button.height(), ScreenRenderer.TEXT);
                     icon(g, each.icon, button.x() + 3, button.y() + 1, ScreenRenderer.TEXT);
-                    if (button.width() > 15) g.drawString(font, each.label, button.x() + 15, button.y() + 2, ScreenRenderer.TEXT, false);
+                    if (button.width() > 15) g.text(font, each.label, button.x() + 15, button.y() + 2, ScreenRenderer.TEXT, false);
                 }
                 width = actionBox(l, row, Action.FILES).x() - box.x() - 6;
             }
             if (font.width(name) > width) name = font.plainSubstrByWidth(name, width - font.width("…")) + "…";
             int color = entry.directory() ? ScreenRenderer.TEXT : entry.link() ? ScreenRenderer.DIM : FILE;
-            g.drawString(font, name, box.x() + 3, box.y() + 2, color, false);
+            g.text(font, name, box.x() + 3, box.y() + 2, color, false);
         }
         if (!menu && maxScroll(l) > 0 && l.rows > 0) {
             var thumb = thumb(l);
             g.fill(thumb.x() + 2, thumb.y(), thumb.x() + thumb.width(), thumb.y() + thumb.height(), grabbed >= 0 ? ScreenRenderer.STATUS : ScreenRenderer.DIM);
         }
         String empty = loading ? "Loading…" : !error.isEmpty() ? "" : all.isEmpty() ? "This folder is empty" : shown.isEmpty() ? "Only hidden files here" : "";
-        if (!menu && !empty.isEmpty() && l.rows > 0) g.drawString(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM, false);
+        if (!menu && !empty.isEmpty() && l.rows > 0) g.text(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM, false);
 
         String status = !look.fileError().isEmpty() ? look.fileError() : !error.isEmpty() ? error : notice;
         int statusColor = !look.fileError().isEmpty() || !error.isEmpty() ? ScreenRenderer.WARN : ScreenRenderer.STATUS;
@@ -901,7 +902,7 @@ final class FilePicker {
             status = "Showing the first " + String.format("%,d", MAX_NAMES) + " names. Type a path to reach others.";
             statusColor = ScreenRenderer.DIM;
         }
-        g.drawString(font, font.plainSubstrByWidth(status, l.status.width()), l.status.x(), l.status.y() + 2, statusColor, false);
+        g.text(font, font.plainSubstrByWidth(status, l.status.width()), l.status.x(), l.status.y() + 2, statusColor, false);
 
         // Show hidden files, Open this folder and Open terminal.
         var box = l.hidden;
@@ -910,27 +911,27 @@ final class FilePicker {
         g.fill(cx, cy, cx + 9, cy + 9, check);
         g.fill(cx + 1, cy + 1, cx + 8, cy + 8, ScreenRenderer.SURFACE);
         if (hidden) g.fill(cx + 2, cy + 2, cx + 7, cy + 7, ScreenRenderer.TEXT);
-        g.drawString(font, font.plainSubstrByWidth(HIDDEN_LABEL, box.width() - 13), cx + 13, box.y() + 4, check, false);
+        g.text(font, font.plainSubstrByWidth(HIDDEN_LABEL, box.width() - 13), cx + 13, box.y() + 4, check, false);
         button(g, font, l.open, FILES_ICON, OPEN_LABEL, over == Control.OPEN_FOLDER);
         button(g, font, l.terminal, TERMINAL_ICON, TERMINAL_LABEL, over == Control.TERMINAL);
     }
 
     /** A footer button: icon, then label. */
-    private static void button(GuiGraphics g, Font font, Box box, String[] icon, String label, boolean over) {
+    private static void button(GuiGraphicsExtractor g, Font font, Box box, String[] icon, String label, boolean over) {
         fill(g, box, over ? BUTTON_HOVER : ScreenRenderer.FIELD);
         icon(g, icon, box.x() + 6, box.y() + 3, ScreenRenderer.TEXT);
-        g.drawString(font, font.plainSubstrByWidth(label, box.width() - 25), box.x() + 19, box.y() + 4, ScreenRenderer.TEXT, false);
+        g.text(font, font.plainSubstrByWidth(label, box.width() - 25), box.x() + 19, box.y() + 4, ScreenRenderer.TEXT, false);
     }
 
     private static final String[] PARENT_ICON = {
         ".........", "....#....", "...#.....", "..#......", ".#######.", "..#......", "...#.....", "....#....", "........."};
 
-    private static void icon(GuiGraphics g, String[] mask, int x, int y, int color) {
+    private static void icon(GuiGraphicsExtractor g, String[] mask, int x, int y, int color) {
         for (int j = 0; j < mask.length; j++) for (int i = 0; i < mask[j].length(); i++)
             if (mask[j].charAt(i) == '#') g.fill(x + i, y + j, x + i + 1, y + j + 1, color);
     }
 
-    private static void fill(GuiGraphics g, Box box, int color) { g.fill(box.x(), box.y(), box.x() + box.width(), box.y() + box.height(), color); }
+    private static void fill(GuiGraphicsExtractor g, Box box, int color) { g.fill(box.x(), box.y(), box.x() + box.width(), box.y() + box.height(), color); }
 
     /** Runs on the render thread as a task of its own, never inline, like ScreenView's. */
     private static void onRender(Runnable task) {

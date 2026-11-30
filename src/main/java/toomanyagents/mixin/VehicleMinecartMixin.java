@@ -2,7 +2,7 @@ package toomanyagents.mixin;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,7 +18,7 @@ abstract class VehicleMinecartMixin {
         if (!ScriptVehicleControls.allowRailTick((AbstractMinecart) (Object) this)) callback.cancel();
     }
 
-    @Redirect(method = "moveAlongTrack", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/vehicle/AbstractMinecart;getFirstPassenger()Lnet/minecraft/world/entity/Entity;"))
+    @Redirect(method = "moveAlongTrack", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/vehicle/minecart/AbstractMinecart;getFirstPassenger()Lnet/minecraft/world/entity/Entity;"))
     private Entity ownedPushInput(AbstractMinecart cart) {
         return ScriptVehicleControls.minecartInput(cart, cart.getFirstPassenger());
     }

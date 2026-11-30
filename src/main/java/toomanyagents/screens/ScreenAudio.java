@@ -131,7 +131,7 @@ final class ScreenAudio {
         Vec3 toPage = view.nearest(camera.getPosition()).subtract(camera.getPosition());
         double distance = toPage.length();
         // A screen an agent holds awake can be in another dimension, and needn't have been drawn yet.
-        boolean here = view.entry.dimension().equals(mc.level.dimension().location().toString());
+        boolean here = view.entry.dimension().equals(mc.level.dimension().identifier().toString());
         double gain = !here || muted(view) ? 0 : Math.min(1, NEAR / distance) * Math.max(0, 1 - Math.pow(distance / ScreenViews.LIVE_DISTANCE, 2))
             * mc.options.getSoundSourceVolume(SoundSource.MASTER) * TooManyAgentsClientSettings.get().screenVolume() / 100.0;
         double pan = distance < 1e-6 ? 0 : -toPage.dot(new Vec3(camera.getLeftVector())) / distance * WIDTH * Math.min(1, distance / AROUND);

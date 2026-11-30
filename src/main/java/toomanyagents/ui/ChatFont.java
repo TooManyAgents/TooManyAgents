@@ -11,7 +11,7 @@ import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.client.gui.font.FontSet;
 import net.minecraft.client.gui.font.providers.TrueTypeGlyphProviderDefinition;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
@@ -25,7 +25,7 @@ final class ChatFont {
     private static final float TRACKING = 0.1F;
     // A touch over Minecraft's 7-unit capitals; Inter at the 9-unit line height draws noticeably smaller than Minecraft's font.
     private static final float SIZE = 10F;
-    private static final ResourceLocation CODE = id("code"), CODE_BOLD = id("code_bold"), BOLD = id("inter_bold");
+    private static final Identifier CODE = id("code"), CODE_BOLD = id("code_bold"), BOLD = id("inter_bold");
     private static final Font[] fonts = new Font[SCALES + 1];
     private static final Loaded[] loaded = new Loaded[SCALES + 1];
 
@@ -72,7 +72,7 @@ final class ChatFont {
         return false;
     }
 
-    private static FontSet fontSet(int s, ResourceLocation font) {
+    private static FontSet fontSet(int s, Identifier font) {
         var minecraft = Minecraft.getInstance();
         var fallback = minecraft.font.getFontSet(Style.DEFAULT_FONT);
         // A resource reload replaces Minecraft's fonts, whose glyphs ours fall back to.
@@ -136,5 +136,5 @@ final class ChatFont {
         return result;
     }
 
-    private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("too_many_agents", path); }
+    private static Identifier id(String path) { return Identifier.fromNamespaceAndPath("too_many_agents", path); }
 }

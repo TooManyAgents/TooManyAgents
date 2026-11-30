@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Enderman;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import org.spongepowered.asm.mixin.Final;
@@ -14,9 +14,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentPresence;
 
 /** An agent's body that looks an enderman in the eye angers it, as a player does, unless it wears a carved pumpkin. */
-@Mixin(targets = "net.minecraft.world.entity.monster.EnderMan$EndermanLookForPlayerGoal")
+@Mixin(targets = "net.minecraft.world.entity.monster.Enderman$EndermanLookForPlayerGoal")
 abstract class AgentEndermanStareMixin {
-    @Shadow @Final private EnderMan enderman;
+    @Shadow @Final private Enderman enderman;
 
     @ModifyReturnValue(method = "canUse", at = @At("RETURN"))
     private boolean orAgent(boolean player) {

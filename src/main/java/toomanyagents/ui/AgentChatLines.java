@@ -4,8 +4,8 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.GuiMessage;
-import net.minecraft.client.GuiMessageTag;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -93,11 +93,11 @@ public final class AgentChatLines {
     public static void tick(AgentUiAccess access) {
         if (waiting.isEmpty() || ticks++ % EVERY_TICKS != 0) return;
         var mc = Minecraft.getInstance();
-        var chat = mc.gui.getChat();
+        var chat = mc.gui.hud.getChat();
         // Open chat shows every line. Otherwise chat shows a line until it fades, and not behind another screen, with
         // chat or the HUD hidden, or with the window away.
-        boolean open = mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen;
-        boolean showing = mc.isWindowActive() && !mc.options.hideGui && (open || mc.screen == null)
+        boolean open = mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen;
+        boolean showing = mc.isWindowActive() && !mc.options.hideGui && (open || mc.gui.screen() == null)
             && mc.options.chatVisibility().get() != net.minecraft.world.entity.player.ChatVisiblity.HIDDEN;
         for (var each = waiting.iterator(); each.hasNext();) {
             var line = each.next();
@@ -143,7 +143,7 @@ public final class AgentChatLines {
     private static AgentRequest request(AgentUiAccess access, String agentId, String name, JsonObject interaction) {
         return AgentRequest.of(interaction, (asked, resolution) -> AgentInteractions.respond(access, agentId, asked, resolution)
             .whenComplete((unused, failure) -> {
-                if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.getChat().addMessage(
+                if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.hud.getChat().addMessage(
                     Component.literal("Could not answer " + name + ": " + Errors.sentence(failure)).withStyle(ChatFormatting.GRAY)));
             }), () -> {});
     }
@@ -216,7 +216,7 @@ public final class AgentChatLines {
     }
 
     private static GuiMessage add(String color, Component line) {
-        var chat = Minecraft.getInstance().gui.getChat();
+        var chat = Minecraft.getInstance().gui.hud.getChat();
         // Every other line a shade darker, so two from one project don't run together.
         shaded = !shaded;
         int rgb = ProjectColor.rgb(color);
@@ -227,7 +227,7 @@ public final class AgentChatLines {
 
     /** Changes a line where it stands, keeping its bar and its age. */
     private static void replace(Waiting line, Component content) {
-        var chat = Minecraft.getInstance().gui.getChat();
+        var chat = Minecraft.getInstance().gui.hud.getChat();
         for (int i = 0; i < chat.allMessages.size(); i++) {
             if (chat.allMessages.get(i) != line.message) continue;
             chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.tag()));

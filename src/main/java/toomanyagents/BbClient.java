@@ -25,7 +25,7 @@ final class BbClient implements AutoCloseable {
             if(!connection.developmentFingerprint().isBlank()) request.addProperty("developmentFingerprint",connection.developmentFingerprint());
             String op=JsonState.text(request,"op");
             var message=HttpRequest.newBuilder(connection.address().resolve("/api/v1/plugins/"+connection.pluginId()+"/http/v1/rpc"))
-                .timeout(Duration.ofSeconds(QUICK.contains(op)?5:110)).header("Content-Type","application/json")
+                .timeout(Duration.ofSeconds(QUICK.contains(op)?5:op.equals("dev.tool")?300:110)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(request.toString())).build();
             return http.sendAsync(message,HttpResponse.BodyHandlers.ofString()).handle((reply, failure) -> {
                 if(failure!=null) {

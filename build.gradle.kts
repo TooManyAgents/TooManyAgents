@@ -147,7 +147,10 @@ val stagePackagedTooManyAgents = tasks.register<Copy>("stagePackagedTooManyAgent
 
 neoForge {
     version = sc.properties["deps.neoforge"]
-    accessTransformers.from(rootProject.file("src/main/resources/META-INF/accesstransformer.cfg"))
+    // The target's own copy, with its version conditions applied.
+    accessTransformers.from(tasks.named("stonecutterGenerate").map {
+        layout.buildDirectory.file("generated/stonecutter/main/resources/META-INF/accesstransformer.cfg")
+    })
     // Packaged runs must obtain access changes from the JAR, not the development sources.
     if (packagedJarRun) accessTransformers.files.setFrom()
     runs {

@@ -56,7 +56,7 @@ final class AgentLocations extends SavedData {
     void observe(Mob mob) {
         var data = mob.getPersistentData();
         var location = new Location(data.getString("too_many_agents_agent"), data.getString("too_many_agents_world"),
-            mob.level().dimension().location().toString(), mob.chunkPosition(), AgentHands.owner(mob));
+            mob.level().dimension().identifier().toString(), mob.chunkPosition(), AgentHands.owner(mob));
         if (!location.equals(entries.put(mob.getUUID(), location))) setDirty();
     }
 

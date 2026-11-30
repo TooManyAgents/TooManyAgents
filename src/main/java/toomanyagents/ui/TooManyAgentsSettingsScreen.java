@@ -19,7 +19,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.BbSetup;
 import toomanyagents.ModSettings;
 import toomanyagents.StarterAgents;
@@ -85,8 +84,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         tab(OVERVIEW, new ItemStack(Items.COMPASS));
         bbConnection();
         keyBinds();
-        row("Website", "", button("toomanyagents.net", () -> net.minecraft.Util.getPlatform().openUri("https://toomanyagents.net"), true));
-        row("Source", "", button("GitHub", () -> net.minecraft.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("")), true));
+        row("Website", "", button("toomanyagents.net", () -> net.minecraft.util.Util.getPlatform().openUri("https://toomanyagents.net"), true));
+        row("Source", "", button("GitHub", () -> net.minecraft.util.Util.getPlatform().openUri(toomanyagents.TooManyAgents.github("")), true));
 
         tab(INTERFACE, new ItemStack(Items.PAINTING));
         if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
@@ -103,7 +102,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
         tab(AGENTS, new ItemStack(Items.ARMOR_STAND));
         settings(all, ModSettings.Section.AGENTS);
-        if (access != null) row("Restore archived agents", "Restores agents as they were in the world. Their conversations stay in BB until you delete them there.", button("Open archive…", () -> minecraft.setScreen(new ArchiveScreen(access, backTo(this))), true));
+        if (access != null) row("Restore archived agents", "Restores agents as they were in the world. Their conversations stay in BB until you delete them there.", button("Open archive…", () -> minecraft.gui.setScreen(new ArchiveScreen(access, backTo(this))), true));
         if (access != null) bowSlots();
 
         tab(PROJECT_AGENTS, new ItemStack(Items.CRAFTING_TABLE));
@@ -117,7 +116,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (access != null) {
             var workspace = access.worldWorkspace();
             if (workspace != null) row("World workspace", "The folder world agents share on this computer.", button("Open folder", () -> {
-                try { net.minecraft.Util.getPlatform().openPath(java.nio.file.Files.createDirectories(workspace)); }
+                try { net.minecraft.util.Util.getPlatform().openPath(java.nio.file.Files.createDirectories(workspace)); }
                 catch (java.io.IOException failure) { feedback = "Could not open the world workspace: " + failure.getMessage(); rebuildForm(); }
             }, true));
             if (Players.guest() && all.stream().noneMatch(s -> s.section() == ModSettings.Section.WORLD_AGENTS && !s.locked().isBlank()))
@@ -198,9 +197,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             if (java.util.Set.of("world", "personal").contains(AgentModels.text(project, "kind"))) continue;
             String id = AgentModels.text(project, "id");
             item(AgentModels.text(project, "name"), folder(project), 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(project)),
-                () -> minecraft.setScreen(ProjectScreen.edit(access, id, back)));
+                () -> minecraft.gui.setScreen(ProjectScreen.edit(access, id, back)));
         }
-        item("New project", "", 0, () -> minecraft.setScreen(ProjectScreen.create(access, back)));
+        item("New project", "", 0, () -> minecraft.gui.setScreen(ProjectScreen.create(access, back)));
     }
 
     /** A project's folder on this computer, with the home folder as ~, or its first folder elsewhere. */
@@ -338,12 +337,12 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 }));
         }
         if (!bb.address().isBlank())
-            row("Speech settings", "", button("Open in BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(bb.address() + "/settings/ai-services")), true));
+            row("Speech settings", "", button("Open in BB…", () -> net.minecraft.util.Util.getPlatform().openUri(java.net.URI.create(bb.address() + "/settings/ai-services")), true));
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (listening == null) return super.keyPressed(key, scan, modifiers);
-        minecraft.options.setKey(listening, key == GLFW.GLFW_KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(key, scan));
+        minecraft.options.setKey(listening, key == InputConstants.KEY_ESCAPE ? InputConstants.UNKNOWN : InputConstants.getKey(key, scan));
         KeyMapping.resetMapping();
         listening = null;
         rebuildForm();
@@ -360,7 +359,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             case RETRY -> button("Try again", setup::retry, true);
             case REPLACE -> button("Use this mod's plugin", setup::replace, true);
             default -> bb.address().isBlank() ? null
-                : button("Open BB…", () -> net.minecraft.Util.getPlatform().openUri(java.net.URI.create(bb.address())), true);
+                : button("Open BB…", () -> net.minecraft.util.Util.getPlatform().openUri(java.net.URI.create(bb.address())), true);
         });
         row("Keep BB running", "Keep the BB server running in the background after closing Minecraft so you can keep up with agents in the BB app.",
             checkbox(setup.keepRunning(), keep -> {

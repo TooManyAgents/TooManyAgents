@@ -6,7 +6,7 @@ import io.netty.buffer.ByteBuf;
 import java.util.Optional;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -23,7 +23,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
@@ -66,7 +66,7 @@ public final class SummoningBow extends Item {
     SummoningBow(Properties properties, boolean soul) {
         // Reaches agents a little past arm's length, to hit them or open their chat.
         super(properties.attributes(ItemAttributeModifiers.builder().add(Attributes.ENTITY_INTERACTION_RANGE,
-            new AttributeModifier(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_bow_reach"), 2, AttributeModifier.Operation.ADD_VALUE),
+            new AttributeModifier(Identifier.fromNamespaceAndPath("too_many_agents", "summoning_bow_reach"), 2, AttributeModifier.Operation.ADD_VALUE),
             EquipmentSlotGroup.MAINHAND).build().withTooltip(false)));
         this.soul = soul;
     }
@@ -144,7 +144,7 @@ public final class SummoningBow extends Item {
 
     @Override public int getUseDuration(ItemStack stack, LivingEntity entity) { return 72000; }
 
-    @Override public UseAnim getUseAnimation(ItemStack stack) { return UseAnim.BOW; }
+    @Override public ItemUseAnimation getUseAnimation(ItemStack stack) { return ItemUseAnimation.BOW; }
 
     /** Resolve the portable project reference after loading, and follow the project's color. */
     @Override public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {

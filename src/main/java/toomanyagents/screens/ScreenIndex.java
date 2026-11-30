@@ -18,7 +18,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
 import toomanyagents.LocalState;
@@ -182,7 +182,7 @@ final class ScreenIndex extends SavedData {
         if (!hosts(server, entry)) record = new Screen(id, record.name(), "", "", entry.screen.revision(), entry.screen.editor());
         requireName(record.name(), id);
         entries.put(id, entry.with(record));
-        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
+        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(entry.dimension)));
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setRecord(record);
         // Closing the page, by a player or an agent, ends its lease.
         if (!entry.screen.url().isEmpty() && record.url().isEmpty()) release(server, id);
@@ -256,7 +256,7 @@ final class ScreenIndex extends SavedData {
         // The entity carries only identity and name; the index keeps the page.
         var page = existing == null ? Screen.BLANK : existing.screen;
         entries.put(record.id(), new Entry(screen.getUUID(), new Screen(record.id(), record.name(), page.url(), page.openedBy(), page.revision(), page.editor()),
-            screen.level().dimension().location().toString(), screen.getPos(), screen.facing().getName(), screen.up().getName(),
+            screen.level().dimension().identifier().toString(), screen.getPos(), screen.facing().getName(), screen.up().getName(),
             screen.width(), screen.height(), screen.owner()));
         changed(screen.getServer());
     }
@@ -340,7 +340,7 @@ final class ScreenIndex extends SavedData {
     private void showHolder(MinecraftServer server, String id, String holder) {
         var entry = entries.get(id);
         if (entry == null) return;
-        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
+        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(entry.dimension)));
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setHolder(holder);
     }
 

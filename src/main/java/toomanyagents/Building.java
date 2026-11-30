@@ -101,9 +101,9 @@ final class Building {
         var size = placement.size(plan);
         int bottom = placement.origin().getY();
         long top = (long) bottom + size.getY() - 1;
-        if (bottom < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
+        if (bottom < level.getMinY() || top >= level.getMaxBuildHeight())
             throw new IllegalStateException("build_outside_world: it spans y " + bottom + " to " + top
-                + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
+                + ", but blocks go from " + level.getMinY() + " to " + (level.getMaxBuildHeight() - 1));
         var far = placement.origin().offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1);
         if (!level.isInWorldBounds(placement.origin()) || !level.isInWorldBounds(far))
             throw new IllegalStateException("build_outside_world: it reaches past the world's edge, " + net.minecraft.world.level.Level.MAX_LEVEL_SIZE + " blocks out; build it nearer the middle");

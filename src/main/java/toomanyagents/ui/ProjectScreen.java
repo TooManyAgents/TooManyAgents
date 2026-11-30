@@ -2,7 +2,7 @@ package toomanyagents.ui;
 
 import com.google.gson.*;
 import toomanyagents.ProjectColor;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -85,7 +85,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         });
         row("Color","",new Swatches(!busy));
         String url=text(project(),"url");
-        if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->net.minecraft.Util.getPlatform().openUri(url),true));
+        if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->net.minecraft.util.Util.getPlatform().openUri(url),true));
     }
 
     /** The dyes as inventory slots, wrapping in the control column; the chosen one sits in a slot. */
@@ -101,10 +101,10 @@ public final class ProjectScreen extends SettingsFormScreen {
                 var dye=dyes.get(i);String name=dye.getSerializedName();
                 var icon=new ItemStack(DyeItem.byColor(dye));
                 var swatch=new Button(x+i%perRow*STEP,0,STEP,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
-                    @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta){
+                    @Override protected void renderWidget(GuiGraphicsExtractor g,int mx,int my,float delta){
                         int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
                         if(color.equals(name))Panel.slot(g,x0,y0);
-                        g.renderItem(icon,x0,y0);
+                        g.item(icon,x0,y0);
                         if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
                     }
                 };
@@ -168,7 +168,7 @@ public final class ProjectScreen extends SettingsFormScreen {
             // Creation is complete even if the caller's follow-up (such as binding a block) fails.
             projectId=id;saved=fields();
             if(created!=null){var callback=created;created=null;callback.accept(id);return;}
-            minecraft.setScreen(edit(access,id,back()));
+            minecraft.gui.setScreen(edit(access,id,back()));
         });
     }
     private void resolve(String choice){var req=request("world-resolve");req.addProperty("choice",choice);run(req,r->{});}
@@ -178,7 +178,7 @@ public final class ProjectScreen extends SettingsFormScreen {
             busy=false;data=access.projects();feedback=error==null?"":Errors.sentence(error);
             if(error!=null)cancelClose();
             if(error==null)done.accept(result);
-            if(minecraft.screen==this)rebuildForm();
+            if(minecraft.gui.screen()==this)rebuildForm();
         }));
     }
     // Edits save on the way out; leaving a new project unsubmitted discards it.
@@ -195,7 +195,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         closing=false;
     }
     @Override public boolean keyPressed(int key,int scan,int modifiers){
-        if(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE&&discardOnEscape&&!busy){leave();return true;}
+        if(key==com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE&&discardOnEscape&&!busy){leave();return true;}
         discardOnEscape=false;
         return super.keyPressed(key,scan,modifiers);
     }

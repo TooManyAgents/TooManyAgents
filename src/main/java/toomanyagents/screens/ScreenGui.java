@@ -1,13 +1,14 @@
 package toomanyagents.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.awt.Cursor;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import org.lwjgl.glfw.GLFW;
 
@@ -18,13 +19,13 @@ import org.lwjgl.glfw.GLFW;
 final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     /** The panel's margin, the title's row above the page, the gap above the bar, the bar's height and a key's width, in GUI pixels. */
     private static final int PAD = 7, TITLE = 17, GAP = 4, BAR = 20, KEY = 20;
-    private static final ResourceLocation BUTTON = ResourceLocation.withDefaultNamespace("widget/button"),
-        BUTTON_HOVERED = ResourceLocation.withDefaultNamespace("widget/button_highlighted"),
-        BUTTON_DISABLED = ResourceLocation.withDefaultNamespace("widget/button_disabled"),
-        FIELD = ResourceLocation.withDefaultNamespace("widget/text_field"),
-        FIELD_FOCUSED = ResourceLocation.withDefaultNamespace("widget/text_field_highlighted"),
-        PANEL = ResourceLocation.withDefaultNamespace("textures/gui/demo_background.png"),
-        SLOT = ResourceLocation.withDefaultNamespace("textures/gui/container/inventory.png");
+    private static final Identifier BUTTON = Identifier.withDefaultNamespace("widget/button"),
+        BUTTON_HOVERED = Identifier.withDefaultNamespace("widget/button_highlighted"),
+        BUTTON_DISABLED = Identifier.withDefaultNamespace("widget/button_disabled"),
+        FIELD = Identifier.withDefaultNamespace("widget/text_field"),
+        FIELD_FOCUSED = Identifier.withDefaultNamespace("widget/text_field_highlighted"),
+        PANEL = Identifier.withDefaultNamespace("textures/gui/demo_background.png"),
+        SLOT = Identifier.withDefaultNamespace("textures/gui/container/inventory.png");
 
     final ScreenView view;
     /** GUI units per block of page, and the page's top-left corner. */
@@ -64,14 +65,14 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     }
 
     /** Dimmed but not blurred, like a container's. */
-    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
     }
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    @Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         panel(graphics);
-        graphics.drawString(font, ScreenView.fit(title.getString(), t -> font.width(t) <= right - left - 2 * PAD - 2), left + PAD + 1, top + 6, 0xFF404040, false);
+        graphics.text(font, ScreenView.fit(title.getString(), t -> font.width(t) <= right - left - 2 * PAD - 2), left + PAD + 1, top + 6, 0xFF404040, false);
         graphics.fill(wellLeft + 1, wellTop + 1, wellRight - 1, wellBottom - 1, ScreenRenderer.SURFACE);
         view.prepare();
         var pose = graphics.pose();
@@ -113,7 +114,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     }
 
     /** While chosen, the pen's colors rise from the Color key over the page, the picked one outlined. */
-    private void swatches(GuiGraphics graphics) {
+    private void swatches(GuiGraphicsExtractor graphics) {
         if (!ScreenDrawing.choosing(view)) return;
         int pen = ScreenDrawing.pen(), size = swatchSize(), x = keyLeft(ScreenView.Part.COLOR) + (KEY - size) / 2;
         var pose = graphics.pose();
@@ -143,7 +144,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     }
 
     /** The game's own panel, with the page in an inventory slot's well. */
-    private void panel(GuiGraphics graphics) {
+    private void panel(GuiGraphicsExtractor graphics) {
         nineSlice(graphics, PANEL, 0, 0, 248, 166, 4, left, top, right - left, bottom - top);
         nineSlice(graphics, SLOT, 7, 83, 18, 18, 1, wellLeft, wellTop, wellRight - wellLeft, wellBottom - wellTop);
     }
@@ -152,7 +153,7 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
      * Part of a 256-pixel GUI texture at any size: its corners as they are, its edges and middle tiled. Drawing the
      * game's textures keeps the panel in step with resource packs.
      */
-    private static void nineSlice(GuiGraphics graphics, ResourceLocation texture, int u, int v, int width, int height, int border, int x, int y, int w, int h) {
+    private static void nineSlice(GuiGraphicsExtractor graphics, Identifier texture, int u, int v, int width, int height, int border, int x, int y, int w, int h) {
         int[] us = {u, u + border, u + width - border}, uw = {border, width - 2 * border, border};
         int[] vs = {v, v + border, v + height - border}, vh = {border, height - 2 * border, border};
         int[] xs = {x, x + border, x + w - border}, xw = {border, w - 2 * border, border};
@@ -164,14 +165,14 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
                         graphics.blit(texture, xs[i] + dx, ys[j] + dy, us[i], vs[j], Math.min(uw[i], xw[i] - dx), Math.min(vh[j], yh[j] - dy), 256, 256);
     }
 
-    private static void icon(GuiGraphics graphics, String[] rows, int x, int y, int color) {
+    private static void icon(GuiGraphicsExtractor graphics, String[] rows, int x, int y, int color) {
         for (int r = 0; r < rows.length; r++)
             for (int c = 0; c < rows[r].length(); c++)
                 if (rows[r].charAt(c) == '#') graphics.fill(x + c, y + r, x + c + 1, y + r + 1, color);
     }
 
     /** The address in the game's text field: what is being typed with its selection and caret, or else the page's address. */
-    private void address(GuiGraphics graphics) {
+    private void address(GuiGraphicsExtractor graphics) {
         int x0 = addressLeft(), x1 = addressRight(), y = barTop();
         String editing = ScreenInput.fieldText(view, ScreenView.Part.ADDRESS);
         graphics.blitSprite(editing != null ? FIELD_FOCUSED : FIELD, x0, y, x1 - x0, BAR);
@@ -179,13 +180,13 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         if (editing == null) {
             String text = view.url.isBlank() ? ScreenView.fit("Enter an address", t -> font.width(t) <= room)
                 : font.width(view.url) <= room ? view.url : font.plainSubstrByWidth(view.url, room - font.width("…")) + "…";
-            graphics.drawString(font, text, textX, textY, view.url.isBlank() ? 0xFF707070 : 0xFFE0E0E0, true);
+            graphics.text(font, text, textX, textY, view.url.isBlank() ? 0xFF707070 : 0xFFE0E0E0, true);
             return;
         }
         String shown = font.plainSubstrByWidth(editing, room - 6, true);
-        int end = graphics.drawString(font, shown, textX, textY, 0xFFE0E0E0, true);
+        int end = graphics.text(font, shown, textX, textY, 0xFFE0E0E0, true);
         if (ScreenInput.fieldSelected() && !shown.isEmpty()) graphics.fill(RenderType.guiTextHighlight(), textX, textY - 1, end - 1, textY + 9, 0xFF0000FF);
-        if (Util.getMillis() / 300 % 2 == 0) graphics.drawString(font, "_", end, textY, 0xFFE0E0E0, true);
+        if (Util.getMillis() / 300 % 2 == 0) graphics.text(font, "_", end, textY, 0xFFE0E0E0, true);
     }
 
     private int barTop() { return wellBottom + GAP; }
@@ -209,12 +210,12 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
 
     @Override public boolean mouseClicked(double x, double y, int button) {
         int swatch = swatch(x, y);
-        if (swatch >= 0 && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+        if (swatch >= 0 && button == InputConstants.MOUSE_BUTTON_LEFT) {
             ScreenDrawing.pick(view, swatch);
             return true;
         }
         var part = ScreenInput.pointerLocked() ? null : part(x, y);
-        if (part == null || button != GLFW.GLFW_MOUSE_BUTTON_LEFT || part != ScreenView.Part.ADDRESS && !ScreenBezel.enabled(view, part)) return false;
+        if (part == null || button != InputConstants.MOUSE_BUTTON_LEFT || part != ScreenView.Part.ADDRESS && !ScreenBezel.enabled(view, part)) return false;
         if (part != ScreenView.Part.ADDRESS)
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
         ScreenInput.press(view, part);
@@ -256,6 +257,6 @@ final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
             default -> 0;
         };
         cursor = awt == CursorArt.PEN ? hidden() : standard == 0 ? 0 : GLFW.glfwCreateStandardCursor(standard);
-        GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().getWindow(), cursor);
+        GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().handle(), cursor);
     }
 }

@@ -12,9 +12,9 @@ import java.util.function.IntSupplier;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Screen-owned image cache. Decode off-thread; upload and release on Minecraft's render thread. */
 final class ChatImages implements AutoCloseable {
@@ -26,7 +26,7 @@ final class ChatImages implements AutoCloseable {
     private static int liveTextures;
     private static long liveBytes;
     static final class Image {
-        ResourceLocation texture;
+        Identifier texture;
         String error = "";
         int width, height;
         boolean loading = true;
@@ -85,7 +85,7 @@ final class ChatImages implements AutoCloseable {
                 var nativeImage = new NativeImage(pixels.width(), pixels.height(), false);
                 try {
                     for (int y = 0; y < pixels.height(); y++) for (int x = 0; x < pixels.width(); x++)
-                        nativeImage.setPixelRGBA(x, y, pixels.rgba()[y * pixels.width() + x]);
+                        nativeImage.setPixelABGR(x, y, pixels.rgba()[y * pixels.width() + x]);
                     var texture = new DynamicTexture(nativeImage);
                     target.texture = Minecraft.getInstance().getTextureManager().register("bb_chat", texture);
                     target.width = pixels.width(); target.height = pixels.height();
@@ -137,7 +137,7 @@ final class ChatImages implements AutoCloseable {
         layoutVersion++;
     }
 
-    static void draw(GuiGraphics graphics, Image image, int x, int y, int width, int height) {
+    static void draw(GuiGraphicsExtractor graphics, Image image, int x, int y, int width, int height) {
         double scale = Math.min((double)width / image.width, (double)height / image.height);
         int w = Math.max(1, (int)(image.width * scale)), h = Math.max(1, (int)(image.height * scale));
         // Blit doesn't blend by default; without it, translucent texels draw at full strength.
@@ -148,7 +148,7 @@ final class ChatImages implements AutoCloseable {
     }
 
     /** Squishes nearly square images to fill a square; letterboxes the rest on black. */
-    static void thumbnail(GuiGraphics graphics, Image image, int x, int y, int size) {
+    static void thumbnail(GuiGraphicsExtractor graphics, Image image, int x, int y, int size) {
         double ratio = (double)Math.max(image.width, image.height) / Math.min(image.width, image.height);
         graphics.fill(x, y, x + size, y + size, 0xFF000000);
         if (ratio > 1.25) { draw(graphics, image, x, y, size, size); return; }

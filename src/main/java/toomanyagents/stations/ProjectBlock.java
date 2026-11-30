@@ -89,6 +89,6 @@ public final class ProjectBlock extends BaseEntityBlock {
     /** It belongs to whoever placed it; an agent places it for its owner. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        if (!level.isClientSide && placer != null && level.getBlockEntity(pos) instanceof ProjectBlockEntity block) block.placedBy(Stations.actor(placer));
+        if (!level.isClientSide() && placer != null && level.getBlockEntity(pos) instanceof ProjectBlockEntity block) block.placedBy(Stations.actor(placer));
     }
 }

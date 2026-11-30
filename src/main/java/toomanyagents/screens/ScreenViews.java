@@ -83,7 +83,7 @@ public final class ScreenViews {
 
     /** A screen as its entity has it: id, name and owner, with no page. */
     static ScreenIndex.Entry entry(ScreenEntity screen) {
-        return new ScreenIndex.Entry(screen.getUUID(), screen.record(), screen.level().dimension().location().toString(),
+        return new ScreenIndex.Entry(screen.getUUID(), screen.record(), screen.level().dimension().identifier().toString(),
             screen.getPos(), screen.facing().getName(), screen.up().getName(), screen.width(), screen.height(), screen.owner());
     }
 

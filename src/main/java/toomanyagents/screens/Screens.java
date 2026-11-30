@@ -29,9 +29,9 @@ public final class Screens {
     public static final DeferredItem<Item> ITEM = ITEMS.registerItem("screen", properties -> new Item(properties) {
         @Override public InteractionResult useOn(UseOnContext context) {
             if (context.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
-            if (context.getLevel().isClientSide) ScreenPlacement.start(context.getClickedPos(), context.getClickedFace());
+            if (context.getLevel().isClientSide()) ScreenPlacement.start(context.getClickedPos(), context.getClickedFace());
             else if (context.getPlayer() instanceof ServerPlayer player && ScreenServer.refused(player)) return InteractionResult.FAIL;
-            return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
+            return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
         }
     });
     public static final DeferredHolder<EntityType<?>, EntityType<ScreenEntity>> ENTITY = ENTITIES.register("screen",

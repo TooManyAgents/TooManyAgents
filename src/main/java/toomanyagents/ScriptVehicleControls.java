@@ -8,11 +8,11 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PlayerRideableJumping;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.Pig;
-import net.minecraft.world.entity.animal.horse.AbstractHorse;
-import net.minecraft.world.entity.animal.horse.Llama;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.animal.equine.Llama;
 import net.minecraft.world.entity.monster.Strider;
-import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -96,7 +96,7 @@ public final class ScriptVehicleControls {
     }
 
     private static ScriptVehicleControls current(Entity vehicle) {
-        if (vehicle.level().isClientSide) return null;
+        if (vehicle.level().isClientSide()) return null;
         ScriptVehicleControls controls = OWNED.get(vehicle);
         if (controls == null) return null;
         try {
@@ -130,7 +130,7 @@ public final class ScriptVehicleControls {
 
     /** Replaces only the ordinary travel call in this owned mount's aiStep. */
     public static boolean travel(LivingEntity mount, Vec3 originalInput) {
-        ScriptVehicleControls previous = mount.level().isClientSide ? null : OWNED.get(mount);
+        ScriptVehicleControls previous = mount.level().isClientSide() ? null : OWNED.get(mount);
         ScriptVehicleControls controls = current(mount);
         if (controls == null) return sameRider(mount, previous);
         boolean noAi = mount instanceof Mob mob && mob.isNoAi();
@@ -202,7 +202,7 @@ public final class ScriptVehicleControls {
     }
 
     public static boolean allowMove(Entity vehicle, Vec3 delta) {
-        ScriptVehicleControls previous = vehicle.level().isClientSide ? null : OWNED.get(vehicle);
+        ScriptVehicleControls previous = vehicle.level().isClientSide() ? null : OWNED.get(vehicle);
         ScriptVehicleControls controls = current(vehicle);
         if (controls == null) return !sameRider(vehicle, previous);
         try { controls.checkBounds(delta, vehicle.getBoundingBox().expandTowards(delta)); return true; }
@@ -210,7 +210,7 @@ public final class ScriptVehicleControls {
     }
 
     public static boolean allowRailTick(AbstractMinecart cart) {
-        ScriptVehicleControls previous = cart.level().isClientSide ? null : OWNED.get(cart);
+        ScriptVehicleControls previous = cart.level().isClientSide() ? null : OWNED.get(cart);
         ScriptVehicleControls controls = current(cart);
         if (controls == null) return !sameRider(cart, previous);
         try {
@@ -228,7 +228,7 @@ public final class ScriptVehicleControls {
     private void checkBounds(Vec3 delta, AABB sweep) {
         ServerLevel level = (ServerLevel) vehicle.level();
         if (!Double.isFinite(delta.x) || !Double.isFinite(delta.y) || !Double.isFinite(delta.z)
-            || sweep.getSize() > 32 || sweep.minY < level.getMinBuildHeight() || sweep.maxY > level.getMaxBuildHeight()
+            || sweep.getSize() > 32 || sweep.minY < level.getMinY() || sweep.maxY > level.getMaxBuildHeight()
             || !level.hasChunksAt(BlockPos.containing(sweep.minX, sweep.minY, sweep.minZ),
                 BlockPos.containing(sweep.maxX, sweep.maxY, sweep.maxZ))
             || !level.getWorldBorder().isWithinBounds(sweep))

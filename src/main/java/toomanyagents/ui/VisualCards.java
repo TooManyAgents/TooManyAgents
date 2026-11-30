@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import toomanyagents.screens.ScreenChoices;
 
 /**
@@ -69,25 +69,25 @@ final class VisualCards {
         return last == null ? "Show on screen" : "Showing on " + last.name();
     }
 
-    void renderCard(GuiGraphics graphics, ChatMarkdown.Panel panel, int x, int y, int bottom, int mouseX, int mouseY) {
+    void renderCard(GuiGraphicsExtractor graphics, ChatMarkdown.Panel panel, int x, int y, int bottom, int mouseX, int mouseY) {
         var font = this.font.get();
         Composer.panel(graphics, x, y + 2, x + panel.width, bottom - 2, Composer.EDGE);
         String label = label(panel);
         int by = (y + bottom) / 2 - BUTTON / 2 - 1, right = x + panel.width - 5;
         var button = new Hit(panel, right - font.width(label) - 18, by, right, by + BUTTON);
         if (button.contains(mouseX, mouseY) || menu != null && menu.panel == panel) graphics.fill(button.x0, button.y0, button.x1, button.y1, 0x70000000);
-        graphics.drawString(font, label, button.x0 + 5, by + 3, Composer.WHITE, false);
+        graphics.text(font, label, button.x0 + 5, by + 3, Composer.WHITE, false);
         chevron(graphics, right - 7, by + BUTTON / 2 - 1);
         hits.add(button);
     }
 
     /** A small downward chevron centred on x; the font's ▾ is too small to read. */
-    private static void chevron(GuiGraphics graphics, int x, int y) {
+    private static void chevron(GuiGraphicsExtractor graphics, int x, int y) {
         for (int row = 0; row < 3; row++) graphics.fill(x - 2 + row, y + row, x + 3 - row, y + row + 1, Composer.MUTED);
     }
 
     /** The open list, drawn over the transcript within top and bottom. */
-    void renderMenu(GuiGraphics graphics, int top, int bottom, int mouseX, int mouseY) {
+    void renderMenu(GuiGraphicsExtractor graphics, int top, int bottom, int mouseX, int mouseY) {
         var font = this.font.get();
         if (menu == null) return;
         var rows = choices;
@@ -95,14 +95,14 @@ final class VisualCards {
         int x = Math.max(4, menu.x1 - MENU_WIDTH), y = menu.y1 + 1;
         if (y + height > bottom) y = Math.max(top, menu.y0 - 1 - height);
         int x1 = x + MENU_WIDTH;
-        graphics.pose().pushPose();
+        graphics.pose().pushMatrix();
         graphics.pose().translate(0, 0, 400);
         graphics.fill(x, y, x1, y + height, 0xFF101010);
         Composer.panel(graphics, x, y, x1, y + height, Composer.EDGE);
-        graphics.drawString(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);
+        graphics.text(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);
         int listY = y + 3 + Composer.ROW;
         if (rows.isEmpty())
-            graphics.drawString(font, !fetched ? "Finding screens…" : listFailed ? "Could not find screens." : "You have no screens nearby", x + 6, listY + 2, Composer.DIM, false);
+            graphics.text(font, !fetched ? "Finding screens…" : listFailed ? "Could not find screens." : "You have no screens nearby", x + 6, listY + 2, Composer.DIM, false);
         var last = shown.get(menu.panel.source);
         for (int i = 0; i < rows.size(); i++) {
             var choice = rows.get(i);
@@ -111,13 +111,13 @@ final class VisualCards {
             boolean current = last != null && last.id().equals(choice.id());
             String distance = choice.distance() == null ? "elsewhere" : choice.distance() + " m";
             int end = x1 - 6, distanceX = end - (current ? font.width("✔") + 6 : 0) - font.width(distance);
-            graphics.drawString(font, Draw.ellipsis(font, choice.name(), distanceX - x - 14), x + 6, ry + 2, Composer.WHITE, false);
-            graphics.drawString(font, distance, distanceX, ry + 2, Composer.DIM, false);
-            if (current) graphics.drawString(font, "✔", end - font.width("✔"), ry + 2, Composer.WHITE, false);
+            graphics.text(font, Draw.ellipsis(font, choice.name(), distanceX - x - 14), x + 6, ry + 2, Composer.WHITE, false);
+            graphics.text(font, distance, distanceX, ry + 2, Composer.DIM, false);
+            if (current) graphics.text(font, "✔", end - font.width("✔"), ry + 2, Composer.WHITE, false);
             String tag = choice.station() ? " - station" : choice.opened() ? " - opened by agent" : "";
-            graphics.drawString(font, Draw.ellipsis(font, choice.showing() + tag, MENU_WIDTH - 12), x + 6, ry + 12, Composer.MUTED, false);
+            graphics.text(font, Draw.ellipsis(font, choice.showing() + tag, MENU_WIDTH - 12), x + 6, ry + 12, Composer.MUTED, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
         menuBounds = new int[] {x, y, x1, y + height, listY};
     }
 

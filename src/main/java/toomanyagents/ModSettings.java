@@ -14,8 +14,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.gamerules.GameRules;
 import toomanyagents.ui.AgentUiAccess;
 import toomanyagents.ui.Players;
 
@@ -309,7 +309,7 @@ public final class ModSettings {
                 var chosen = list(label, value);
                 if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
                 for (var mob : chosen) {
-                    var type = ResourceLocation.tryParse(mob);
+                    var type = Identifier.tryParse(mob);
                     if (type == null || !mobs.contains(type.toString()))
                         throw new IllegalArgumentException("Unknown mob type: " + mob + ". Use one such as minecraft:fox.");
                 }

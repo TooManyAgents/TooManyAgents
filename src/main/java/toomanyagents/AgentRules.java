@@ -9,7 +9,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.sensing.Sensor;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.InteractionResult;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -132,17 +132,17 @@ public final class AgentRules {
     static void register() {
         var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
         bus.addListener((PlayerInteractEvent.EntityInteractSpecific event) -> {
-            if (event.getLevel().isClientSide || !agentBody(event.getTarget())) return;
+            if (event.getLevel().isClientSide() || !agentBody(event.getTarget())) return;
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         });
         bus.addListener((PlayerInteractEvent.EntityInteract event) -> {
-            if (event.getLevel().isClientSide || !agentBody(event.getTarget())) return;
+            if (event.getLevel().isClientSide() || !agentBody(event.getTarget())) return;
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         });
         bus.addListener((AttackEntityEvent event) -> {
-            if (!event.getEntity().level().isClientSide && event.getEntity().getMainHandItem().getItem() instanceof toomanyagents.stations.SummoningBow
+            if (!event.getEntity().level().isClientSide() && event.getEntity().getMainHandItem().getItem() instanceof toomanyagents.stations.SummoningBow
                 && agentBody(event.getTarget())) event.setCanceled(true);
         });
     }

@@ -63,10 +63,10 @@ final class GroundSight {
      */
     static int surface(LevelChunk chunk, int x, int z) {
         var level = chunk.getLevel();
-        if (level.dimensionType().hasCeiling()) return level.getMinBuildHeight();
+        if (level.dimensionType().hasCeiling()) return level.getMinY();
         int y = Math.min(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x & 15, z & 15), chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15));
         var pos = new BlockPos.MutableBlockPos(x, y, z);
-        for (int bottom = Math.max(level.getMinBuildHeight(), y - 64); y > bottom && !natural(chunk.getBlockState(pos.setY(y))); y--);
+        for (int bottom = Math.max(level.getMinY(), y - 64); y > bottom && !natural(chunk.getBlockState(pos.setY(y))); y--);
         return y - SURFACE;
     }
 
@@ -186,7 +186,7 @@ final class GroundSight {
                 if (step < STEPS && tail < CELLS) { queue[tail] = next; steps[tail++] = (byte) (step + 1); }
                 // Where the following stops, the drop below is still looked down: open space the body knows never
                 // has a floor it only supposes.
-                else if (pos.getY() < surfaceNow(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinBuildHeight()) {
+                else if (pos.getY() < surfaceNow(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinY()) {
                     var below = chunk.getBlockState(pos.move(0, -1, 0));
                     learn(chunk, pos, below, found);
                     if (below.isSolidRender(level, pos)) break;

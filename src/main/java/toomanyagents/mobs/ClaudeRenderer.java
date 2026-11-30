@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.HumanoidArm;
 
 /**
@@ -25,21 +25,21 @@ import net.minecraft.world.entity.HumanoidArm;
  */
 final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "claude"), "main");
+        Identifier.fromNamespaceAndPath("too_many_agents", "claude"), "main");
     static final ModelLayerLocation BABY_LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "small_claude"), "main");
-    private final ResourceLocation texture;
+        Identifier.fromNamespaceAndPath("too_many_agents", "small_claude"), "main");
+    private final Identifier texture;
 
     ClaudeRenderer(EntityRendererProvider.Context context, boolean baby) {
         super(context, new Model(context.bakeLayer(baby ? BABY_LAYER : LAYER), baby), baby ? 0.3F : 0.45F);
-        texture = ResourceLocation.fromNamespaceAndPath("too_many_agents",
+        texture = Identifier.fromNamespaceAndPath("too_many_agents",
             baby ? "textures/entity/small_claude.png" : "textures/entity/claude.png");
         addLayer(new HumanoidArmorLayer<>(this, new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
             new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)), context.getModelManager()));
     }
 
     @Override
-    public ResourceLocation getTextureLocation(Claude claude) {
+    public Identifier getTextureLocation(Claude claude) {
         return texture;
     }
 

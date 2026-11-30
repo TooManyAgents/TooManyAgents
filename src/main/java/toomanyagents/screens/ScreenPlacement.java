@@ -1,12 +1,13 @@
 package toomanyagents.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import toomanyagents.ui.SurveyMode;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
@@ -28,7 +29,6 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Placing a screen takes two right-clicks. The first uses the item on a block face like a painting, so a usable block
@@ -99,7 +99,7 @@ final class ScreenPlacement {
         if (corner == null) return;
         var mc = Minecraft.getInstance();
         // The server cools the item down when it refuses a first corner.
-        if (mc.player == null || mc.level != corner.level || mc.screen != null || mc.player.getInventory().selected != corner.slot
+        if (mc.player == null || mc.level != corner.level || mc.gui.screen() != null || mc.player.getInventory().selected != corner.slot
             || !(mc.player.getMainHandItem().is(Screens.ITEM.get())) || mc.player.getCooldowns().isOnCooldown(Screens.ITEM.get())) {
             cancel();
             return;
@@ -110,8 +110,8 @@ final class ScreenPlacement {
 
     /** Esc cancels placing. Called from the keyboard handler before Minecraft sees a key. */
     static boolean keyPress(int key, int action) {
-        if (corner == null || key != GLFW.GLFW_KEY_ESCAPE || Minecraft.getInstance().screen != null) return false;
-        if (action == GLFW.GLFW_PRESS) cancel();
+        if (corner == null || key != InputConstants.KEY_ESCAPE || Minecraft.getInstance().gui.screen() != null) return false;
+        if (action == InputConstants.PRESS) cancel();
         return true;
     }
 
@@ -120,14 +120,14 @@ final class ScreenPlacement {
         invalid.clear();
     }
 
-    private static Vec3 rightVector() { return Vec3.atLowerCornerOf(ScreenEntity.right(corner.facing, corner.up).getNormal()); }
+    private static Vec3 rightVector() { return Vec3.atLowerCornerOf(ScreenEntity.right(corner.facing, corner.up).getUnitVec3i()); }
 
     /** Follows the aim along the surface's plane, and checks each cell with the same rule a placed screen uses. */
     private static void check() {
         var mc = Minecraft.getInstance();
         float partial = mc.getTimer().getGameTimeDeltaPartialTick(true);
         Vec3 eye = mc.player.getEyePosition(partial), look = mc.player.getViewVector(partial);
-        Vec3 normal = Vec3.atLowerCornerOf(corner.facing.getNormal()), origin = Vec3.atCenterOf(corner.cell);
+        Vec3 normal = Vec3.atLowerCornerOf(corner.facing.getUnitVec3i()), origin = Vec3.atCenterOf(corner.cell);
         double toward = look.dot(normal);
         if (toward < -1e-4) {
             double distance = origin.relative(corner.facing, -0.5).subtract(eye).dot(normal) / toward;
@@ -135,7 +135,7 @@ final class ScreenPlacement {
                 Vec3 offset = eye.add(look.scale(distance)).subtract(origin);
                 int limit = ScreenEntity.MAX_SIZE - 1;
                 farRight = Math.clamp(Math.round(offset.dot(rightVector())), -limit, limit);
-                farUp = Math.clamp(Math.round(offset.dot(Vec3.atLowerCornerOf(corner.up.getNormal()))), -limit, limit);
+                farUp = Math.clamp(Math.round(offset.dot(Vec3.atLowerCornerOf(corner.up.getUnitVec3i()))), -limit, limit);
             }
         }
         invalid.clear();
@@ -169,7 +169,7 @@ final class ScreenPlacement {
         MinecraftServer server = mc.getSingleplayerServer();
         if (server == null) {
             var data = new JsonObject();
-            data.addProperty("dimension", dimension.location().toString());
+            data.addProperty("dimension", dimension.identifier().toString());
             var xyz = new JsonArray();
             xyz.add(pos.getX());
             xyz.add(pos.getY());
@@ -204,7 +204,7 @@ final class ScreenPlacement {
         SurveyMode.faces(pose, faces, slab, color);
         // Blocked cells show stronger on the surface, edge to edge.
         var matrix = pose.last().pose();
-        Vec3 right = rightVector(), up = Vec3.atLowerCornerOf(corner.up.getNormal()), out = Vec3.atLowerCornerOf(corner.facing.getNormal());
+        Vec3 right = rightVector(), up = Vec3.atLowerCornerOf(corner.up.getUnitVec3i()), out = Vec3.atLowerCornerOf(corner.facing.getUnitVec3i());
         for (var cell : invalid) quad(faces, matrix, Vec3.atCenterOf(cell).add(out.scale(-0.5 + 0.01)), right, up, INVALID, 0.35F);
         buffers.endBatch(SurveyMode.FACES);
         LevelRenderer.renderLineBox(pose, buffers.getBuffer(LINES), slab, (color >> 16 & 255) / 255F, (color >> 8 & 255) / 255F, (color & 255) / 255F, 0.9F);

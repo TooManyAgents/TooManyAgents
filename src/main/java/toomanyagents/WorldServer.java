@@ -8,7 +8,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -390,7 +390,7 @@ final class WorldServer {
                 }
                 case "screen.place" -> {
                     var dimension = ResourceKey.create(Registries.DIMENSION,
-                        ResourceLocation.parse(JsonState.text(data, "dimension")));
+                        Identifier.parse(JsonState.text(data, "dimension")));
                     var pos = Link.blockPos(data.get("pos"));
                     var facing = Direction.byName(JsonState.text(data, "facing"));
                     var up = Direction.byName(JsonState.text(data, "up"));

@@ -4,7 +4,7 @@ import com.mojang.datafixers.util.Pair;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -12,7 +12,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.MenuType;
@@ -68,7 +68,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
         for (int index = 36; index < 40; index++) {
             EquipmentSlot armor = switch (index) { case 36 -> EquipmentSlot.FEET; case 37 -> EquipmentSlot.LEGS;
                 case 38 -> EquipmentSlot.CHEST; default -> EquipmentSlot.HEAD; };
-            ResourceLocation icon = switch (armor) {
+            Identifier icon = switch (armor) {
                 case FEET -> InventoryMenu.EMPTY_ARMOR_SLOT_BOOTS;
                 case LEGS -> InventoryMenu.EMPTY_ARMOR_SLOT_LEGGINGS;
                 case CHEST -> InventoryMenu.EMPTY_ARMOR_SLOT_CHESTPLATE;
@@ -84,13 +84,13 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
                     owner.onEquipItem(armor, previous, stack);
                     super.setByPlayer(stack, previous);
                 }
-                @Override public Pair<ResourceLocation, ResourceLocation> getNoItemIcon() {
+                @Override public Pair<Identifier, Identifier> getNoItemIcon() {
                     return Pair.of(InventoryMenu.BLOCK_ATLAS, icon);
                 }
             });
         }
         addSlot(new Slot(inventory, 40, 80, 90) {
-            @Override public Pair<ResourceLocation, ResourceLocation> getNoItemIcon() {
+            @Override public Pair<Identifier, Identifier> getNoItemIcon() {
                 return Pair.of(InventoryMenu.BLOCK_ATLAS, InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD);
             }
         });
@@ -98,7 +98,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
 
     @Override public boolean stillValid(Player player) { return valid.getAsBoolean(); }
 
-    @Override public void clicked(int slot, int button, ClickType click, Player player) {
+    @Override public void clicked(int slot, int button, ContainerInput click, Player player) {
         if (!stillValid(player)) return;
         super.clicked(slot, button, click, player);
         if (!player.level().isClientSide()) save.run();

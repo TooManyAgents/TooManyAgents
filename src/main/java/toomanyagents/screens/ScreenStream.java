@@ -17,7 +17,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
@@ -107,7 +107,7 @@ public final class ScreenStream {
     }
 
     record Message(UUID screen, Op op, byte[] data) implements CustomPacketPayload {
-        static final Type<Message> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen_stream"));
+        static final Type<Message> TYPE = new Type<>(Identifier.fromNamespaceAndPath("too_many_agents", "screen_stream"));
         static final StreamCodec<RegistryFriendlyByteBuf, Message> CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, Message::screen,
             ByteBufCodecs.VAR_INT.map(ScreenStream::op, Op::ordinal), Message::op,

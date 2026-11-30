@@ -608,7 +608,7 @@ final class Packs {
                     .replaceAll("=net\\.minecraft\\S*\\}", "}");
                 if (why.startsWith("Feature order cycle"))
                     why += " Every biome in a dimension must list the features it shares with the others in the same order, step by step.";
-                return "the dimension " + stem.getKey().location() + " could not be built: " + why;
+                return "the dimension " + stem.getKey().identifier() + " could not be built: " + why;
             }
         }
         return null;

@@ -11,7 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.ExtraCodecs;
 
 /**
@@ -142,7 +142,7 @@ public record Station(String id, String name, String projectId, String projectRe
         String mob = text(request, "mob", this.mob, MAX_FIELD);
         // Only a changed mob is checked: the one it has, maybe from a mod since removed, never stops the station saving.
         if (!mob.isEmpty() && !mob.equals(this.mob)) {
-            var type = ResourceLocation.tryParse(mob);
+            var type = Identifier.tryParse(mob);
             if (type == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(type))
                 throw new IllegalArgumentException("Unknown mob type: " + mob + ".");
         }

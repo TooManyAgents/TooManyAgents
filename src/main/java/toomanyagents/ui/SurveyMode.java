@@ -1,11 +1,12 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,7 +29,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.ProjectColor;
 import toomanyagents.wards.Wards;
 
@@ -81,15 +81,15 @@ public final class SurveyMode {
     public static void start() {
         if (instance == null) return;
         instance.setOn(true);
-        Minecraft.getInstance().setScreen(null);
+        Minecraft.getInstance().gui.setScreen(null);
     }
 
     public boolean on() { return on; }
 
     public static boolean keyPress(int key, int action) {
-        if (instance == null || !instance.on || Minecraft.getInstance().screen != null
-                || key != GLFW.GLFW_KEY_ESCAPE) return false;
-        if (action == GLFW.GLFW_PRESS) instance.setOn(false);
+        if (instance == null || !instance.on || Minecraft.getInstance().gui.screen() != null
+                || key != InputConstants.KEY_ESCAPE) return false;
+        if (action == InputConstants.PRESS) instance.setOn(false);
         return true;
     }
 
@@ -124,7 +124,7 @@ public final class SurveyMode {
     private List<Box> visible() {
         var level = Minecraft.getInstance().level;
         if (!on || level == null) return List.of();
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         return boxes.stream().filter(box -> box.dimension().equals(dimension)).toList();
     }
 
@@ -132,7 +132,7 @@ public final class SurveyMode {
     private List<Wards.Ward> wards() {
         var client = Minecraft.getInstance();
         if (!on || client.level == null) return List.of();
-        String dimension = client.level.dimension().location().toString();
+        String dimension = client.level.dimension().identifier().toString();
         return wards.stream().filter(ward -> ward.dimension().equals(dimension)).toList();
     }
 
@@ -258,7 +258,7 @@ public final class SurveyMode {
 
     private void renderHud(RenderGuiEvent.Post event) {
         var client = Minecraft.getInstance();
-        if (client.screen != null || client.options.hideGui || !on) return;
+        if (client.gui.screen() != null || client.options.hideGui || !on) return;
         HudHint.add(HudHint.AREAS, "Showing areas, press Esc to hide");
     }
 

@@ -219,7 +219,7 @@ final class AmbientBehavior {
         for (var cell : BlockPos.betweenClosed(at.offset(-2, -1, -2), at.offset(2, 1, 2))) {
             var type = WalkNodeEvaluator.getPathTypeStatic(mob, cell);
             boolean walkable = type == PathType.WALKABLE;
-            if (!walkable && type != PathType.DANGER_FIRE) continue;
+            if (!walkable && type != PathType.FIRE_IN_NEIGHBOR) continue;
             // Ground clear of fire beats ground beside it, and nearer beats farther.
             if (out == null || walkable && !safe || walkable == safe && cell.distSqr(at) < out.distSqr(at)) { out = cell.immutable(); safe = walkable; }
         }

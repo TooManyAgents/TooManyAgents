@@ -1,14 +1,15 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayDeque;
 import java.text.BreakIterator;
 import java.util.Locale;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Whence;
 import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.renderer.RenderType;
@@ -57,7 +58,7 @@ final class ChatInput extends MultiLineEditBox {
         editKind = "";
     }
 
-    @Override protected void renderBackground(GuiGraphics graphics) { if (!bare) super.renderBackground(graphics); }
+    @Override protected void extractBackground(GuiGraphicsExtractor graphics) { if (!bare) super.extractBackground(graphics); }
 
     void insertText(String text) {
         if (!active) return;
@@ -77,7 +78,7 @@ final class ChatInput extends MultiLineEditBox {
     }
 
     static boolean shortcut(int modifiers) {
-        return (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SUPER)) != 0;
+        return (modifiers & (InputConstants.MOD_CONTROL | GLFW.GLFW_MOD_SUPER)) != 0;
     }
 
     private Edit snapshot() {
@@ -142,21 +143,21 @@ final class ChatInput extends MultiLineEditBox {
     private boolean navigate(int key, int modifiers) {
         boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
         boolean macCommand = Minecraft.ON_OSX && (modifiers & GLFW.GLFW_MOD_SUPER) != 0;
-        boolean word = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0
+        boolean word = (modifiers & InputConstants.MOD_CONTROL) != 0
             || Minecraft.ON_OSX && (modifiers & GLFW.GLFW_MOD_ALT) != 0;
         int cursor = textField.cursor(), target;
         String text = getValue();
-        if (macCommand && (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
-            target = key == GLFW.GLFW_KEY_UP ? 0 : text.length();
-        } else if (macCommand && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_BACKSPACE)) {
+        if (macCommand && (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN)) {
+            target = key == InputConstants.KEY_UP ? 0 : text.length();
+        } else if (macCommand && (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_BACKSPACE)) {
             int end = text.indexOf('\n', cursor);
-            target = key == GLFW.GLFW_KEY_RIGHT ? (end < 0 ? text.length() : end) : text.lastIndexOf('\n', cursor - 1) + 1;
-        } else if (word && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE)) {
-            target = wordBoundary(key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_DELETE);
-        } else if (!shift && !word && !macCommand && textField.hasSelection() && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT)) {
-            target = key == GLFW.GLFW_KEY_LEFT ? Math.min(cursor, textField.selectCursor) : Math.max(cursor, textField.selectCursor);
+            target = key == InputConstants.KEY_RIGHT ? (end < 0 ? text.length() : end) : text.lastIndexOf('\n', cursor - 1) + 1;
+        } else if (word && (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_BACKSPACE || key == InputConstants.KEY_DELETE)) {
+            target = wordBoundary(key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_DELETE);
+        } else if (!shift && !word && !macCommand && textField.hasSelection() && (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT)) {
+            target = key == InputConstants.KEY_LEFT ? Math.min(cursor, textField.selectCursor) : Math.max(cursor, textField.selectCursor);
         } else return false;
-        if (key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE) {
+        if (key == InputConstants.KEY_BACKSPACE || key == InputConstants.KEY_DELETE) {
             if (!textField.hasSelection()) select(cursor, target);
             textField.insertText("");
         } else select(shift ? textField.selectCursor : target, target);
@@ -166,8 +167,8 @@ final class ChatInput extends MultiLineEditBox {
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (!active) return false;
         boolean command = shortcut(modifiers), shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
-        if (command && (key == GLFW.GLFW_KEY_Z || key == GLFW.GLFW_KEY_Y)) {
-            boolean forward = key == GLFW.GLFW_KEY_Y || shift;
+        if (command && (key == InputConstants.KEY_Z || key == InputConstants.KEY_Y)) {
+            boolean forward = key == InputConstants.KEY_Y || shift;
             var source = forward ? redo : undo;
             var destination = forward ? undo : redo;
             if (!source.isEmpty()) { destination.addLast(snapshot()); restore(source.removeLast()); }
@@ -175,18 +176,18 @@ final class ChatInput extends MultiLineEditBox {
         }
         var before = snapshot();
         boolean handled;
-        if (command && key == GLFW.GLFW_KEY_A) { select(0, getValue().length()); handled = true; }
-        else if (command && (key == GLFW.GLFW_KEY_C || key == GLFW.GLFW_KEY_X)) {
+        if (command && key == InputConstants.KEY_A) { select(0, getValue().length()); handled = true; }
+        else if (command && (key == InputConstants.KEY_C || key == InputConstants.KEY_X)) {
             if (textField.hasSelection()) {
                 Minecraft.getInstance().keyboardHandler.setClipboard(textField.getSelectedText());
-                if (key == GLFW.GLFW_KEY_X) textField.insertText("");
+                if (key == InputConstants.KEY_X) textField.insertText("");
             }
             handled = true;
-        } else if (command && key == GLFW.GLFW_KEY_V) {
+        } else if (command && key == InputConstants.KEY_V) {
             insertText(Minecraft.getInstance().keyboardHandler.getClipboard());
             return true;
         } else handled = navigate(key, modifiers) || super.keyPressed(key, scanCode, modifiers);
-        boolean deleting = key == GLFW.GLFW_KEY_BACKSPACE || key == GLFW.GLFW_KEY_DELETE;
+        boolean deleting = key == InputConstants.KEY_BACKSPACE || key == InputConstants.KEY_DELETE;
         recordEdit(before, deleting ? "delete" + key : "command");
         if (!deleting) editKind = "";
         clicks = 0;
@@ -248,7 +249,7 @@ final class ChatInput extends MultiLineEditBox {
         if (focused) focusedAt = Util.getMillis();
     }
 
-    @Override protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    @Override protected void renderContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         String text = getValue();
         if (text.isEmpty() && !isFocused()) { if (!bare) super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
         boolean marked = mentions != null && !mentions.placed().isEmpty();
@@ -256,7 +257,7 @@ final class ChatInput extends MultiLineEditBox {
         if (marked) eachMention(text, (x0, x1, y, segment) -> fill(graphics, null, x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
         renderText(graphics, text);
         if (!marked) return;
-        eachMention(text, (x0, x1, y, segment) -> graphics.drawString(font, segment, x0, y, ComposerMentions.INK, ChatFont.shadow(font)));
+        eachMention(text, (x0, x1, y, segment) -> graphics.text(font, segment, x0, y, ComposerMentions.INK, ChatFont.shadow(font)));
         // A command's arguments, until some are typed.
         for (var mention : mentions.placed()) {
             if (mention.hint().isEmpty() || !text.substring(Math.min(mention.end(), text.length())).isBlank()) continue;
@@ -272,7 +273,7 @@ final class ChatInput extends MultiLineEditBox {
             float room = getX() + getWidth() - innerPadding() - x;
             if (x < 0 || room <= 0) continue;
             String hint = font.width(mention.hint()) <= room ? mention.hint() : font.plainSubstrByWidth(mention.hint(), (int) room - font.width("…")) + "…";
-            graphics.drawString(font, hint, x, lineY, Composer.DIM, false);
+            graphics.text(font, hint, x, lineY, Composer.DIM, false);
         }
     }
 
@@ -280,7 +281,7 @@ final class ChatInput extends MultiLineEditBox {
      * The native editor's text, cursor and selection, each line drawn whole. The native editor draws a line in two
      * parts either side of the cursor, from a rounded position, so text with fractional widths shifts as it blinks.
      */
-    private void renderText(GuiGraphics graphics, String text) {
+    private void renderText(GuiGraphicsExtractor graphics, String text) {
         int cursor = textField.cursor(), x = getX() + innerPadding(), y = getY() + innerPadding();
         boolean blink = isFocused() && (Util.getMillis() - focusedAt) / 300 % 2 == 0;
         int selectFrom = Math.min(cursor, textField.selectCursor), selectTo = Math.max(cursor, textField.selectCursor);
@@ -288,11 +289,11 @@ final class ChatInput extends MultiLineEditBox {
         for (int i = 0; i < lines.size(); i++, y += 9) {
             int begin = lines.get(i)[0], end = lines.get(i)[1];
             if (!withinContentAreaTopBottom(y, y + 9)) continue;
-            graphics.drawString(font, text.substring(begin, end), x, y, TEXT, ChatFont.shadow(font));
+            graphics.text(font, text.substring(begin, end), x, y, TEXT, ChatFont.shadow(font));
             if (blink && cursor >= begin && cursor <= end) {
                 float at = x + width(text.substring(begin, cursor));
                 if (cursor < text.length()) fill(graphics, null, at, y - 1, at + 1, y + 10, CURSOR);
-                else graphics.drawString(font, "_", at, y, CURSOR, ChatFont.shadow(font));
+                else graphics.text(font, "_", at, y, CURSOR, ChatFont.shadow(font));
             }
             if (selectFrom < selectTo && selectFrom <= end && selectTo >= begin) {
                 float from = x + width(text.substring(begin, Math.max(selectFrom, begin)));
@@ -305,13 +306,13 @@ final class ChatInput extends MultiLineEditBox {
     private float width(String text) { return font.getSplitter().stringWidth(text); }
 
     /** A fill at fractional positions, which the native fill can't take. */
-    private static void fill(GuiGraphics graphics, RenderType type, float x0, float y0, float x1, float y1, int color) {
-        graphics.pose().pushPose();
+    private static void fill(GuiGraphicsExtractor graphics, RenderType type, float x0, float y0, float x1, float y1, int color) {
+        graphics.pose().pushMatrix();
         graphics.pose().translate(x0, y0, 0);
         graphics.pose().scale(x1 - x0, y1 - y0, 1);
         if (type == null) graphics.fill(0, 0, 1, 1, color);
         else graphics.fill(type, 0, 0, 1, 1, color);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** The text's wrapped lines, as the native field wraps them. */
@@ -339,7 +340,7 @@ final class ChatInput extends MultiLineEditBox {
         }
     }
 
-    @Override protected void renderDecorations(GuiGraphics graphics) {
+    @Override protected void renderDecorations(GuiGraphicsExtractor graphics) {
         // A thin line like the chat's scrollbar, without the native editor's character-count footer, clear of the send key.
         if (!scrollbarVisible()) return;
         int thumbHeight = Math.clamp(getHeight() * getHeight() / (getInnerHeight() + 4), 8, getHeight());

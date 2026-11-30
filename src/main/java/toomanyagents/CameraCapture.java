@@ -22,7 +22,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -240,7 +240,7 @@ final class CameraCapture {
             var center = BlockPos.containing(view.at() != null ? view.at() : eye);
             int radius = level.getServer().getPlayerList().getViewDistance(), cx = center.getX() >> 4, cz = center.getZ() >> 4;
             if (level.getChunkSource().getChunkNow(cx, cz) == null) throw new IllegalStateException("view_unloaded: the world isn't loaded where the camera looks - look nearer to where you are");
-            var range = new AABB((cx - radius) * 16, level.getMinBuildHeight(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
+            var range = new AABB((cx - radius) * 16, level.getMinY(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));
             var frustum = new FrustumIntersection(projection(view, near, (float) corner.length() + 1).mul(camera));
@@ -446,7 +446,7 @@ final class CameraCapture {
                     float r = (color >> 16 & 255) * 0.75F / 255, g = (color >> 8 & 255) * 0.75F / 255, b = (color & 255) * 0.75F / 255;
                     float bx = (float) (x - eye.x), by = (float) (y - eye.y), bz = (float) (z - eye.z);
                     for (var face : net.minecraft.core.Direction.values()) {
-                        var n = face.getNormal();
+                        var n = face.getUnitVec3i();
                         float fx = bx + .5F + n.getX() * .5F, fy = by + .5F + n.getY() * .5F, fz = bz + .5F + n.getZ() * .5F;
                         // Only faces turned away from the camera: the inside of the block, seen through the cut.
                         double facing = ortho ? n.getX() * normal.x + n.getY() * normal.y + n.getZ() * normal.z : n.getX() * fx + n.getY() * fy + n.getZ() * fz;
@@ -518,9 +518,9 @@ final class CameraCapture {
             if (placed.stream().anyMatch(bounds::intersects)) continue;
             placed.add(bounds);
             g.setColor(outline);
-            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (dx != 0 || dy != 0) g.drawString(thing.label(), x + dx, y + dy);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (dx != 0 || dy != 0) g.text(thing.label(), x + dx, y + dy);
             g.setColor(Color.WHITE);
-            g.drawString(thing.label(), x, y);
+            g.text(thing.label(), x, y);
         }
         g.dispose();
     }
@@ -600,7 +600,7 @@ final class CameraCapture {
                 if (root.equals(own)) continue;
                 (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).add(root);
             }
-            if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) vanilla.add(0, ClientAssets.root());
+            if (net.neoforged.fml.loading.FMLEnvironment.getDist().isDedicatedServer()) vanilla.add(0, ClientAssets.root());
             else if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block"))))
                 throw new IllegalStateException("camera images need Minecraft's client assets, which this game does not have");
             roots.add(own.resolve("too_many_agents/camera"));

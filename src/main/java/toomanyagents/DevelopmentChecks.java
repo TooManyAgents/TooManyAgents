@@ -11,7 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -165,7 +165,7 @@ final class DevelopmentChecks {
         body.setNoAi(true);
         body.setCanPickUpLoot(false);
         body.setNoGravity(true);
-        body.setInvulnerable(true);
+        body.setPermanentlyInvulnerable(true);
         body.setPersistenceRequired();
         body.getPersistentData().putBoolean(FIXTURE, true);
         mode = BodySettings.Mode.SURVIVAL;
@@ -239,7 +239,7 @@ final class DevelopmentChecks {
                 require(hands.containerMenu != hands.inventoryMenu, "chest_menu_did_not_open");
                 int menuId = hands.containerMenu.containerId;
                 int cobbleSlot = findInventoryMenuSlot(Items.COBBLESTONE);
-                hands.clickMenu(menuId, cobbleSlot, 0, ClickType.QUICK_MOVE);
+                hands.clickMenu(menuId, cobbleSlot, 0, ContainerInput.QUICK_MOVE);
                 var chest = (ChestBlockEntity) level.getBlockEntity(CHEST);
                 require(chest != null && countContainer(chest, Items.COBBLESTONE) == 8 && count(Items.COBBLESTONE) == 0,
                     "chest_deposit_failed");
@@ -249,7 +249,7 @@ final class DevelopmentChecks {
                     if (slot.container != hands.getInventory() && slot.getItem().is(Items.COBBLESTONE)) { chestSlot = index; break; }
                 }
                 require(chestSlot >= 0, "deposited_chest_stack_not_found");
-                hands.clickMenu(menuId, chestSlot, 0, ClickType.QUICK_MOVE);
+                hands.clickMenu(menuId, chestSlot, 0, ContainerInput.QUICK_MOVE);
                 require(countContainer(chest, Items.COBBLESTONE) == 0 && count(Items.COBBLESTONE) == 8, "chest_withdrawal_failed");
                 hands.closeMenu();
                 require(hands.containerMenu == hands.inventoryMenu, "chest_menu_did_not_close");
@@ -259,12 +259,12 @@ final class DevelopmentChecks {
             case 6 -> {
                 putOne(Items.OAK_LOG, 1);
                 require(hands.inventoryMenu.getSlot(0).getItem().is(Items.OAK_PLANKS), "planks_recipe_not_resolved");
-                hands.clickMenu(0, 0, 0, ClickType.QUICK_MOVE);
+                hands.clickMenu(0, 0, 0, ContainerInput.QUICK_MOVE);
                 require(count(Items.OAK_LOG) == 0 && count(Items.OAK_PLANKS) == 4, "planks_recipe_did_not_consume_log");
                 putOne(Items.OAK_PLANKS, 1);
                 putOne(Items.OAK_PLANKS, 3);
                 require(hands.inventoryMenu.getSlot(0).getItem().is(Items.STICK), "sticks_recipe_not_resolved");
-                hands.clickMenu(0, 0, 0, ClickType.QUICK_MOVE);
+                hands.clickMenu(0, 0, 0, ContainerInput.QUICK_MOVE);
                 require(count(Items.OAK_PLANKS) == 2 && count(Items.STICK) == 4, "sticks_recipe_did_not_consume_two_planks");
                 passed("Native inventory crafting converted the mined log to four planks, then two planks to four sticks through result-slot clicks.");
                 next("table_crafting");
@@ -276,7 +276,7 @@ final class DevelopmentChecks {
                 putOne(Items.OAK_PLANKS, 5);
                 putOne(Items.STICK, 8);
                 require(hands.containerMenu.getSlot(0).getItem().is(Items.WOODEN_SWORD), "table_sword_recipe_not_resolved");
-                hands.clickMenu(hands.containerMenu.containerId, 0, 0, ClickType.QUICK_MOVE);
+                hands.clickMenu(hands.containerMenu.containerId, 0, 0, ContainerInput.QUICK_MOVE);
                 require(count(Items.WOODEN_SWORD) == 1 && count(Items.OAK_PLANKS) == 0 && count(Items.STICK) == 3,
                     "table_crafting_did_not_consume_ingredients");
                 hands.closeMenu();
@@ -328,7 +328,7 @@ final class DevelopmentChecks {
                 require(hands.containerMenu != hands.inventoryMenu, "chest_menu_did_not_reopen");
                 positionBody(BASE.offset(-12, 0, 0));
                 try {
-                    hands.clickMenu(id, 0, 0, ClickType.QUICK_MOVE);
+                    hands.clickMenu(id, 0, 0, ContainerInput.QUICK_MOVE);
                     throw new IllegalStateException("distant_chest_click_was_accepted");
                 } catch (IllegalStateException expected) {
                     require(expected.getMessage().equals("menu_no_longer_valid"), "unexpected_invalid_menu_failure: " + expected.getMessage());
@@ -371,9 +371,9 @@ final class DevelopmentChecks {
         int source = findInventoryMenuSlot(item);
         int id = hands.containerMenu.containerId;
         require(hands.containerMenu.getCarried().isEmpty(), "craft_cursor_not_empty");
-        hands.clickMenu(id, source, 0, ClickType.PICKUP);
-        hands.clickMenu(id, destination, 1, ClickType.PICKUP);
-        if (!hands.containerMenu.getCarried().isEmpty()) hands.clickMenu(id, source, 0, ClickType.PICKUP);
+        hands.clickMenu(id, source, 0, ContainerInput.PICKUP);
+        hands.clickMenu(id, destination, 1, ContainerInput.PICKUP);
+        if (!hands.containerMenu.getCarried().isEmpty()) hands.clickMenu(id, source, 0, ContainerInput.PICKUP);
         require(hands.containerMenu.getCarried().isEmpty(), "craft_cursor_not_returned");
     }
 

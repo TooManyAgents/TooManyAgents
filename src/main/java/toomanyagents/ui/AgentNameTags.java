@@ -13,7 +13,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.level.ClipContext;
@@ -25,7 +25,7 @@ import net.neoforged.neoforge.client.ClientHooks;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.TriState;
+import net.minecraft.util.TriState;
 import org.joml.Matrix4f;
 import toomanyagents.ProjectColor;
 
@@ -324,7 +324,7 @@ public final class AgentNameTags {
      * is something for it, the slot. lines: what the plate above the name says: its speech, or that it works, or else
      * its task. Widths and lineHeight are in nametag pixels.
      */
-    record Layout(String name, int nameWidth, ResourceLocation provider, Mark mark, int color, int width,
+    record Layout(String name, int nameWidth, Identifier provider, Mark mark, int color, int width,
                   List<String> lines, float lineWidth, float lineHeight) {
         static Layout of(NameTag agent, boolean reserveSlot) {
             var font = Minecraft.getInstance().font;
@@ -382,7 +382,7 @@ public final class AgentNameTags {
         font.drawInBatch(text, 0, 0, color, false, textMatrix, buffers, Font.DisplayMode.NORMAL, 0, light);
     }
 
-    private static void icon(Matrix4f matrix, MultiBufferSource buffers, ResourceLocation texture, int x, int y, int light) {
+    private static void icon(Matrix4f matrix, MultiBufferSource buffers, Identifier texture, int x, int y, int light) {
         var out = buffers.getBuffer(RenderType.text(texture));
         out.addVertex(matrix, x, y + 9, 0).setColor(-1).setUv(0, 1).setLight(light);
         out.addVertex(matrix, x + 9, y + 9, 0).setColor(-1).setUv(1, 1).setLight(light);

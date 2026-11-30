@@ -13,7 +13,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -286,7 +286,7 @@ public final class SpawnGhost {
 
     /** Right-click the waiting ghost to type to it; punch it to let it go. */
     private static void click(InputEvent.InteractionKeyMappingTriggered event) {
-        if (Minecraft.getInstance().screen != null || !aimed()) return;
+        if (Minecraft.getInstance().gui.screen() != null || !aimed()) return;
         if (event.isAttack()) {
             event.setCanceled(true);
             clear();
@@ -304,7 +304,7 @@ public final class SpawnGhost {
         Vec3 camera = event.getCamera().getPosition();
         var buffers = client.renderBuffers().bufferSource();
         var access = AgentKey.spawnAccess();
-        if (client.screen == null && access != null && AgentModels.bbConnected(access) && !aimed()) {
+        if (client.gui.screen() == null && access != null && AgentModels.bbConnected(access) && !aimed()) {
             // No box offers a new agent while the crosshair is on one of yours.
             var spot = BowCasting.hovering() ? null : inReach();
             if (spot == null) return;
@@ -369,7 +369,7 @@ public final class SpawnGhost {
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations")) {
             var station = item.getAsJsonObject();
             if (!AgentModels.text(station, "id").equals(stationId)) continue;
-            if (!AgentModels.text(station, "dimension").equals(client.level.dimension().location().toString())) return null;
+            if (!AgentModels.text(station, "dimension").equals(client.level.dimension().identifier().toString())) return null;
             var p = station.getAsJsonArray("pos");
             var on = new BlockPos(p.get(0).getAsInt(), p.get(1).getAsInt() + 1, p.get(2).getAsInt());
             return SpawnSpot.find(client.level, on, mob, station) ? mob.blockPosition() : null;
@@ -400,7 +400,7 @@ public final class SpawnGhost {
 
     /** A new entity of this mob in this client's level; null for an unknown type. */
     private static Entity newEntity(String mob) {
-        var id = ResourceLocation.tryParse(mob);
+        var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
         return type == null ? null : type.create(Minecraft.getInstance().level);
     }

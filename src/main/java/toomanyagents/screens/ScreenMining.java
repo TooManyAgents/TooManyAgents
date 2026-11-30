@@ -43,7 +43,7 @@ final class ScreenMining {
     }
 
     private static ScreenEntity aimed(Minecraft mc) {
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator() || !mc.options.keyAttack.isDown()
+        if (mc.player == null || mc.level == null || mc.gui.screen() != null || mc.player.isSpectator() || !mc.options.keyAttack.isDown()
             || !ScreenInput.sneaking()) return null;
         return mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof ScreenEntity screen && !screen.isRemoved() ? screen : null;
     }

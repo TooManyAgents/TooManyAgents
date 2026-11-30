@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -9,7 +10,7 @@ import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
@@ -20,7 +21,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.ProjectColor;
 import toomanyagents.stations.Stations;
 import toomanyagents.stations.SummoningBow;
@@ -113,7 +113,7 @@ public final class BowPicker {
     /** So do the left and right arrow keys, for players without a scroll wheel. */
     private void arrow(ScreenEvent.KeyPressed.Pre event) {
         int key = event.getKeyCode();
-        if ((key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) && step(event.getScreen(), key == GLFW.GLFW_KEY_RIGHT ? 1 : -1)) event.setCanceled(true);
+        if ((key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT) && step(event.getScreen(), key == InputConstants.KEY_RIGHT ? 1 : -1)) event.setCanceled(true);
     }
 
     /** Moves the provider of the bow under the mouse by one, if there is one there to change. */
@@ -164,14 +164,14 @@ public final class BowPicker {
         @Override public int getHeight() { return choices.isEmpty() ? 0 : CELL + 3; }
         @Override public int getWidth(Font font) { return Math.max(0, choices.size() * (CELL + GAP) - GAP); }
 
-        @Override public void renderImage(Font font, int x, int y, GuiGraphics graphics) {
+        @Override public void renderImage(Font font, int x, int y, GuiGraphicsExtractor graphics) {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             for (int i = 0; i < choices.size(); i++) {
                 int left = x + i * (CELL + GAP);
                 boolean selected = choices.get(i).equals(bow.providerId());
                 graphics.fill(left, y, left + CELL, y + CELL, selected ? 0x50FFFFFF : 0x24FFFFFF);
-                if (selected) graphics.renderOutline(left, y, CELL, CELL, 0xFFFFFFFF);
+                if (selected) graphics.outline(left, y, CELL, CELL, 0xFFFFFFFF);
                 var icon = ProviderIcon.textureFor(choices.get(i));
                 if (icon != null) graphics.blit(icon, left + (CELL - ICON) / 2, y + (CELL - ICON) / 2, 0, 0, ICON, ICON, ICON, ICON);
             }

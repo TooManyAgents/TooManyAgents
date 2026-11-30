@@ -13,7 +13,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.model.ModelBakery;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * A screen's stone body on the 16-per-block pixel grid: the bezel and its sides, the recesses of the page and the
@@ -30,7 +30,7 @@ final class ScreenBezel {
     private static final float FACING = 0.8F, UP = 1.0F, DOWN = 0.5F, SIDE = 0.6F;
     private static final float CHIN = 0.94F, KEY_FACE = 1.32F;
 
-    private static final ResourceLocation STONE = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/bezel");
+    private static final Identifier STONE = Identifier.fromNamespaceAndPath("too_many_agents", "screen/bezel");
     /** Each crack texel's strength, 0 to 1, from the 16x16 tile that veins glow through. */
     private static final float[] CRACK = new float[256];
     private static boolean loaded;
@@ -257,7 +257,7 @@ final class ScreenBezel {
     /** A view's cached vein masks, rebuilt when its size or field layout changes. */
     static final class Veins {
         private final String layout;
-        private final ResourceLocation[] ids = new ResourceLocation[2];
+        private final Identifier[] ids = new Identifier[2];
 
         private Veins(String layout) { this.layout = layout; }
 
@@ -292,9 +292,9 @@ final class ScreenBezel {
             for (int r = 0; r < h; r++)
                 for (int c = 0; c < w; c++) {
                     int gray = Math.round((0.75F + 0.25F * CRACK[(r % 16) * 16 + c % 16]) * 255), a = Math.round(alpha[r * w + c] * 255);
-                    image.setPixelRGBA(c, r, a << 24 | gray << 16 | gray << 8 | gray);
+                    image.setPixelABGR(c, r, a << 24 | gray << 16 | gray << 8 | gray);
                 }
-            var id = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
+            var id = Identifier.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
             Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
             view.veins.ids[state] = id;
         }
@@ -438,7 +438,7 @@ final class ScreenBezel {
             for (int x = 0; x < stone.getWidth(); x++) {
                 int pixel = stone.getPixelRGBA(x, y), doubled = 0xFF000000;
                 for (int shift = 0; shift < 24; shift += 8) doubled |= Math.min(255, (pixel >>> shift & 0xFF) * 2) << shift;
-                stone.setPixelRGBA(x, y, doubled);
+                stone.setPixelABGR(x, y, doubled);
             }
         Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));
         // Sampled to 16x16, so a resource pack's crack can be any size.
@@ -451,7 +451,7 @@ final class ScreenBezel {
     /** A resource pack's texture, or the mod's own when the pack's isn't an image. */
     private static NativeImage read(String name) {
         String path = "textures/screen/" + name + ".png";
-        try (var in = Minecraft.getInstance().getResourceManager().open(ResourceLocation.fromNamespaceAndPath("too_many_agents", path))) {
+        try (var in = Minecraft.getInstance().getResourceManager().open(Identifier.fromNamespaceAndPath("too_many_agents", path))) {
             return NativeImage.read(NativeImage.Format.RGBA, in);
         } catch (IOException | RuntimeException unreadable) {
             LOG.warn("Using the mod's own screen texture {}, since a resource pack's can't be read", name, unreadable);

@@ -2,7 +2,7 @@ package toomanyagents.screens;
 
 import java.awt.Cursor;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** The page's cursor, drawn in place of the crosshair: '#' outline, '.' fill, 'o' the pen's color. */
 final class CursorArt {
@@ -114,12 +114,12 @@ final class CursorArt {
         };
     }
 
-    static void draw(GuiGraphics graphics, int shape, int x, int y) { draw(graphics, art(shape), x, y); }
+    static void draw(GuiGraphicsExtractor graphics, int shape, int x, int y) { draw(graphics, art(shape), x, y); }
 
     /** The pen the screen's GUI shows over its page while it's drawn on. */
-    static void pen(GuiGraphics graphics, int x, int y) { draw(graphics, PEN_ART, x, y); }
+    static void pen(GuiGraphicsExtractor graphics, int x, int y) { draw(graphics, PEN_ART, x, y); }
 
-    private static void draw(GuiGraphics graphics, Art art, int x, int y) {
+    private static void draw(GuiGraphicsExtractor graphics, Art art, int x, int y) {
         // About two screen pixels per art pixel at common GUI scales.
         float pixel = Minecraft.getInstance().getWindow().getGuiScale() >= 3 ? 0.5f : 1f;
         int pen = 0xFF000000 | ScreenDrawing.pen();

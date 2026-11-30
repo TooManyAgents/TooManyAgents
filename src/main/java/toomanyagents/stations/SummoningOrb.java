@@ -56,7 +56,7 @@ public final class SummoningOrb extends ThrowableProjectile {
 
     @Override public void tick() {
         super.tick();
-        if (level().isClientSide) toomanyagents.Contained.run("a summoning orb's trail", this::trail);
+        if (level().isClientSide()) toomanyagents.Contained.run("a summoning orb's trail", this::trail);
         else if (tickCount > LIFETIME) discard();
     }
 

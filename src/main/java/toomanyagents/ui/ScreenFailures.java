@@ -26,15 +26,15 @@ public final class ScreenFailures {
     public static boolean closed(String doing, Throwable failure) {
         if (!ours(failure)) return false;
         var client = Minecraft.getInstance();
-        LOGGER.error("{} failed and was closed ({})", client.screen == null ? "A screen" : client.screen.getClass().getName(), doing, failure);
-        TrustWarning.failed(client.screen);
+        LOGGER.error("{} failed and was closed ({})", client.gui.screen() == null ? "A screen" : client.gui.screen().getClass().getName(), doing, failure);
+        TrustWarning.failed(client.gui.screen());
         // A draw that stopped halfway may have left these set, and they would clip or tint everything drawn after.
         RenderSystem.disableScissor();
         RenderSystem.setShaderColor(1, 1, 1, 1);
         try {
             // The server has a container open for a container screen and must hear that it closed.
-            if (client.screen instanceof AbstractContainerScreen<?> && client.player != null) client.player.closeContainer();
-            else if (client.screen != null) client.setScreen(null);
+            if (client.gui.screen() instanceof AbstractContainerScreen<?> && client.player != null) client.player.closeContainer();
+            else if (client.gui.screen() != null) client.gui.setScreen(null);
         } catch (RuntimeException stuck) {
             // The game refuses to return to the world while leaving it. Whatever it shows next replaces the screen.
             LOGGER.error("Could not close the failed screen", stuck);

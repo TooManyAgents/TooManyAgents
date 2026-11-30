@@ -43,7 +43,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagKey;
@@ -109,7 +109,7 @@ final class PackChecks {
     private enum Type { RECIPE, LOOT, ADVANCEMENT, FUNCTION, STRUCTURE, TAG, FUNCTION_TAG, DATA_MAP, LOOT_MODIFIER, LOOT_MODIFIER_LIST, REGISTRY }
 
     /** One file under data/, what the game reads it as and the id it reads it under. */
-    private record Data(PackFile file, Type type, String dir, ResourceKey<? extends Registry<?>> registry, ResourceLocation id) {}
+    private record Data(PackFile file, Type type, String dir, ResourceKey<? extends Registry<?>> registry, Identifier id) {}
 
     /** Every file of a pack; pack.mcmeta and pack.png are Packs' to check. */
     static Findings check(MinecraftServer server, List<PackFile> files) {
@@ -158,7 +158,7 @@ final class PackChecks {
         var parts = dataPath(path);
         if (parts == null) { findings.warn(path, "The game ignores files directly in data/: they go in data/<namespace>/<kind>/."); return null; }
         String namespace = parts[0], rest = parts[1];
-        if (!ResourceLocation.isValidNamespace(namespace) || !ResourceLocation.isValidPath(rest)) {
+        if (!Identifier.isValidNamespace(namespace) || !Identifier.isValidPath(rest)) {
             findings.warn(path, "The game ignores this file: names in data/ may only use a-z 0-9 _ - . and /.");
             return null;
         }
@@ -183,7 +183,7 @@ final class PackChecks {
             }
             case "data_maps" -> {
                 for (var entry : server.reloadableRegistries().get().registries().toList()) {
-                    String maps = DataMapLoader.PATH + "/" + DataMapLoader.getFolderLocation(entry.key().location());
+                    String maps = DataMapLoader.PATH + "/" + DataMapLoader.getFolderLocation(entry.key().identifier());
                     if (rest.startsWith(maps + "/") && maps.length() > dir.length()) { type = Type.DATA_MAP; dir = maps; registry = entry.key(); }
                 }
             }
@@ -201,7 +201,7 @@ final class PackChecks {
             findings.warn(path, "The game ignores this file: it reads only " + extension + " files in " + dir + "/.");
             return null;
         }
-        var id = ResourceLocation.fromNamespaceAndPath(namespace, rest.substring(dir.length() + 1, rest.length() - extension.length()));
+        var id = Identifier.fromNamespaceAndPath(namespace, rest.substring(dir.length() + 1, rest.length() - extension.length()));
         return new Data(file, type, dir, registry, id);
     }
 
@@ -236,10 +236,10 @@ final class PackChecks {
         final ICondition.IContext conditions;
         final RegistryOps<JsonElement> ops;
         // What this pack defines: element ids by registry, function ids, and tag ids by tag directory.
-        final Map<ResourceKey<?>, Set<ResourceLocation>> defined = new HashMap<>();
-        final Set<ResourceLocation> functions = new HashSet<>(), lootIds = new HashSet<>(), advancements = new HashSet<>();
-        final Map<String, Set<ResourceLocation>> tags = new HashMap<>();
-        Set<ResourceLocation> listedModifiers;
+        final Map<ResourceKey<?>, Set<Identifier>> defined = new HashMap<>();
+        final Set<Identifier> functions = new HashSet<>(), lootIds = new HashSet<>(), advancements = new HashSet<>();
+        final Map<String, Set<Identifier>> tags = new HashMap<>();
+        Set<Identifier> listedModifiers;
         com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher;
 
         Checker(MinecraftServer server, List<Data> data, Findings findings) {
@@ -380,13 +380,13 @@ final class PackChecks {
             else live(path, server -> server.getServerResources().managers().getConditionContext().getAllTags(registryCast(registry)).containsKey(id));
         }
 
-        boolean tagExists(Data file, ResourceLocation id) {
+        boolean tagExists(Data file, Identifier id) {
             if (tags.getOrDefault(file.dir(), Set.of()).contains(id)) return true;
             if (file.type() == Type.FUNCTION_TAG) return contains(server.getFunctions().getTagNames(), id);
             return conditions.getAllTags(registryCast(file.registry())).containsKey(id);
         }
 
-        boolean elementExists(Data file, ResourceLocation id) {
+        boolean elementExists(Data file, Identifier id) {
             if (file.type() == Type.FUNCTION_TAG) return functions.contains(id) || server.getFunctions().get(id).isPresent();
             var registry = file.registry();
             if (registryData().noneMatch(data -> data.key().equals(registry)) && defined.getOrDefault(registry, Set.of()).contains(id)) return true;
@@ -398,7 +398,7 @@ final class PackChecks {
             var registry = registryCast(file.registry());
             var type = RegistryManager.getDataMap(registry, file.id());
             if (type == null) {
-                findings.warn(path, "The game ignores this file: there is no data map " + file.id() + " for " + file.registry().location() + ".");
+                findings.warn(path, "The game ignores this file: there is no data map " + file.id() + " for " + file.registry().identifier() + ".");
                 return;
             }
             var parsed = DataMapFile.codec(registry, type).parse(ops, lenient(file));
@@ -407,12 +407,12 @@ final class PackChecks {
             for (var target : parsed.getOrThrow().values().keySet()) {
                 var key = target.right().orElse(null);
                 if (key != null && live != null && !live.containsKey(key))
-                    findings.warn(path, key.location() + " doesn't exist, so the game skips its entry.");
+                    findings.warn(path, key.identifier() + " doesn't exist, so the game skips its entry.");
             }
             findings.effects.put(path, Effect.LIVE);
         }
 
-        Set<ResourceLocation> listedModifiers() {
+        Set<Identifier> listedModifiers() {
             if (listedModifiers != null) return listedModifiers;
             listedModifiers = new HashSet<>();
             for (var file : data) {
@@ -422,7 +422,7 @@ final class PackChecks {
                     var entries = GsonHelper.getAsJsonArray(list, "entries");
                     GsonHelper.getAsBoolean(list, "replace", false);
                     for (int i = 0; i < entries.size(); i++)
-                        listedModifiers.add(ResourceLocation.parse(GsonHelper.convertToString(entries.get(i), "entries[" + i + "]")));
+                        listedModifiers.add(Identifier.parse(GsonHelper.convertToString(entries.get(i), "entries[" + i + "]")));
                 } catch (Exception | StackOverflowError failure) { findings.error(file.file().path(), message(failure)); }
             }
             return listedModifiers;
@@ -450,16 +450,16 @@ final class PackChecks {
      */
     static void registryErrors(MinecraftServer server, List<PackFile> files, Findings findings, String why) {
         int before = findings.errors.size();
-        var defined = new HashMap<ResourceKey<?>, Set<ResourceLocation>>();
+        var defined = new HashMap<ResourceKey<?>, Set<Identifier>>();
         record Parsed(PackFile file, RegistryDataLoader.RegistryData<?> data) {}
         var parsed = new ArrayList<Parsed>();
         for (var file : files) {
             var parts = dataPath(file.path());
-            if (parts == null || !file.path().endsWith(".json") || !ResourceLocation.isValidNamespace(parts[0]) || !ResourceLocation.isValidPath(parts[1])) continue;
+            if (parts == null || !file.path().endsWith(".json") || !Identifier.isValidNamespace(parts[0]) || !Identifier.isValidPath(parts[1])) continue;
             var data = registryDir(parts[1]);
             if (data == null) continue;
             String dir = Registries.elementsDirPath(data.key());
-            var id = ResourceLocation.fromNamespaceAndPath(parts[0], parts[1].substring(dir.length() + 1, parts[1].length() - ".json".length()));
+            var id = Identifier.fromNamespaceAndPath(parts[0], parts[1].substring(dir.length() + 1, parts[1].length() - ".json".length()));
             defined.computeIfAbsent(data.key(), key -> new HashSet<>()).add(id);
             parsed.add(new Parsed(file, data));
         }
@@ -479,8 +479,8 @@ final class PackChecks {
                 continue;
             }
             var unknown = missing.stream()
-                .filter(key -> !defined.getOrDefault(ResourceKey.createRegistryKey(key.registry()), Set.of()).contains(key.location()))
-                .map(key -> key.location() + " (" + key.registry() + ")").sorted().toList();
+                .filter(key -> !defined.getOrDefault(ResourceKey.createRegistryKey(key.registry()), Set.of()).contains(key.identifier()))
+                .map(key -> key.identifier() + " (" + key.registry() + ")").sorted().toList();
             if (!unknown.isEmpty()) findings.error(file.path(), "The world would not open: it names what doesn't exist: " + String.join(", ", unknown) + ".");
         }
         if (findings.errors.size() == before)
@@ -552,7 +552,7 @@ final class PackChecks {
     @SuppressWarnings("unchecked")
     private static <T> ResourceKey<Registry<T>> registryCast(ResourceKey<? extends Registry<?>> key) { return (ResourceKey<Registry<T>>) key; }
 
-    private static boolean contains(Iterable<ResourceLocation> ids, ResourceLocation id) {
+    private static boolean contains(Iterable<Identifier> ids, Identifier id) {
         for (var each : ids) if (each.equals(id)) return true;
         return false;
     }

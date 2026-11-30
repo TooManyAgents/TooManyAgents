@@ -6,7 +6,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
@@ -85,8 +85,8 @@ public final class Stations {
         MENUS.register(modBus);
         BLOCKS.register(modBus);
         // The summoning rod became the bow: rods already in worlds load as bows.
-        ITEMS.addAlias(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_rod"), SUMMONING_BOW.getId());
-        COMPONENTS.addAlias(ResourceLocation.fromNamespaceAndPath("too_many_agents", "summoning_rod"), BOW_DATA.getId());
+        ITEMS.addAlias(Identifier.fromNamespaceAndPath("too_many_agents", "summoning_rod"), SUMMONING_BOW.getId());
+        COMPONENTS.addAlias(Identifier.fromNamespaceAndPath("too_many_agents", "summoning_rod"), BOW_DATA.getId());
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         ENTITIES.register(modBus);
@@ -99,7 +99,7 @@ public final class Stations {
         });
         // Using one opens its screen on the player's client, never the block's vanilla use.
         toomanyagents.Contained.listen(PlayerInteractEvent.RightClickBlock.class, event -> {
-            if (event.getLevel().isClientSide || !opensScreen(event)) return;
+            if (event.getLevel().isClientSide() || !opensScreen(event)) return;
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
         });
@@ -147,7 +147,7 @@ public final class Stations {
     private static String placeRefusal(ServerLevel level, BlockPos pos, Block block, UUID player) {
         if (player == null || !(block instanceof StationBlock)) return null;
         var server = level.getServer();
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         var index = StationIndex.get(server);
         long placed = index.entries().stream().filter(entry -> !(entry.pos().equals(pos) && entry.dimension().equals(dimension))
             && player.equals(entry.owner())).count();

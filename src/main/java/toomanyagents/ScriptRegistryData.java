@@ -29,7 +29,7 @@ final class ScriptRegistryData {
             var descriptors = RegistryDataLoader.SYNCHRONIZED_REGISTRIES.stream()
                 .filter(data -> data.key().equals(key)).toList();
             if (descriptors.size() != 1)
-                throw new IllegalStateException("script_registry_codec_missing_or_ambiguous: " + key.location());
+                throw new IllegalStateException("script_registry_codec_missing_or_ambiguous: " + key.identifier());
             result.add(encode(level, descriptors.getFirst(), ops, budget));
         }
         return result;
@@ -53,7 +53,7 @@ final class ScriptRegistryData {
         return result;
     }
 
-    private static final java.util.Set<net.minecraft.resources.ResourceLocation> SKIPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<net.minecraft.resources.Identifier> SKIPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
 
     private static JsonObject ownBlock(ServerLevel level, net.minecraft.world.level.block.Block block) {
@@ -114,7 +114,7 @@ final class ScriptRegistryData {
         for (int id = 0; id < registry.size(); id++) {
             var value = registry.byId(id);
             if (value == null || registry.getId(value) != id || registry.getKey(value) == null)
-                throw new IllegalStateException("script_registry_id_hole: " + data.key().location() + "/" + id);
+                throw new IllegalStateException("script_registry_id_hole: " + data.key().identifier() + "/" + id);
             var key = registry.getKey(value);
             var tag = data.elementCodec().encodeStart(ops, value).getOrThrow(error ->
                 new IllegalStateException("script_registry_encode_failed: " + key + ": " + error));
@@ -132,7 +132,7 @@ final class ScriptRegistryData {
             entries.add(entry);
         }
         var result = new JsonObject();
-        result.addProperty("id", data.key().location().toString());
+        result.addProperty("id", data.key().identifier().toString());
         result.add("entries", entries);
         return result;
     }

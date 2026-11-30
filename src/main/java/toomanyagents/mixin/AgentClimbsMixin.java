@@ -56,7 +56,7 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
     @Inject(method = "tryFindFirstGroundNodeBelow", at = @At("HEAD"), cancellable = true)
     private void catchOnClimbable(int x, int y, int z, CallbackInfoReturnable<Node> result) {
         if (!AgentRules.plansWalk(mob)) return;
-        for (int i = y; i > Math.max(mob.level().getMinBuildHeight(), y - CATCH); i--) {
+        for (int i = y; i > Math.max(mob.level().getMinY(), y - CATCH); i--) {
             var type = getCachedPathType(x, i, z);
             if (climbable(x, i, z) && (i == y || climbable(x, i - 1, z))) {
                 float malus = mob.getPathfindingMalus(type);
@@ -76,9 +76,9 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
         var type = result.getReturnValue();
         if (type == PathType.OPEN && context.getBlockState(new BlockPos(x, y - 1, z)).is(Blocks.SCAFFOLDING))
             result.setReturnValue(WalkNodeEvaluator.checkNeighbourBlocks(context, x, y, z, PathType.WALKABLE));
-        else if (type == PathType.DANGER_POWDER_SNOW || type == PathType.POWDER_SNOW) {
+        else if (type == PathType.ON_TOP_OF_POWDER_SNOW || type == PathType.POWDER_SNOW) {
             boolean holds = PowderSnowBlock.canEntityWalkOnPowderSnow(mob);
-            if (type == PathType.DANGER_POWDER_SNOW && !holds) result.setReturnValue(PathType.POWDER_SNOW);
+            if (type == PathType.ON_TOP_OF_POWDER_SNOW && !holds) result.setReturnValue(PathType.POWDER_SNOW);
             else if (type == PathType.POWDER_SNOW && holds) result.setReturnValue(PathType.BLOCKED);
         }
     }

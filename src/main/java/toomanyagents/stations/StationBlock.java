@@ -12,7 +12,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -119,7 +119,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
     /** The block takes its id and name now, rather than when it first ticks. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
+        if (!level.isClientSide() && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var server = level.getServer();
             // An agent places a station for its owner; a machine for whoever's settings the item carries.
             var owner = Stations.actor(placer);
@@ -141,7 +141,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
 
     // Like a shulker box: creative breaking would otherwise drop nothing and lose the settings.
     @Override public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide && player.isCreative() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)
+        if (!level.isClientSide() && player.isCreative() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)
             && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var stack = new ItemStack(this);
             block.drop(stack, player);
@@ -154,7 +154,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
 
     /** However the block goes, including commands, the index forgets it. Unloading isn't removal. */
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
-        if (!level.isClientSide && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof StationBlockEntity block)
+        if (!level.isClientSide() && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof StationBlockEntity block)
             block.removed();
         super.onRemove(state, level, pos, replacement, moved);
     }

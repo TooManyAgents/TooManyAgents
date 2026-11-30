@@ -3,7 +3,7 @@ package toomanyagents.ui;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
@@ -46,10 +46,10 @@ public final class WardScreen extends Screen {
         area.widgets().forEach(this::addRenderableWidget);
     }
 
-    @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    @Override public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         renderTransparentBackground(g);
         Panel.frame(g, left, top, WIDTH, HEIGHT);
-        g.drawString(font, title, left + 8, top + 6, Panel.INK, false);
+        g.text(font, title, left + 8, top + 6, Panel.INK, false);
         area.render(g, font);
     }
 
@@ -61,7 +61,7 @@ public final class WardScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    @Override public void onClose() { save(() -> minecraft.setScreen(null)); }
+    @Override public void onClose() { save(() -> minecraft.gui.setScreen(null)); }
 
     /** Saves any change, then goes next; a failed save says so above the hotbar. */
     private void save(Runnable next) {
@@ -86,7 +86,7 @@ public final class WardScreen extends Screen {
             var client = Minecraft.getInstance();
             if (error != null) com.mojang.logging.LogUtils.getLogger().warn("Could not save a ward", error);
             if (error != null && client.player != null) client.player.displayClientMessage(Component.literal("Could not save the ward."), true);
-            if (client.screen == this) next.run();
+            if (client.gui.screen() == this) next.run();
         }));
     }
 }

@@ -70,7 +70,7 @@ final class Observations {
             var effects = new JsonObject();
             for (var effect : living.getActiveEffects()) {
                 int id = BuiltInRegistries.MOB_EFFECT.getId(effect.getEffect().value());
-                effects.add(Integer.toString(id), JsonState.object("id", id, "name", effect.getEffect().unwrapKey().map(key -> key.location().getPath()).orElse(""), "amplifier", effect.getAmplifier(),
+                effects.add(Integer.toString(id), JsonState.object("id", id, "name", effect.getEffect().unwrapKey().map(key -> key.identifier().getPath()).orElse(""), "amplifier", effect.getAmplifier(),
                     "duration", effect.getDuration()));
             }
             result.add("effects", effects);

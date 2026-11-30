@@ -118,7 +118,7 @@ public final class Wards extends SavedData {
         if (level.getBlockState(pos).getBlock() instanceof GuardianWardBlock) return true;
         var wards = get(level.getServer()).wards.values();
         if (wards.isEmpty()) return false;
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         for (var ward : wards)
             if (ward.active() && ward.covers(dimension, pos)) return true;
         return false;
@@ -126,7 +126,7 @@ public final class Wards extends SavedData {
 
     /** A ward block appeared here. Any record already here outlived its block, so it starts again. */
     void placed(ServerLevel level, BlockPos pos, boolean active) {
-        wards.put(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), DEFAULT_SIZE, DEFAULT_REACH, DEFAULT_REACH, active));
+        wards.put(key(level, pos), new Ward(level.dimension().identifier().toString(), pos.immutable(), DEFAULT_SIZE, DEFAULT_REACH, DEFAULT_REACH, active));
         changed(level.getServer());
     }
 
@@ -165,7 +165,7 @@ public final class Wards extends SavedData {
 
     private void publish(MinecraftServer server) { published = new Published(server, List.copyOf(wards.values())); }
 
-    private static String key(ServerLevel level, BlockPos pos) { return level.dimension().location() + " " + pos.asLong(); }
+    private static String key(ServerLevel level, BlockPos pos) { return level.dimension().identifier() + " " + pos.asLong(); }
 
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;

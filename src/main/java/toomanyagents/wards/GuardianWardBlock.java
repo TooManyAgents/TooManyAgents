@@ -85,7 +85,7 @@ public final class GuardianWardBlock extends TransparentBlock {
 
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (state.getValue(PRESSED) || !onButton(state, pos, hit)) return InteractionResult.PASS;
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
         // Refused while an agent acts.
         if (!level.setBlock(pos, state.cycle(ACTIVE).setValue(PRESSED, true), UPDATE_ALL)) return InteractionResult.FAIL;
         level.scheduleTick(pos, this, PRESS_TICKS);

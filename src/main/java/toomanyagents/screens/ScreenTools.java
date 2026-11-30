@@ -350,7 +350,7 @@ public final class ScreenTools {
 
     /** How far an entity is from a screen, or null when it's absent or in another dimension. */
     private static Double distance(Entity entity, ScreenIndex.Entry entry, Vec3 center) {
-        if (entity == null || !entity.level().dimension().location().toString().equals(entry.dimension())) return null;
+        if (entity == null || !entity.level().dimension().identifier().toString().equals(entry.dimension())) return null;
         return entity.position().distanceTo(center);
     }
 

@@ -3,12 +3,12 @@ package toomanyagents.ui;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import org.commonmark.ext.autolink.AutolinkExtension;
 import org.commonmark.ext.gfm.strikethrough.Strikethrough;
@@ -23,7 +23,7 @@ import org.commonmark.parser.Parser;
 final class ChatMarkdown {
     static final int LINE_HEIGHT = 12;
     private static final int QUOTE_BAR = 0xFF5C5C5C;
-    private static final Style CODE = Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
+    private static final Style CODE = Style.EMPTY.withFont(Identifier.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
     private static final Parser PARSER = Parser.builder().extensions(List.of(
         TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
 
@@ -69,18 +69,18 @@ final class ChatMarkdown {
         }
 
         /** Each bar spans the whole row, so a quote's rows draw one unbroken line. A rule matches them, lying down. */
-        void drawBars(GuiGraphics graphics, int x, int y, int width) {
+        void drawBars(GuiGraphicsExtractor graphics, int x, int y, int width) {
             for (int bar : bars) graphics.fill(x + bar, y - 2, x + bar + 2, y + LINE_HEIGHT - 2, QUOTE_BAR);
             if (rule) graphics.fill(x, y + 3, x + width, y + 5, QUOTE_BAR);
         }
 
-        void draw(GuiGraphics graphics, Font chat, int x, int y, int color) {
+        void draw(GuiGraphicsExtractor graphics, Font chat, int x, int y, int color) {
             var font = font(chat);
-            graphics.pose().pushPose();
+            graphics.pose().pushMatrix();
             graphics.pose().translate(x, y, 0);
             graphics.pose().scale(scale, scale, 1);
-            for (var run : runs) graphics.drawString(font, run.text(), run.x(), 0, color, ChatFont.shadow(font));
-            graphics.pose().popPose();
+            for (var run : runs) graphics.text(font, run.text(), run.x(), 0, color, ChatFont.shadow(font));
+            graphics.pose().popMatrix();
         }
     }
 

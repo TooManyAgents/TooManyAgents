@@ -15,7 +15,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -294,13 +294,13 @@ final class Schematic {
     // The parser's complaint, with the closest block names or the block's valid properties.
     private static String problem(String text, CommandSyntaxException invalid, HolderLookup<Block> blocks) {
         int open = text.indexOf('[');
-        var name = ResourceLocation.tryParse((open < 0 ? text : text.substring(0, open)).split("\\{")[0].trim());
+        var name = Identifier.tryParse((open < 0 ? text : text.substring(0, open)).split("\\{")[0].trim());
         var block = name == null ? Optional.<Block>empty() : BuiltInRegistries.BLOCK.getOptional(name);
         if (block.isEmpty()) {
             var asked = name == null ? text : name.getPath();
             // Block names are short, and a long one would slow every distance.
             var wanted = asked.substring(0, Math.min(asked.length(), 64));
-            var close = BuiltInRegistries.BLOCK.keySet().stream().map(ResourceLocation::getPath)
+            var close = BuiltInRegistries.BLOCK.keySet().stream().map(Identifier::getPath)
                 .map(candidate -> Map.entry(distance(wanted, candidate), candidate)).sorted(Map.Entry.comparingByKey())
                 .limit(3).map(Map.Entry::getValue).toList();
             return "unknown block '" + text + "' (did you mean " + String.join(", ", close) + "?)";
@@ -428,7 +428,7 @@ final class Schematic {
             var result = new int[states.size()];
             for (int i = 0; i < states.size(); i++) {
                 var tag = states.getCompound(i);
-                var name = ResourceLocation.tryParse(tag.getString("Name"));
+                var name = Identifier.tryParse(tag.getString("Name"));
                 if (name == null || !BuiltInRegistries.BLOCK.containsKey(name)) {
                     result[i] = UNKNOWN;
                     unknown.add(tag.getString("Name"));

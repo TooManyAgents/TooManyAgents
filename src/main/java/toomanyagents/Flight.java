@@ -82,7 +82,7 @@ final class Flight {
     static void step(Mob mob, Vec3 delta) {
         var swept = mob.getBoundingBox().expandTowards(delta);
         var level = (ServerLevel) mob.level();
-        if (swept.minY < level.getMinBuildHeight() || swept.maxY > level.getMaxBuildHeight() || !level.getWorldBorder().isWithinBounds(swept)
+        if (swept.minY < level.getMinY() || swept.maxY > level.getMaxBuildHeight() || !level.getWorldBorder().isWithinBounds(swept)
             || !level.hasChunksAt(BlockPos.containing(swept.minX, swept.minY, swept.minZ), BlockPos.containing(swept.maxX, swept.maxY, swept.maxZ)))
             throw new IllegalStateException("flight_boundary: the way leaves the loaded world");
         mob.setJumping(false);

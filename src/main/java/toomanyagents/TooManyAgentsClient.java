@@ -157,7 +157,7 @@ public final class TooManyAgentsClient {
             });
         });
         Contained.listen(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent.class, event -> {
-            if (event.getLevel().isClientSide() && event.getEntity() instanceof net.minecraft.world.entity.animal.Bee bee)
+            if (event.getLevel().isClientSide() && event.getEntity() instanceof net.minecraft.world.entity.animal.bee.Bee bee)
                 Minecraft.getInstance().getSoundManager().queueTickingSound(new BeeHoverSound(bee));
         });
         Contained.listen(net.neoforged.neoforge.event.server.ServerStartedEvent.class, event -> {
@@ -314,8 +314,11 @@ public final class TooManyAgentsClient {
                         case "conversation-archive" -> agents.archiveConversation(id, true).get(100, TimeUnit.SECONDS);
                         case "conversation-restore" -> agents.archiveConversation(id, false).get(100, TimeUnit.SECONDS);
                         case "respond" -> agents.respond(id, field(request, "requestId"), request.getAsJsonObject("resolution")).get(100, TimeUnit.SECONDS);
-                        case "tool" -> agents.call(id, field(request, "tool"), request.getAsJsonObject("arguments"))
-                            .get(field(request, "tool").startsWith("screen_") ? SCREEN_WAIT_SECONDS : 10, TimeUnit.SECONDS);
+                        // A development game runs the plugin's own tool, as an agent's call would; raw reaches Java's operations directly.
+                        case "tool" -> DevelopmentWorld.ENABLED && !request.has("raw")
+                            ? agents.devTool(id, field(request, "tool"), request.getAsJsonObject("arguments")).get(300, TimeUnit.SECONDS)
+                            : agents.call(id, field(request, "tool"), request.getAsJsonObject("arguments"))
+                                .get(field(request, "tool").startsWith("screen_") ? SCREEN_WAIT_SECONDS : 10, TimeUnit.SECONDS);
                         default -> throw new IllegalArgumentException("unknown_endpoint");
                     };
                     if (result == null) result = new JsonObject();
@@ -352,7 +355,7 @@ public final class TooManyAgentsClient {
         result.addProperty("session", current);
         result.addProperty("sampledAtMs", System.currentTimeMillis());
         result.addProperty("tick", event.getServer().getTickCount());
-        result.addProperty("dimension", player.level().dimension().location().toString());
+        result.addProperty("dimension", player.level().dimension().identifier().toString());
         result.add("player", Observations.entity(player));
         var nearby = player.serverLevel().getEntities(player, player.getBoundingBox().inflate(32), Entity::isAlive);
         nearby.sort(Comparator.comparingDouble(player::distanceToSqr));
@@ -410,7 +413,7 @@ public final class TooManyAgentsClient {
             result.addProperty("host", hostName());
         }
         result.addProperty("paused", paused);
-        result.addProperty("screen", mc.screen == null ? "game" : mc.screen.getClass().getSimpleName());
+        result.addProperty("screen", mc.gui.screen() == null ? "game" : mc.gui.screen().getClass().getSimpleName());
         result.addProperty("fps", mc.getFps());
         result.addProperty("heapUsedBytes", Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory());
         if (DevelopmentClient.enabled()) result.add("development", DevelopmentClient.snapshot());

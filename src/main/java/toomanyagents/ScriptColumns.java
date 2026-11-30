@@ -107,7 +107,7 @@ final class ScriptColumns {
         for (var section : light) {
             long key = section.chunk().toLong();
             if (!sent.contains(key) || !keep.contains(key)) continue;
-            if (section.y() < level.getMinSection() - 1 || section.y() > level.getMaxSection()) continue;
+            if (section.y() < level.getMinSectionY() - 1 || section.y() > level.getMaxSection()) continue;
             lights.add(JsonState.object("x", section.x(), "y", section.y(), "z", section.z(),
                 "sky", light(level, section.chunk(), section.y(), LightLayer.SKY),
                 "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK)));
@@ -115,8 +115,8 @@ final class ScriptColumns {
         blocks.clear(); light.clear();
         sent.clear(); sent.addAll(keep);
         return JsonState.object("columns", columns, "removed", removed, "blocks", changes, "blockEntities", entities,
-            "light", lights, "minY", level.getMinBuildHeight(), "worldHeight", level.getHeight(),
-            "dimension", level.dimension().location().toString(), "radius", radius, "more", more);
+            "light", lights, "minY", level.getMinY(), "worldHeight", level.getHeight(),
+            "dimension", level.dimension().identifier().toString(), "radius", radius, "more", more);
     }
 
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, GroundSight sight) {
@@ -135,10 +135,10 @@ final class ScriptColumns {
             wire = new byte[buffer.readableBytes()]; buffer.readBytes(wire);
         } finally { buffer.release(); }
         var pos = chunk.getPos();
-        var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinBuildHeight(),
+        var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinY(),
             "worldHeight", level.getHeight(), "data", Base64.getEncoder().encodeToString(wire));
         var sky = new JsonArray(); var block = new JsonArray();
-        for (int y = level.getMinSection() - 1; y <= level.getMaxSection(); y++) {
+        for (int y = level.getMinSectionY() - 1; y <= level.getMaxSection(); y++) {
             sky.add(light(level, pos, y, LightLayer.SKY));
             block.add(light(level, pos, y, LightLayer.BLOCK));
         }

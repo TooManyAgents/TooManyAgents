@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -7,8 +8,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import toomanyagents.StarterAgents;
 
 /**
@@ -66,18 +66,18 @@ final class MobPicker {
     private int height() { return (Math.clamp(visible.size(), 1, rows) + headers) * ROW + 4; }
     private int listTop() { return y0 + 2 + headers * ROW; }
 
-    void render(GuiGraphics g, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         int x1 = x0 + width, y1 = y0 + height();
         // The mouse takes the highlight only when it moves, so a resting cursor doesn't fight the arrow keys.
         boolean moved = mouseX != lastMouseX || mouseY != lastMouseY;
         lastMouseX = mouseX; lastMouseY = mouseY;
-        g.pose().pushPose();
+        g.pose().pushMatrix();
         g.pose().translate(0, 0, 300);
         g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, FRAME);
         g.fill(x0, y0, x1, y1, PANEL);
         int y = y0 + 2, text = (ROW - 8) / 2;
-        if (filter.isEmpty()) g.drawString(font, "Type to filter", x0 + 8, y + text, DIM, false);
-        else g.drawString(font, font.plainSubstrByWidth(filter, width - 20) + "_", x0 + 8, y + text, WHITE, false);
+        if (filter.isEmpty()) g.text(font, "Type to filter", x0 + 8, y + text, DIM, false);
+        else g.text(font, font.plainSubstrByWidth(filter, width - 20) + "_", x0 + 8, y + text, WHITE, false);
         y += ROW;
         if (several) {
             // Add all and Clear all act on the matching mobs; quirky ones are only added one at a time.
@@ -85,19 +85,19 @@ final class MobPicker {
             boolean over = mouseY >= y && mouseY < y + ROW && mouseX >= x0 + 2 && mouseX < x1 - 2;
             if (over) g.fill(mouseX < middle ? x0 + 2 : middle, y, mouseX < middle ? middle : x1 - 2, y + ROW, HIGHLIGHT);
             g.fill(x0 + 2, y - 1, x1 - 2, y, 0xFF3A3A3A);
-            g.drawCenteredString(font, "Add all", (x0 + middle) / 2, y + text, WHITE);
-            g.drawCenteredString(font, "Clear all", (middle + x1) / 2, y + text, WHITE);
+            g.centeredText(font, "Add all", (x0 + middle) / 2, y + text, WHITE);
+            g.centeredText(font, "Clear all", (middle + x1) / 2, y + text, WHITE);
             y += ROW;
         }
         g.fill(x0 + 2, y - 1, x1 - 2, y, 0xFF3A3A3A);
-        if (visible.isEmpty()) g.drawString(font, "No matches", x0 + 8, y + text, DIM, false);
+        if (visible.isEmpty()) g.text(font, "No matches", x0 + 8, y + text, DIM, false);
         boolean overDivider = false;
         for (int i = 0; i < rows && scroll + i < visible.size(); i++) {
             int index = scroll + i, rowY = y + i * ROW;
             var mob = visible.get(index);
             if (mob == QUIRKY) {
                 int ruleY = rowY + ROW / 2, labelEnd = x0 + 8 + font.width(mob.label());
-                g.drawString(font, mob.label(), x0 + 8, rowY + text, DIM, false);
+                g.text(font, mob.label(), x0 + 8, rowY + text, DIM, false);
                 g.fill(labelEnd + 6, ruleY, x1 - 8, ruleY + 1, 0xFF3A3A3A);
                 overDivider = mouseX >= x0 + 2 && mouseX < x1 - 2 && mouseY >= rowY && mouseY < rowY + ROW;
                 continue;
@@ -107,10 +107,10 @@ final class MobPicker {
             icon(g, mob.id(), x0 + 6, rowY + (ROW - ICON) / 2, ICON);
             boolean current = chosen.contains(mob.id());
             int labelX = x0 + 6 + ICON + 6, mark = x1 - 8 - 10, room = mark - 6 - labelX;
-            g.drawString(font, font.plainSubstrByWidth(mob.label(), room), labelX, rowY + text, StarterAgents.quirky(mob.id()) ? MUTED : WHITE, false);
+            g.text(font, font.plainSubstrByWidth(mob.label(), room), labelX, rowY + text, StarterAgents.quirky(mob.id()) ? MUTED : WHITE, false);
             // A box for each mob when choosing several; a tick for the one in use otherwise.
-            if (several) g.renderOutline(mark, rowY + 6, 10, 10, current ? WHITE : DIM);
-            if (current) g.drawString(font, "✔", mark + (10 - font.width("✔")) / 2 + 1, rowY + text, WHITE, false);
+            if (several) g.outline(mark, rowY + 6, 10, 10, current ? WHITE : DIM);
+            if (current) g.text(font, "✔", mark + (10 - font.width("✔")) / 2 + 1, rowY + text, WHITE, false);
         }
         if (visible.size() > rows) {
             // A thin bar shows where the visible rows sit in the longer list.
@@ -118,15 +118,15 @@ final class MobPicker {
             g.fill(x1 - 3, top, x1 - 1, top + thumb, 0xFFB0B0B0);
         }
         if (overDivider) g.renderTooltip(font, net.minecraft.network.chat.Component.literal("May be limited by size or where they can move"), mouseX, mouseY);
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     /** A mob's portrait, or a quiet mark for the blank fallback. */
-    static void icon(GuiGraphics g, String mob, int x, int y, int size) {
+    static void icon(GuiGraphicsExtractor g, String mob, int x, int y, int size) {
         if (!mob.isBlank()) { AgentPortraits.render(g, mob, x, y, size); return; }
         var font = Minecraft.getInstance().font;
-        g.renderOutline(x, y, size, size, 0xFF777777);
-        g.drawString(font, "?", x + (size - font.width("?") + 1) / 2, y + (size - 8) / 2, MUTED, false);
+        g.outline(x, y, size, size, 0xFF777777);
+        g.text(font, "?", x + (size - font.width("?") + 1) / 2, y + (size - 8) / 2, MUTED, false);
     }
 
     /** False when the click lands outside, which closes the list. */
@@ -149,12 +149,12 @@ final class MobPicker {
     /** False when Escape closes the list; the first Escape only clears a filter. */
     boolean keyPressed(int key) {
         switch (key) {
-            case GLFW.GLFW_KEY_ESCAPE -> { if (filter.isEmpty()) return false; refilter(""); }
-            case GLFW.GLFW_KEY_BACKSPACE -> { if (!filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1)); }
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> choose(highlight);
-            case GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_DOWN -> {
+            case InputConstants.KEY_ESCAPE -> { if (filter.isEmpty()) return false; refilter(""); }
+            case InputConstants.KEY_BACKSPACE -> { if (!filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1)); }
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> choose(highlight);
+            case InputConstants.KEY_UP, InputConstants.KEY_DOWN -> {
                 if (visible.isEmpty()) break;
-                int step = key == GLFW.GLFW_KEY_DOWN ? 1 : -1;
+                int step = key == InputConstants.KEY_DOWN ? 1 : -1;
                 highlight = Math.floorMod(highlight + step, visible.size());
                 if (visible.get(highlight) == QUIRKY) highlight = Math.floorMod(highlight + step, visible.size());
                 scroll = Math.clamp(scroll, Math.max(0, highlight - rows + 1), highlight);

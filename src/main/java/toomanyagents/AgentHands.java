@@ -17,7 +17,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.Filterable;
@@ -38,12 +38,12 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.Player.BedSleepingProblem;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.animal.horse.AbstractHorse;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.monster.Strider;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerSynchronizer;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.HorseInventoryMenu;
@@ -57,7 +57,7 @@ import net.minecraft.world.item.EndCrystalItem;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.MinecartItem;
 import net.minecraft.world.item.HangingEntityItem;
-import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.component.WritableBookContent;
 import net.minecraft.world.item.component.WrittenBookContent;
@@ -141,8 +141,8 @@ public final class AgentHands extends FakePlayer {
      * level's players, where hands never are.
      */
     static void cured(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post event) {
-        if (!(event.getEntity() instanceof net.minecraft.world.entity.monster.ZombieVillager zombie)
-            || !(event.getOutcome() instanceof net.minecraft.world.entity.npc.Villager villager)
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.monster.zombie.ZombieVillager zombie)
+            || !(event.getOutcome() instanceof net.minecraft.world.entity.npc.villager.Villager villager)
             || !(villager.level() instanceof ServerLevel level)) return;
         var saved = new CompoundTag();
         zombie.addAdditionalSaveData(saved);
@@ -352,7 +352,7 @@ public final class AgentHands extends FakePlayer {
         super.resetFallDistance();
         if (body != null) body.resetFallDistance();
     }
-    @Override public Entity changeDimension(net.minecraft.world.level.portal.DimensionTransition to) {
+    @Override public Entity changeDimension(net.minecraft.world.level.portal.TeleportTransition to) {
         if (to.newLevel() == body.level()) {
             body.stopRiding();
             body.teleportTo(to.pos().x, to.pos().y, to.pos().z);
@@ -422,7 +422,7 @@ public final class AgentHands extends FakePlayer {
         if (tick == lastHandsTick) return;
         lastHandsTick = tick;
         tickCount++;
-        if (body.isSleeping() && level().isDay()) wakeBody();
+        if (body.isSleeping() && level().isBrightOutside()) wakeBody();
         if (takeXpDelay > 0) takeXpDelay--;
         getCooldowns().tick();
         if (mortal.getAsBoolean()) tickHunger();
@@ -453,7 +453,7 @@ public final class AgentHands extends FakePlayer {
         var food = getFoodData();
         food.tick(this);
         if (level().getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL
-            || !level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_NATURAL_REGENERATION)) return;
+            || !level().getGameRules().getBoolean(net.minecraft.world.level.gamerules.GameRules.RULE_NATURAL_REGENERATION)) return;
         if (isHurt() && tickCount % 20 == 0) heal(1.0F);
         if (food.getSaturationLevel() < 20.0F && tickCount % 20 == 0) food.setSaturation(food.getSaturationLevel() + 1.0F);
         if (food.needsFood() && tickCount % 10 == 0) food.setFoodLevel(food.getFoodLevel() + 1);
@@ -517,7 +517,7 @@ public final class AgentHands extends FakePlayer {
         try {
             checkBlockAccess(miningPos);
             if (observeRemoval && serverLevel().getBlockState(miningPos).isAir()) {
-                if (!canInteractWithBlock(miningPos, 0)) throw error("block_out_of_reach");
+                if (!isWithinBlockInteractionRange(miningPos, 0)) throw error("block_out_of_reach");
                 if (!clearLine(Vec3.atCenterOf(miningPos))) throw error("block_face_obstructed");
                 var pos = miningPos;
                 var result = miningResult("completed");
@@ -530,7 +530,7 @@ public final class AgentHands extends FakePlayer {
                 return result;
             }
             // Pushed by water or a creature, or falling, the body can drift out of reach of a dig it started in reach.
-            if (!canInteractWithBlock(miningPos, 0)) throw error(String.format(java.util.Locale.ROOT,
+            if (!isWithinBlockInteractionRange(miningPos, 0)) throw error(String.format(java.util.Locale.ROOT,
                 "block_out_of_reach: you moved to %.2f blocks from it while digging, and reach is %.2f; approach it again",
                 Math.sqrt(new AABB(miningPos).distanceToSqr(getEyePosition())), blockInteractionRange()));
             miningFace = checkedHit(miningPos, miningFaceNamed ? miningFace : null).getDirection();
@@ -621,7 +621,7 @@ public final class AgentHands extends FakePlayer {
     BlockHitResult requireBlockPlaceable(BlockPos pos, Direction face) {
         syncBody();
         var into = intoFace(getEyePosition(), pos, face);
-        if (into != null) { checkBlockAccess(pos); if (canInteractWithBlock(pos, 0)) return into; }
+        if (into != null) { checkBlockAccess(pos); if (isWithinBlockInteractionRange(pos, 0)) return into; }
         return checkedHit(pos, face);
     }
 
@@ -636,7 +636,7 @@ public final class AgentHands extends FakePlayer {
 
     /** Why the body can't reach this creature or thing to use it: too far, or something solid in the way. */
     String unreachable(Entity target) {
-        if (!canInteractWithEntity(target, 0)) return String.format(java.util.Locale.ROOT, "target_out_of_reach: %.1f blocks from your eyes, reach is %.1f; approach it first",
+        if (!isWithinEntityInteractionRange(target, 0)) return String.format(java.util.Locale.ROOT, "target_out_of_reach: %.1f blocks from your eyes, reach is %.1f; approach it first",
             Math.sqrt(target.getBoundingBox().distanceToSqr(getEyePosition())), entityInteractionRange());
         var hit = level().clip(new ClipContext(getEyePosition(), target.getBoundingBox().getCenter(), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body));
         return hit.getType() == HitResult.Type.BLOCK ? "target_obstructed: " + name(level().getBlockState(hit.getBlockPos())) + " at " + at(hit.getBlockPos())
@@ -647,7 +647,7 @@ public final class AgentHands extends FakePlayer {
     boolean canReach(Entity target, double margin) {
         syncBody();
         return target != body && target.isAlive() && target.level() == level()
-            && canInteractWithEntity(target, -margin) && clearLine(target.getBoundingBox().getCenter(),
+            && isWithinEntityInteractionRange(target, -margin) && clearLine(target.getBoundingBox().getCenter(),
                 // A leash knot sits inside its fence post, which mustn't hide it.
                 target instanceof net.minecraft.world.entity.decoration.BlockAttachedEntity attached ? attached.getPos() : null);
     }
@@ -732,7 +732,7 @@ public final class AgentHands extends FakePlayer {
         InteractionResult result;
         // Splash and lingering potions keep a drinkable potion's animation but are thrown.
         boolean thrown = held.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem;
-        if (!thrown && (animation == UseAnim.EAT || animation == UseAnim.DRINK || animation == UseAnim.BLOCK)) {
+        if (!thrown && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK || animation == ItemUseAnimation.BLOCK)) {
             var food = held.getFoodProperties(this);
             if (food != null && mortal.getAsBoolean() && !canEat(food.canAlwaysEat())) throw error("not_hungry: only always-edible food can be eaten at full hunger");
             var denied = CommonHooks.onItemRightClick(this, hand);
@@ -843,7 +843,7 @@ public final class AgentHands extends FakePlayer {
         }
         if (!inRange) return BedSleepingProblem.TOO_FAR_AWAY;
         if (!freeAt(pos.above()) || !freeAt(foot.above())) return BedSleepingProblem.OBSTRUCTED;
-        if (level().isDay()) return BedSleepingProblem.NOT_POSSIBLE_NOW;
+        if (level().isBrightOutside()) return BedSleepingProblem.NOT_POSSIBLE_NOW;
         if (!isCreative() && !level().getEntitiesOfClass(Monster.class,
                 new AABB(Vec3.atBottomCenterOf(pos), Vec3.atBottomCenterOf(pos)).inflate(8, 5, 8),
                 monster -> monster != body && monster.isPreventingPlayerRest(this)).isEmpty())
@@ -905,7 +905,7 @@ public final class AgentHands extends FakePlayer {
     void beginConsume() {
         syncBody();
         var animation = getMainHandItem().getUseAnimation();
-        if (animation != UseAnim.EAT && animation != UseAnim.DRINK) throw error("held_item_not_consumable");
+        if (animation != ItemUseAnimation.EAT && animation != ItemUseAnimation.DRINK) throw error("held_item_not_consumable");
         nativeUseOutcome = "idle";
         useHeld(InteractionHand.MAIN_HAND);
         if (!body.isUsingItem() && !nativeUseOutcome.equals("completed")) throw error("native_consumption_not_started");
@@ -1059,7 +1059,7 @@ public final class AgentHands extends FakePlayer {
             || item instanceof MinecartItem || item instanceof HangingEntityItem))
             throw error("item_does_not_place_supported_entity");
         checkBlockAccess(pos);
-        if (!canInteractWithBlock(pos, 0)) throw error("block_out_of_reach");
+        if (!isWithinBlockInteractionRange(pos, 0)) throw error("block_out_of_reach");
         var bounds = new AABB(pos).inflate(8);
         var before = new HashSet<UUID>();
         for (var entity : serverLevel().getEntities((Entity) null, bounds)) before.add(entity.getUUID());
@@ -1140,7 +1140,7 @@ public final class AgentHands extends FakePlayer {
     Vec3 facePoint(BlockPos pos, Direction face, Vec3 wanted) {
         var state = level().getBlockState(pos);
         var shape = net.minecraft.world.phys.shapes.Shapes.or(state.getShape(level(), pos), state.getFluidState().getShape(level(), pos));
-        var normal = Vec3.atLowerCornerOf(face.getNormal());
+        var normal = Vec3.atLowerCornerOf(face.getUnitVec3i());
         var hit = shape.isEmpty() ? null : shape.clip(wanted.add(normal), wanted.subtract(normal), pos);
         return hit == null ? wanted : hit.getLocation();
     }
@@ -1240,7 +1240,7 @@ public final class AgentHands extends FakePlayer {
         requireIdleHands();
         checkBlockAccess(position);
         requireUnwarded(position);
-        if (!canInteractWithBlock(position, 0)) throw error("sign_out_of_reach");
+        if (!isWithinBlockInteractionRange(position, 0)) throw error("sign_out_of_reach");
         if (!(level().getBlockEntity(position) instanceof net.minecraft.world.level.block.entity.SignBlockEntity sign))
             throw error("target_not_sign");
         var editor = sign.getPlayerWhoMayEdit();
@@ -1295,11 +1295,11 @@ public final class AgentHands extends FakePlayer {
                 throw error("equipment_swap_not_allowed");
             }
             // SWAP uses native armor/offhand slot restrictions and preserves the displaced item.
-            if (target < 9 || target == 40) inventoryMenu.clicked(sourceMenu, target, ClickType.SWAP, this);
+            if (target < 9 || target == 40) inventoryMenu.clicked(sourceMenu, target, ContainerInput.SWAP, this);
             else {
-                inventoryMenu.clicked(sourceMenu, 0, ClickType.PICKUP, this);
-                inventoryMenu.clicked(targetMenu, 0, ClickType.PICKUP, this);
-                inventoryMenu.clicked(sourceMenu, 0, ClickType.PICKUP, this);
+                inventoryMenu.clicked(sourceMenu, 0, ContainerInput.PICKUP, this);
+                inventoryMenu.clicked(targetMenu, 0, ContainerInput.PICKUP, this);
+                inventoryMenu.clicked(sourceMenu, 0, ContainerInput.PICKUP, this);
             }
         }
         save();
@@ -1343,7 +1343,7 @@ public final class AgentHands extends FakePlayer {
         syncBody();
         requireIdleHands();
         if (!isCreative()) throw error("creative_mode_required");
-        var id = ResourceLocation.tryParse(item);
+        var id = Identifier.tryParse(item);
         if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) throw error("unknown_item");
         var stack = new ItemStack(BuiltInRegistries.ITEM.get(id), count);
         if (count < 1 || count > stack.getMaxStackSize() || stack.isEmpty()) throw error("invalid_item_count");
@@ -1378,7 +1378,7 @@ public final class AgentHands extends FakePlayer {
             collected |= item.isRemoved() || item.getItem().getCount() < before;
         }
         // Arrows and tridents stuck in the ground, and a Loyalty trident come back to its thrower.
-        if (containerMenu.getCarried().isEmpty()) for (var arrow : serverLevel().getEntitiesOfClass(net.minecraft.world.entity.projectile.AbstractArrow.class, bounds)) {
+        if (containerMenu.getCarried().isEmpty()) for (var arrow : serverLevel().getEntitiesOfClass(net.minecraft.world.entity.projectile.arrow.AbstractArrow.class, bounds)) {
             arrow.playerTouch(this);
             collected |= arrow.isRemoved();
         }
@@ -1513,15 +1513,15 @@ public final class AgentHands extends FakePlayer {
         if (!validMenu()) { closeContainer(); save(); throw error("menu_no_longer_valid"); }
     }
 
-    JsonObject clickMenu(int expectedMenuId, int slot, int button, ClickType click) {
+    JsonObject clickMenu(int expectedMenuId, int slot, int button, ContainerInput click) {
         ensureObservedMenu();
         return clickMenu(expectedMenuId, menuGeneration, slot, button, click);
     }
 
-    JsonObject clickMenu(int expectedMenuId, long expectedGeneration, int slot, int button, ClickType click) {
+    JsonObject clickMenu(int expectedMenuId, long expectedGeneration, int slot, int button, ContainerInput click) {
         checkMenuAction(expectedMenuId, expectedGeneration);
         if (click == null) throw error("unsupported_menu_click");
-        boolean outside = slot == -999 && click == ClickType.PICKUP && (button == 0 || button == 1);
+        boolean outside = slot == -999 && click == ContainerInput.PICKUP && (button == 0 || button == 1);
         if (!outside && (slot < 0 || slot >= containerMenu.slots.size())) throw error("invalid_menu_slot");
         boolean valid = switch (click) {
             case PICKUP, QUICK_MOVE, THROW -> button == 0 || button == 1;
@@ -1717,7 +1717,7 @@ public final class AgentHands extends FakePlayer {
             var made = recipe.value().getResultItem(registryAccess());
             buttons.add(JsonState.object("name", BuiltInRegistries.ITEM.getKey(made.getItem()).getPath(), "count", made.getCount()));
         } else if (containerMenu instanceof net.minecraft.world.inventory.LoomMenu loom) for (var pattern : loom.getSelectablePatterns())
-            buttons.add(JsonState.object("name", pattern.unwrapKey().map(key -> key.location().getPath()).orElse("")));
+            buttons.add(JsonState.object("name", pattern.unwrapKey().map(key -> key.identifier().getPath()).orElse("")));
         result.add("buttons", buttons);
         result.addProperty("type", menuType());
         result.addProperty("valid", validMenu());
@@ -1888,7 +1888,7 @@ public final class AgentHands extends FakePlayer {
             var respawn = net.minecraft.nbt.NbtUtils.writeBlockPos(getRespawnPosition());
             var spawn = new CompoundTag();
             spawn.put("pos", respawn);
-            spawn.putString("dimension", getRespawnDimension().location().toString());
+            spawn.putString("dimension", getRespawnDimension().identifier().toString());
             spawn.putFloat("angle", getRespawnAngle());
             spawn.putBoolean("forced", isRespawnForced());
             saved.put("respawn", spawn);
@@ -1981,7 +1981,7 @@ public final class AgentHands extends FakePlayer {
         enchantmentSeed = saved.contains("XpSeed", 3) ? saved.getInt("XpSeed") : getRandom().nextInt();
         getFoodData().readAdditionalSaveData(saved.getCompound("food"));
         var spawn = saved.getCompound("respawn");
-        var dimension = net.minecraft.resources.ResourceLocation.tryParse(spawn.getString("dimension"));
+        var dimension = net.minecraft.resources.Identifier.tryParse(spawn.getString("dimension"));
         var respawn = net.minecraft.nbt.NbtUtils.readBlockPos(spawn, "pos");
         if (dimension != null && respawn.isPresent())
             setRespawnPosition(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension),
@@ -2035,7 +2035,7 @@ public final class AgentHands extends FakePlayer {
     private boolean validMenu() {
         if (!containerMenu.stillValid(this)) return false;
         if (containerMenu == inventoryMenu) return true;
-        if (menuOrigin != null) return serverLevel().hasChunkAt(menuOrigin) && canInteractWithBlock(menuOrigin, 0)
+        if (menuOrigin != null) return serverLevel().hasChunkAt(menuOrigin) && isWithinBlockInteractionRange(menuOrigin, 0)
             && serverLevel().mayInteract(this, menuOrigin);
         return menuEntity == null || canReach(menuEntity);
     }
@@ -2043,7 +2043,7 @@ public final class AgentHands extends FakePlayer {
     private BlockHitResult checkedHit(BlockPos pos, Direction face) {
         checkBlockAccess(pos);
         var eye = getEyePosition();
-        if (!canInteractWithBlock(pos, 0)) throw error(String.format(java.util.Locale.ROOT,
+        if (!isWithinBlockInteractionRange(pos, 0)) throw error(String.format(java.util.Locale.ROOT,
             "block_out_of_reach: %.2f blocks from your eyes, reach is %.2f; approach it first", Math.sqrt(new AABB(pos).distanceToSqr(eye)), blockInteractionRange()));
         var sight = sight(eye, pos, face);
         if (sight.hit() != null) return sight.hit();
@@ -2064,7 +2064,7 @@ public final class AgentHands extends FakePlayer {
     boolean canWork(BlockPos pos, Direction face, double slack) {
         syncBody();
         try { checkBlockAccess(pos); } catch (IllegalStateException denied) { return false; }
-        return canInteractWithBlock(pos, -slack) && inView(getEyePosition(), pos, face, blockInteractionRange() - slack);
+        return isWithinBlockInteractionRange(pos, -slack) && inView(getEyePosition(), pos, face, blockInteractionRange() - slack);
     }
 
     // Whether eyes at this point would have the block within reach, with the approach's slack, and in view.
@@ -2128,7 +2128,7 @@ public final class AgentHands extends FakePlayer {
     }
 
     private void checkBlockAccess(BlockPos pos) {
-        if (pos.getY() < level().getMinBuildHeight() || pos.getY() >= level().getMaxBuildHeight()) throw error("outside_build_height");
+        if (pos.getY() < level().getMinY() || pos.getY() >= level().getMaxBuildHeight()) throw error("outside_build_height");
         if (!serverLevel().hasChunkAt(pos)) throw error("target_chunk_unloaded");
         if (!level().getWorldBorder().isWithinBounds(pos)) throw error("target_outside_world_border");
         if (!serverLevel().mayInteract(this, pos)) throw error("world_interaction_denied");

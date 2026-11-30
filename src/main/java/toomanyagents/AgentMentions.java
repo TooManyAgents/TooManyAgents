@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -185,7 +186,7 @@ final class AgentMentions {
         if (edit == null) return;
         refresh(edit);
         int key = event.getKeyCode();
-        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
+        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
             // A message that can't go stays in the box, with the reason above it.
             String problem = resolve(edit.getValue().trim()).problem;
             if (problem != null) {
@@ -196,16 +197,16 @@ final class AgentMentions {
         }
         if (matches.isEmpty()) {
             // An unknown @address must not turn into a vanilla player completion.
-            if (key == GLFW.GLFW_KEY_TAB && edit.getValue().startsWith("@")
+            if (key == InputConstants.KEY_TAB && edit.getValue().startsWith("@")
                 && edit.getCursorPosition() <= mentionEnd(edit.getValue())) event.setCanceled(true);
             return;
         }
-        if (key == GLFW.GLFW_KEY_TAB) {
+        if (key == InputConstants.KEY_TAB) {
             if (completedValue != null) selected = Math.floorMod(selected + ((event.getModifiers() & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1), matches.size());
             complete(edit);
-        } else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-            selected = Math.floorMod(selected + (key == GLFW.GLFW_KEY_UP ? -1 : 1), matches.size());
-        } else if (key == GLFW.GLFW_KEY_ESCAPE) {
+        } else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
+            selected = Math.floorMod(selected + (key == InputConstants.KEY_UP ? -1 : 1), matches.size());
+        } else if (key == InputConstants.KEY_ESCAPE) {
             dismissedValue = edit.getValue();
             completedValue = null;
             matches = List.of();
@@ -259,16 +260,16 @@ final class AgentMentions {
         var font = Minecraft.getInstance().font;
         int width = popupWidth();
         int y = popupY();
-        graphics.pose().pushPose();
+        graphics.pose().pushMatrix();
         graphics.pose().translate(0, 0, 300);
         graphics.fill(3, y, 3 + width, y + rows() * 12, 0xE0202020);
         for (int row = 0; row < rows(); row++) {
             int index = firstRow() + row;
             if (index == selected) graphics.fill(3, y + row * 12, 3 + width, y + (row + 1) * 12, 0xFF505050);
             var text = Language.getInstance().getVisualOrder(font.substrByWidth(row(matches.get(index)), width - 8));
-            graphics.drawString(font, text, 7, y + row * 12 + 2, 0xFFE1E7DF, false);
+            graphics.text(font, text, 7, y + row * 12 + 2, 0xFFE1E7DF, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     private void click(ScreenEvent.MouseButtonPressed.Pre event) {
@@ -320,7 +321,7 @@ final class AgentMentions {
 
     private void send(ClientChatEvent event) {
         var client = Minecraft.getInstance();
-        if (speaking || !active(client.screen) || !event.getMessage().startsWith("@")) return;
+        if (speaking || !active(client.gui.screen()) || !event.getMessage().startsWith("@")) return;
         // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
         if (toPlayer(event.getMessage())) return;
         var resolved = resolve(event.getMessage());
@@ -438,7 +439,7 @@ final class AgentMentions {
         var client = Minecraft.getInstance();
         // The answer can come after this player left the world.
         if (client.player == null) return;
-        client.gui.getChat().addMessage(Component.translatable("chat.type.text",
+        client.gui.hud.getChat().addMessage(Component.translatable("chat.type.text",
             client.player.getDisplayName(), ProjectColor.tint(token, projectColor).append(" " + body)));
     }
 

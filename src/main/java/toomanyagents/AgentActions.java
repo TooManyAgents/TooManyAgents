@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import java.util.*;
@@ -43,7 +43,7 @@ final class AgentActions {
 
     private boolean ownsElytraFlight;
     private final Set<String> heldControls = new HashSet<>();
-    private net.minecraft.world.entity.vehicle.Boat controlledBoat;
+    private net.minecraft.world.entity.vehicle.boat.Boat controlledBoat;
     private float vehicleLeft, vehicleForward;
     private ScriptVehicleControls mountedControls;
     final Mob mob;
@@ -519,7 +519,7 @@ final class AgentActions {
             var pos = BlockPos.containing(position(args));
             if (List.of("mine", "place", "interact", "place_entity", "update_sign", "set_command_block").contains(type)) {
                 var level = (ServerLevel) mob.level();
-                if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
+                if (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxBuildHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
                 if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw ScriptRequestRejection.beforeStart("target_unloaded_or_outside_world");
                 // Ground the body doesn't know is rock to its script, and is still the block it means.
                 var there = level.getBlockState(pos);
@@ -533,7 +533,7 @@ final class AgentActions {
         // is published. Failures must remain uncertain, never before-start.
         // Vehicle eligibility syncs the proxy's item use/equipment first.
         if (type.equals("control") && request.get("state").getAsBoolean() && mob.isPassenger()
-            && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat))) {
+            && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat))) {
             requireVehicleController();
         }
         // An idle script acting between turns must not hold the behavior until the next turn ends; speech moves nothing.
@@ -808,7 +808,7 @@ final class AgentActions {
                 }
                 case "menu_click" -> {
                     int menuId = integer(args, "menuId", -1), slot = integer(args, "slot", -1), button = integer(args, "button", 0);
-                    var click = ClickType.valueOf(text(args, "clickType").toUpperCase(Locale.ROOT));
+                    var click = ContainerInput.valueOf(text(args, "clickType").toUpperCase(Locale.ROOT));
                     finish("completed", "menu_clicked", hands.clickMenu(menuId, menuGeneration(), slot, button, click));
                 }
                 case "menu_close" -> finish("completed", "menu_closed", hands.closeMenu(integer(args, "menuId", -1), menuGeneration()));
@@ -825,7 +825,7 @@ final class AgentActions {
                     requireVehicleController();
                     float left = (float) Math.clamp(number(args, "left"), -1, 1);
                     float forward = (float) Math.clamp(number(args, "forward"), -1, 1);
-                    if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat) {
+                    if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat boat) {
                         controlledBoat = boat;
                         vehicleLeft = left;
                         vehicleForward = forward;
@@ -836,7 +836,7 @@ final class AgentActions {
                     String control = text(args, "control");
                     if (args.get("state").getAsBoolean()) heldControls.add(control);
                     else heldControls.remove(control);
-                    if (mob.isPassenger() && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat)) {
+                    if (mob.isPassenger() && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat)) {
                         if (heldControls.contains("sneak")) {
                             clearControls();
                             hands.dismountBody();
@@ -998,7 +998,7 @@ final class AgentActions {
     }
 
     private void requireVehicleController() {
-        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat) {
+        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat boat) {
             if (boat.getControllingPassenger() != mob) throw error("not_vehicle_controller");
         } else {
             hands.syncBody();
@@ -1065,7 +1065,7 @@ final class AgentActions {
     }
 
     private void applyControls() {
-        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat && boat.getControllingPassenger() == mob) {
+        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat boat && boat.getControllingPassenger() == mob) {
             controlledBoat = boat;
             vehicleLeft = (heldControls.contains("left") ? 1 : 0) - (heldControls.contains("right") ? 1 : 0);
             vehicleForward = (heldControls.contains("forward") ? 1 : 0) - (heldControls.contains("back") ? 1 : 0);
@@ -1209,7 +1209,7 @@ final class AgentActions {
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
-                case POWDER_SNOW, DANGER_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
+                case POWDER_SNOW, ON_TOP_OF_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos);
@@ -1888,7 +1888,7 @@ final class AgentActions {
     // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti apart from other ground.
     private static boolean standable(net.minecraft.world.level.pathfinder.PathType type) {
         return switch (type) {
-            case WALKABLE, WATER_BORDER, DANGER_FIRE, DANGER_OTHER -> true;
+            case WALKABLE, WATER_BORDER, FIRE_IN_NEIGHBOR, DAMAGING_IN_NEIGHBOR -> true;
             default -> false;
         };
     }
@@ -1957,7 +1957,7 @@ final class AgentActions {
     private float fallDamage(float distance, float multiplier) {
         float damage = ((toomanyagents.mixin.FallDamage) mob).tooManyAgents$fallDamage(distance, multiplier);
         if (damage <= 0) return 0;
-        var resistance = mob.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+        var resistance = mob.getEffect(net.minecraft.world.effect.MobEffects.RESISTANCE);
         if (resistance != null) damage *= Math.max(0, 25 - (resistance.getAmplifier() + 1) * 5) / 25f;
         return net.minecraft.world.damagesource.CombatRules.getDamageAfterMagicAbsorb(damage,
             net.minecraft.world.item.enchantment.EnchantmentHelper.getDamageProtection((ServerLevel) mob.level(), mob, mob.damageSources().fall()));

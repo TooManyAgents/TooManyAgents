@@ -1,7 +1,7 @@
 package toomanyagents.ui;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
@@ -37,7 +37,7 @@ public final class HudHint {
     /** Shows text this frame. */
     public static void add(int order, String text) { LINES.add(new Line(order, text)); }
 
-    private static void draw(GuiGraphics graphics) {
+    private static void draw(GuiGraphicsExtractor graphics) {
         var mc = Minecraft.getInstance();
         shown = !LINES.isEmpty() && !mc.options.hideGui;
         if (shown) {
@@ -46,7 +46,7 @@ public final class HudHint {
             int y = graphics.guiHeight() - Math.max(Math.max(mc.gui.leftHeight, mc.gui.rightHeight), 59)
                 + (mc.gameMode != null && !mc.gameMode.canHurtPlayer() ? 14 : 0);
             for (var line : LINES.stream().sorted(Comparator.comparingInt(Line::order)).toList()) {
-                graphics.drawString(font, line.text(), (graphics.guiWidth() - font.width(line.text())) / 2, y, 0xFFFFFF, true);
+                graphics.text(font, line.text(), (graphics.guiWidth() - font.width(line.text())) / 2, y, 0xFFFFFF, true);
                 y -= 12;
             }
         }

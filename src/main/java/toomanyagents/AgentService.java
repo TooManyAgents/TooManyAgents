@@ -253,7 +253,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         agent.body=JSON.fromJson(row.get("body"),GameAccess.Body.class);
         // The server thread parses a body's entity and dimension, so a malformed one sets its record aside.
         if(agent.body!=null) {
-            if(agent.body.dimension()==null || net.minecraft.resources.ResourceLocation.tryParse(agent.body.dimension())==null) throw new IllegalArgumentException("invalid_body");
+            if(agent.body.dimension()==null || net.minecraft.resources.Identifier.tryParse(agent.body.dimension())==null) throw new IllegalArgumentException("invalid_body");
             agent.body=new GameAccess.Body(UUID.fromString(agent.body.entityUuid()).toString(),worldId,agent.body.dimension());
         }
         agent.settings=BodySettings.copy(obj(row,"settings"));
@@ -1036,6 +1036,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             return removed.thenCompose(done -> game.get().releaseStation(agent.id,session));
         });
     }); }
+    /** Development only: the plugin runs this tool for the agent, as a call from its thread. */
+    CompletableFuture<JsonElement> devTool(String id,String tool,JsonObject arguments) {
+        return agentRpc("dev.tool",id,object("tool",tool,"arguments",arguments));
+    }
     synchronized CompletableFuture<JsonObject> call(String id,String tool,JsonObject arguments) {
         return guarded(() -> {
             var agent=require(id);

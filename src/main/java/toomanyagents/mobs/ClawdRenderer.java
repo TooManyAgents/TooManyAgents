@@ -9,7 +9,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
 /**
@@ -23,9 +23,9 @@ import net.minecraft.util.Mth;
  */
 final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "clawd"), "main");
-    private static final ResourceLocation TEXTURE =
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/clawd.png");
+        Identifier.fromNamespaceAndPath("too_many_agents", "clawd"), "main");
+    private static final Identifier TEXTURE =
+        Identifier.fromNamespaceAndPath("too_many_agents", "textures/entity/clawd.png");
 
     ClawdRenderer(EntityRendererProvider.Context context) {
         super(context, new Model(context.bakeLayer(LAYER)), 0.4F);
@@ -33,7 +33,7 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
     }
 
     @Override
-    public ResourceLocation getTextureLocation(Clawd clawd) {
+    public Identifier getTextureLocation(Clawd clawd) {
         return TEXTURE;
     }
 

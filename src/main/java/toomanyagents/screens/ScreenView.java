@@ -5,7 +5,7 @@ import static toomanyagents.screens.ScreenEntity.chinPixels;
 import static toomanyagents.screens.ScreenEntity.pageHeight;
 import static toomanyagents.screens.ScreenEntity.viewport;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.awt.Rectangle;
@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.phys.Vec3;
 import org.cef.browser.ScreenBrowser;
@@ -170,7 +170,7 @@ final class ScreenView implements ScreenBrowser.View {
         facing = Direction.byName(entry.facing());
         up = Direction.byName(entry.up());
         right = ScreenEntity.right(facing, up);
-        upVector = Vec3.atLowerCornerOf(up.getNormal());
+        upVector = Vec3.atLowerCornerOf(up.getUnitVec3i());
         blocksWide = entry.width();
         blocksHigh = entry.height();
         chinPixels = chinPixels(blocksWide, blocksHigh);
@@ -183,8 +183,8 @@ final class ScreenView implements ScreenBrowser.View {
         var pixels = viewport(blocksWide, blocksHigh);
         pixelWidth = pixels[0];
         pixelHeight = pixels[1];
-        normal = Vec3.atLowerCornerOf(facing.getNormal());
-        rightVector = Vec3.atLowerCornerOf(right.getNormal());
+        normal = Vec3.atLowerCornerOf(facing.getUnitVec3i());
+        rightVector = Vec3.atLowerCornerOf(right.getUnitVec3i());
         layout();
         topLeft = Vec3.atCenterOf(entry.pos()).add(normal.scale(-0.5 + ScreenEntity.DEPTH - PX))
             .add(rightVector.scale(-0.5 + PX)).add(upVector.scale(blocksHigh - 0.5 - PX));
@@ -1018,8 +1018,8 @@ final class ScreenView implements ScreenBrowser.View {
     int frameWidth() { return picker == null && page.width > 0 ? page.width : pixelWidth; }
     int frameHeight() { return picker == null && page.height > 0 ? page.height : pixelHeight; }
     boolean popupVisible() { return popupShown && popupBounds != null && popup.width > 0; }
-    ResourceLocation pageTexture() { return page.location; }
-    ResourceLocation popupTexture() { return popup.location; }
+    Identifier pageTexture() { return page.location; }
+    Identifier popupTexture() { return popup.location; }
 
     void close() {
         ScreenShare.closed(this);
@@ -1261,12 +1261,12 @@ final class ScreenView implements ScreenBrowser.View {
 
     /** A texture filled straight from Chromium's BGRA frames, a dirty rectangle at a time. */
     private static final class Texture extends AbstractTexture {
-        final ResourceLocation location;
+        final Identifier location;
         int width, height;
         private boolean registered, mipmapsStale;
 
         Texture(String kind) {
-            location = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/" + kind + "/" + nextId++);
+            location = Identifier.fromNamespaceAndPath("too_many_agents", "screen/" + kind + "/" + nextId++);
         }
 
         @Override public void load(ResourceManager manager) {}

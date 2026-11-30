@@ -17,7 +17,7 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -174,7 +174,7 @@ public final class DevelopmentClient {
             String name = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
             var saved = JsonState.object("client", CLIENT, "request", JsonState.text(request, "request"), "world", name);
             saved.add("panels", panels.developmentState());
-            if (mc.screen instanceof AgentChatScreen chat) saved.add("chat", chat.developmentState());
+            if (mc.gui.screen() instanceof AgentChatScreen chat) saved.add("chat", chat.developmentState());
             try { JsonState.write(RESUME, saved); }
             catch (Exception failure) { throw new IllegalStateException("Could not preserve restart state", failure); }
         }
@@ -186,7 +186,7 @@ public final class DevelopmentClient {
                 mc.level.disconnect();
                 if (hosted) mc.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                 else mc.disconnect();
-                mc.setScreen(new TitleScreen());
+                mc.gui.setScreen(new TitleScreen());
             }
             // Let the HTTP acknowledgement leave before the JVM closes its bridge.
             shutdownTicks = 10;
@@ -202,7 +202,7 @@ public final class DevelopmentClient {
         DevelopmentWindow.restore();
         var mc = Minecraft.getInstance();
         if (reloadButton != null) {
-            if (mc.screen instanceof PauseScreen && mc.screen.children().contains(reloadButton)) updateReloadButton();
+            if (mc.gui.screen() instanceof PauseScreen && mc.gui.screen().children().contains(reloadButton)) updateReloadButton();
             else reloadButton = null;
         }
         long now = System.currentTimeMillis();
@@ -213,7 +213,7 @@ public final class DevelopmentClient {
             titleUpdatedAt = now;
         }
         if (shutdownTicks > 0 && --shutdownTicks == 0) { mc.stop(); return; }
-        if (!startupHandled && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+        if (!startupHandled && mc.gui.screen() instanceof TitleScreen && mc.getOverlay() == null) {
             startupHandled = true;
             String name = JsonState.text(resume, "world");
             if (!name.isBlank()) {
@@ -223,7 +223,7 @@ public final class DevelopmentClient {
                     resumeOpened = true;
                     mc.createWorldOpenFlows().openWorld(name, () -> {
                         resumeOpened = false;
-                        mc.setScreen(new TitleScreen());
+                        mc.gui.setScreen(new TitleScreen());
                     });
                 } else error = "The saved development world is missing. Choose a world to continue.";
             }
@@ -246,7 +246,7 @@ public final class DevelopmentClient {
             if (!agent.isBlank()) {
                 var chat = new AgentChatScreen(agents, agent);
                 chat.restoreDevelopmentState(chatState);
-                mc.setScreen(chat);
+                mc.gui.setScreen(chat);
             }
             Files.deleteIfExists(RESUME);
         } catch (Exception failure) {
@@ -263,7 +263,7 @@ public final class DevelopmentClient {
     static void openWorld() {
         if (!DevelopmentWorld.ENABLED || opened || hasStartupWorld()) return;
         var mc = Minecraft.getInstance();
-        if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null) return;
+        if (!(mc.gui.screen() instanceof TitleScreen) || mc.getOverlay() != null) return;
         opened = true;
         mc.options.pauseOnLostFocus = false;
         mc.options.renderDistance().set(6);
@@ -279,7 +279,7 @@ public final class DevelopmentClient {
         var mc = Minecraft.getInstance();
         var flows = mc.createWorldOpenFlows();
         if (Files.exists(mc.gameDirectory.toPath().resolve("saves").resolve(name).resolve("level.dat"))) {
-            flows.openWorld(name, () -> mc.setScreen(new TitleScreen()));
+            flows.openWorld(name, () -> mc.gui.setScreen(new TitleScreen()));
         } else {
             boolean survival = DevelopmentWorld.SURVIVAL_NAME.equals(name);
             if (eval ? seed == null : seed != null && !survival)

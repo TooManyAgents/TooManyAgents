@@ -9,11 +9,11 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.client.GlStateBackup;
 import org.joml.Matrix4f;
@@ -26,12 +26,12 @@ import org.joml.Vector3f;
  */
 final class AgentPortraits {
     private static final int SIZE = 96;
-    private static final Map<String, ResourceLocation> IMAGES = new HashMap<>();
-    private static ResourceLocation placeholder;
+    private static final Map<String, Identifier> IMAGES = new HashMap<>();
+    private static Identifier placeholder;
 
     private AgentPortraits() {}
 
-    static void render(GuiGraphics graphics, String mob, int x, int y, int size) {
+    static void render(GuiGraphicsExtractor graphics, String mob, int x, int y, int size) {
         var image = IMAGES.get(mob);
         // A model needs a level to be made in, so without one the placeholder stands in until there is.
         if (image == null && Minecraft.getInstance().level == null) image = placeholder();
@@ -52,7 +52,7 @@ final class AgentPortraits {
     /** The mob's image, or null for a mob that isn't a living entity this game knows. */
     private static NativeImage capture(String mob) {
         var client = Minecraft.getInstance();
-        var id = ResourceLocation.tryParse(mob);
+        var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
         if (type == null || !(type.create(client.level) instanceof LivingEntity model)) return null;
         // This temporary model is never spawned or ticked. Only its image is retained.
@@ -76,7 +76,7 @@ final class AgentPortraits {
             matrices.identity();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, SIZE, SIZE, 0, -1000, 1000), VertexSorting.ORTHOGRAPHIC_Z);
-            var graphics = new GuiGraphics(client, client.renderBuffers().bufferSource());
+            var graphics = new GuiGraphicsExtractor(client, client.renderBuffers().bufferSource());
             float scale = SIZE * 0.85F / Math.max(0.5F, model.getBbWidth());
             InventoryScreen.renderEntityInInventory(graphics, SIZE / 2F, SIZE * 0.42F, scale,
                 new Vector3f(0, model.getEyeHeight(), 0), new Quaternionf().rotateZ((float)Math.PI), new Quaternionf(), model);
@@ -94,11 +94,11 @@ final class AgentPortraits {
         }
     }
 
-    private static ResourceLocation register(NativeImage pixels) {
+    private static Identifier register(NativeImage pixels) {
         return Minecraft.getInstance().getTextureManager().register("agent_profile", new DynamicTexture(pixels));
     }
 
-    private static ResourceLocation placeholder() {
+    private static Identifier placeholder() {
         if (placeholder != null) return placeholder;
         var image = new NativeImage(SIZE, SIZE, false);
         image.fillRect(0, 0, SIZE, SIZE, 0xFF191711);

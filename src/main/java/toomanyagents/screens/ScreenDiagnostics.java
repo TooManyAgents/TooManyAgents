@@ -1,5 +1,6 @@
 package toomanyagents.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -10,7 +11,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 
 /** Development checks: screen state, and input through Minecraft's own handlers. Callers guard the world. */
 public final class ScreenDiagnostics {
@@ -303,7 +303,7 @@ public final class ScreenDiagnostics {
 
     public static JsonObject develop(String action, JsonObject request) {
         var mc = Minecraft.getInstance();
-        long window = mc.getWindow().getWindow();
+        long window = mc.getWindow().handle();
         switch (action) {
             case "dev_command" -> {
                 var server = mc.getSingleplayerServer();
@@ -322,8 +322,8 @@ public final class ScreenDiagnostics {
                 int button = request.has("button") ? request.get("button").getAsInt() : 0;
                 int modifiers = request.has("modifiers") ? request.get("modifiers").getAsInt() : 0;
                 String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
-                if (!phase.equals("release")) mc.mouseHandler.onPress(window, button, GLFW.GLFW_PRESS, modifiers);
-                if (!phase.equals("press")) mc.mouseHandler.onPress(window, button, GLFW.GLFW_RELEASE, modifiers);
+                if (!phase.equals("release")) mc.mouseHandler.onPress(window, button, InputConstants.PRESS, modifiers);
+                if (!phase.equals("press")) mc.mouseHandler.onPress(window, button, InputConstants.RELEASE, modifiers);
             }
             case "dev_mouse_move" -> {
                 double dx = request.get("x").getAsDouble(), dy = request.get("y").getAsDouble();

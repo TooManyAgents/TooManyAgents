@@ -89,7 +89,7 @@ public final class StationBlockEntity extends BlockEntity {
         if (changed) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
-    String dimension() { return level.dimension().location().toString(); }
+    String dimension() { return level.dimension().identifier().toString(); }
     MinecraftServer server() { return level.getServer(); }
     private StationIndex index() { return StationIndex.get(server()); }
 

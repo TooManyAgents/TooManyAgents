@@ -3,9 +3,9 @@ package toomanyagents.screens;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.util.function.Function;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
@@ -15,7 +15,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import toomanyagents.ProjectColor;
@@ -29,7 +29,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     static final int LABEL = 0x40000000;
     private static final int LIGHT = LightTexture.FULL_BRIGHT;
     /** Like vanilla's text type, but filtered smoothly with mipmaps so distant pages don't shimmer. */
-    private static final Function<ResourceLocation, RenderType> PAGE = Util.memoize(texture -> RenderType.create(
+    private static final Function<Identifier, RenderType> PAGE = Util.memoize(texture -> RenderType.create(
         "too_many_agents_screen_page", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS, 256, false, true,
         RenderType.CompositeState.builder()
             .setShaderState(RenderStateShard.RENDERTYPE_TEXT_SHADER)
@@ -42,7 +42,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         super(context);
     }
 
-    @Override public ResourceLocation getTextureLocation(ScreenEntity screen) { return null; }
+    @Override public Identifier getTextureLocation(ScreenEntity screen) { return null; }
 
     @Override public void render(ScreenEntity screen, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         toomanyagents.ui.ContainedDraw.run(pose, "drawing a screen", () -> draw(screen, yaw, partialTick, pose, buffers, light));
@@ -109,7 +109,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
         if (view.url.isBlank() && view.owned) blankButtons(pose, buffers, view);
     }
 
-    private static final java.util.Map<String, ResourceLocation> OFF_GLOWS = new java.util.HashMap<>();
+    private static final java.util.Map<String, Identifier> OFF_GLOWS = new java.util.HashMap<>();
 
     /**
      * A switched-off tube, like an unlinked station's: the glass is faintly lit and darkens over its last few texels
@@ -128,9 +128,9 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
                     double t = Math.floor(Math.max(0, fade - Math.hypot(dx, dy)) + 0.5) / fade;
                     // From the page's surface to a dim blue-gray; ABGR.
                     int red = (int) Math.round(0x0E + t * (0x1C - 0x0E)), green = (int) Math.round(0x10 + t * (0x1F - 0x10)), blue = (int) Math.round(0x13 + t * (0x22 - 0x13));
-                    image.setPixelRGBA(c, r, 0xFF000000 | blue << 16 | green << 8 | red);
+                    image.setPixelABGR(c, r, 0xFF000000 | blue << 16 | green << 8 | red);
                 }
-            var glow = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/off_" + key);
+            var glow = Identifier.fromNamespaceAndPath("too_many_agents", "screen/off_" + key);
             Minecraft.getInstance().getTextureManager().register(glow, new DynamicTexture(image));
             return glow;
         });
@@ -293,7 +293,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity> {
     }
 
     /** flipped is for textures drawn by OpenGL, whose first row is the bottom; Chromium's frames start at the top. */
-    private static void texture(MultiBufferSource buffers, Matrix4f m, ResourceLocation texture, double x0, double y0, double x1, double y1, double z, boolean flipped) {
+    private static void texture(MultiBufferSource buffers, Matrix4f m, Identifier texture, double x0, double y0, double x1, double y1, double z, boolean flipped) {
         var out = buffers.getBuffer(PAGE.apply(texture));
         float top = flipped ? 1 : 0, bottom = 1 - top;
         // Counter-clockwise as seen from the front.

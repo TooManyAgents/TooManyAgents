@@ -18,7 +18,7 @@ stonecutter {
     create(rootProject) {
         versions("1.21.1", "26.3")
         // src/ is committed as written for this target.
-        vcsVersion = "1.21.1"
+        vcsVersion = "26.3"
     }
 }
 

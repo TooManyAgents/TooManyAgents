@@ -21,7 +21,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -99,7 +99,7 @@ public final class ScreenEntity extends HangingEntity {
         if (tickCount % 20 != 1 || !(level() instanceof ServerLevel server)) return;
         toomanyagents.Contained.run("a screen finding its station", () -> {
             var stations = StationIndex.get(server.getServer());
-            var linked = ScreenTools.linked(server.getServer(), stations, server.dimension().location().toString(), getBoundingBox(), owner());
+            var linked = ScreenTools.linked(server.getServer(), stations, server.dimension().identifier().toString(), getBoundingBox(), owner());
             entityData.set(COLOR, linked == null ? "" : stations.color(linked));
         });
     }

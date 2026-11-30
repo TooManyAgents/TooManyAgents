@@ -68,7 +68,7 @@ final class ClientAssets {
     static ScreenStream.Level relayLiveScreens() { return RELAY.get(); }
 
     /** Whether the camera is off: on a dedicated server, until its operator turns the setting on. */
-    static boolean off() { return FMLEnvironment.dist.isDedicatedServer() && !DOWNLOAD.get(); }
+    static boolean off() { return FMLEnvironment.getDist().isDedicatedServer() && !DOWNLOAD.get(); }
 
     /** The client file's root, downloading it first if needed. Slow: never on a game thread. Fails with OFF when it can't. */
     static synchronized Path root() throws IOException {

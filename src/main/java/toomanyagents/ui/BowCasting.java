@@ -11,13 +11,13 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -95,7 +95,7 @@ public final class BowCasting {
         this.agents = agents;
         this.agentOf = agentOf;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "bow_charge"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the bow's charge", () -> renderCharge(graphics, tick))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "bow_charge"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the bow's charge", () -> renderCharge(graphics, tick))));
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Stations.SUMMONING_ORB.get(), SummoningOrbRenderer::new));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         toomanyagents.Contained.listen(LivingEntityUseItemEvent.Stop.class, this::release);
@@ -269,7 +269,7 @@ public final class BowCasting {
 
     /** The bow never hurts an agent, whoever's (AgentRules.register). Hitting your own with it arms it. */
     private void hit(AttackEntityEvent event) {
-        if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningBow) || !event.getEntity().level().isClientSide) return;
+        if (!(event.getEntity().getMainHandItem().getItem() instanceof SummoningBow) || !event.getEntity().level().isClientSide()) return;
         String id = agentOf.apply(event.getTarget());
         if (id == null) return;
         event.setCanceled(true);
@@ -328,7 +328,7 @@ public final class BowCasting {
         archivable = false;
         var access = agents.get();
         boolean ready = AgentKey.held() || client.player.getMainHandItem().getItem() instanceof SummoningBow;
-        if (!ready || access == null || client.screen != null || !(client.hitResult instanceof EntityHitResult aimed)) return;
+        if (!ready || access == null || client.gui.screen() != null || !(client.hitResult instanceof EntityHitResult aimed)) return;
         String id = agentOf.apply(aimed.getEntity());
         if (id == null) return;
         hovered = aimed.getEntity();
@@ -352,7 +352,7 @@ public final class BowCasting {
 
     /** Places the new agent's ghost where the cast landed, waiting for its first message. */
     private static void summon(String spawn, BlockPos pos) {
-        if (Minecraft.getInstance().screen != null) return;
+        if (Minecraft.getInstance().gui.screen() != null) return;
         SpawnGhost.place(JsonParser.parseString(spawn).getAsJsonObject(), pos);
     }
 
@@ -361,7 +361,7 @@ public final class BowCasting {
      * provider's icon beside it, the rest dim. Without slots, what BB would choose and where to choose your own. Shown
      * once a release would shoot. On the shot the rest fade quickly, and its pick stays a moment, then fades.
      */
-    private void renderCharge(GuiGraphics graphics, DeltaTracker delta) {
+    private void renderCharge(GuiGraphicsExtractor graphics, DeltaTracker delta) {
         var client = Minecraft.getInstance();
         var player = client.player;
         if (player == null || client.options.hideGui) return;
@@ -410,12 +410,12 @@ public final class BowCasting {
             if (bright < 0.05F) continue;
             var slot = slots.get(i);
             int y = top + i * row;
-            int end = graphics.drawString(font, slot.modelLabel() + " ", x, y, alpha(0xFFFFFFFF, bright));
-            graphics.drawString(font, slot.effort(), end - 1, y, alpha(0xFF000000 | (i == at ? mix(rgb, 0xFFFFFF, flash) : 0xFFFFFF), bright));
+            int end = graphics.text(font, slot.modelLabel() + " ", x, y, alpha(0xFFFFFFFF, bright));
+            graphics.text(font, slot.effort(), end - 1, y, alpha(0xFF000000 | (i == at ? mix(rgb, 0xFFFFFF, flash) : 0xFFFFFF), bright));
         }
         if (none && shown > 0.1F) {
             String hint = "Choose presets in mod settings";
-            graphics.drawString(font, hint, graphics.guiWidth() / 2 - font.width(hint) / 2, top + row + 2, alpha(0xFFFFFFFF, shown * 0.5F));
+            graphics.text(font, hint, graphics.guiWidth() / 2 - font.width(hint) / 2, top + row + 2, alpha(0xFFFFFFFF, shown * 0.5F));
         }
         // The provider's icon marks the slot, shadowed like the text beside it so it reads over a bright world.
         int iconX = x - ProviderIcon.SIZE - 4, iconY = top + at * row;

@@ -150,7 +150,7 @@ public final class StationScreen extends SettingsFormScreen {
                     // Queued even when it has already failed, so the form never rebuilds while it is being built.
                     access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().tell(() -> {
                         terminalFolders.put(terminal, error == null ? AgentModels.text(result, "cwd") : "");
-                        if (minecraft != null && minecraft.screen == this) rebuildForm();
+                        if (minecraft != null && minecraft.gui.screen() == this) rebuildForm();
                     }));
                 }
                 String folder = terminalFolders.get(terminal);
@@ -195,7 +195,7 @@ public final class StationScreen extends SettingsFormScreen {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
             else feedback = Errors.couldNot("load models", error);
-            if (minecraft != null && minecraft.screen == this) rebuildForm();
+            if (minecraft != null && minecraft.gui.screen() == this) rebuildForm();
         }));
     }
 
@@ -211,7 +211,7 @@ public final class StationScreen extends SettingsFormScreen {
             busy = false; feedback = error == null ? "" : Errors.couldNot("save", error);
             if (error == null) { for (String key : FIELDS) if (result.has(key)) draft.add(key, result.get(key).deepCopy()); saved = fields(); done.run(); }
             else cancelClose();
-            if (minecraft.screen == this) rebuildForm();
+            if (minecraft.gui.screen() == this) rebuildForm();
         }));
     }
     // Set when closing could not save; an immediate second Escape discards the draft.
@@ -223,7 +223,7 @@ public final class StationScreen extends SettingsFormScreen {
         closing = false;
     }
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && discardOnEscape && !busy) { leave(); return true; }
+        if (key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE && discardOnEscape && !busy) { leave(); return true; }
         discardOnEscape = false;
         return super.keyPressed(key, scan, modifiers);
     }

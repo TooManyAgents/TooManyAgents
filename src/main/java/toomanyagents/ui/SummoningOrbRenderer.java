@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.Material;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.InventoryMenu;
 import org.joml.Quaternionf;
@@ -19,7 +19,7 @@ import toomanyagents.stations.SummoningOrb;
 
 /** A summoning bow's charged arrow in flight, shaped like vanilla's arrow and burning with the bow's fire. */
 final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
-    private static final ResourceLocation ARROW = ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/summoning_arrow.png");
+    private static final Identifier ARROW = Identifier.fromNamespaceAndPath("too_many_agents", "textures/entity/summoning_arrow.png");
     private static final int LIGHT = 0xF000F0;
     private static final Material[] SOUL_FIRE = {fire("soul_fire_0"), fire("soul_fire_1")}, FIRE = {fire("fire_0"), fire("fire_1")};
     /** Each flame's place along the arrow from its middle, forward positive, and its size, in blocks. */
@@ -27,7 +27,7 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
 
     SummoningOrbRenderer(EntityRendererProvider.Context context) { super(context); }
 
-    private static Material fire(String name) { return new Material(InventoryMenu.BLOCK_ATLAS, ResourceLocation.withDefaultNamespace("block/" + name)); }
+    private static Material fire(String name) { return new Material(InventoryMenu.BLOCK_ATLAS, Identifier.withDefaultNamespace("block/" + name)); }
 
     @Override public void render(SummoningOrb orb, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         toomanyagents.ui.ContainedDraw.run(pose, "drawing a summoning arrow", () -> draw(orb, yaw, partialTick, pose, buffers, light));
@@ -101,5 +101,5 @@ final class SummoningOrbRenderer extends EntityRenderer<SummoningOrb> {
             .setNormal(pose, normalX, normalX == 0 ? 1 : 0, 0);
     }
 
-    @Override public ResourceLocation getTextureLocation(SummoningOrb orb) { return ARROW; }
+    @Override public Identifier getTextureLocation(SummoningOrb orb) { return ARROW; }
 }

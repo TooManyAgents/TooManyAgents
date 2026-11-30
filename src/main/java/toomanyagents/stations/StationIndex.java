@@ -18,7 +18,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -126,7 +126,7 @@ public final class StationIndex extends SavedData {
     static boolean mayHold(ServerLevel level, ChunkPos chunk) {
         var current = published;
         if (current == null || current.server != level.getServer()) return true;
-        var chunks = current.chunks.get(level.dimension().location().toString());
+        var chunks = current.chunks.get(level.dimension().identifier().toString());
         return chunks != null && chunks.contains(chunk.toLong());
     }
 
@@ -199,7 +199,7 @@ public final class StationIndex extends SavedData {
 
     /** Forgets stations in a loaded chunk whose block is gone, e.g. removed by an external world edit. */
     void chunkLoaded(ServerLevel level, ChunkPos chunk) {
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && new ChunkPos(entry.pos).equals(chunk)
             && level.isLoaded(entry.pos) && !level.getBlockState(entry.pos).is(Stations.STATION.get())).toList();
         if (gone.isEmpty()) return;
@@ -369,7 +369,7 @@ public final class StationIndex extends SavedData {
 
     /** The station's level, or null when its dimension is gone. */
     public static ServerLevel level(MinecraftServer server, Entry entry) {
-        var dimension = ResourceLocation.tryParse(entry.dimension);
+        var dimension = Identifier.tryParse(entry.dimension);
         return dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
     }
 

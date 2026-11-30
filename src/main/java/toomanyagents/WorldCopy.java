@@ -65,7 +65,7 @@ final class WorldCopy implements World {
      */
     @SuppressWarnings("unchecked")
     static WorldCopy of(ServerLevel level, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ, FrustumIntersection view, Vec3 eye, GroundSight sight) {
-        var copy = new WorldCopy(level, minChunkX, minChunkZ, maxChunkX, maxChunkZ, level.getMinBuildHeight(), level.getSectionsCount());
+        var copy = new WorldCopy(level, minChunkX, minChunkZ, maxChunkX, maxChunkZ, level.getMinY(), level.getSectionsCount());
         copy.tops = new int[copy.columns.length * 16];
         Arrays.fill(copy.tops, copy.minY - 1);
         for (int cx = minChunkX; cx <= maxChunkX; cx++) for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
@@ -253,7 +253,7 @@ final class WorldCopy implements World {
             var key = holder.key();
             var biome = BIOMES.get(key);
             if (biome != null) return biome;
-            biome = data.getBiome(new Key(key.location().getNamespace(), key.location().getPath()));
+            biome = data.getBiome(new Key(key.identifier().getNamespace(), key.identifier().getPath()));
             if (biome == null) biome = toomanyagents.bluemap.world.biome.Biome.DEFAULT;
             BIOMES.putIfAbsent(key, biome);
             return biome;

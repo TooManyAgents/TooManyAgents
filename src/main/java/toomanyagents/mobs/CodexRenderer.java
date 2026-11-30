@@ -12,7 +12,7 @@ import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 
@@ -22,9 +22,9 @@ import net.minecraft.world.entity.HumanoidArm;
  */
 final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "codex"), "main");
-    private static final ResourceLocation TEXTURE =
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/codex.png");
+        Identifier.fromNamespaceAndPath("too_many_agents", "codex"), "main");
+    private static final Identifier TEXTURE =
+        Identifier.fromNamespaceAndPath("too_many_agents", "textures/entity/codex.png");
     private static final float ARM_SPLAY = 18 * Mth.DEG_TO_RAD;
 
     CodexRenderer(EntityRendererProvider.Context context) {
@@ -33,7 +33,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
     }
 
     @Override
-    public ResourceLocation getTextureLocation(Codex codex) {
+    public Identifier getTextureLocation(Codex codex) {
         return TEXTURE;
     }
 

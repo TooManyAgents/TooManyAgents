@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -11,9 +12,9 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -139,7 +140,7 @@ final class ChatQueue {
 
     // --- drawing
 
-    void render(GuiGraphics graphics, int x0, int x1, int y, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int x0, int x1, int y, int mouseX, int mouseY) {
         hits.clear();
         if (queued.isEmpty() || font == null) return;
         if (editing != null) { renderEditing(graphics, x0, x1, y, mouseX, mouseY); return; }
@@ -158,7 +159,7 @@ final class ChatQueue {
     }
 
     /** Cards stacked behind the edge row, one per hidden message up to three, narrowing as they recede. */
-    private int drawSlivers(GuiGraphics graphics, int x0, int x1, int y, int hidden, boolean above) {
+    private int drawSlivers(GuiGraphicsExtractor graphics, int x0, int x1, int y, int hidden, boolean above) {
         int depth = Math.min(hidden, DEPTH);
         for (int level = 1; level <= depth; level++) {
             int inset = level * 5, top = above ? y + (depth - level) * SLIVER : y + (level - 1) * SLIVER + 1;
@@ -167,11 +168,11 @@ final class ChatQueue {
         return y + depth * SLIVER;
     }
 
-    private void renderRow(GuiGraphics graphics, JsonObject message, int x0, int x1, int y0, int y1, int hidden, int mouseX, int mouseY) {
+    private void renderRow(GuiGraphicsExtractor graphics, JsonObject message, int x0, int x1, int y0, int y1, int hidden, int mouseX, int mouseY) {
         boolean hover = Composer.within(mouseX, mouseY, x0, y0, x1, y1), busy = deleting.equals(id(message));
         boolean enabled = usable.getAsBoolean() && !busy, editable = enabled && editable(message);
         graphics.fill(x0, y0, x1, y1, ROW_TINT);
-        if (hover && enabled) graphics.renderOutline(x0, y0, x1 - x0, y1 - y0, Composer.EDGE);
+        if (hover && enabled) graphics.outline(x0, y0, x1 - x0, y1 - y0, Composer.EDGE);
         int textY = y0 + (y1 - y0 - font.lineHeight) / 2 + 1, x = x0 + 7;
         // Actions at the right appear on hover; otherwise the row says what is unusual about it.
         int right = x1 - 4;
@@ -183,13 +184,13 @@ final class ChatQueue {
             String note = busy ? "Deleting…" : !AgentModels.text(message, "failureReason").isBlank() ? "Not sent" : hidden > 0 ? "+" + hidden : "";
             if (!note.isEmpty()) {
                 right -= font.width(note) + 3;
-                graphics.drawString(font, note, right, textY, note.equals("Not sent") ? Composer.ERROR : Composer.DIM, false);
+                graphics.text(font, note, right, textY, note.equals("Not sent") ? Composer.ERROR : Composer.DIM, false);
                 right -= 4;
             }
         }
         String text = preview(message);
         String shown = font.width(text) <= right - x - 4 ? text : font.plainSubstrByWidth(text, Math.max(0, right - x - 4 - font.width("…"))) + "…";
-        graphics.drawString(font, shown, x, textY, busy ? Composer.DIM : Composer.SOFT, false);
+        graphics.text(font, shown, x, textY, busy ? Composer.DIM : Composer.SOFT, false);
         if (editable) hits.add(new Hit(x0, y0, right, y1, () -> edit(message)));
     }
 
@@ -197,14 +198,14 @@ final class ChatQueue {
      * An action ending at right, centred in the row: an icon, a label, or both. A prominent one sits on its own tint.
      * Returns where the next one ends.
      */
-    private int action(GuiGraphics graphics, String[] icon, String label, boolean prominent, int right, int y0, int y1, int mouseX, int mouseY, Runnable action) {
+    private int action(GuiGraphicsExtractor graphics, String[] icon, String label, boolean prominent, int right, int y0, int y1, int mouseX, int mouseY, Runnable action) {
         int iconWidth = icon == null ? 0 : icon[0].length(), gap = icon != null && !label.isEmpty() ? 4 : 0;
         int x = right - (iconWidth + gap + font.width(label) + 8);
         boolean hover = Composer.within(mouseX, mouseY, x, y0 + 2, right, y1 - 2);
         if (prominent || hover) graphics.fill(x, y0 + 2, right, y1 - 2, hover ? 0x40FFFFFF : Composer.HOVER);
         int color = hover ? Composer.WHITE : prominent ? Composer.SOFT : Composer.MUTED;
         if (icon != null) Draw.pattern(graphics, icon, x + 4, y0 + (y1 - y0 - icon.length) / 2, 1, color);
-        if (!label.isEmpty()) graphics.drawString(font, label, x + 4 + iconWidth + gap, y0 + (y1 - y0 - font.lineHeight) / 2 + 1, color, false);
+        if (!label.isEmpty()) graphics.text(font, label, x + 4 + iconWidth + gap, y0 + (y1 - y0 - font.lineHeight) / 2 + 1, color, false);
         hits.add(new Hit(x, y0 + 2, right, y1 - 2, action));
         return x - 2;
     }
@@ -359,7 +360,7 @@ final class ChatQueue {
     /** The chat is going away: let any held message go. */
     void close() { if (editing != null) closeEditor(true); }
 
-    private void renderEditing(GuiGraphics graphics, int x0, int x1, int y, int mouseX, int mouseY) {
+    private void renderEditing(GuiGraphicsExtractor graphics, int x0, int x1, int y, int mouseX, int mouseY) {
         if (Util.getMillis() >= renewAt) hold(id(editing));
         int index = index(id(editing));
         y = drawSlivers(graphics, x0, x1, y, index, true);
@@ -376,16 +377,16 @@ final class ChatQueue {
         right = key(graphics, "Esc", "Cancel", right, footY, true, mouseX, mouseY, this::cancel) - 8;
         String note = !error.isEmpty() ? error : saving ? "Saving…" : !held() ? "Holding…"
             : queued.size() - index > 1 ? "Held, with the messages behind it" : "Held while you edit";
-        graphics.drawString(font, font.plainSubstrByWidth(note, Math.max(0, right - x0 - 8)), x0 + 6, footY, error.isEmpty() ? Composer.DIM : Composer.ERROR, false);
+        graphics.text(font, font.plainSubstrByWidth(note, Math.max(0, right - x0 - 8)), x0 + 6, footY, error.isEmpty() ? Composer.DIM : Composer.ERROR, false);
         drawSlivers(graphics, x0, x1, bottom, queued.size() - index - 1, false);
     }
 
     /** A key hint and its label, clickable, ending at right. Returns where it starts. */
-    private int key(GuiGraphics graphics, String key, String label, int right, int y, boolean ready, int mouseX, int mouseY, Runnable action) {
+    private int key(GuiGraphicsExtractor graphics, String key, String label, int right, int y, boolean ready, int mouseX, int mouseY, Runnable action) {
         int x = right - KeyBadge.width(key) - 3 - font.width(label);
         if (ready && Composer.within(mouseX, mouseY, x - 3, y - 2, right + 3, y + font.lineHeight + 1)) graphics.fill(x - 3, y - 2, right + 3, y + font.lineHeight + 1, 0x70000000);
         KeyBadge.draw(graphics, key, x, y - 1);
-        graphics.drawString(font, label, x + KeyBadge.width(key) + 3, y, ready ? Composer.MUTED : Composer.DIM, false);
+        graphics.text(font, label, x + KeyBadge.width(key) + 3, y, ready ? Composer.MUTED : Composer.DIM, false);
         if (ready) hits.add(new Hit(x - 3, y - 2, right + 3, y + font.lineHeight + 1, action));
         return x;
     }
@@ -427,8 +428,8 @@ final class ChatQueue {
 
     boolean keyPressed(int key, int scanCode, int modifiers) {
         if (!focused()) return false;
-        if (key == GLFW.GLFW_KEY_ESCAPE) { cancel(); return true; }
-        if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && (modifiers & GLFW.GLFW_MOD_SHIFT) == 0) { save(); return true; }
+        if (key == InputConstants.KEY_ESCAPE) { cancel(); return true; }
+        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && (modifiers & GLFW.GLFW_MOD_SHIFT) == 0) { save(); return true; }
         editor.keyPressed(key, scanCode, modifiers);
         return true;
     }

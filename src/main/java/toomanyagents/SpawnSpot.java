@@ -37,7 +37,7 @@ public final class SpawnSpot {
                         if (confined != null && !confined.holdsFeet(pos)) continue;
                         mob.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, anchor == null ? 0 : anchor.getYRot(), 0);
                         var box = mob.getBoundingBox();
-                        if (box.minY < level.getMinBuildHeight() || box.maxY > level.getMaxBuildHeight()) continue;
+                        if (box.minY < level.getMinY() || box.maxY > level.getMaxBuildHeight()) continue;
                         if (anchorRoom != null && box.intersects(anchorRoom)) continue;
                         if (!level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ))
                             || !level.getWorldBorder().isWithinBounds(box)) continue;

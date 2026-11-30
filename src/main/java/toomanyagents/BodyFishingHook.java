@@ -40,7 +40,7 @@ public final class BodyFishingHook extends FishingHook {
 
     @Override
     protected boolean canHitEntity(Entity target) {
-        var visible = level().isClientSide ? getOwner() : body;
+        var visible = level().isClientSide() ? getOwner() : body;
         return target != visible && (visible == null || !target.isPassengerOfSameVehicle(visible)) && super.canHitEntity(target);
     }
 
@@ -51,7 +51,7 @@ public final class BodyFishingHook extends FishingHook {
 
     @Override
     public Player getPlayerOwner() {
-        if (!level().isClientSide) return super.getPlayerOwner();
+        if (!level().isClientSide()) return super.getPlayerOwner();
         if (!(getOwner() instanceof LivingEntity visible)) return null;
         return visualOwner = TooManyAgentsClient.fishingOwner(this, visualOwner, visible);
     }

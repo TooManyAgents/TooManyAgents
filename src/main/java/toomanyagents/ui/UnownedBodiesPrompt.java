@@ -24,7 +24,7 @@ public final class UnownedBodiesPrompt {
 
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
-        if (client.screen != null || client.player == null || client.player.tickCount % 20 != 0) return;
+        if (client.gui.screen() != null || client.player == null || client.player.tickCount % 20 != 0) return;
         var current = access.get();
         if (current == null) return;
         var world = AgentModels.object(current.projects(), "world");
@@ -36,8 +36,8 @@ public final class UnownedBodiesPrompt {
         String message = (count == 1 ? "1 of your agents" : count + " of your agents") + " in "
             + (Players.guest() ? Players.hostsWorld() : "this world") + (count == 1 ? " has" : " have")
             + " no records on this computer. They stay frozen until removed, and removing them destroys what they carry.";
-        client.setScreen(new Prompt(remove -> {
-            client.setScreen(null);
+        client.gui.setScreen(new Prompt(remove -> {
+            client.gui.setScreen(null);
             if (!remove) return;
             var request = new JsonObject();
             request.addProperty("operation", "world-remove-unowned");
