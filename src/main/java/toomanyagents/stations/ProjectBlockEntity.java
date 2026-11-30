@@ -13,7 +13,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import toomanyagents.Nbt;
 import toomanyagents.ProjectColor;
+//? if >=1.21.6 {
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+//?}
 
 /** A portable project marker. Its reference resolves through its owner's BB (StationIndex.Catalog). */
 public final class ProjectBlockEntity extends BlockEntity {
@@ -100,23 +105,45 @@ public final class ProjectBlockEntity extends BlockEntity {
         if (level instanceof ServerLevel server) StationIndex.get(server.getServer()).projectBlockUnloaded(this);
     }
 
-    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+    //? if >=1.21.6 {
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        load(Nbt.read(input));
+    }
+
+    @Override protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        var tag = new CompoundTag();
+        save(tag);
+        Nbt.write(output, tag);
+    }
+    //?} else {
+    /*@Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
-        id = tag.getString("id");
-        projectRef = tag.getString("projectRef");
-        projectId = tag.getString("projectId");
-        color = tag.getString("color");
-        owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
+        load(tag);
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        save(tag);
+    }
+    *///?}
+
+    private void load(CompoundTag tag) {
+        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
+        id = Nbt.string(tag, "id");
+        projectRef = Nbt.string(tag, "projectRef");
+        projectId = Nbt.string(tag, "projectId");
+        color = Nbt.string(tag, "color");
+        owner = Nbt.uuid(tag, "owner");
+    }
+
+    private void save(CompoundTag tag) {
         if (newer != null) { tag.merge(newer); return; }
         tag.putString("id", id);
         tag.putString("projectRef", projectRef);
         tag.putString("color", color);
-        if (owner != null) tag.putUUID("owner", owner);
+        if (owner != null) Nbt.putUuid(tag, "owner", owner);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 
@@ -129,8 +156,13 @@ public final class ProjectBlockEntity extends BlockEntity {
     @Override public Packet<ClientGamePacketListener> getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
 
     /** Redraws the tint when the project changes. */
-    @Override public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
+    //? if >=1.21.6 {
+    @Override public void onDataPacket(Connection connection, ValueInput input) {
+        super.onDataPacket(connection, input);
+    //?} else {
+    /*@Override public void onDataPacket(Connection connection, ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
         super.onDataPacket(connection, packet, registries);
+    *///?}
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_IMMEDIATE);
     }
 }

@@ -112,12 +112,15 @@ final class ProviderUsagePopup {
         scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - height));
         int x1 = x + width, y1 = y + height;
         g.pose().pushMatrix();
-        g.pose().translate(0, 0, 500);
-        g.pose().scale(scale, scale, 1);
+        Draw.lift(g, 500);
+        Draw.scale(g, scale);
         // Over the agents' own text, the list needs a darker ground to read.
         g.fill(x, y, x1, y1, 0xFF101010);
         Composer.panel(g, x, y, x1, y1, Composer.EDGE);
-        g.enableScissor(Math.round(x * scale), Math.round((y + 1) * scale), Math.round(x1 * scale), Math.round((y1 - 1) * scale));
+        //? if >=1.21.6 {
+        g.enableScissor(x, y + 1, x1, y1 - 1);
+        //?} else
+        /*g.enableScissor(Math.round(x * scale), Math.round((y + 1) * scale), Math.round(x1 * scale), Math.round((y1 - 1) * scale));*/
         int left = x + 6, right = x1 - 6, rowY = y + 3 - scroll;
         String unit = "% used";
         tabs.clear();

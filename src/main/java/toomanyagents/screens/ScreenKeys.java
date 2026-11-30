@@ -2,20 +2,44 @@ package toomanyagents.screens;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonObject;
-import org.lwjgl.glfw.GLFW;
+import toomanyagents.ui.Keys;
 
 /** Keys go to Chromium through DevTools, since JCEF's AWT key translation is incomplete (notably modifiers on macOS). */
 final class ScreenKeys {
+    private static final int[] DIGITS = {InputConstants.KEY_0, InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3,
+        InputConstants.KEY_4, InputConstants.KEY_5, InputConstants.KEY_6, InputConstants.KEY_7, InputConstants.KEY_8, InputConstants.KEY_9};
+    private static final int[] NUMPAD = {InputConstants.KEY_NUMPAD0, InputConstants.KEY_NUMPAD1, InputConstants.KEY_NUMPAD2,
+        InputConstants.KEY_NUMPAD3, InputConstants.KEY_NUMPAD4, InputConstants.KEY_NUMPAD5, InputConstants.KEY_NUMPAD6,
+        InputConstants.KEY_NUMPAD7, InputConstants.KEY_NUMPAD8, InputConstants.KEY_NUMPAD9};
+    private static final int[] FUNCTIONS = {InputConstants.KEY_F1, InputConstants.KEY_F2, InputConstants.KEY_F3, InputConstants.KEY_F4,
+        InputConstants.KEY_F5, InputConstants.KEY_F6, InputConstants.KEY_F7, InputConstants.KEY_F8, InputConstants.KEY_F9,
+        InputConstants.KEY_F10, InputConstants.KEY_F11, InputConstants.KEY_F12, InputConstants.KEY_F13, InputConstants.KEY_F14,
+        InputConstants.KEY_F15, InputConstants.KEY_F16, InputConstants.KEY_F17, InputConstants.KEY_F18, InputConstants.KEY_F19,
+        InputConstants.KEY_F20, InputConstants.KEY_F21, InputConstants.KEY_F22, InputConstants.KEY_F23, InputConstants.KEY_F24};
+    /** Keys InputConstants doesn't name on every version. */
+    //? if >=26.3 {
+    private static final int MENU = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_APPLICATION, KP_DECIMAL = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_PERIOD,
+        KP_DIVIDE = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_DIVIDE, KP_SUBTRACT = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_MINUS;
+    //?} else {
+    /*private static final int MENU = org.lwjgl.glfw.GLFW.GLFW_KEY_MENU, KP_DECIMAL = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_DECIMAL,
+        KP_DIVIDE = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_DIVIDE, KP_SUBTRACT = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_SUBTRACT;
+    *///?}
+
     private ScreenKeys() {}
 
     static void send(ScreenView view, int key, int scanCode, int action, int mods) {
         String code, value;
-        int virtualKey = key, location = 0;
-        if (key >= InputConstants.KEY_A && key <= InputConstants.KEY_Z) code = "Key" + (char) key;
-        else if (key >= InputConstants.KEY_0 && key <= InputConstants.KEY_9) code = "Digit" + (char) key;
-        else if (key >= InputConstants.KEY_F1 && key <= InputConstants.KEY_F24) {
-            code = "F" + (key - InputConstants.KEY_F1 + 1);
-            virtualKey = 112 + key - InputConstants.KEY_F1;
+        int virtualKey, location = 0;
+        int letter = key - InputConstants.KEY_A, digit = index(DIGITS, key), function = index(FUNCTIONS, key);
+        if (letter >= 0 && letter < 26) {
+            code = "Key" + (char) ('A' + letter);
+            virtualKey = 'A' + letter;
+        } else if (digit >= 0) {
+            code = "Digit" + digit;
+            virtualKey = '0' + digit;
+        } else if (function >= 0) {
+            code = "F" + (function + 1);
+            virtualKey = 112 + function;
         } else {
             switch (key) {
                 case InputConstants.KEY_SPACE -> { code = "Space"; virtualKey = 32; }
@@ -36,13 +60,13 @@ final class ScreenKeys {
                 case InputConstants.KEY_LSHIFT, InputConstants.KEY_RSHIFT -> { code = key == InputConstants.KEY_LSHIFT ? "ShiftLeft" : "ShiftRight"; virtualKey = 16; }
                 case InputConstants.KEY_LCONTROL, InputConstants.KEY_RCONTROL -> { code = key == InputConstants.KEY_LCONTROL ? "ControlLeft" : "ControlRight"; virtualKey = 17; }
                 case InputConstants.KEY_LALT, InputConstants.KEY_RALT -> { code = key == InputConstants.KEY_LALT ? "AltLeft" : "AltRight"; virtualKey = 18; }
-                case GLFW.GLFW_KEY_LEFT_SUPER, GLFW.GLFW_KEY_RIGHT_SUPER -> { code = key == GLFW.GLFW_KEY_LEFT_SUPER ? "MetaLeft" : "MetaRight"; virtualKey = 91; }
+                case Keys.KEY_LSUPER, Keys.KEY_RSUPER -> { code = key == Keys.KEY_LSUPER ? "MetaLeft" : "MetaRight"; virtualKey = 91; }
                 case InputConstants.KEY_CAPSLOCK -> { code = "CapsLock"; virtualKey = 20; }
                 case InputConstants.KEY_NUMLOCK -> { code = "NumLock"; virtualKey = 144; }
                 case InputConstants.KEY_SCROLLLOCK -> { code = "ScrollLock"; virtualKey = 145; }
                 case InputConstants.KEY_PAUSE -> { code = "Pause"; virtualKey = 19; }
                 case InputConstants.KEY_PRINTSCREEN -> { code = "PrintScreen"; virtualKey = 44; }
-                case GLFW.GLFW_KEY_MENU -> { code = "ContextMenu"; virtualKey = 93; }
+                case MENU -> { code = "ContextMenu"; virtualKey = 93; }
                 case InputConstants.KEY_SEMICOLON -> { code = "Semicolon"; virtualKey = 186; }
                 case InputConstants.KEY_EQUALS -> { code = "Equal"; virtualKey = 187; }
                 case InputConstants.KEY_COMMA -> { code = "Comma"; virtualKey = 188; }
@@ -54,16 +78,17 @@ final class ScreenKeys {
                 case InputConstants.KEY_BACKSLASH -> { code = "Backslash"; virtualKey = 220; }
                 case InputConstants.KEY_RBRACKET -> { code = "BracketRight"; virtualKey = 221; }
                 case InputConstants.KEY_APOSTROPHE -> { code = "Quote"; virtualKey = 222; }
-                case GLFW.GLFW_KEY_KP_DECIMAL -> { code = "NumpadDecimal"; virtualKey = 110; }
-                case GLFW.GLFW_KEY_KP_DIVIDE -> { code = "NumpadDivide"; virtualKey = 111; }
+                case KP_DECIMAL -> { code = "NumpadDecimal"; virtualKey = 110; }
+                case KP_DIVIDE -> { code = "NumpadDivide"; virtualKey = 111; }
                 case InputConstants.KEY_MULTIPLY -> { code = "NumpadMultiply"; virtualKey = 106; }
-                case GLFW.GLFW_KEY_KP_SUBTRACT -> { code = "NumpadSubtract"; virtualKey = 109; }
+                case KP_SUBTRACT -> { code = "NumpadSubtract"; virtualKey = 109; }
                 case InputConstants.KEY_ADD -> { code = "NumpadAdd"; virtualKey = 107; }
                 case InputConstants.KEY_NUMPADEQUALS -> { code = "NumpadEqual"; virtualKey = 187; }
                 default -> {
-                    if (key < InputConstants.KEY_NUMPAD0 || key > InputConstants.KEY_NUMPAD9) return;
-                    code = "Numpad" + (key - InputConstants.KEY_NUMPAD0);
-                    virtualKey = 96 + key - InputConstants.KEY_NUMPAD0;
+                    int numpad = index(NUMPAD, key);
+                    if (numpad < 0) return;
+                    code = "Numpad" + numpad;
+                    virtualKey = 96 + numpad;
                 }
             }
         }
@@ -75,13 +100,16 @@ final class ScreenKeys {
             case 32 -> " ";
             default -> code;
         };
-        String name = GLFW.glfwGetKeyName(key, scanCode);
-        if (name != null) value = (mods & GLFW.GLFW_MOD_SHIFT) != 0 ? name.toUpperCase(java.util.Locale.ROOT) : name;
-        if (key >= InputConstants.KEY_LSHIFT && key <= GLFW.GLFW_KEY_LEFT_SUPER) location = 1;
-        if (key >= InputConstants.KEY_RSHIFT && key <= GLFW.GLFW_KEY_RIGHT_SUPER) location = 2;
+        //? if >=26.3 {
+        String name = keyName(key);
+        //?} else
+        /*String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(key, scanCode);*/
+        if (name != null) value = (mods & Keys.MOD_SHIFT) != 0 ? name.toUpperCase(java.util.Locale.ROOT) : name;
+        if (key == InputConstants.KEY_LSHIFT || key == InputConstants.KEY_LCONTROL || key == InputConstants.KEY_LALT || key == Keys.KEY_LSUPER) location = 1;
+        if (key == InputConstants.KEY_RSHIFT || key == InputConstants.KEY_RCONTROL || key == InputConstants.KEY_RALT || key == Keys.KEY_RSUPER) location = 2;
         if (code.startsWith("Numpad")) location = 3;
-        int modifiers = ((mods & GLFW.GLFW_MOD_ALT) != 0 ? 1 : 0) | ((mods & InputConstants.MOD_CONTROL) != 0 ? 2 : 0)
-            | ((mods & GLFW.GLFW_MOD_SUPER) != 0 ? 4 : 0) | ((mods & GLFW.GLFW_MOD_SHIFT) != 0 ? 8 : 0);
+        int modifiers = ((mods & Keys.MOD_ALT) != 0 ? 1 : 0) | ((mods & InputConstants.MOD_CONTROL) != 0 ? 2 : 0)
+            | ((mods & Keys.MOD_SUPER) != 0 ? 4 : 0) | ((mods & Keys.MOD_SHIFT) != 0 ? 8 : 0);
         var params = new JsonObject();
         params.addProperty("type", action == InputConstants.RELEASE ? "keyUp" : virtualKey == 13 ? "keyDown" : "rawKeyDown");
         if (virtualKey == 13 && action != InputConstants.RELEASE) params.addProperty("text", "\r");
@@ -94,6 +122,28 @@ final class ScreenKeys {
         params.addProperty("autoRepeat", action == InputConstants.REPEAT);
         view.playerInput("Input.dispatchKeyEvent", params);
     }
+
+    /** The key's place in keys, or -1. */
+    private static int index(int[] keys, int key) {
+        for (int i = 0; i < keys.length; i++) if (keys[i] == key) return i;
+        return -1;
+    }
+
+    //? if >=26.3 {
+    /** A printable key's name as GLFW gave it: what it types unshifted on this layout, or a keypad key's character. Null for the others. */
+    private static String keyName(int key) {
+        int numpad = index(NUMPAD, key);
+        if (numpad >= 0) return String.valueOf(numpad);
+        if (key == KP_DECIMAL) return ".";
+        if (key == KP_DIVIDE) return "/";
+        if (key == InputConstants.KEY_MULTIPLY) return "*";
+        if (key == KP_SUBTRACT) return "-";
+        if (key == InputConstants.KEY_ADD) return "+";
+        if (key == InputConstants.KEY_NUMPADEQUALS) return "=";
+        int typed = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false);
+        return typed > ' ' && typed != 0x7F && (typed & org.lwjgl.sdl.SDLKeycode.SDLK_SCANCODE_MASK) == 0 ? Character.toString(typed) : null;
+    }
+    //?}
 
     static void text(ScreenView view, String text) {
         // Half a surrogate pair is no character, and Chromium refuses it.

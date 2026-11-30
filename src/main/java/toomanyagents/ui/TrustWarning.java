@@ -111,8 +111,13 @@ public final class TrustWarning extends WarningScreen {
         }).build());
         buttons.addChild(Button.builder(CommonComponents.GUI_DISCONNECT, button -> {
             pending = null;
-            if (minecraft.level != null) minecraft.level.disconnect();
+            //? if >=26.3 {
+            if (minecraft.level != null) minecraft.level.disconnect(net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE);
+            minecraft.disconnectWithProgressScreen();
+            //?} else {
+            /*if (minecraft.level != null) minecraft.level.disconnect();
             minecraft.disconnect();
+            *///?}
             minecraft.gui.setScreen(new JoinMultiplayerScreen(new TitleScreen()));
         }).build());
         return buttons;

@@ -8,7 +8,7 @@ import net.minecraft.world.item.ItemStack;
 final class Panel {
     /** A creative-inventory tab, along a panel's left edge: hovering shows its title, which also heads the panel. */
     record Tab(String title, ItemStack icon) {}
-    static final int INK = 0x404040;
+    static final int INK = 0xFF404040;
     /** How far tabs reach left of their panel, and the room each takes down it. */
     static final int TAB_REACH = 28, TAB_STEP = 27;
     private static final int TAB_WIDTH = 32, TAB_HEIGHT = 26, TAB_TOP = 4;

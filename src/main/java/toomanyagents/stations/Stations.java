@@ -47,24 +47,39 @@ public final class Stations {
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, "too_many_agents");
     private static final DeferredRegister.DataComponents COMPONENTS = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, "too_many_agents");
 
-    public static final DeferredBlock<StationBlock> STATION = BLOCKS.register("station", () -> new StationBlock(BlockBehaviour.Properties.of()
+    public static final DeferredBlock<StationBlock> STATION = BLOCKS.registerBlock("station", StationBlock::new, /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(StationBlock.STATUS) == StationBlock.Status.OCCUPIED ? 7 : 0)
-        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.STONE).pushReaction(PushReaction.BLOCK)));
-    public static final DeferredBlock<ProjectBlock> PROJECT = BLOCKS.register("project_block", () -> new ProjectBlock(BlockBehaviour.Properties.of()
+        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.STONE)
+        .pushReaction(/*? if >=26.3 {*/ PushReaction.IMMOVEABLE /*?} else {*/ /*PushReaction.BLOCK*//*?}*/));
+    public static final DeferredBlock<ProjectBlock> PROJECT = BLOCKS.registerBlock("project_block", ProjectBlock::new, /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(ProjectBlock.LINKED) ? 7 : 0)
-        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(SoundType.STONE)));
-    public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));
+        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(SoundType.STONE));
+    //? if >=1.21.2 {
+    public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.registerItem("station", properties -> new StationItem(STATION.get(), properties), Item.Properties::useBlockDescriptionPrefix);
+    //?} else
+    /*public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.register("station", () -> new StationItem(STATION.get(), new Item.Properties()));*/
     public static final DeferredItem<BlockItem> PROJECT_ITEM = ITEMS.registerSimpleBlockItem(PROJECT);
-    public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.register("summoning_bow", () -> new SummoningBow(new Item.Properties().stacksTo(1), true));
-    public static final DeferredItem<SummoningBow> SPAWN_BOW = ITEMS.register("spawn_bow", () -> new SummoningBow(new Item.Properties().stacksTo(1), false));
+    public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.registerItem("summoning_bow", properties -> new SummoningBow(properties, true), /*? if >=1.21.2 {*/ () -> /*?}*/ new Item.Properties().stacksTo(1));
+    public static final DeferredItem<SummoningBow> SPAWN_BOW = ITEMS.registerItem("spawn_bow", properties -> new SummoningBow(properties, false), /*? if >=1.21.2 {*/ () -> /*?}*/ new Item.Properties().stacksTo(1));
     public static final List<DeferredItem<SummoningBow>> BOWS = List.of(SUMMONING_BOW, SPAWN_BOW);
     public static final DeferredHolder<EntityType<?>, EntityType<SummoningOrb>> SUMMONING_ORB = ENTITIES.register("summoning_orb",
         () -> EntityType.Builder.<SummoningOrb>of(SummoningOrb::new, MobCategory.MISC).sized(0.25F, 0.25F)
-            .clientTrackingRange(4).updateInterval(10).noSave().noSummon().build("too_many_agents:summoning_orb"));
+            .clientTrackingRange(4).updateInterval(10).noSave().noSummon()
+            //? if >=1.21.2 {
+            .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("too_many_agents", "summoning_orb"))));
+            //?} else
+            /*.build("too_many_agents:summoning_orb"));*/
+    //? if >=1.21.2 {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<StationBlockEntity>> STATION_ENTITY = BLOCK_ENTITIES.register("station",
+        () -> new BlockEntityType<>(StationBlockEntity::new, STATION.get()));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ProjectBlockEntity>> PROJECT_ENTITY = BLOCK_ENTITIES.register("project_block",
+        () -> new BlockEntityType<>(ProjectBlockEntity::new, PROJECT.get()));
+    //?} else {
+    /*public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<StationBlockEntity>> STATION_ENTITY = BLOCK_ENTITIES.register("station",
         () -> BlockEntityType.Builder.of(StationBlockEntity::new, STATION.get()).build(null));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ProjectBlockEntity>> PROJECT_ENTITY = BLOCK_ENTITIES.register("project_block",
         () -> BlockEntityType.Builder.of(ProjectBlockEntity::new, PROJECT.get()).build(null));
+    *///?}
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Station>> STATION_DATA = COMPONENTS.registerComponentType("station",
         builder -> builder.persistent(Station.CODEC).networkSynchronized(Station.STREAM_CODEC));
     /** Whose a station item's settings are: anyone else who holds it keeps only what every player sees of the station. */
@@ -110,7 +125,7 @@ public final class Stations {
             if (refusal == null) return;
             event.setCanceled(true);
             if (!(event.getEntity() instanceof ServerPlayer player)) return;
-            player.displayClientMessage(Component.literal(refusal), true);
+            toomanyagents.Compat.tell(player, Component.literal(refusal), true);
             // The client already took the station from its hand; the server's count never changed, so send it again.
             player.containerMenu.sendAllDataToRemote();
         });
@@ -170,7 +185,7 @@ public final class Stations {
     /** The player hosting the server from their client, or null for a dedicated server, which has no host player. */
     public static UUID host(MinecraftServer server) {
         var player = hostPlayer;
-        return player == null || server != null && server.isDedicatedServer() ? null : player.getId();
+        return player == null || server != null && server.isDedicatedServer() ? null : /*? if >=1.21.9 {*/ player.id() /*?} else {*/ /*player.getId()*//*?}*/;
     }
 
     public static boolean isHost(MinecraftServer server, UUID player) {
@@ -221,15 +236,27 @@ public final class Stations {
      */
     public static String ownerName(MinecraftServer server, UUID owner) {
         if (owner == null) return "no one";
-        if (isHost(server, owner)) return hostPlayer.getName();
+        if (isHost(server, owner)) return hostName();
         var online = server.getPlayerList().getPlayer(owner);
-        if (online != null) return online.getGameProfile().getName();
-        var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
+        if (online != null) return online.getScoreboardName();
+        //? if >=1.21.9 {
+        var cached = server.services().nameToIdCache().get(owner).orElse(null);
+        return cached != null ? cached.name() : "another player";
+        //?} else {
+        /*var cached = server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
         return cached != null ? cached.getName() : "another player";
+        *///?}
     }
 
     /** The host player's name, or blank on a dedicated server. */
     public static String hostName(MinecraftServer server) {
-        return host(server) == null ? "" : hostPlayer.getName();
+        return host(server) == null ? "" : hostName();
+    }
+
+    private static String hostName() {
+        //? if >=1.21.9 {
+        return hostPlayer.name();
+        //?} else
+        /*return hostPlayer.getName();*/
     }
 }

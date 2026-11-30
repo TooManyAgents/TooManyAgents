@@ -174,7 +174,7 @@ public final class ScreenStream {
         toomanyagents.Contained.listen(ServerTickEvent.Post.class, event -> tick(event.getServer()));
         toomanyagents.Contained.listen(PlayerEvent.PlayerLoggedInEvent.class, event -> {
             if (!(event.getEntity() instanceof ServerPlayer player)) return;
-            relay(player.server);
+            relay(player.level().getServer());
             tellRelay(player);
         });
         toomanyagents.Contained.listen(ServerStoppedEvent.class, event -> {
@@ -193,30 +193,30 @@ public final class ScreenStream {
         var stream = streams.get(message.screen());
         switch (message.op()) {
             case SHARE -> {
-                var screen = screen(player.server, message.screen());
+                var screen = screen(player.level().getServer(), message.screen());
                 if (screen == null || !id.equals(screen.owner())) return;
                 if (message.on()) {
                     // An owner who hadn't heard that this host doesn't relay live screens hears it again.
                     if (relaying == Level.OFF) { tellRelay(player); return; }
                     if (stream == null) streams.put(message.screen(), stream = new Stream());
-                    else if (stream.link != null) end(player.server, message.screen(), stream);
+                    else if (stream.link != null) end(player.level().getServer(), message.screen(), stream);
                     stream.owner = id;
                     stream.asked = false;
-                } else if (stream != null && id.equals(stream.owner) && stream.link == null) end(player.server, message.screen(), stream);
+                } else if (stream != null && id.equals(stream.owner) && stream.link == null) end(player.level().getServer(), message.screen(), stream);
             }
             case LINK -> {
-                var screen = screen(player.server, message.screen());
+                var screen = screen(player.level().getServer(), message.screen());
                 if (screen == null || !id.equals(screen.owner())) return;
                 String link = link(message.data());
                 if (link.isEmpty()) {
-                    if (stream != null && id.equals(stream.owner) && stream.link != null) end(player.server, message.screen(), stream);
+                    if (stream != null && id.equals(stream.owner) && stream.link != null) end(player.level().getServer(), message.screen(), stream);
                     return;
                 }
                 if (stream == null) streams.put(message.screen(), stream = new Stream());
-                else if (stream.owner != null && stream.link == null) end(player.server, message.screen(), stream);
+                else if (stream.owner != null && stream.link == null) end(player.level().getServer(), message.screen(), stream);
                 stream.owner = id;
                 stream.link = link;
-                for (var entry : stream.viewers.entrySet()) tellLink(player.server, message.screen(), entry.getKey(), entry.getValue(), link);
+                for (var entry : stream.viewers.entrySet()) tellLink(player.level().getServer(), message.screen(), entry.getKey(), entry.getValue(), link);
             }
             case WATCH -> {
                 var viewer = stream == null ? null : stream.viewers.get(id);
@@ -224,7 +224,7 @@ public final class ScreenStream {
                     if (viewer != null) { viewer.watching = false; viewer.sentAt = 0; }
                     return;
                 }
-                var screen = screen(player.server, message.screen());
+                var screen = screen(player.level().getServer(), message.screen());
                 if (screen == null || id.equals(screen.owner()) || !near(player, screen, REACH)) return;
                 // Only the screens it watches now count, not those it looked at earlier and is still told about.
                 if ((viewer == null || !viewer.watching) && streams.values().stream().filter(other -> {
@@ -240,7 +240,7 @@ public final class ScreenStream {
                 // A viewer coming back may have forgotten the address, so it hears it again.
                 if (stream.link != null) {
                     viewer.link = "";
-                    tellLink(player.server, message.screen(), id, viewer, stream.link);
+                    tellLink(player.level().getServer(), message.screen(), id, viewer, stream.link);
                 }
             }
             case PICTURE -> {
@@ -253,7 +253,7 @@ public final class ScreenStream {
                 stream.budgetAt = Math.max(stream.budgetAt, now - SLACK_NANOS) + message.data().length * 1_000_000_000L / relaying.rate;
                 for (var entry : stream.viewers.entrySet()) {
                     var viewer = entry.getValue();
-                    var to = player.server.getPlayerList().getPlayer(entry.getKey());
+                    var to = player.level().getServer().getPlayerList().getPlayer(entry.getKey());
                     if (!viewer.watching || viewer.fresh && !whole || to == null) continue;
                     PacketDistributor.sendToPlayer(to, message);
                     viewer.fresh = false;
@@ -267,15 +267,15 @@ public final class ScreenStream {
             }
             case LISTEN -> {
                 if (!message.on()) {
-                    if (stream != null && stream.listeners.remove(id)) quiet(player.server, message.screen(), stream);
+                    if (stream != null && stream.listeners.remove(id)) quiet(player.level().getServer(), message.screen(), stream);
                     return;
                 }
-                var screen = screen(player.server, message.screen());
+                var screen = screen(player.level().getServer(), message.screen());
                 if (stream == null || stream.owner == null || stream.link != null || screen == null || id.equals(stream.owner) || !near(player, screen, REACH)) return;
                 if (stream.listeners.contains(id) || streams.values().stream().filter(other -> other.listeners.contains(id)).count() >= MAX_WATCHED) return;
                 stream.listeners.add(id);
                 // A recording can only be joined from its start, so a new listener starts it again for everyone.
-                var owner = player.server.getPlayerList().getPlayer(stream.owner);
+                var owner = player.level().getServer().getPlayerList().getPlayer(stream.owner);
                 if (owner != null) PacketDistributor.sendToPlayer(owner, new Message(message.screen(), Op.RECORD, true));
             }
             case SOUND -> {
@@ -288,7 +288,7 @@ public final class ScreenStream {
                 }
                 if ((stream.soundBytes += message.data().length) > SOUND_PER_SECOND) return;
                 for (var listener : stream.listeners) {
-                    var to = player.server.getPlayerList().getPlayer(listener);
+                    var to = player.level().getServer().getPlayerList().getPlayer(listener);
                     if (to != null) PacketDistributor.sendToPlayer(to, message);
                 }
             }

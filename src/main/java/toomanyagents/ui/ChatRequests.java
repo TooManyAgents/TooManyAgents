@@ -12,7 +12,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Approvals and questions waiting on the player, docked above the composer like BB's prompt stack. The oldest is
@@ -219,7 +218,7 @@ final class ChatRequests {
             editor.setX(x0 + PAD + 2);
             editor.setY(y);
             if (editor.getValue().isEmpty() && !focused) graphics.text(font, "Write an answer", x0 + PAD + 6, y + 5, Composer.DIM, false);
-            editor.render(graphics, mouseX, mouseY, 0);
+            editor./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, 0);
             if (editable) hits.add(new Hit(x0 + PAD, y, x1 - PAD, y + editor.getHeight(), () -> { focused = true; editor.setFocused(true); }));
             y += editor.getHeight() + 2;
         }
@@ -256,8 +255,8 @@ final class ChatRequests {
     // --- input
 
     boolean mouseClicked(double x, double y, int button) {
-        if (focused() && button == 0 && editor.isMouseOver(x, y)) return editor.mouseClicked(x, y, button);
-        for (var hit : List.copyOf(hits)) if (button == 0 && hit.contains(x, y)) { hit.action().run(); return true; }
+        if (focused() && button == InputConstants.MOUSE_BUTTON_LEFT && editor.isMouseOver(x, y)) return editor.mouseClicked(x, y, button);
+        for (var hit : List.copyOf(hits)) if (button == InputConstants.MOUSE_BUTTON_LEFT && hit.contains(x, y)) { hit.action().run(); return true; }
         blur();
         return false;
     }
@@ -273,7 +272,7 @@ final class ChatRequests {
     boolean keyPressed(int key, int scanCode, int modifiers) {
         var request = open();
         if (request == null) return false;
-        boolean enter = (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && (modifiers & GLFW.GLFW_MOD_SHIFT) == 0;
+        boolean enter = (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && (modifiers & Keys.MOD_SHIFT) == 0;
         if (focused()) {
             if (key == InputConstants.KEY_ESCAPE) blur();
             else if (enter) next(request);

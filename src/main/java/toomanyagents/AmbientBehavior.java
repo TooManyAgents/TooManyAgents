@@ -30,7 +30,7 @@ final class AmbientBehavior {
     void tick(BodyBox box, JsonElement behavior, ServerPlayer player) {
         var settings = behavior != null && behavior.isJsonObject() ? behavior.getAsJsonObject() : new JsonObject();
         String type = settings.has("type") ? settings.get("type").getAsString() : "stand";
-        int now = mob.getServer().getTickCount();
+        int now = mob.level().getServer().getTickCount();
         if (now != lastTick + 1 || !settings.toString().equals(running)) {
             GameAccess.stopFollowingMotion(mob);
             flight.reset();
@@ -176,14 +176,21 @@ final class AmbientBehavior {
             if (food > 14 && !(food < 18 && mob.getHealth() < mob.getMaxHealth())) return false;
             int best = -1, most = 0;
             for (int slot = 0; slot < 36; slot++) {
-                var properties = hands.getInventory().getItem(slot).getFoodProperties(hands);
+                var item = hands.getInventory().getItem(slot);
+                var properties = item.get(net.minecraft.core.component.DataComponents.FOOD);
                 // Nothing that poisons or sickens.
-                if (properties == null || !properties.effects().isEmpty() || properties.nutrition() <= most) continue;
+                //? if >=26.3 {
+                var consumable = item.get(net.minecraft.core.component.DataComponents.CONSUMABLE);
+                boolean effects = consumable != null && consumable.onConsumeEffects().stream()
+                    .anyMatch(effect -> effect instanceof net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect);
+                if (properties == null || effects || properties.nutrition() <= most) continue;
+                //?} else
+                /*if (properties == null || !properties.effects().isEmpty() || properties.nutrition() <= most) continue;*/
                 most = properties.nutrition();
                 best = slot;
             }
             if (best < 0) return false;
-            if (best != hands.getInventory().selected) { hands.equip(best, "mainhand"); swapped = best; }
+            if (best != Compat.selectedSlot(hands.getInventory())) { hands.equip(best, "mainhand"); swapped = best; }
             hands.beginConsume();
             return eating = true;
         } catch (RuntimeException busy) { eating = false; return false; }
@@ -258,7 +265,7 @@ final class AmbientBehavior {
             GameAccess.stopFollowingMotion(mob);
             mob.getLookControl().tick();
             // Busy hands, as while eating, simply don't swing this tick.
-            try { if (hands.attackTarget(threat, false).get("damaged").getAsBoolean()) mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND); }
+            try { if (hands.attackTarget(threat, false).get("damaged").getAsBoolean()) Compat.swing(mob, net.minecraft.world.InteractionHand.MAIN_HAND); }
             catch (RuntimeException busy) { }
             return;
         }
@@ -348,7 +355,7 @@ final class AmbientBehavior {
             mob.fallDistance = 0;
             returning = 0;
         } catch (IllegalStateException noSpace) {
-            mob.moveTo(from.x, from.y, from.z, yaw, pitch);
+            mob./*? if >=1.21.5 {*/ snapTo /*?} else {*/ /*moveTo*//*?}*/(from.x, from.y, from.z, yaw, pitch);
             returning = -200;
         }
     }

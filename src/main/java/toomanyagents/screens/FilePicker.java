@@ -1,12 +1,8 @@
 package toomanyagents.screens;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import com.google.gson.JsonObject;
@@ -22,15 +18,37 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.resources.Identifier;
+import toomanyagents.ui.Keys;
+//? if >=26.3 {
+import com.mojang.blaze3d.ProjectionType;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import net.minecraft.client.renderer.Projection;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
+import org.joml.Vector4f;
+import org.lwjgl.system.MemoryUtil;
+//?} else {
+/*import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
+*///?}
 
 /**
  * The page a screen shows for a files location ending in ?pick: the machine, Parent and the folder's path, the folder's
@@ -50,8 +68,10 @@ final class FilePicker {
     /** Sizes in the picker's own units, each scale() pixels of the page. Text is the font's 9 units tall. */
     private static final int BAR = 15, ROW = 12, MAX_WIDTH = 360, TRACK = 5;
     private static final int HOVER = 0xFF1C1C1C, CHOSEN = 0xFF2E2E2E, BUTTON_HOVER = 0xFF333333, FILE = 0xFF9A9A9A;
-    private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 16));
-    private static int nextId;
+    //? if <26.3
+    /*private static final MultiBufferSource.BufferSource BUFFERS = MultiBufferSource.immediate(new ByteBufferBuilder(1 << 16));*/
+    //? if <26.3
+    /*private static int nextId;*/
 
     enum Control { MACHINE, BACK, PATH, HIDDEN, OPEN_FOLDER, TERMINAL }
     /** A folder row's own buttons: open it in the files view, or open a terminal there. */
@@ -131,8 +151,14 @@ final class FilePicker {
     /** Where the scrollbar's thumb was grabbed, in units below its top, while it is dragged. */
     private double grabbed = -1;
 
-    private final Identifier location = Identifier.fromNamespaceAndPath("too_many_agents", "screen/picker/" + nextId++);
+    //? if >=26.3 {
+    private ScreenView.Texture target;
+    private GpuTexture depth;
+    private GpuTextureView depthView;
+    //?} else {
+    /*private final Identifier location = Identifier.fromNamespaceAndPath("too_many_agents", "screen/picker/" + nextId++);
     private TextureTarget target;
+    *///?}
     private Look drawn;
 
     FilePicker(ScreenView view) { this.view = view; }
@@ -315,7 +341,7 @@ final class FilePicker {
         menu = false;
         if (focus == Focus.PATH) { fieldKey(key, mods); return; }
         int page = Math.max(1, layout().rows - 1);
-        boolean shift = (mods & GLFW.GLFW_MOD_SHIFT) != 0;
+        boolean shift = (mods & Keys.MOD_SHIFT) != 0;
         switch (key) {
             case InputConstants.KEY_UP -> { if (selected <= 0) focusPath(); else select(selected - 1); }
             case InputConstants.KEY_DOWN -> select(selected + 1);
@@ -360,7 +386,7 @@ final class FilePicker {
     }
 
     private void fieldKey(int key, int mods) {
-        boolean shift = (mods & GLFW.GLFW_MOD_SHIFT) != 0;
+        boolean shift = (mods & Keys.MOD_SHIFT) != 0;
         var keyboard = Minecraft.getInstance().keyboardHandler;
         if (ScreenInput.shortcut(mods)) {
             switch (key) {
@@ -742,7 +768,10 @@ final class FilePicker {
     // Drawing.
 
     boolean painted() { return drawn != null && target != null; }
-    Identifier texture() { return location; }
+    //? if >=26.3 {
+    Identifier texture() { return target.location; }
+    //?} else
+    /*Identifier texture() { return location; }*/
 
     /**
      * Draws the picker into its texture when what it shows has changed, or when forced for a screenshot. Called before
@@ -761,7 +790,14 @@ final class FilePicker {
         }
         var mc = Minecraft.getInstance();
         int w = view.pixelWidth, h = view.pixelHeight;
+        //? if >=26.3 {
         if (target == null) {
+            target = new ScreenView.Texture("picker");
+            target.fit(w, h);
+        }
+        paint(w, h, look);
+        //?} else {
+        /*if (target == null) {
             target = new TextureTarget(w, h, false, Minecraft.ON_OSX);
             mc.getTextureManager().register(location, new Canvas(target.getColorTextureId()));
         }
@@ -778,7 +814,7 @@ final class FilePicker {
             var graphics = new GuiGraphicsExtractor(mc, BUFFERS);
             var layout = layout();
             graphics.pose().scale(layout.scale, layout.scale, 1);
-            draw(graphics, layout, look);
+            draw(new Gui(graphics), layout, look);
             graphics.flush();
         } finally {
             modelView.popMatrix();
@@ -788,50 +824,154 @@ final class FilePicker {
         }
         GlStateManager._bindTexture(target.getColorTextureId());
         GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        *///?}
         drawn = look;
         return true;
     }
 
     /** The last drawn picker, top row first. Owned by the caller. */
-    NativeImage read() {
-        var image = new NativeImage(target.width, target.height, false);
+    CompletableFuture<NativeImage> read() {
+        //? if >=26.3 {
+        return target.read().thenApply(FilePicker::flipped);
+        //?} else {
+        /*var image = new NativeImage(target.width, target.height, false);
         GlStateManager._bindTexture(target.getColorTextureId());
         image.downloadTexture(0, false);
         image.flipY();
-        return image;
+        return CompletableFuture.completedFuture(image);
+        *///?}
     }
 
     private void releaseTexture() {
         if (target == null) return;
-        Minecraft.getInstance().getTextureManager().release(location);
+        //? if >=26.3 {
+        target.release();
+        depthView.close();
+        depth.close();
+        depthView = null;
+        depth = null;
+        //?} else {
+        /*Minecraft.getInstance().getTextureManager().release(location);
         target.destroyBuffers();
+        *///?}
         target = null;
         drawn = null;
     }
 
-    private void draw(GuiGraphicsExtractor g, Layout l, Look look) {
+    /** Where the picker draws: fills and text in its own units, each over what came before. */
+    private interface Paint {
+        void fill(int x0, int y0, int x1, int y1, int color);
+        void text(Font font, String text, int x, int y, int color);
+
+        /** A one-unit frame inside the box, as vanilla draws one. */
+        default void outline(int x, int y, int width, int height, int color) {
+            fill(x, y, x + width, y + 1, color);
+            fill(x, y + height - 1, x + width, y + height, color);
+            fill(x, y + 1, x + 1, y + height - 1, color);
+            fill(x + width - 1, y + 1, x + width, y + height - 1, color);
+        }
+    }
+
+    //? if >=26.3 {
+    private static final Projection PROJECTION = new Projection();
+    private static ProjectionMatrixBuffer projectionBuffer;
+
+    /**
+     * Draws the picker into its texture's full-size level, as a picture-in-picture renderer draws into its own: y down
+     * from the top, so the texture's first row is the picker's bottom.
+     */
+    private void paint(int w, int h, Look look) {
+        var device = RenderSystem.getDevice();
+        if (depth == null) {
+            var format = Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture().getFormat();
+            depth = device.createTexture(() -> target.location + " depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT, format, target.width, target.height, 1, 1);
+            depthView = device.createTextureView(depth);
+        }
+        device.createCommandEncoder().clearColorAndDepthTextures(target.getTexture(), new Vector4f(0, 0, 0, 0), depth, 0);
+        if (projectionBuffer == null) projectionBuffer = new ProjectionMatrixBuffer("Screen file picker");
+        PROJECTION.setupOrtho(-1000, 1000, w, h, true);
+        RenderSystem.backupProjectionMatrix();
+        RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(PROJECTION), ProjectionType.ORTHOGRAPHIC);
+        try {
+            var layout = layout();
+            var pose = new PoseStack();
+            pose.scale(layout.scale, layout.scale, 1);
+            var submits = new Submits(pose);
+            draw(submits, layout, look);
+            try (var frame = Minecraft.getInstance().gameRenderer.featureRenderDispatcher().prepareFrame(submits.storage);
+                 var pass = device.createCommandEncoder().createRenderPass(() -> "Screen file picker", target.top(), Optional.empty(), depthView, OptionalDouble.empty())) {
+                RenderSystem.bindDefaultUniforms(pass);
+                FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+            }
+        } finally {
+            RenderSystem.restoreProjectionMatrix();
+        }
+        target.drawn();
+        target.updateMipmaps();
+    }
+
+    /** Fills and text submitted each in an order of its own, so each lands over what came before, as on a GUI. */
+    private static final class Submits implements Paint {
+        final SubmitNodeStorage storage = new SubmitNodeStorage();
+        private final PoseStack pose;
+        private int next;
+
+        Submits(PoseStack pose) { this.pose = pose; }
+
+        @Override public void fill(int x0, int y0, int x1, int y1, int color) {
+            storage.order(next++).submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, out) -> {
+                out.addVertex(p, x0, y0, 0).setColor(color);
+                out.addVertex(p, x0, y1, 0).setColor(color);
+                out.addVertex(p, x1, y1, 0).setColor(color);
+                out.addVertex(p, x1, y0, 0).setColor(color);
+            });
+        }
+
+        @Override public void text(Font font, String text, int x, int y, int color) {
+            storage.order(next++).submitText(pose, x, y, FormattedCharSequence.forward(text, Style.EMPTY), false, Font.DisplayMode.NORMAL, 0xF000F0, color, 0, 0);
+        }
+    }
+
+    /** The image upside down. */
+    private static NativeImage flipped(NativeImage image) {
+        try (image) {
+            var flipped = new NativeImage(image.getWidth(), image.getHeight(), false);
+            long row = image.getWidth() * 4L;
+            for (int y = 0; y < image.getHeight(); y++)
+                MemoryUtil.memCopy(image.getPointer() + y * row, flipped.getPointer() + (image.getHeight() - 1 - y) * row, row);
+            return flipped;
+        }
+    }
+    //?} else {
+    /*private record Gui(GuiGraphicsExtractor g) implements Paint {
+        @Override public void fill(int x0, int y0, int x1, int y1, int color) { g.fill(x0, y0, x1, y1, color); }
+        @Override public void text(Font font, String text, int x, int y, int color) { g.text(font, text, x, y, color, false); }
+    }
+    *///?}
+
+    private void draw(Paint paint, Layout l, Look look) {
         var font = Minecraft.getInstance().font;
-        g.fill(0, 0, l.width, l.height, ScreenRenderer.SURFACE);
+        paint.fill(0, 0, l.width, l.height, ScreenRenderer.SURFACE);
         var over = look.over();
 
         // The machine, with a small down arrow for its menu.
         var m = l.machine;
         if (m.width() > 0) {
-            fill(g, m, menu || over == Control.MACHINE ? BUTTON_HOVER : ScreenRenderer.FIELD);
-            g.text(font, font.plainSubstrByWidth(look.machine(), m.width() - 17), m.x() + 5, m.y() + 4, ScreenRenderer.TEXT, false);
+            fill(paint, m, menu || over == Control.MACHINE ? BUTTON_HOVER : ScreenRenderer.FIELD);
+            paint.text(font, font.plainSubstrByWidth(look.machine(), m.width() - 17), m.x() + 5, m.y() + 4, ScreenRenderer.TEXT);
             int ax = m.x() + m.width() - 10, ay = m.y() + 6;
-            for (int j = 0; j < 3; j++) g.fill(ax + j, ay + j, ax + 5 - j, ay + j + 1, ScreenRenderer.TEXT);
+            for (int j = 0; j < 3; j++) paint.fill(ax + j, ay + j, ax + 5 - j, ay + j + 1, ScreenRenderer.TEXT);
         }
 
         // The picker arrow opens the parent folder; the screen bar keeps navigation history.
-        fill(g, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
+        fill(paint, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
         int arrowColor = look.back() ? ScreenRenderer.TEXT : ScreenRenderer.DIM;
-        icon(g, PARENT_ICON, l.back.x() + 6, l.back.y() + 3, arrowColor);
-        g.text(font, PARENT_LABEL, l.back.x() + 21, l.back.y() + 4, arrowColor, false);
+        icon(paint, PARENT_ICON, l.back.x() + 6, l.back.y() + 3, arrowColor);
+        paint.text(font, PARENT_LABEL, l.back.x() + 21, l.back.y() + 4, arrowColor);
 
         // The path field: while it has the keyboard, the caret stays in view; at rest it shows the path's end.
         var p = l.path;
-        fill(g, p, ScreenRenderer.FIELD);
+        fill(paint, p, ScreenRenderer.FIELD);
         String text = look.field();
         int room = p.width() - 8;
         boolean editing = look.typing() && focus == Focus.PATH;
@@ -844,11 +984,11 @@ final class FilePicker {
         int textX = p.x() + 4, textY = p.y() + 4, end = fieldStart + visible.length();
         int low = Math.clamp(Math.min(caret, anchor), fieldStart, end), high = Math.clamp(Math.max(caret, anchor), fieldStart, end);
         if (editing && low < high)
-            g.fill(textX + font.width(text.substring(fieldStart, low)), textY - 1, textX + font.width(text.substring(fieldStart, high)), textY + 9, ScreenRenderer.SELECTION);
-        g.text(font, visible, textX, textY, ScreenRenderer.TEXT, false);
+            paint.fill(textX + font.width(text.substring(fieldStart, low)), textY - 1, textX + font.width(text.substring(fieldStart, high)), textY + 9, ScreenRenderer.SELECTION);
+        paint.text(font, visible, textX, textY, ScreenRenderer.TEXT);
         if (look.caretOn() && caret >= fieldStart && caret <= end) {
             int at = textX + font.width(text.substring(fieldStart, caret));
-            g.fill(at, textY - 1, at + 1, textY + 9, ScreenRenderer.TEXT);
+            paint.fill(at, textY - 1, at + 1, textY + 9, ScreenRenderer.TEXT);
         }
 
         // The machine menu covers the names: this computer, then the others, offline ones dimmed.
@@ -859,10 +999,10 @@ final class FilePicker {
                 boolean local = machine.get("local").getAsBoolean(), connected = machine.get("connected").getAsBoolean();
                 String name = local ? LOCAL_LABEL : machine.get("name").getAsString() + (connected ? "" : " - offline");
                 boolean current = local ? remote == null : remote != null && machine.get("id").getAsString().equals(remote.hostId());
-                if (current) fill(g, box, CHOSEN);
-                else if (row == look.overRow()) fill(g, box, HOVER);
-                g.text(font, font.plainSubstrByWidth(name, box.width() - 6), box.x() + 3, box.y() + 2,
-                    local || connected ? ScreenRenderer.TEXT : ScreenRenderer.DIM, false);
+                if (current) fill(paint, box, CHOSEN);
+                else if (row == look.overRow()) fill(paint, box, HOVER);
+                paint.text(font, font.plainSubstrByWidth(name, box.width() - 6), box.x() + 3, box.y() + 2,
+                    local || connected ? ScreenRenderer.TEXT : ScreenRenderer.DIM);
             }
         }
 
@@ -870,31 +1010,31 @@ final class FilePicker {
         for (int row = scroll; !menu && row < shown.size() && row < scroll + l.rows; row++) {
             var box = rowBox(l, row);
             var entry = shown.get(row);
-            if (row == selected) fill(g, box, look.typing() && focus == Focus.LIST ? ScreenRenderer.SELECTION : CHOSEN);
-            else if (row == look.overRow()) fill(g, box, HOVER);
+            if (row == selected) fill(paint, box, look.typing() && focus == Focus.LIST ? ScreenRenderer.SELECTION : CHOSEN);
+            else if (row == look.overRow()) fill(paint, box, HOVER);
             String name = entry.directory() ? entry.name() + "/" : entry.link() ? entry.name() + " - link" : entry.name();
             int width = box.width() - 6;
             if (showsActions(row, look.overRow())) {
                 for (var each : Action.values()) {
                     var button = actionBox(l, row, each);
                     boolean keyed = row == selected && look.action() == each && look.typing() && focus == Focus.LIST;
-                    fill(g, button, row == look.overRow() && look.overAction() == each ? BUTTON_HOVER : ScreenRenderer.FIELD);
-                    if (keyed) g.outline(button.x(), button.y(), button.width(), button.height(), ScreenRenderer.TEXT);
-                    icon(g, each.icon, button.x() + 3, button.y() + 1, ScreenRenderer.TEXT);
-                    if (button.width() > 15) g.text(font, each.label, button.x() + 15, button.y() + 2, ScreenRenderer.TEXT, false);
+                    fill(paint, button, row == look.overRow() && look.overAction() == each ? BUTTON_HOVER : ScreenRenderer.FIELD);
+                    if (keyed) paint.outline(button.x(), button.y(), button.width(), button.height(), ScreenRenderer.TEXT);
+                    icon(paint, each.icon, button.x() + 3, button.y() + 1, ScreenRenderer.TEXT);
+                    if (button.width() > 15) paint.text(font, each.label, button.x() + 15, button.y() + 2, ScreenRenderer.TEXT);
                 }
                 width = actionBox(l, row, Action.FILES).x() - box.x() - 6;
             }
             if (font.width(name) > width) name = font.plainSubstrByWidth(name, width - font.width("…")) + "…";
             int color = entry.directory() ? ScreenRenderer.TEXT : entry.link() ? ScreenRenderer.DIM : FILE;
-            g.text(font, name, box.x() + 3, box.y() + 2, color, false);
+            paint.text(font, name, box.x() + 3, box.y() + 2, color);
         }
         if (!menu && maxScroll(l) > 0 && l.rows > 0) {
             var thumb = thumb(l);
-            g.fill(thumb.x() + 2, thumb.y(), thumb.x() + thumb.width(), thumb.y() + thumb.height(), grabbed >= 0 ? ScreenRenderer.STATUS : ScreenRenderer.DIM);
+            paint.fill(thumb.x() + 2, thumb.y(), thumb.x() + thumb.width(), thumb.y() + thumb.height(), grabbed >= 0 ? ScreenRenderer.STATUS : ScreenRenderer.DIM);
         }
         String empty = loading ? "Loading…" : !error.isEmpty() ? "" : all.isEmpty() ? "This folder is empty" : shown.isEmpty() ? "Only hidden files here" : "";
-        if (!menu && !empty.isEmpty() && l.rows > 0) g.text(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM, false);
+        if (!menu && !empty.isEmpty() && l.rows > 0) paint.text(font, empty, l.list.x() + 3, l.list.y() + 2, ScreenRenderer.DIM);
 
         String status = !look.fileError().isEmpty() ? look.fileError() : !error.isEmpty() ? error : notice;
         int statusColor = !look.fileError().isEmpty() || !error.isEmpty() ? ScreenRenderer.WARN : ScreenRenderer.STATUS;
@@ -902,46 +1042,51 @@ final class FilePicker {
             status = "Showing the first " + String.format("%,d", MAX_NAMES) + " names. Type a path to reach others.";
             statusColor = ScreenRenderer.DIM;
         }
-        g.text(font, font.plainSubstrByWidth(status, l.status.width()), l.status.x(), l.status.y() + 2, statusColor, false);
+        paint.text(font, font.plainSubstrByWidth(status, l.status.width()), l.status.x(), l.status.y() + 2, statusColor);
 
         // Show hidden files, Open this folder and Open terminal.
         var box = l.hidden;
         int check = over == Control.HIDDEN ? ScreenRenderer.TEXT : ScreenRenderer.STATUS;
         int cx = box.x(), cy = box.y() + 3;
-        g.fill(cx, cy, cx + 9, cy + 9, check);
-        g.fill(cx + 1, cy + 1, cx + 8, cy + 8, ScreenRenderer.SURFACE);
-        if (hidden) g.fill(cx + 2, cy + 2, cx + 7, cy + 7, ScreenRenderer.TEXT);
-        g.text(font, font.plainSubstrByWidth(HIDDEN_LABEL, box.width() - 13), cx + 13, box.y() + 4, check, false);
-        button(g, font, l.open, FILES_ICON, OPEN_LABEL, over == Control.OPEN_FOLDER);
-        button(g, font, l.terminal, TERMINAL_ICON, TERMINAL_LABEL, over == Control.TERMINAL);
+        paint.fill(cx, cy, cx + 9, cy + 9, check);
+        paint.fill(cx + 1, cy + 1, cx + 8, cy + 8, ScreenRenderer.SURFACE);
+        if (hidden) paint.fill(cx + 2, cy + 2, cx + 7, cy + 7, ScreenRenderer.TEXT);
+        paint.text(font, font.plainSubstrByWidth(HIDDEN_LABEL, box.width() - 13), cx + 13, box.y() + 4, check);
+        button(paint, font, l.open, FILES_ICON, OPEN_LABEL, over == Control.OPEN_FOLDER);
+        button(paint, font, l.terminal, TERMINAL_ICON, TERMINAL_LABEL, over == Control.TERMINAL);
     }
 
     /** A footer button: icon, then label. */
-    private static void button(GuiGraphicsExtractor g, Font font, Box box, String[] icon, String label, boolean over) {
-        fill(g, box, over ? BUTTON_HOVER : ScreenRenderer.FIELD);
-        icon(g, icon, box.x() + 6, box.y() + 3, ScreenRenderer.TEXT);
-        g.text(font, font.plainSubstrByWidth(label, box.width() - 25), box.x() + 19, box.y() + 4, ScreenRenderer.TEXT, false);
+    private static void button(Paint paint, Font font, Box box, String[] icon, String label, boolean over) {
+        fill(paint, box, over ? BUTTON_HOVER : ScreenRenderer.FIELD);
+        icon(paint, icon, box.x() + 6, box.y() + 3, ScreenRenderer.TEXT);
+        paint.text(font, font.plainSubstrByWidth(label, box.width() - 25), box.x() + 19, box.y() + 4, ScreenRenderer.TEXT);
     }
 
     private static final String[] PARENT_ICON = {
         ".........", "....#....", "...#.....", "..#......", ".#######.", "..#......", "...#.....", "....#....", "........."};
 
-    private static void icon(GuiGraphicsExtractor g, String[] mask, int x, int y, int color) {
+    private static void icon(Paint paint, String[] mask, int x, int y, int color) {
         for (int j = 0; j < mask.length; j++) for (int i = 0; i < mask[j].length(); i++)
-            if (mask[j].charAt(i) == '#') g.fill(x + i, y + j, x + i + 1, y + j + 1, color);
+            if (mask[j].charAt(i) == '#') paint.fill(x + i, y + j, x + i + 1, y + j + 1, color);
     }
 
-    private static void fill(GuiGraphicsExtractor g, Box box, int color) { g.fill(box.x(), box.y(), box.x() + box.width(), box.y() + box.height(), color); }
+    private static void fill(Paint paint, Box box, int color) { paint.fill(box.x(), box.y(), box.x() + box.width(), box.y() + box.height(), color); }
 
     /** Runs on the render thread as a task of its own, never inline, like ScreenView's. */
     private static void onRender(Runnable task) {
-        Minecraft.getInstance().tell(task);
+        //? if >=26.3 {
+        Minecraft.getInstance().schedule(task);
+        //?} else
+        /*Minecraft.getInstance().tell(task);*/
     }
 
-    /** Lets the panel's render type sample the target's colour texture, which the target owns and deletes. */
+    //? if <26.3 {
+    /*// Lets the panel's render type sample the target's colour texture, which the target owns and deletes.
     private static final class Canvas extends AbstractTexture {
         Canvas(int id) { this.id = id; }
         @Override public void load(ResourceManager manager) {}
         @Override public void releaseId() { id = -1; }
     }
+    *///?}
 }

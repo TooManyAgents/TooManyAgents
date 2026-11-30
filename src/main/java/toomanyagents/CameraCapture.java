@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,9 +34,12 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
+//? if >=26.3
+import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforgespi.locating.IModFile;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -154,7 +158,7 @@ final class CameraCapture {
         // The code stays compiled across worlds, so only the first world of a launch warms it up.
         if (warmed) return;
         warmed = true;
-        var spawn = Vec3.atCenterOf(level.getSharedSpawnPos());
+        var spawn = Vec3.atCenterOf(level./*? if >=1.21.9 {*/getRespawnData().pos()/*?} else {*//*getSharedSpawnPos()*//*?}*/);
         var views = List.of(new View(spawn.add(-24, 16, -24), spawn, 70, 0, false, 960, 540, null, true),
             new View(spawn.add(0, 1.2, 0), spawn.add(10, 0.5, 4), 70, 0, false, 960, 540, null, true),
             new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
@@ -240,7 +244,7 @@ final class CameraCapture {
             var center = BlockPos.containing(view.at() != null ? view.at() : eye);
             int radius = level.getServer().getPlayerList().getViewDistance(), cx = center.getX() >> 4, cz = center.getZ() >> 4;
             if (level.getChunkSource().getChunkNow(cx, cz) == null) throw new IllegalStateException("view_unloaded: the world isn't loaded where the camera looks - look nearer to where you are");
-            var range = new AABB((cx - radius) * 16, level.getMinY(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMaxBuildHeight(), (cz + radius + 1) * 16);
+            var range = new AABB((cx - radius) * 16, level.getMinY(), (cz - radius) * 16, (cx + radius + 1) * 16, level.getMinY() + level.getHeight(), (cz + radius + 1) * 16);
             var corner = new Vec3(Math.max(Math.abs(range.minX - eye.x), Math.abs(range.maxX - eye.x)),
                 Math.max(Math.abs(range.minY - eye.y), Math.abs(range.maxY - eye.y)), Math.max(Math.abs(range.minZ - eye.z), Math.abs(range.maxZ - eye.z)));
             var frustum = new FrustumIntersection(projection(view, near, (float) corner.length() + 1).mul(camera));
@@ -287,7 +291,7 @@ final class CameraCapture {
                 var box = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(pos);
                 var seen = box.move(-eye.x, -eye.y, -eye.z);
                 if (!frustum.testAab((float) seen.minX, (float) seen.minY, (float) seen.minZ, (float) seen.maxX, (float) seen.maxY, (float) seen.maxZ)) continue;
-                var text = Stream.of(sign.getFrontText(), sign.getBackText()).flatMap(side -> Stream.of(side.getMessages(false)))
+                var text = Stream.of(/*? if >=26.3 {*/sign.getText(SignTextSlot.FRONT), sign.getText(SignTextSlot.BACK)/*?} else {*//*sign.getFrontText(), sign.getBackText()*//*?}*/).flatMap(side -> /*? if >=1.21.5 {*/side.getMessages(false).stream()/*?} else {*//*Stream.of(side.getMessages(false))*//*?}*/)
                     .map(line -> line.getString().strip()).filter(line -> !line.isEmpty()).collect(Collectors.joining(" "));
                 if (text.isEmpty()) continue;
                 things.add(new Thing(box, "\"" + text + "\"", Thing.UNBOXED));
@@ -304,7 +308,7 @@ final class CameraCapture {
         if (entity instanceof toomanyagents.screens.ScreenEntity screen) {
             // Pages aren't drawn, so a screen says which one it shows: only to its owner's agents, as only they may see it.
             var record = screen.record();
-            String page = toomanyagents.screens.ScreenServer.page(screen.getServer(), screen, viewer);
+            String page = toomanyagents.screens.ScreenServer.page(screen.level().getServer(), screen, viewer);
             String url = page.length() > 60 ? page.substring(0, 57) + "..." : page;
             return type + " " + record.name() + (url.isEmpty() ? "" : " - " + url);
         }
@@ -485,10 +489,10 @@ final class CameraCapture {
 
     /** Names things over their heads, where their tops are in sight, kept inside the picture. Nearer names win where they would overlap. */
     private static void labels(BufferedImage image, Raster.Frame frame, Matrix4f matrix, List<Thing> things, Vec3 eye) {
-        var g = image.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
-        var metrics = g.getFontMetrics();
+        var canvas = image.createGraphics();
+        canvas.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        canvas.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        var metrics = canvas.getFontMetrics();
         var outline = new Color(0, 0, 0, 200);
         int width = frame.width(), height = frame.height();
         var placed = new ArrayList<java.awt.Rectangle>();
@@ -517,12 +521,12 @@ final class CameraCapture {
             var bounds = new java.awt.Rectangle(x - 2, y - metrics.getAscent() - 1, advance + 4, metrics.getAscent() + metrics.getDescent() + 2);
             if (placed.stream().anyMatch(bounds::intersects)) continue;
             placed.add(bounds);
-            g.setColor(outline);
-            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (dx != 0 || dy != 0) g.text(thing.label(), x + dx, y + dy);
-            g.setColor(Color.WHITE);
-            g.text(thing.label(), x, y);
+            canvas.setColor(outline);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) if (dx != 0 || dy != 0) canvas.drawString(thing.label(), x + dx, y + dy);
+            canvas.setColor(Color.WHITE);
+            canvas.drawString(thing.label(), x, y);
         }
-        g.dispose();
+        canvas.dispose();
     }
 
     private static Vector3f direction(float yaw, float pitch) {
@@ -584,6 +588,23 @@ final class CameraCapture {
         return new Sight.Cube(faces);
     }
 
+    /** Where a mod file's resources are: its folders as they are, its jars opened. */
+    private static List<Path> roots(IModFile file) throws java.io.IOException {
+        //? if >=26.1 {
+        var roots = new ArrayList<Path>();
+        for (var root : file.getContents().getContentRoots())
+            roots.add(Files.isDirectory(root) ? root : FileSystems.newFileSystem(root).getPath("/"));
+        return roots;
+        //?} else
+        /*return List.of(file.getSecureJar().getRootPath());*/
+    }
+
+    //? if >=1.21.9 {
+    private static PackVersion pack(net.minecraft.server.packs.metadata.pack.PackFormat format) {
+        return new PackVersion(format.major(), format.minor());
+    }
+    //?}
+
     /**
      * Loads other mods' resources, the camera's own models, this mod's, then Minecraft's; the first of each wins. A
      * dedicated server's Minecraft has no client assets: they come from the client file (ClientAssets), if allowed.
@@ -592,24 +613,24 @@ final class CameraCapture {
         try {
             // Models for blocks the game draws in code: BlueMap's for block entities.
             // They are kept outside assets/ so the game itself never loads them.
-            var own = ModList.get().getModFileById("too_many_agents").getFile().getSecureJar().getRootPath();
+            var ownFile = ModList.get().getModFileById("too_many_agents");
+            var own = roots(ownFile.getFile());
             var roots = new ArrayList<Path>();
             var vanilla = new ArrayList<Path>();
             for (var file : ModList.get().getModFiles()) {
-                var root = file.getFile().getSecureJar().getRootPath();
-                if (root.equals(own)) continue;
-                (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).add(root);
+                if (file == ownFile) continue;
+                (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).addAll(roots(file.getFile()));
             }
             if (net.neoforged.fml.loading.FMLEnvironment.getDist().isDedicatedServer()) vanilla.add(0, ClientAssets.root());
             else if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block"))))
                 throw new IllegalStateException("camera images need Minecraft's client assets, which this game does not have");
-            roots.add(own.resolve("too_many_agents/camera"));
-            roots.add(own);
+            own.stream().map(root -> root.resolve("too_many_agents/camera")).filter(Files::isDirectory).forEach(roots::add);
+            roots.addAll(own);
             roots.addAll(vanilla);
             var version = SharedConstants.getCurrentVersion();
-            var pack = new ResourcePack(new PackVersion(version.getPackVersion(PackType.CLIENT_RESOURCES), 0));
+            var pack = new ResourcePack(/*? if >=1.21.9 {*/pack(version.packVersion(PackType.CLIENT_RESOURCES))/*?} else {*//*new PackVersion(version.getPackVersion(PackType.CLIENT_RESOURCES), 0)*//*?}*/);
             pack.loadResources(roots);
-            var data = new DataPack(new PackVersion(version.getPackVersion(PackType.SERVER_DATA), 0));
+            var data = new DataPack(/*? if >=1.21.9 {*/pack(version.packVersion(PackType.SERVER_DATA))/*?} else {*//*new PackVersion(version.getPackVersion(PackType.SERVER_DATA), 0)*//*?}*/);
             data.loadResources(roots);
             var gallery = new TextureGallery();
             gallery.put(pack.getTextures());

@@ -9,13 +9,22 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+//? if >=26.3 {
+import net.minecraft.client.input.InputQuirks;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFWNativeCocoa;
+//? if >=26.3 {
+import org.lwjgl.sdl.SDLProperties;
+import org.lwjgl.sdl.SDLVideo;
+//?} else
+/*import org.lwjgl.glfw.GLFWNativeCocoa;*/
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.macosx.ObjCRuntime;
 
@@ -32,7 +41,7 @@ public final class AgentKey {
     private final AgentAvatars avatars;
     private final Consumer<String> open;
     private final KeyMapping key = new KeyMapping("Agent key", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, InputConstants.KEY_LALT, "Too Many Agents");
+        InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/, InputConstants.KEY_LALT, Keys.CATEGORY);
 
     // The agent key held in game, while choosing with numbers or the scroll wheel.
     private boolean held;
@@ -64,7 +73,7 @@ public final class AgentKey {
     /** Sees every key, before anything can take it, so a release is never missed. */
     public static void track(long window, int key, int scanCode, int action) {
         if (instance == null || window != Minecraft.getInstance().getWindow().handle()) return;
-        if (instance.key.matches(key, scanCode)) {
+        if (instance.key.matches(/*? if >=26.3 {*/new KeyEvent(key, scanCode, 0)/*?} else {*//*key, scanCode*//*?}*/)) {
             if (action == InputConstants.PRESS) instance.chorded = false;
             if (action == InputConstants.RELEASE && instance.chorded) dropAccent(window);
             instance.down = action == InputConstants.RELEASE ? null : instance.key.getKey();
@@ -76,9 +85,15 @@ public final class AgentKey {
      * with the agent key was a command, so its accent is dropped when the agent key goes up.
      */
     private static void dropAccent(long window) {
-        if (!Minecraft.ON_OSX) return;
+        //? if >=26.3 {
+        if (!InputQuirks.ON_OSX) return;
+        long cocoa = SDLProperties.SDL_GetPointerProperty(SDLVideo.SDL_GetWindowProperties(window), SDLVideo.SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, 0);
+        //?} else {
+        /*if (!Minecraft.ON_OSX) return;
+        long cocoa = GLFWNativeCocoa.glfwGetCocoaWindow(window);
+        *///?}
         long send = ObjCRuntime.getLibrary().getFunctionAddress("objc_msgSend");
-        long view = JNI.invokePPP(GLFWNativeCocoa.glfwGetCocoaWindow(window), ObjCRuntime.sel_getUid("contentView"), send);
+        long view = JNI.invokePPP(cocoa, ObjCRuntime.sel_getUid("contentView"), send);
         long input = view == 0 ? 0 : JNI.invokePPP(view, ObjCRuntime.sel_getUid("inputContext"), send);
         if (input != 0) JNI.invokePPV(input, ObjCRuntime.sel_getUid("discardMarkedText"), send);
     }
@@ -90,14 +105,14 @@ public final class AgentKey {
     public static String keyName() {
         if (instance == null || instance.key.isUnbound()) return "";
         var bound = instance.key.getKey();
-        boolean alt = bound.getType() == InputConstants.Type.KEYSYM && (bound.getValue() == InputConstants.KEY_LALT || bound.getValue() == InputConstants.KEY_RALT);
-        return alt ? Minecraft.ON_OSX ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
+        boolean alt = bound.getType() == InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/ && (bound.getValue() == InputConstants.KEY_LALT || bound.getValue() == InputConstants.KEY_RALT);
+        return alt ? /*? if >=26.3 {*/InputQuirks.ON_OSX/*?} else {*//*Minecraft.ON_OSX*//*?}*/ ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
     }
 
     private boolean key(long window, int code, int scanCode, int action) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().handle() || !playing()) return false;
-        if (key.matches(code, scanCode)) {
+        if (key.matches(/*? if >=26.3 {*/new KeyEvent(code, scanCode, 0)/*?} else {*//*code, scanCode*//*?}*/)) {
             agentKey(action);
             return false;
         }
@@ -112,7 +127,7 @@ public final class AgentKey {
 
     /** The agent key may be a mouse button, which Minecraft would only count as clicks. */
     private void mouse(InputEvent.MouseButton.Pre event) {
-        if (!key.matchesMouse(event.getButton())) return;
+        if (!key.matchesMouse(/*? if >=26.3 {*/new MouseButtonEvent(0, 0, event.getMouseButtonInfo())/*?} else {*//*event.getButton()*//*?}*/)) return;
         down = event.getAction() == InputConstants.RELEASE ? null : key.getKey();
         if (playing()) agentKey(event.getAction());
     }
@@ -136,7 +151,7 @@ public final class AgentKey {
 
     private static int hotbarSlot(Minecraft client, int code, int scanCode) {
         var slots = client.options.keyHotbarSlots;
-        for (int i = 0; i < slots.length; i++) if (slots[i].matches(code, scanCode)) return i;
+        for (int i = 0; i < slots.length; i++) if (slots[i].matches(/*? if >=26.3 {*/new KeyEvent(code, scanCode, 0)/*?} else {*//*code, scanCode*//*?}*/)) return i;
         return -1;
     }
 

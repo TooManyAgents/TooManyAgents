@@ -32,15 +32,18 @@ final class ScriptEntities {
         for (var player : level.getServer().getPlayerList().getPlayers()) {
             var entry = new JsonObject();
             entry.addProperty("uuid", player.getStringUUID());
-            entry.addProperty("username", player.getGameProfile().getName());
+            entry.addProperty("username", player.getScoreboardName());
             entry.addProperty("gamemode", player.gameMode.getGameModeForPlayer().getId());
             entry.addProperty("ping", player.connection.latency());
             entry.addProperty("listed", true);
             Component name = player.getTabListDisplayName();
-            if (name == null) name = Component.literal(player.getGameProfile().getName());
+            if (name == null) name = Component.literal(player.getScoreboardName());
             entry.add("displayName", ComponentSerialization.CODEC.encodeStart(
                 level.registryAccess().createSerializationContext(JsonOps.INSTANCE), name).getOrThrow());
-            for (var property : player.getGameProfile().getProperties().get("textures")) {
+            //? if >=1.21.9 {
+            for (var property : player.getGameProfile().properties().get("textures")) {
+            //?} else
+            /*for (var property : player.getGameProfile().getProperties().get("textures")) {*/
                 if (property.value().length() > 16384) continue;
                 try {
                     var textures = JsonParser.parseString(new String(Base64.getDecoder().decode(property.value()), StandardCharsets.UTF_8))

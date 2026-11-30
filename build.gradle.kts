@@ -116,7 +116,11 @@ val unpackJcef = tasks.register<Sync>("unpackJcef") {
     exclude("META-INF/**")
     into(layout.buildDirectory.dir("jcef-classes"))
 }
-sourceSets.main { output.dir(mapOf("builtBy" to unpackJcef), layout.buildDirectory.dir("jcef-classes")) }
+sourceSets.main {
+    output.dir(mapOf("builtBy" to unpackJcef), layout.buildDirectory.dir("jcef-classes"))
+    // Data files whose format differs between Minecraft versions, kept whole for each target.
+    resources.srcDir(rootProject.file("src/main/resources-$minecraft"))
+}
 // A fresh test run starts muted, without the narrator prompt or tutorial toasts.
 // Existing options are left alone.
 val quietTestOptions = tasks.register("quietTestOptions") {

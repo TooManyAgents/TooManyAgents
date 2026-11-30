@@ -5,11 +5,14 @@ import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntityType;
+//? if >=26.2 {
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+//?} else
+/*import net.minecraft.world.entity.EntityType;*/
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
@@ -50,7 +53,7 @@ final class DevelopmentChecks {
     private int miningStarted;
     private int miningTicks;
     private int minedAt;
-    private ListTag inventoryBeforeReload;
+    private java.util.List<ItemStack> inventoryBeforeReload;
     private CompoundTag bodyForReload;
     private String currentCheck = "fixture";
     private String failure;
@@ -147,7 +150,7 @@ final class DevelopmentChecks {
         level.getChunk(BASE.getX() >> 4, BASE.getZ() >> 4);
         level.getChunk((BASE.getX() + 12) >> 4, (BASE.getZ() + 12) >> 4);
         for (var entity : level.getEntities(null, new AABB(net.minecraft.world.phys.Vec3.atLowerCornerOf(BASE.offset(-6, -2, -6)), net.minecraft.world.phys.Vec3.atLowerCornerOf(BASE.offset(15, 8, 15))))) {
-            if (entity.getPersistentData().getBoolean(FIXTURE)) entity.discard();
+            if (Nbt.flag(entity.getPersistentData(), FIXTURE, false)) entity.discard();
         }
         for (var pos : BlockPos.betweenClosed(BASE.offset(-4, -1, -4), BASE.offset(12, 4, 8))) {
             level.setBlockAndUpdate(pos, pos.getY() == BASE.getY() - 1 ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState());
@@ -160,7 +163,10 @@ final class DevelopmentChecks {
         level.setBlockAndUpdate(TABLE, Blocks.CRAFTING_TABLE.defaultBlockState());
         level.setBlockAndUpdate(WHEAT.below(), Blocks.FARMLAND.defaultBlockState());
         level.setBlockAndUpdate(WHEAT, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7));
-        body = EntityType.VILLAGER.create(level);
+        //? if >=26.2 {
+        body = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND);
+        //?} else
+        /*body = EntityType.VILLAGER.create(level);*/
         require(body != null, "fixture_body_creation_failed");
         body.setNoAi(true);
         body.setCanPickUpLoot(false);
@@ -285,22 +291,22 @@ final class DevelopmentChecks {
             }
             case 8 -> {
                 hands.closeHands();
-                inventoryBeforeReload = hands.getInventory().save(new ListTag());
-                bodyForReload = new CompoundTag();
-                require(body.save(bodyForReload), "fixture_body_nbt_save_failed");
+                inventoryBeforeReload = items(hands);
+                bodyForReload = Nbt.saveEntity(body);
+                require(bodyForReload != null, "fixture_body_nbt_save_failed");
                 body.discard();
                 hands = null;
                 next("inventory_body_nbt_reload");
             }
             case 9 -> {
-                var restored = EntityType.loadEntityRecursive(bodyForReload, level, entity -> entity);
+                var restored = Nbt.loadEntity(bodyForReload, level);
                 require(restored instanceof Mob, "fixture_body_nbt_load_failed");
                 body = (Mob) restored;
                 // Villager NBT loading enables mob pickup; real agents disable it in restoreBody too.
                 body.setCanPickUpLoot(false);
                 require(level.addFreshEntity(body), "restored_fixture_spawn_rejected");
                 hands = new AgentHands(body, () -> mode);
-                require(inventoryBeforeReload.equals(hands.getInventory().save(new ListTag())), "inventory_changed_after_body_nbt_reload");
+                require(ItemStack.listMatches(inventoryBeforeReload, items(hands)), "inventory_changed_after_body_nbt_reload");
                 require(ItemStack.matches(body.getMainHandItem(), hands.getMainHandItem()), "held_item_changed_after_reload");
                 passed("Saved and recreated the body through Minecraft entity NBT, then recreated FakePlayer hands; inventory, durability and held equipment survived.");
                 next("creative_independent_mode");
@@ -401,8 +407,16 @@ final class DevelopmentChecks {
         return count;
     }
 
+    /** Copies of every inventory slot, hotbar to offhand. */
+    private static java.util.List<ItemStack> items(AgentHands hands) {
+        var inventory = hands.getInventory();
+        var items = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < inventory.getContainerSize(); i++) items.add(inventory.getItem(i).copy());
+        return items;
+    }
+
     private void positionBody(BlockPos pos) {
-        body.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        body./*? if >=1.21.5 {*/snapTo/*?} else {*//*moveTo*//*?}*/(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
         body.setYHeadRot(0);
         body.setOnGround(true);
     }

@@ -7,15 +7,18 @@ import java.util.Locale;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Whence;
-import org.lwjgl.glfw.GLFW;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.network.chat.Component;
+//? if >=26.3 {
+import net.minecraft.client.input.InputQuirks;
+//?} else {
+/*import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.renderer.RenderType;
+*///?}
 
 /** Native multiline editing with chat's insertion and read-only behavior. */
-final class ChatInput extends MultiLineEditBox {
+final class ChatInput extends /*? if >=26.3 {*/TextArea/*?} else {*//*MultiLineEditBox*//*?}*/ {
     private record Edit(String text, int cursor, int anchor, java.util.List<ComposerMentions.Mention> mentions) {}
     private final ArrayDeque<Edit> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     private Edit lastEdit;
@@ -78,7 +81,7 @@ final class ChatInput extends MultiLineEditBox {
     }
 
     static boolean shortcut(int modifiers) {
-        return (modifiers & (InputConstants.MOD_CONTROL | GLFW.GLFW_MOD_SUPER)) != 0;
+        return (modifiers & (InputConstants.MOD_CONTROL | Keys.MOD_SUPER)) != 0;
     }
 
     private Edit snapshot() {
@@ -141,10 +144,11 @@ final class ChatInput extends MultiLineEditBox {
     }
 
     private boolean navigate(int key, int modifiers) {
-        boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
-        boolean macCommand = Minecraft.ON_OSX && (modifiers & GLFW.GLFW_MOD_SUPER) != 0;
+        boolean mac = /*? if >=26.3 {*/InputQuirks.ON_OSX/*?} else {*//*Minecraft.ON_OSX*//*?}*/;
+        boolean shift = (modifiers & Keys.MOD_SHIFT) != 0;
+        boolean macCommand = mac && (modifiers & Keys.MOD_SUPER) != 0;
         boolean word = (modifiers & InputConstants.MOD_CONTROL) != 0
-            || Minecraft.ON_OSX && (modifiers & GLFW.GLFW_MOD_ALT) != 0;
+            || mac && (modifiers & Keys.MOD_ALT) != 0;
         int cursor = textField.cursor(), target;
         String text = getValue();
         if (macCommand && (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN)) {
@@ -166,7 +170,7 @@ final class ChatInput extends MultiLineEditBox {
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (!active) return false;
-        boolean command = shortcut(modifiers), shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        boolean command = shortcut(modifiers), shift = (modifiers & Keys.MOD_SHIFT) != 0;
         if (command && (key == InputConstants.KEY_Z || key == InputConstants.KEY_Y)) {
             boolean forward = key == InputConstants.KEY_Y || shift;
             var source = forward ? redo : undo;
@@ -221,7 +225,7 @@ final class ChatInput extends MultiLineEditBox {
     @Override public boolean mouseClicked(double x, double y, int button) {
         editKind = "";
         boolean handled = super.mouseClicked(x, y, button);
-        if (!handled || button != 0 || !withinContentAreaPoint(x, y)) return handled;
+        if (!handled || button != InputConstants.MOUSE_BUTTON_LEFT || !withinContentAreaPoint(x, y)) return handled;
         long now = Util.getMillis();
         clicks = now - clickedAt <= 350 && Math.abs(x - clickedX) <= 4 && Math.abs(y - clickedY) <= 4 ? clicks % 3 + 1 : 1;
         clickedAt = now; clickedX = x; clickedY = y;
@@ -234,7 +238,7 @@ final class ChatInput extends MultiLineEditBox {
     }
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        if (clicks > 1 && button == 0 && withinContentAreaPoint(x, y)) {
+        if (clicks > 1 && button == InputConstants.MOUSE_BUTTON_LEFT && withinContentAreaPoint(x, y)) {
             textField.seekCursorToPoint(x - getX() - innerPadding(), y - getY() - innerPadding() + scrollAmount());
             var unit = selectionUnit(textField.cursor());
             if (unit[0] < unitStart) select(unitEnd, unit[0]);
@@ -251,13 +255,13 @@ final class ChatInput extends MultiLineEditBox {
 
     @Override protected void renderContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         String text = getValue();
-        if (text.isEmpty() && !isFocused()) { if (!bare) super.renderContents(graphics, mouseX, mouseY, partialTick); return; }
+        if (text.isEmpty() && !isFocused()) { if (!bare) /*? if >=26.3 {*/renderPlaceholder(graphics)/*?} else {*//*super.renderContents(graphics, mouseX, mouseY, partialTick)*//*?}*/; return; }
         boolean marked = mentions != null && !mentions.placed().isEmpty();
         // Tints go under the text, and the mentions' own letters are drawn again over it in their color.
-        if (marked) eachMention(text, (x0, x1, y, segment) -> fill(graphics, null, x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
+        if (marked) eachMention(text, (x0, x1, y, segment) -> fill(graphics, false, x0 - 1, y - 1, x1 + 1, y + 9, ComposerMentions.TINT));
         renderText(graphics, text);
         if (!marked) return;
-        eachMention(text, (x0, x1, y, segment) -> graphics.text(font, segment, x0, y, ComposerMentions.INK, ChatFont.shadow(font)));
+        eachMention(text, (x0, x1, y, segment) -> text(graphics, segment, x0, y, ComposerMentions.INK, ChatFont.shadow(font)));
         // A command's arguments, until some are typed.
         for (var mention : mentions.placed()) {
             if (mention.hint().isEmpty() || !text.substring(Math.min(mention.end(), text.length())).isBlank()) continue;
@@ -273,7 +277,7 @@ final class ChatInput extends MultiLineEditBox {
             float room = getX() + getWidth() - innerPadding() - x;
             if (x < 0 || room <= 0) continue;
             String hint = font.width(mention.hint()) <= room ? mention.hint() : font.plainSubstrByWidth(mention.hint(), (int) room - font.width("…")) + "…";
-            graphics.text(font, hint, x, lineY, Composer.DIM, false);
+            text(graphics, hint, x, lineY, Composer.DIM, false);
         }
     }
 
@@ -292,27 +296,45 @@ final class ChatInput extends MultiLineEditBox {
             graphics.text(font, text.substring(begin, end), x, y, TEXT, ChatFont.shadow(font));
             if (blink && cursor >= begin && cursor <= end) {
                 float at = x + width(text.substring(begin, cursor));
-                if (cursor < text.length()) fill(graphics, null, at, y - 1, at + 1, y + 10, CURSOR);
-                else graphics.text(font, "_", at, y, CURSOR, ChatFont.shadow(font));
+                if (cursor < text.length()) fill(graphics, false, at, y - 1, at + 1, y + 10, CURSOR);
+                else text(graphics, "_", at, y, CURSOR, ChatFont.shadow(font));
             }
             if (selectFrom < selectTo && selectFrom <= end && selectTo >= begin) {
                 float from = x + width(text.substring(begin, Math.max(selectFrom, begin)));
                 float to = selectTo > end ? getX() + width - innerPadding() : x + width(text.substring(begin, selectTo));
-                fill(graphics, RenderType.guiTextHighlight(), from, y, to, y + 9, 0xFF0000FF);
+                fill(graphics, true, from, y, to, y + 9, 0xFF0000FF);
             }
         }
     }
 
     private float width(String text) { return font.getSplitter().stringWidth(text); }
 
-    /** A fill at fractional positions, which the native fill can't take. */
-    private static void fill(GuiGraphicsExtractor graphics, RenderType type, float x0, float y0, float x1, float y1, int color) {
+    /** A fill at fractional positions, which the native fill can't take; a highlight inverts the text under it. */
+    private static void fill(GuiGraphicsExtractor graphics, boolean highlight, float x0, float y0, float x1, float y1, int color) {
         graphics.pose().pushMatrix();
-        graphics.pose().translate(x0, y0, 0);
+        //? if >=1.21.6 {
+        graphics.pose().translate(x0, y0);
+        graphics.pose().scale(x1 - x0, y1 - y0);
+        if (!highlight) graphics.fill(0, 0, 1, 1, color);
+        else graphics.textHighlight(0, 0, 1, 1, true);
+        //?} else {
+        /*graphics.pose().translate(x0, y0, 0);
         graphics.pose().scale(x1 - x0, y1 - y0, 1);
-        if (type == null) graphics.fill(0, 0, 1, 1, color);
-        else graphics.fill(type, 0, 0, 1, 1, color);
+        if (!highlight) graphics.fill(0, 0, 1, 1, color);
+        else graphics.fill(RenderType.guiTextHighlight(), 0, 0, 1, 1, color);
+        *///?}
         graphics.pose().popMatrix();
+    }
+
+    /** Text at a fractional x. */
+    private void text(GuiGraphicsExtractor graphics, String text, float x, int y, int color, boolean shadow) {
+        //? if >=1.21.6 {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.text(font, text, 0, 0, color, shadow);
+        graphics.pose().popMatrix();
+        //?} else
+        /*graphics.text(font, text, x, y, color, shadow);*/
     }
 
     /** The text's wrapped lines, as the native field wraps them. */

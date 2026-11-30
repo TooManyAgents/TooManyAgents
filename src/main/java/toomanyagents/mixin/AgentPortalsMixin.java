@@ -16,7 +16,12 @@ abstract class AgentPortalsMixin {
     @ModifyReturnValue(method = "getPortalTransitionTime", at = @At("RETURN"))
     private int asPlayer(int ticks, ServerLevel level, Entity entity) {
         if (!(entity instanceof Mob body) || !(AgentPresence.standIn(body) instanceof AgentPresence.StandIn player)) return ticks;
-        return Math.max(1, level.getGameRules().getInt(player.getAbilities().invulnerable
+        //? if >=26.3 {
+        return Math.max(1, level.getGameRules().get(player.getAbilities().invulnerable
+            ? GameRules.PLAYERS_NETHER_PORTAL_CREATIVE_DELAY : GameRules.PLAYERS_NETHER_PORTAL_DEFAULT_DELAY));
+        //?} else {
+        /*return Math.max(1, level.getGameRules().getInt(player.getAbilities().invulnerable
             ? GameRules.RULE_PLAYERS_NETHER_PORTAL_CREATIVE_DELAY : GameRules.RULE_PLAYERS_NETHER_PORTAL_DEFAULT_DELAY));
+        *///?}
     }
 }

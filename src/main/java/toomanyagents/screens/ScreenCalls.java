@@ -510,12 +510,19 @@ public final class ScreenCalls {
         String id = entry.screen().id();
         if (!view.awake()) throw idle(id);
         if (!view.painted()) throw new ScreenError("unavailable", "Screen " + id + " hasn't painted its page yet.");
-        var image = view.frame();
+        var frame = view.frame();
         var metadata = page(view, view.generation, id);
         metadata.addProperty("capturedAtMs", System.currentTimeMillis());
-        return CompletableFuture.supplyAsync(() -> {
+        return frame.thenApplyAsync(image -> {
             byte[] png;
-            try (image) { png = image.asByteArray(); } catch (IOException e) { throw new UncheckedIOException(e); }
+            //? if >=26.3 {
+            var bytes = new java.io.ByteArrayOutputStream();
+            try (image; var channel = java.nio.channels.Channels.newChannel(bytes)) {
+                if (!image.writeToChannel(channel)) throw new IOException("Could not write the screenshot as a PNG.");
+            } catch (IOException e) { throw new UncheckedIOException(e); }
+            png = bytes.toByteArray();
+            //?} else
+            /*try (image) { png = image.asByteArray(); } catch (IOException e) { throw new UncheckedIOException(e); }*/
             if (png.length > PNG_LIMIT) throw new ScreenError("too_large", "The screenshot is over " + PNG_LIMIT / (1024 * 1024) + " MB as a PNG.");
             var content = new JsonArray();
             content.add(object("type", "text", "text", metadata.toString()));
@@ -537,7 +544,10 @@ public final class ScreenCalls {
     private static <T> CompletableFuture<T> onClient(BooleanSupplier live, Supplier<T> work) {
         var result = new CompletableFuture<T>();
         long deadline = System.nanoTime() + CLIENT_START_NANOS;
-        Minecraft.getInstance().tell(() -> step(result, deadline, live, work));
+        //? if >=26.3 {
+        Minecraft.getInstance().schedule(() -> step(result, deadline, live, work));
+        //?} else
+        /*Minecraft.getInstance().tell(() -> step(result, deadline, live, work));*/
         return result;
     }
 

@@ -11,6 +11,10 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+//? if >=26.3 {
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -231,7 +235,7 @@ public final class InventoryAgentSidebar extends Screen {
 
     // --- drawing
 
-    @Override public void render(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         long now = System.currentTimeMillis();
         float dt = frameMs == 0 ? 0 : Math.min(100, now - frameMs);
         frameMs = now;
@@ -308,12 +312,12 @@ public final class InventoryAgentSidebar extends Screen {
         else if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()));
         usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
         aboutPopup.render(g, font, type(), w, height, mouseX, mouseY);
-        if (!actionTooltip.isBlank()) g.renderTooltip(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
+        if (!actionTooltip.isBlank()) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 // A slid-out row's actions lie beyond the rail.
                 Math.max(4, Math.min(x + 10, (popped == null ? width : screenWidth()) - tooltipWidth - 4)),
                 // Near the bottom it goes above the pointer rather than sliding up over what it names.
-                y + 10 + tooltipHeight <= height - 4 ? y + 10 : Math.max(4, y - tooltipHeight - 8)), mouseX, mouseY);
+                y + 10 + tooltipHeight <= height - 4 ? y + 10 : Math.max(4, y - tooltipHeight - 8)), mouseX, mouseY/*? if >=1.21.6 {*/, true/*?}*/);
     }
 
     private int screenWidth() { return (int) (minecraft.getWindow().getGuiScaledWidth() / InventoryAgents.faceScale()); }
@@ -331,8 +335,8 @@ public final class InventoryAgentSidebar extends Screen {
 
     private void label(GuiGraphicsExtractor g, String text, float x, float y, int color, float scale, boolean shadow) {
         g.pose().pushMatrix();
-        g.pose().translate(x, y, 0);
-        g.pose().scale(scale, scale, 1);
+        Draw.translate(g, x, y);
+        Draw.scale(g, scale);
         g.text(font, text, 0, 0, color, shadow);
         g.pose().popMatrix();
     }
@@ -364,8 +368,8 @@ public final class InventoryAgentSidebar extends Screen {
         if (world) {
             // The world's own color is never shown; its grass block marks it instead.
             g.pose().pushMatrix();
-            g.pose().translate(x - 1, top + 1, 0);
-            g.pose().scale(0.5F, 0.5F, 1);
+            Draw.translate(g, x - 1, top + 1);
+            Draw.scale(g, 0.5F);
             g.item(new ItemStack(Items.GRASS_BLOCK), 0, 0);
             g.pose().popMatrix();
             x += 10;
@@ -464,8 +468,8 @@ public final class InventoryAgentSidebar extends Screen {
         if (iconW > 0 && alpha > 0.5F) {
             // At the name's scale, as the chat draws it beside its text.
             g.pose().pushMatrix();
-            g.pose().translate(x + width(name) + 3 * type, top, 0);
-            g.pose().scale(type, type, 1);
+            Draw.translate(g, x + width(name) + 3 * type, top);
+            Draw.scale(g, type);
             ProviderIcon.render(g, provider, 0, 0);
             g.pose().popMatrix();
         }
@@ -481,7 +485,7 @@ public final class InventoryAgentSidebar extends Screen {
         String project = text(agent, "projectName").isBlank() ? "No project" : text(agent, "projectName");
         int x0 = EDGE + CELL + 4, x1 = x0 + width(project) + 17, y1 = y + Math.round(9 * type()) + 6;
         g.pose().pushMatrix();
-        g.pose().translate(0, 0, 400);
+        Draw.lift(g, 400);
         g.fill(x0, y, x1, y1, 0xE0000000);
         g.outline(x0, y, x1 - x0, y1 - y, 0x30FFFFFF);
         Draw.project(g, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), x0 + 4, y + 3);
@@ -504,7 +508,7 @@ public final class InventoryAgentSidebar extends Screen {
         poppedY = y;
         poppedRight = Math.min(screenWidth() / 2, need);
         g.pose().pushMatrix();
-        g.pose().translate(0, 0, 400);
+        Draw.lift(g, 400);
         g.fill(1, y - 3, poppedRight, y + CELL + 3, 0xE0000000);
         g.outline(1, y - 3, poppedRight - 1, CELL + 6, 0x30FFFFFF);
         agentRow(g, row, y, poppedRight, 0, 1, true, keys, mouseX, mouseY, now);
@@ -570,17 +574,21 @@ public final class InventoryAgentSidebar extends Screen {
         int markX = x0 + 13;
         for (String mark : marks) {
             g.pose().pushMatrix();
-            g.pose().translate(markX, y, 0);
-            g.pose().scale(7 / 9F, 7 / 9F, 1);
-            g.setColor(1, 1, 1, alpha);
+            Draw.translate(g, markX, y);
+            Draw.scale(g, 7 / 9F);
+            //? if >=1.21.6 {
+            ProviderIcon.render(g, mark, 0, 1, Math.round(alpha * 255) << 24 | 0xFFFFFF);
+            //?} else {
+            /*g.setColor(1, 1, 1, alpha);
             ProviderIcon.draw(g, ProviderIcon.textureFor(mark), 0, 0);
             g.setColor(1, 1, 1, 1);
+            *///?}
             g.pose().popMatrix();
             markX += MARK;
         }
         if (updates.size() > marks.size()) label(g, "+", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
         if (over) actionTooltip = "Open in BB";
-        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) net.minecraft.util.Util.getPlatform().openUri(updatesUrl); }));
+        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(updatesUrl))/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri(updatesUrl)*//*?}*/; }));
     }
 
     // --- actions
@@ -602,7 +610,7 @@ public final class InventoryAgentSidebar extends Screen {
         archivePending = "";
         access.archiveConversation(id, true).whenComplete((unused, failure) -> minecraft.execute(() -> {
             // The sidebar has no line of its own and the action bar is behind it.
-            if (failure != null) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft.getToasts(),
+            if (failure != null) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
                 net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                 Component.literal(Errors.couldNot("archive", failure)), null);
             // The open chat closes with its agent; ClientControls clears the selection.
@@ -613,7 +621,7 @@ public final class InventoryAgentSidebar extends Screen {
     /** 1-9 open the faces the strip numbers. Returns whether it acted. */
     boolean shortcut(int key) {
         if (key < InputConstants.KEY_1 || key > InputConstants.KEY_9) return false;
-        int number = key - InputConstants.KEY_0;
+        int number = key - InputConstants.KEY_1 + 1;
         for (var row : layout().rows()) if (row.number() == number) { select.accept(row.id()); return true; }
         return false;
     }
@@ -641,24 +649,37 @@ public final class InventoryAgentSidebar extends Screen {
         return result;
     }
 
-    @Override public boolean mouseClicked(double x, double y, int button) {
+    //? if >=26.3 {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { return mouseClicked(event.x(), event.y(), event.button()); }
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { return mouseDragged(event.x(), event.y(), event.button(), dx, dy); }
+    @Override public boolean mouseReleased(MouseButtonEvent event) { return mouseReleased(event.x(), event.y(), event.button()); }
+    @Override public boolean keyPressed(KeyEvent event) { return keyPressed(event.key(), event.keycode(), event.modifiers()); }
+    //?}
+
+    //? if <26.3
+    /*@Override*/
+    public boolean mouseClicked(double x, double y, int button) {
         if (usagePopup.click(x, y) || aboutPopup.click(x, y)) return true;
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
         if (!onUsage) usagePopup.close();
         if (!within((int) x, (int) y, visibleWidth() - 15, height - 15, visibleWidth() - 2, height - 2)) aboutPopup.close();
-        if (button == 0 && onEdge((int) x, (int) y)) { resizing = true; return true; }
-        if (button != 0 || !reaches(x, y)) return false;
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && onEdge((int) x, (int) y)) { resizing = true; return true; }
+        if (button != InputConstants.MOUSE_BUTTON_LEFT || !reaches(x, y)) return false;
         for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) { archivePending = ""; hits.get(i).action().run(); return true; }
         return false;
     }
 
-    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+    //? if <26.3
+    /*@Override*/
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (!resizing) return false;
         preferred = Math.max(minimumWidth(), (int) Math.round(x));
         return true;
     }
 
-    @Override public boolean mouseReleased(double x, double y, int button) {
+    //? if <26.3
+    /*@Override*/
+    public boolean mouseReleased(double x, double y, int button) {
         if (!resizing) return false;
         resizing = false;
         // Dragged past what the screen allows, it keeps the width it reached.
@@ -673,7 +694,9 @@ public final class InventoryAgentSidebar extends Screen {
         return false;
     }
 
-    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+    //? if <26.3
+    /*@Override*/
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == InputConstants.KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
         if (key == InputConstants.KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }
         return shortcut(key);

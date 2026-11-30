@@ -44,9 +44,12 @@ final class KeyBadge {
         int width = nameWidth + width(agent) + 2 + width(key);
         int x = mouseX + 12 + width + 4 <= right ? mouseX + 12 : Math.max(4, mouseX - 16 - width);
         int y = Math.clamp(mouseY - 12, 4, Math.max(4, bottom - ROW - 4));
-        TooltipRenderUtil.renderTooltipBackground(graphics, x, y, width, ROW, 400);
+        //? if >=26.1 {
+        TooltipRenderUtil.extractTooltipBackground(graphics, x, y, width, ROW, null);
+        //?} else
+        /*TooltipRenderUtil.renderTooltipBackground(graphics, x, y, width, ROW, 400);*/
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0, 400);
+        Draw.lift(graphics, 400);
         if (!name.isEmpty()) graphics.text(font, name, x, y + 1, 0xFFFFFFFF, true);
         draw(graphics, key, x + nameWidth + draw(graphics, agent, x + nameWidth, y) + 2, y);
         graphics.pose().popMatrix();
@@ -62,8 +65,8 @@ final class KeyBadge {
         var font = Minecraft.getInstance().font;
         int width = labelWidth(label) + 4;
         graphics.pose().pushMatrix();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(scale, scale, 1);
+        Draw.translate(graphics, x, y);
+        Draw.scale(graphics, scale);
         graphics.fill(0, 0, width, ROW, 0xFF3A3A3A);
         graphics.fill(0, ROW - 1, width, ROW, 0xFF1A1A1A);
         if (label.equals(OPTION)) Draw.pattern(graphics, OPTION_ICON, 2, 2.5F, 1, 0xFFFFFFFF);

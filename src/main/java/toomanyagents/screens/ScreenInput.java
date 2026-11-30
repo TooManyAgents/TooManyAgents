@@ -23,7 +23,7 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
+import toomanyagents.ui.Keys;
 
 /**
  * Whatever you hold, the crosshair is the mouse of the screen it points at: hover, click, drag and scroll go to the
@@ -51,7 +51,7 @@ public final class ScreenInput {
     private static int lastClickButton = -1;
     /** The screen open in its GUI, where every key goes to it. */
     private static ScreenView opened;
-    /** The page's frame holding a pointer lock, and where the hidden cursor last was. */
+    /** The page's frame holding a pointer lock, and where the hidden cursor last was, or on 26.3 where the lock found it. */
     private static String lockedFrame;
     private static double lockedX, lockedY;
     private static final Set<Integer> openKeys = new HashSet<>();
@@ -104,8 +104,13 @@ public final class ScreenInput {
     static boolean pointerLocked() { return lockedFrame != null; }
     static boolean keyDown(ScreenView view, ScreenView.Part part) {
         if (keyView != view || keyPart != part) return false;
-        long window = Minecraft.getInstance().getWindow().handle();
-        boolean held = GLFW.glfwGetMouseButton(window, InputConstants.MOUSE_BUTTON_LEFT) == InputConstants.PRESS && hoveredPart(view) == part;
+        //? if >=26.3 {
+        boolean down = (org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) & org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LMASK) != 0;
+        //?} else {
+        /*long window = Minecraft.getInstance().getWindow().handle();
+        boolean down = org.lwjgl.glfw.GLFW.glfwGetMouseButton(window, InputConstants.MOUSE_BUTTON_LEFT) == InputConstants.PRESS;
+        *///?}
+        boolean held = down && hoveredPart(view) == part;
         return held || System.nanoTime() < keyUntil;
     }
 
@@ -157,7 +162,11 @@ public final class ScreenInput {
 
     private static boolean pointing() {
         var mc = Minecraft.getInstance();
-        return mc.gui.screen() == null && mc.getOverlay() == null && mc.player != null && !mc.player.isSpectator() && !ScreenPlacement.placing();
+        //? if >=26.3 {
+        var overlay = mc.gui.overlay();
+        //?} else
+        /*var overlay = mc.getOverlay();*/
+        return mc.gui.screen() == null && overlay == null && mc.player != null && !mc.player.isSpectator() && !ScreenPlacement.placing();
     }
 
     /** The sneak key is down, so clicks go to the screen itself rather than its page. */
@@ -301,7 +310,7 @@ public final class ScreenInput {
         // An open screen's clicks are the GUI's; in the world they bypass vanilla's attack and use but still swing.
         if (opened == null && aim != null) {
             var player = Minecraft.getInstance().player;
-            if (player != null) player.swing(InteractionHand.MAIN_HAND);
+            if (player != null) toomanyagents.Compat.swing(player, InteractionHand.MAIN_HAND);
         }
         if (field != null && (aim == null || aim.view != typing || aim.view.part(aim.x, aim.y) != field)) stopTyping(false);
         // Clicking away from a picker gives the keyboard back to the game.
@@ -459,9 +468,14 @@ public final class ScreenInput {
     private static void openFrame(Minecraft mc, ScreenGui gui) {
         double rawX = mc.mouseHandler.xpos(), rawY = mc.mouseHandler.ypos();
         if (lockedFrame != null) {
-            double dx = rawX - lockedX, dy = rawY - lockedY;
+            //? if >=26.3 {
+            double[] motion = relativeMotion();
+            double dx = motion[0], dy = motion[1];
+            //?} else {
+            /*double dx = rawX - lockedX, dy = rawY - lockedY;
             lockedX = rawX;
             lockedY = rawY;
+            *///?}
             var frame = opened.browser == null ? null : opened.browser.getFrameByIdentifier(lockedFrame);
             if (frame == null) unlockCursor();
             else if (dx != 0 || dy != 0) {
@@ -511,20 +525,42 @@ public final class ScreenInput {
             lockedY = mc.mouseHandler.ypos();
             // Locked, every click is the page's, at the pointer's last place on it.
             if (aim == null) aim = new Aim(view, view.pageWidth / 2, view.pageHeight / 2);
-            GLFW.glfwSetInputMode(mc.getWindow().handle(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+            //? if >=26.3 {
+            InputConstants.grabMouse(mc.getWindow(), lockedX, lockedY);
+            relativeMotion();
+            //?} else
+            /*org.lwjgl.glfw.GLFW.glfwSetInputMode(mc.getWindow().handle(), org.lwjgl.glfw.GLFW.GLFW_CURSOR, org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED);*/
         } else if (frame.equals(lockedFrame)) unlockCursor();
     }
+
+    //? if >=26.3 {
+    /** The mouse's movement since this was last asked, which SDL reports even where the hidden cursor can't go. */
+    private static double[] relativeMotion() {
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var x = stack.mallocFloat(1);
+            var y = stack.mallocFloat(1);
+            org.lwjgl.sdl.SDLMouse.SDL_GetRelativeMouseState(x, y);
+            return new double[] {x.get(0), y.get(0)};
+        }
+    }
+    //?}
 
     private static void unlockCursor() {
         if (lockedFrame == null) return;
         lockedFrame = null;
         var mc = Minecraft.getInstance();
         long window = mc.getWindow().handle();
-        // GLFW puts the cursor back where the lock found it; tell the game, which still has the hidden cursor's place.
-        GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
+        //? if >=26.3 {
+        // The cursor goes back where the lock found it; tell the game, which still has it there.
+        InputConstants.releaseMouse(mc.getWindow(), lockedX, lockedY);
+        mc.mouseHandler.onMove(window, lockedX, lockedY, 0, 0);
+        //?} else {
+        /*// GLFW puts the cursor back where the lock found it; tell the game, which still has the hidden cursor's place.
+        org.lwjgl.glfw.GLFW.glfwSetInputMode(window, org.lwjgl.glfw.GLFW.GLFW_CURSOR, org.lwjgl.glfw.GLFW.GLFW_CURSOR_NORMAL);
         double[] x = new double[1], y = new double[1];
-        GLFW.glfwGetCursorPos(window, x, y);
+        org.lwjgl.glfw.GLFW.glfwGetCursorPos(window, x, y);
         mc.mouseHandler.onMove(window, x[0], y[0]);
+        *///?}
     }
 
     // Typing.
@@ -791,8 +827,8 @@ public final class ScreenInput {
     private static boolean pageShortcut(ScreenView view, int key, int action, int mods) {
         if (view.browser == null || !shortcut(mods) || action == InputConstants.RELEASE) return false;
         // Terminal Ctrl-C/A/Z belong to the shell. On Windows/Linux, copying and pasting use Ctrl-Shift-C/V.
-        if (TerminalPages.location(view.url) && !Minecraft.ON_OSX
-                && ((mods & GLFW.GLFW_MOD_SHIFT) == 0 || key != InputConstants.KEY_C && key != InputConstants.KEY_V)) return false;
+        if (TerminalPages.location(view.url) && !onMac()
+                && ((mods & Keys.MOD_SHIFT) == 0 || key != InputConstants.KEY_C && key != InputConstants.KEY_V)) return false;
         var frame = view.browser.getFocusedFrame();
         if (frame == null) frame = view.browser.getMainFrame();
         if (frame == null) return false;
@@ -801,7 +837,7 @@ public final class ScreenInput {
             case InputConstants.KEY_V -> frame.paste();
             case InputConstants.KEY_X -> frame.cut();
             case InputConstants.KEY_A -> frame.selectAll();
-            case InputConstants.KEY_Z -> { if ((mods & GLFW.GLFW_MOD_SHIFT) != 0) frame.redo(); else frame.undo(); }
+            case InputConstants.KEY_Z -> { if ((mods & Keys.MOD_SHIFT) != 0) frame.redo(); else frame.undo(); }
             case InputConstants.KEY_Y -> frame.redo();
             default -> { return false; }
         }
@@ -810,7 +846,14 @@ public final class ScreenInput {
         return true;
     }
 
-    static boolean shortcut(int mods) { return (mods & (Minecraft.ON_OSX ? GLFW.GLFW_MOD_SUPER : InputConstants.MOD_CONTROL)) != 0; }
+    static boolean shortcut(int mods) { return (mods & (onMac() ? Keys.MOD_SUPER : InputConstants.MOD_CONTROL)) != 0; }
+
+    private static boolean onMac() {
+        //? if >=26.3 {
+        return net.minecraft.client.input.InputQuirks.ON_OSX;
+        //?} else
+        /*return Minecraft.ON_OSX;*/
+    }
 
     private static int awtButton(int button) {
         return switch (button) {
@@ -830,16 +873,20 @@ public final class ScreenInput {
 
     /** The modifier keys held now, as AWT's extended (*_DOWN_MASK) flags. */
     private static int modifiers() {
-        long window = Minecraft.getInstance().getWindow().handle();
         int awt = 0;
-        if (down(window, InputConstants.KEY_LSHIFT) || down(window, InputConstants.KEY_RSHIFT)) awt |= InputEvent.SHIFT_DOWN_MASK;
-        if (down(window, InputConstants.KEY_LCONTROL) || down(window, InputConstants.KEY_RCONTROL)) awt |= InputEvent.CTRL_DOWN_MASK;
-        if (down(window, InputConstants.KEY_LALT) || down(window, InputConstants.KEY_RALT)) awt |= InputEvent.ALT_DOWN_MASK;
-        if (down(window, GLFW.GLFW_KEY_LEFT_SUPER) || down(window, GLFW.GLFW_KEY_RIGHT_SUPER)) awt |= InputEvent.META_DOWN_MASK;
+        if (down(InputConstants.KEY_LSHIFT) || down(InputConstants.KEY_RSHIFT)) awt |= InputEvent.SHIFT_DOWN_MASK;
+        if (down(InputConstants.KEY_LCONTROL) || down(InputConstants.KEY_RCONTROL)) awt |= InputEvent.CTRL_DOWN_MASK;
+        if (down(InputConstants.KEY_LALT) || down(InputConstants.KEY_RALT)) awt |= InputEvent.ALT_DOWN_MASK;
+        if (down(Keys.KEY_LSUPER) || down(Keys.KEY_RSUPER)) awt |= InputEvent.META_DOWN_MASK;
         return awt;
     }
 
-    private static boolean down(long window, int key) { return GLFW.glfwGetKey(window, key) == InputConstants.PRESS; }
+    private static boolean down(int key) {
+        //? if >=26.3 {
+        return InputConstants.isKeyDown(key);
+        //?} else
+        /*return org.lwjgl.glfw.GLFW.glfwGetKey(Minecraft.getInstance().getWindow().handle(), key) == InputConstants.PRESS;*/
+    }
 
     /** Status for development checks. */
     static String state() {

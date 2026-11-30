@@ -44,7 +44,7 @@ public final class UnownedBodiesPrompt {
             current.projectCommand(request).whenComplete((done, error) -> client.execute(() -> {
                 if (error == null) return;
                 com.mojang.logging.LogUtils.getLogger().warn("Could not remove agents without records", error);
-                if (client.player != null) client.player.displayClientMessage(Component.literal("Could not remove those agents."), true);
+                if (client.player != null) toomanyagents.Compat.tell(client.player, Component.literal("Could not remove those agents."), true);
             }));
         }, Component.literal("Agents without records"),
             Component.literal(message),
@@ -61,9 +61,16 @@ public final class UnownedBodiesPrompt {
         @Override public boolean isPauseScreen() { return false; }
 
         /** Keeping them comes first, as Escape does: removal is never the first choice. */
-        @Override protected void addButtons(int y) {
+        //? if >=26.3 {
+        @Override protected void addButtons(net.minecraft.client.gui.layouts.LinearLayout buttons) {
+            noButton = buttons.addChild(net.minecraft.client.gui.components.Button.builder(noButtonComponent, button -> callback.accept(false)).build());
+            yesButton = buttons.addChild(net.minecraft.client.gui.components.Button.builder(yesButtonComponent, button -> callback.accept(true)).build());
+        }
+        //?} else {
+        /*@Override protected void addButtons(int y) {
             addExitButton(net.minecraft.client.gui.components.Button.builder(noButton, button -> callback.accept(false)).bounds(width / 2 - 155, y, 150, 20).build());
             addExitButton(net.minecraft.client.gui.components.Button.builder(yesButton, button -> callback.accept(true)).bounds(width / 2 - 155 + 160, y, 150, 20).build());
         }
+        *///?}
     }
 }

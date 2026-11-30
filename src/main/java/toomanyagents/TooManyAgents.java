@@ -37,7 +37,7 @@ public final class TooManyAgents {
      */
     public static final int SAVE_FORMAT = 2;
     /** A record saved by a newer version. It is written back as it was, so a downgrade can't strip what it doesn't know. */
-    public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return tag.getInt("format") > SAVE_FORMAT; }
+    public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return Nbt.integer(tag, "format", 0) > SAVE_FORMAT; }
     public static final String NEWER_FORMAT = "A newer version of Too Many Agents saved this world's agents. Update the mod to use them here.";
 
     /** The mod's GitHub repository, such as "owner/name". It is set once, in bb-plugin/package.json. */
@@ -89,7 +89,7 @@ public final class TooManyAgents {
     public TooManyAgents(IEventBus modBus, ModContainer container) {
         // A server has no screen: the camera's labels must not start the desktop toolkit, whose threads can keep it from exiting.
         if (FMLEnvironment.getDist().isDedicatedServer()) System.setProperty("java.awt.headless", "true");
-        AgentRules.register();
+        AgentRules.register(modBus);
         AgentInventoryMenu.MENUS.register(modBus);
         BodyFishingHook.ENTITIES.register(modBus);
         toomanyagents.mobs.Mobs.register(modBus);
@@ -103,7 +103,7 @@ public final class TooManyAgents {
             toomanyagents.screens.ScreenStream.relays = ClientAssets::relayLiveScreens;
         }
         Contained.listen(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate.class, AgentEdits::explosion);
-        RemoteChunks.register();
+        RemoteChunks.register(/*? if >=1.21.5 {*/ modBus /*?}*/);
         // Once a server has stopped, nothing of it is kept; and a server that crashed never said it was stopping.
         Contained.listen(net.neoforged.neoforge.event.server.ServerStoppedEvent.class, event -> forgetServer());
         Contained.listen(net.neoforged.neoforge.event.server.ServerAboutToStartEvent.class, event -> forgetServer());
@@ -126,7 +126,7 @@ public final class TooManyAgents {
         });
         // A world anyone joins from another client is shared from then on.
         Contained.listen(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent.class, event -> {
-            var server = event.getEntity().getServer();
+            var server = event.getEntity().level().getServer();
             if (server != null && !toomanyagents.stations.Stations.isHost(server, event.getEntity().getUUID())) WorldState.joined(server);
         });
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent.class, event -> {

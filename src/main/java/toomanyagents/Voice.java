@@ -51,7 +51,7 @@ final class Voice {
     private enum Key { UP, HELD, LATCHED, RELEASING }
 
     private final KeyMapping key = new KeyMapping("Talk to agent", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, InputConstants.KEY_Z, "Too Many Agents");
+        InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/, InputConstants.KEY_Z, toomanyagents.ui.Keys.CATEGORY);
     private final Supplier<AgentService> service;
     private final AgentMentions mentions;
     private final AgentReplies replies;
@@ -74,7 +74,7 @@ final class Voice {
         this.replies = replies;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            Identifier.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> toomanyagents.ui.ContainedDraw.run(graphics.pose(), "drawing the voice mark", () -> render(graphics))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> toomanyagents.ui.ContainedDraw.run(graphics, "drawing the voice mark", () -> render(graphics))));
         Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
@@ -137,7 +137,7 @@ final class Voice {
         long now = System.currentTimeMillis();
         boolean blocked = state == Key.HELD && recording == null || now < blockedUntil;
         boolean waiting = recording == null && transcribing != null;
-        if (client.options.hideGui || client.gui.screen() != null || recording == null && !blocked && !waiting) return;
+        if (client./*? if >=26.2 {*/gui.hud.isHidden()/*?} else {*//*options.hideGui*//*?}*/ || client.gui.screen() != null || recording == null && !blocked && !waiting) return;
         int x = (graphics.guiWidth() - BARS * 2 + 1) / 2, middle = graphics.guiHeight() / 2 + 13;
         // Transcribing: a light running along the flat line, like a working agent's border.
         int running = (int) (now / 80 % BARS);

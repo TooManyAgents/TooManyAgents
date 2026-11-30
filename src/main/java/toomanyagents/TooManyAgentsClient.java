@@ -103,7 +103,27 @@ public final class TooManyAgentsClient {
             event.<toomanyagents.stations.StationItemMenu, toomanyagents.ui.BlockScreen>register(toomanyagents.stations.Stations.PROJECT_MENU.get(),
                 (menu, inventory, title) -> new toomanyagents.ui.BlockScreen(agents, menu, inventory, title));
         });
-        modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Block event) -> {
+        //? if >=26.3 {
+        // The project item's tint is in its item model, items/project_block.json.
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.BlockTintSources event) -> {
+            event.register(java.util.List.of(new net.minecraft.client.color.block.BlockTintSource() {
+                @Override public int color(net.minecraft.world.level.block.state.BlockState state) { return 0xFF3C3F45; }
+                @Override public int colorInWorld(net.minecraft.world.level.block.state.BlockState state, net.minecraft.client.renderer.block.BlockAndTintGetter level, net.minecraft.core.BlockPos pos) {
+                    return state.getValue(toomanyagents.stations.ProjectBlock.LINKED)
+                        && level.getBlockEntity(pos) instanceof toomanyagents.stations.ProjectBlockEntity block && !block.color().isEmpty()
+                            ? 0xFF000000 | ProjectColor.worldRgb(block.color()) : 0xFF3C3F45;
+                }
+            }), toomanyagents.stations.Stations.PROJECT.get());
+            event.register(java.util.List.of(new net.minecraft.client.color.block.BlockTintSource() {
+                @Override public int color(net.minecraft.world.level.block.state.BlockState state) { return 0xFFFFFFFF; }
+                @Override public int colorInWorld(net.minecraft.world.level.block.state.BlockState state, net.minecraft.client.renderer.block.BlockAndTintGetter level, net.minecraft.core.BlockPos pos) {
+                    return level.getBlockEntity(pos) instanceof toomanyagents.stations.StationBlockEntity block
+                        ? 0xFF000000 | ProjectColor.worldRgb(block.projectColor()) : 0xFFFFFFFF;
+                }
+            }), toomanyagents.stations.Stations.STATION.get());
+        });
+        //?} else {
+        /*modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Block event) -> {
             event.register((state, level, pos, tint) -> tint == 0 && state.getValue(toomanyagents.stations.ProjectBlock.LINKED)
                 && level != null && pos != null && level.getBlockEntity(pos) instanceof toomanyagents.stations.ProjectBlockEntity block && !block.color().isEmpty()
                     ? ProjectColor.worldRgb(block.color()) : 0x3C3F45, toomanyagents.stations.Stations.PROJECT.get());
@@ -115,6 +135,7 @@ public final class TooManyAgentsClient {
             event.register((stack, tint) -> tint == 0 ? 0x3C3F45 : 0xFFFFFF, toomanyagents.stations.Stations.PROJECT_ITEM.get());
             toomanyagents.stations.Stations.BOWS.forEach(bow -> event.register(toomanyagents.stations.SummoningBow::tint, bow.get()));
         });
+        *///?}
         // Break a project block like a whole block: vanilla spawns at least eight particles per box of its carved shape.
         modBus.addListener((net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent event) ->
             event.registerBlock(new net.neoforged.neoforge.client.extensions.common.IClientBlockExtensions() {
@@ -218,8 +239,13 @@ public final class TooManyAgentsClient {
         standIn.setXRot(visible.getXRot());
         standIn.yBodyRot = visible.yBodyRot;
         standIn.yBodyRotO = visible.yBodyRotO;
-        standIn.attackAnim = visible.attackAnim;
+        //? if >=26.3 {
+        standIn.swingState.oldAnimation = visible.swingState.oldAnimation;
+        standIn.swingState.animation = visible.swingState.animation;
+        //?} else {
+        /*standIn.attackAnim = visible.attackAnim;
         standIn.oAttackAnim = visible.oAttackAnim;
+        *///?}
         standIn.setShiftKeyDown(visible.isShiftKeyDown());
         standIn.setMainArm(visible.getMainArm());
         standIn.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, visible.getMainHandItem());
@@ -357,7 +383,7 @@ public final class TooManyAgentsClient {
         result.addProperty("tick", event.getServer().getTickCount());
         result.addProperty("dimension", player.level().dimension().identifier().toString());
         result.add("player", Observations.entity(player));
-        var nearby = player.serverLevel().getEntities(player, player.getBoundingBox().inflate(32), Entity::isAlive);
+        var nearby = ((net.minecraft.server.level.ServerLevel) player.level()).getEntities(player, player.getBoundingBox().inflate(32), Entity::isAlive);
         nearby.sort(Comparator.comparingDouble(player::distanceToSqr));
         var entities = new JsonArray();
         nearby.stream().limit(64).forEach(entity -> entities.add(Observations.entity(entity)));
@@ -378,7 +404,7 @@ public final class TooManyAgentsClient {
         paused = mc.isPaused();
         TooManyAgents.paused = paused;
         TooManyAgents.game.expireQueued();
-        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), mc.player.hasPermissions(2), mc.hasSingleplayerServer());
+        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), Compat.gamemaster(mc.player), mc.hasSingleplayerServer());
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);

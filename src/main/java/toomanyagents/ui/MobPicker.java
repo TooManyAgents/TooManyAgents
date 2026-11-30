@@ -72,7 +72,7 @@ final class MobPicker {
         boolean moved = mouseX != lastMouseX || mouseY != lastMouseY;
         lastMouseX = mouseX; lastMouseY = mouseY;
         g.pose().pushMatrix();
-        g.pose().translate(0, 0, 300);
+        Draw.lift(g, 300);
         g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, FRAME);
         g.fill(x0, y0, x1, y1, PANEL);
         int y = y0 + 2, text = (ROW - 8) / 2;
@@ -117,7 +117,7 @@ final class MobPicker {
             int track = rows * ROW, thumb = Math.max(8, track * rows / visible.size()), top = y + (track - thumb) * scroll / (visible.size() - rows);
             g.fill(x1 - 3, top, x1 - 1, top + thumb, 0xFFB0B0B0);
         }
-        if (overDivider) g.renderTooltip(font, net.minecraft.network.chat.Component.literal("May be limited by size or where they can move"), mouseX, mouseY);
+        if (overDivider) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, net.minecraft.network.chat.Component.literal("May be limited by size or where they can move"), mouseX, mouseY);
         g.pose().popMatrix();
     }
 
@@ -164,8 +164,8 @@ final class MobPicker {
         return true;
     }
 
-    void charTyped(char character) {
-        if (Character.isLetterOrDigit(character) || character == ' ' || character == '-') refilter(filter + character);
+    void charTyped(int character) {
+        if (Character.isLetterOrDigit(character) || character == ' ' || character == '-') refilter(filter + Character.toString(character));
     }
 
     private void refilter(String text) {

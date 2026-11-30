@@ -130,7 +130,7 @@ public final class AgentEdits {
 
     private static String owner(Entity entity) {
         if (entity instanceof AgentHands hands) return hands.agentId();
-        String id = entity instanceof Mob mob && AgentRules.isAgent(mob) ? mob.getPersistentData().getString("too_many_agents_agent") : "";
+        String id = entity instanceof Mob mob && AgentRules.isAgent(mob) ? Nbt.string(mob.getPersistentData(), "too_many_agents_agent") : "";
         return id.isBlank() ? null : id;
     }
 
@@ -154,7 +154,10 @@ public final class AgentEdits {
             if (now.getBlock() != change.after().getBlock() || Wards.locked(level, change.pos())) { left++; continue; }
             level.setBlock(change.pos(), change.before(), Block.UPDATE_ALL);
             var entity = change.data() == null ? null : level.getBlockEntity(change.pos());
-            if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }
+            //? if >=1.21.6 {
+            if (entity != null) { entity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), change.data())); entity.setChanged(); }
+            //?} else
+            /*if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }*/
             undone++;
         }
         sizes.merge(agentId, unloaded.size() - latest.changes().size(), Integer::sum);
@@ -188,7 +191,7 @@ public final class AgentEdits {
         if (dirty) publish();
     }
 
-    static boolean keeping(MinecraftServer server) { return server.getGameRules().getBoolean(AgentRules.UNDO); }
+    static boolean keeping(MinecraftServer server) { return AgentRules.UNDO.on(server); }
 
     /** Server thread. */
     private static void publish() {

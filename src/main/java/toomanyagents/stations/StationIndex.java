@@ -10,19 +10,17 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.NbtUtils;
-import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.saveddata.SavedData;
+import toomanyagents.Nbt;
+import toomanyagents.SavedTag;
 import toomanyagents.ui.Errors;
 
 /**
@@ -30,8 +28,7 @@ import toomanyagents.ui.Errors;
  * while a station's chunk is unloaded, so the index wins over the block's saved occupant when the chunk loads again.
  * Server thread only; readers on other threads use the published snapshot.
  */
-public final class StationIndex extends SavedData {
-    private static final String FILE = "too_many_agents_stations";
+public final class StationIndex extends SavedTag {
     private static final String[] ADJECTIVES = {"oak", "birch", "maple", "cedar", "amber", "slate", "copper", "ivory",
         "quiet", "sunny", "cozy", "tidy", "bright", "mossy", "misty", "golden",
         "walnut", "cherry", "pine", "elm", "spruce", "willow", "hazel", "linen",
@@ -108,7 +105,7 @@ public final class StationIndex extends SavedData {
     }
 
     private static StationIndex saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(StationIndex::new, (tag, registries) -> load(tag)), FILE);
+        return SavedTag.get(server, "stations", StationIndex::new, StationIndex::load);
     }
 
     /** The latest snapshot for this server, safe to read from any thread. */
@@ -127,7 +124,7 @@ public final class StationIndex extends SavedData {
         var current = published;
         if (current == null || current.server != level.getServer()) return true;
         var chunks = current.chunks.get(level.dimension().identifier().toString());
-        return chunks != null && chunks.contains(chunk.toLong());
+        return chunks != null && chunks.contains(/*? if >=26.1 {*/ chunk.pack() /*?} else {*/ /*chunk.toLong()*//*?}*/);
     }
 
     public Collection<Entry> entries() { return entries.values(); }
@@ -200,7 +197,7 @@ public final class StationIndex extends SavedData {
     /** Forgets stations in a loaded chunk whose block is gone, e.g. removed by an external world edit. */
     void chunkLoaded(ServerLevel level, ChunkPos chunk) {
         String dimension = level.dimension().identifier().toString();
-        var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && new ChunkPos(entry.pos).equals(chunk)
+        var gone = entries.values().stream().filter(entry -> entry.dimension.equals(dimension) && /*? if >=26.1 {*/ ChunkPos.containing(entry.pos) /*?} else {*/ /*new ChunkPos(entry.pos)*//*?}*/.equals(chunk)
             && level.isLoaded(entry.pos) && !level.getBlockState(entry.pos).is(Stations.STATION.get())).toList();
         if (gone.isEmpty()) return;
         gone.forEach(entry -> drop(entry.station.id()));
@@ -410,7 +407,7 @@ public final class StationIndex extends SavedData {
         var stations = new JsonArray();
         var chunks = new java.util.HashMap<String, Set<Long>>();
         for (var entry : entries.values()) {
-            chunks.computeIfAbsent(entry.dimension, dimension -> new java.util.HashSet<>()).add(ChunkPos.asLong(entry.pos));
+            chunks.computeIfAbsent(entry.dimension, dimension -> new java.util.HashSet<>()).add(/*? if >=26.1 {*/ ChunkPos.pack(entry.pos) /*?} else {*/ /*ChunkPos.asLong(entry.pos)*//*?}*/);
             var row = entry.json();
             // Everyone sees a station's color, even where its project is hidden.
             row.addProperty("color", color(entry));
@@ -422,15 +419,15 @@ public final class StationIndex extends SavedData {
         version++;
     }
 
-    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    @Override protected CompoundTag write(CompoundTag tag) {
         if (newer != null) return newer.copy();
         var list = new ListTag();
         for (var entry : entries.values()) {
             var row = new CompoundTag();
             Station.CODEC.encodeStart(NbtOps.INSTANCE, entry.station).ifSuccess(value -> row.put("station", value));
             row.putString("dimension", entry.dimension);
-            row.put("pos", NbtUtils.writeBlockPos(entry.pos));
-            if (entry.owner != null) row.putUUID("owner", entry.owner);
+            row.put("pos", Nbt.pos(entry.pos));
+            if (entry.owner != null) Nbt.putUuid(row, "owner", entry.owner);
             list.add(row);
         }
         tag.put("stations", list);
@@ -438,7 +435,7 @@ public final class StationIndex extends SavedData {
         var away = new ListTag();
         departed.forEach((owner, catalog) -> {
             var row = new CompoundTag();
-            row.putUUID("owner", owner);
+            Nbt.putUuid(row, "owner", owner);
             row.putString("instanceId", catalog.instanceId());
             var colors = new CompoundTag();
             catalog.colors().forEach(colors::putString);
@@ -456,24 +453,23 @@ public final class StationIndex extends SavedData {
     private static StationIndex load(CompoundTag tag) {
         var index = new StationIndex();
         if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
-        for (var item : tag.getList("stations", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) item;
+        Nbt.compounds(tag, "stations").forEach(row -> {
             var station = Station.CODEC.parse(NbtOps.INSTANCE, row.get("station")).result().orElse(null);
-            var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
-            if (station == null || pos == null || station.id().isEmpty()) continue;
-            index.put(new Entry(station, row.getString("dimension"), pos, row.hasUUID("owner") ? row.getUUID("owner") : null));
-        }
-        for (var item : tag.getList("departed", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) item;
-            if (!row.hasUUID("owner")) continue;
-            index.departed.put(row.getUUID("owner"), new Catalog(row.getString("instanceId"), strings(row.getCompound("colors")), strings(row.getCompound("refs"))));
-        }
+            var pos = Nbt.pos(row, "pos").orElse(null);
+            if (station == null || pos == null || station.id().isEmpty()) return;
+            index.put(new Entry(station, Nbt.string(row, "dimension"), pos, Nbt.uuid(row, "owner")));
+        });
+        Nbt.compounds(tag, "departed").forEach(row -> {
+            var owner = Nbt.uuid(row, "owner");
+            if (owner == null) return;
+            index.departed.put(owner, new Catalog(Nbt.string(row, "instanceId"), strings(Nbt.compound(row, "colors")), strings(Nbt.compound(row, "refs"))));
+        });
         return index;
     }
 
     private static Map<String, String> strings(CompoundTag tag) {
         var values = new java.util.HashMap<String, String>();
-        for (var key : tag.getAllKeys()) values.put(key, tag.getString(key));
+        for (var key : Nbt.keys(tag)) values.put(key, Nbt.string(tag, key));
         return Map.copyOf(values);
     }
 }

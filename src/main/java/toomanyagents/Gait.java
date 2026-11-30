@@ -28,13 +28,15 @@ final class Gait {
     // as each mob's goals have them.
     private static final Map<String, Double> STROLL_SHARE = new HashMap<>();
     static {
-        share(2.0, "camel");
+        share(2.0, "camel" /*? if >=26.3 {*/, "camel_husk" /*?}*/);
         share(0.8, "cat", "ocelot", "spider", "cave_spider", "creeper");
         share(0.7, "horse", "donkey", "mule", "skeleton_horse", "zombie_horse", "llama", "trader_llama");
         share(0.6, "iron_golem", "piglin", "piglin_brute", "pillager", "vindicator", "evoker", "illusioner", "breeze", "rabbit");
         share(0.5, "villager", "warden");
         share(0.4, "hoglin", "zoglin", "ravager");
         share(0.35, "wandering_trader");
+        //? if >=26.3
+        share(0.3, "creaking");
         // These base speeds are for swimming or flying; the shares give a pace on land or in the air to suit the animal.
         share(2.25, "allay");
         share(0.8, "bee");

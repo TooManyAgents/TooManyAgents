@@ -1,8 +1,12 @@
 package toomanyagents.mixin;
 
-import java.util.function.Consumer;
+//? if >=26.3 {
+import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
+//?} else {
+/*import java.util.function.Consumer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+*///?}
 import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,7 +26,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ServerEntity.class)
 abstract class ServerEntityPairingMixin {
     @Shadow @Final private Entity entity;
-    @Shadow @Final private Consumer<Packet<?>> broadcast;
+    //? if >=26.3 {
+    @Shadow @Final private ServerEntity.Synchronizer synchronizer;
+    //?} else
+    /*@Shadow @Final private Consumer<Packet<?>> broadcast;*/
     @Shadow @Final private VecDeltaCodec positionCodec;
 
     @Inject(method = "addPairing", at = @At("HEAD"))
@@ -31,7 +38,10 @@ abstract class ServerEntityPairingMixin {
         // Riders follow their vehicle; within a few blocks, ordinary position updates catch the client up.
         if (entity.isPassenger() || positionCodec.getBase().distanceToSqr(now) <= 8 * 8) return;
         // Players already seeing it get an absolute position, so they stay in step with the new base.
-        broadcast.accept(new ClientboundTeleportEntityPacket(entity));
+        //? if >=26.3 {
+        synchronizer.sendToTrackingPlayers(ClientboundEntityPositionSyncPacket.of(entity));
+        //?} else
+        /*broadcast.accept(new ClientboundTeleportEntityPacket(entity));*/
         positionCodec.setBase(now);
     }
 }

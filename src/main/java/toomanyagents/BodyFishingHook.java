@@ -22,7 +22,10 @@ public final class BodyFishingHook extends FishingHook {
     static final DeferredHolder<EntityType<?>, EntityType<BodyFishingHook>> TYPE = ENTITIES.register("fishing_bobber",
         () -> EntityType.Builder.<BodyFishingHook>of(BodyFishingHook::new, MobCategory.MISC)
             .sized(0.25F, 0.25F).clientTrackingRange(4).updateInterval(5).noSave().noSummon()
-            .build("too_many_agents:fishing_bobber"));
+            //? if >=1.21.2 {
+            .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, net.minecraft.resources.Identifier.parse("too_many_agents:fishing_bobber"))));
+            //?} else
+            /*.build("too_many_agents:fishing_bobber"));*/
 
     private Mob body;
     private Player visualOwner;

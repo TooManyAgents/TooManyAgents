@@ -28,7 +28,7 @@ final class ScreenMining {
         }
         if (screen == null) return;
         var player = mc.player;
-        player.swing(InteractionHand.MAIN_HAND);
+        toomanyagents.Compat.swing(player, InteractionHand.MAIN_HAND);
         if (ticks++ % 4 == 0) {
             var at = mc.hitResult.getLocation();
             mc.level.playLocalSound(at.x, at.y, at.z, SoundEvents.COPPER_HIT, SoundSource.BLOCKS, 0.25F, 0.5F, false);

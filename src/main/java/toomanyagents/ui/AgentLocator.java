@@ -47,9 +47,12 @@ public final class AgentLocator {
         this.tags = tags;
         instance = this;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
-            Identifier.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the locator", () -> render(graphics))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing the locator", () -> render(graphics))));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
-        toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
+        //? if >=26.3 {
+        toomanyagents.Contained.listen(RenderLevelStageEvent.AfterLevel.class, this::renderLevel);
+        //?} else
+        /*toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);*/
     }
 
     /** The agent being located, or null. */
@@ -100,13 +103,23 @@ public final class AgentLocator {
         catch (IllegalArgumentException unknown) { return null; }
     }
 
-    private void renderLevel(RenderLevelStageEvent event) {
+    //? if >=26.3 {
+    private void renderLevel(RenderLevelStageEvent.AfterLevel event) {
+        if (target == null) return;
+        var camera = event.getLevelRenderState().cameraRenderState.pos;
+        var projection = event.getLevelRenderState().cameraRenderState.projectionMatrix;
+        float partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+    //?} else {
+    /*private void renderLevel(RenderLevelStageEvent event) {
         if (target == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
-        var point = point(event.getPartialTick().getGameTimeDeltaPartialTick(true), event.getCamera().getPosition());
-        if (point == null) { clip = null; return; }
         var camera = event.getCamera().getPosition();
+        var projection = event.getProjectionMatrix();
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+    *///?}
+        var point = point(partial, camera);
+        if (point == null) { clip = null; return; }
         var at = new Vector4f((float) (point.x - camera.x), (float) (point.y - camera.y), (float) (point.z - camera.z), 1);
-        new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix()).transform(at);
+        new Matrix4f(projection).mul(event.getModelViewMatrix()).transform(at);
         clip = at;
     }
 
@@ -127,7 +140,7 @@ public final class AgentLocator {
     private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         faceX = faceY = -1;
-        if (target == null || access.get() == null || client.options.hideGui || client.player == null || !AgentAvatars.visibleOver(client.gui.screen())) return;
+        if (target == null || access.get() == null || /*? if >=26.2 {*/client.gui.hud.isHidden()/*?} else {*//*client.options.hideGui*//*?}*/ || client.player == null || !AgentAvatars.visibleOver(client.gui.screen())) return;
         if (clip != null) face(graphics);
         hint();
     }

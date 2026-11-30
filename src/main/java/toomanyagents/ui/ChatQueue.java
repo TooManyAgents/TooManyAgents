@@ -15,7 +15,6 @@ import java.util.function.Supplier;
 import net.minecraft.util.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Messages waiting for the agent, stacked above the composer with the next one on top. Messages that don't fit peek
@@ -368,7 +367,7 @@ final class ChatQueue {
         Composer.panel(graphics, x0, y, x1, bottom, focused ? 0x90FFFFFF : Composer.EDGE);
         editor.setX(x0 + 2);
         editor.setY(y + 2);
-        editor.render(graphics, mouseX, mouseY, 0);
+        editor./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, 0);
         hits.add(new Hit(x0, y, x1, y + editor.getHeight() + 4, this::focus));
         // Its footer: what the hold means, or what went wrong, then Cancel and Save.
         int footY = bottom - font.lineHeight - 5;
@@ -407,8 +406,8 @@ final class ChatQueue {
 
     /** Handles a click on the queue. Focus leaves the edited message when the click lands elsewhere. */
     boolean mouseClicked(double x, double y, int button) {
-        if (editing != null && button == 0 && editor.isMouseOver(x, y)) { focus(); return editor.mouseClicked(x, y, button); }
-        for (var hit : List.copyOf(hits)) if (button == 0 && hit.contains(x, y)) { hit.action().run(); return true; }
+        if (editing != null && button == InputConstants.MOUSE_BUTTON_LEFT && editor.isMouseOver(x, y)) { focus(); return editor.mouseClicked(x, y, button); }
+        for (var hit : List.copyOf(hits)) if (button == InputConstants.MOUSE_BUTTON_LEFT && hit.contains(x, y)) { hit.action().run(); return true; }
         blur();
         return false;
     }
@@ -429,7 +428,7 @@ final class ChatQueue {
     boolean keyPressed(int key, int scanCode, int modifiers) {
         if (!focused()) return false;
         if (key == InputConstants.KEY_ESCAPE) { cancel(); return true; }
-        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && (modifiers & GLFW.GLFW_MOD_SHIFT) == 0) { save(); return true; }
+        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && (modifiers & Keys.MOD_SHIFT) == 0) { save(); return true; }
         editor.keyPressed(key, scanCode, modifiers);
         return true;
     }

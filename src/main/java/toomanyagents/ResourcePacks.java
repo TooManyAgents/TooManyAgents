@@ -389,7 +389,7 @@ final class ResourcePacks {
         var selected = List.copyOf(repo.getSelectedIds());
         // Reloads only when the options' list changed; a pack replaced in place needs one anyway.
         mc.options.updateResourcePacks(repo);
-        if (!(mc.getOverlay() instanceof LoadingOverlay)) mc.reloadResourcePacks();
+        if (!(mc./*? if >=26.3 {*/gui.overlay()/*?} else {*//*getOverlay()*//*?}*/ instanceof LoadingOverlay)) mc.reloadResourcePacks();
         return selected;
     }
 
@@ -401,7 +401,7 @@ final class ResourcePacks {
             @Override
             public void run() {
                 if (done.isDone()) return;
-                if (!(mc.getOverlay() instanceof LoadingOverlay)) done.complete(null);
+                if (!(mc./*? if >=26.3 {*/gui.overlay()/*?} else {*//*getOverlay()*//*?}*/ instanceof LoadingOverlay)) done.complete(null);
                 else CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS, mc).execute(this);
             }
         };

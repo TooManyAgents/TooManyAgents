@@ -106,7 +106,10 @@ final class ScriptRegistryData {
 
     private static <T> JsonObject encode(ServerLevel level, RegistryDataLoader.RegistryData<T> data,
                                          DynamicOps<Tag> ops, Budget budget) {
-        var registry = level.registryAccess().registryOrThrow(data.key());
+        //? if >=1.21.2 {
+        var registry = level.registryAccess().lookupOrThrow(data.key());
+        //?} else
+        /*var registry = level.registryAccess().registryOrThrow(data.key());*/
         if (registry.size() > MAX_ENTRIES - budget.entries)
             throw new IllegalStateException("script_registry_entry_limit");
         budget.entries += registry.size();
@@ -145,7 +148,7 @@ final class ScriptRegistryData {
             if (depth > MAX_DEPTH) throw new IllegalStateException("script_registry_nbt_depth_limit");
             countNodes(1);
             if (tag instanceof CompoundTag compound) {
-                for (var key : compound.getAllKeys()) visit(compound.get(key), depth + 1);
+                for (var key : Nbt.keys(compound)) visit(compound.get(key), depth + 1);
             } else if (tag instanceof ListTag list) {
                 for (var child : list) visit(child, depth + 1);
             } else if (tag instanceof ByteArrayTag array) countNodes(array.size());

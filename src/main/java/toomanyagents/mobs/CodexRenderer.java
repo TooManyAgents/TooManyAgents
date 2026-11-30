@@ -2,7 +2,11 @@ package toomanyagents.mobs;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.ArmedModel;
-import net.minecraft.client.model.HierarchicalModel;
+//? if >=26.3 {
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
+//?} else
+/*import net.minecraft.client.model.HierarchicalModel;*/
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -20,7 +24,10 @@ import net.minecraft.world.entity.HumanoidArm;
  * Codex: a blue robot with a cloud-shaped head, a recessed dark screen for a face, stubby legs and arms splayed 18
  * degrees at rest. The eyes and the ">_" on its chest are painted into the texture. It stands 25px tall.
  */
-final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
+//? if >=26.3 {
+final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.State, CodexRenderer.Model> {
+//?} else
+/*final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {*/
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
         Identifier.fromNamespaceAndPath("too_many_agents", "codex"), "main");
     private static final Identifier TEXTURE =
@@ -29,13 +36,40 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
 
     CodexRenderer(EntityRendererProvider.Context context) {
         super(context, new Model(context.bakeLayer(LAYER)), 0.4F);
-        addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));
+        //? if >=26.3 {
+        addLayer(new ItemInHandLayer<>(this));
+        //?} else
+        /*addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));*/
+    }
+
+    //? if >=26.3 {
+    @Override
+    public State createRenderState() {
+        return new State();
     }
 
     @Override
+    public void extractRenderState(Codex codex, State state, float partialTick) {
+        super.extractRenderState(codex, state, partialTick);
+        ArmedEntityRenderState.extractArmedEntityRenderState(codex, state, itemModelResolver, partialTick);
+        state.id = codex.getId();
+    }
+
+    @Override
+    public Identifier getTextureLocation(State codex) {
+        return TEXTURE;
+    }
+
+    /** A Codex's id, which sets its idle bob apart from others', with what it holds. */
+    static final class State extends ArmedEntityRenderState {
+        int id;
+    }
+    //?} else {
+    /*@Override
     public Identifier getTextureLocation(Codex codex) {
         return TEXTURE;
     }
+    *///?}
 
     static LayerDefinition layer() {
         var mesh = new MeshDefinition();
@@ -72,11 +106,19 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
         return LayerDefinition.create(mesh, 128, 64);
     }
 
-    static final class Model extends HierarchicalModel<Codex> implements ArmedModel {
+    //? if >=26.3 {
+    static final class Model extends EntityModel<State> implements ArmedModel<State> {
+        private final ModelPart body, head, rightArm, leftArm, rightLeg, leftLeg;
+    //?} else {
+    /*static final class Model extends HierarchicalModel<Codex> implements ArmedModel {
         private final ModelPart root, body, head, rightArm, leftArm, rightLeg, leftLeg;
+    *///?}
 
         Model(ModelPart root) {
-            this.root = root;
+            //? if >=26.3 {
+            super(root);
+            //?} else
+            /*this.root = root;*/
             body = root.getChild("body");
             head = root.getChild("head");
             rightArm = root.getChild("right_arm");
@@ -85,7 +127,15 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
             leftLeg = root.getChild("left_leg");
         }
 
+        //? if >=26.3 {
         @Override
+        public void setupAnim(State codex) {
+            super.setupAnim(codex);
+            float walk = codex.walkAnimationPos, walkAmount = codex.walkAnimationSpeed, age = codex.ageInTicks;
+            float headYaw = codex.yRot, headPitch = codex.xRot, attackTime = codex.swingAnimation;
+            int id = codex.id;
+        //?} else {
+        /*@Override
         public ModelPart root() {
             return root;
         }
@@ -93,6 +143,8 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
         @Override
         public void setupAnim(Codex codex, float walk, float walkAmount, float age, float headYaw, float headPitch) {
             root.getAllParts().forEach(ModelPart::resetPose);
+            int id = codex.getId();
+        *///?}
             // Short legs take quick steps.
             float step = walk * 1.1F;
             float stride = Math.min(walkAmount, 1);
@@ -112,7 +164,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
             head.zRot = Mth.sin(step - 0.6F) * 0.1F * stride;
 
             // At rest the head bobs gently and the arms sway in and out with it.
-            float idle = Mth.sin(age * 0.09F + codex.getId());
+            float idle = Mth.sin(age * 0.09F + id);
             head.y += idle * 0.3F;
             rightArm.zRot += idle * 0.05F;
             leftArm.zRot -= idle * 0.05F;
@@ -128,7 +180,7 @@ final class CodexRenderer extends MobRenderer<Codex, CodexRenderer.Model> {
 
         // Held items are placed and sized for a player's 12px arm; this one is 9px and a little narrower.
         @Override
-        public void translateToHand(HumanoidArm arm, PoseStack pose) {
+        public void translateToHand(/*? if >=26.3 {*/State codex, /*?}*/HumanoidArm arm, PoseStack pose) {
             (arm == HumanoidArm.RIGHT ? rightArm : leftArm).translateAndRotate(pose);
             pose.translate((arm == HumanoidArm.RIGHT ? -0.5F : 0.5F) / 16, 0, 0);
             pose.scale(0.75F, 0.75F, 0.75F);

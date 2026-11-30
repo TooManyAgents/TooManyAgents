@@ -127,14 +127,20 @@ final class ScreenAudio {
         var sound = sound(browser);
         if (sound == null) return;
         var mc = Minecraft.getInstance();
-        var camera = mc.gameRenderer.getMainCamera();
-        Vec3 toPage = view.nearest(camera.getPosition()).subtract(camera.getPosition());
+        //? if >=26.3 {
+        var camera = mc.gameRenderer.mainCamera();
+        Vec3 eye = camera.position(), left = new Vec3(camera.leftVector());
+        //?} else {
+        /*var camera = mc.gameRenderer.getMainCamera();
+        Vec3 eye = camera.getPosition(), left = new Vec3(camera.getLeftVector());
+        *///?}
+        Vec3 toPage = view.nearest(eye).subtract(eye);
         double distance = toPage.length();
         // A screen an agent holds awake can be in another dimension, and needn't have been drawn yet.
         boolean here = view.entry.dimension().equals(mc.level.dimension().identifier().toString());
         double gain = !here || muted(view) ? 0 : Math.min(1, NEAR / distance) * Math.max(0, 1 - Math.pow(distance / ScreenViews.LIVE_DISTANCE, 2))
             * mc.options.getSoundSourceVolume(SoundSource.MASTER) * TooManyAgentsClientSettings.get().screenVolume() / 100.0;
-        double pan = distance < 1e-6 ? 0 : -toPage.dot(new Vec3(camera.getLeftVector())) / distance * WIDTH * Math.min(1, distance / AROUND);
+        double pan = distance < 1e-6 ? 0 : -toPage.dot(left) / distance * WIDTH * Math.min(1, distance / AROUND);
         // Rounded to steps too small to hear, so a player standing still sends nothing, nor does a silent screen.
         gain = Math.round(gain * 10000) / 10000.0;
         pan = gain == 0 ? 0 : Math.round(pan * 100) / 100.0;

@@ -12,7 +12,10 @@ import toomanyagents.ScriptForcedMoveEvent;
 
 @Mixin(Entity.class)
 abstract class EntityTeleportMixin {
-    @WrapMethod(method = "changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
+    //? if >=1.21.2 {
+    @WrapMethod(method = "teleport(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
+    //?} else
+    /*@WrapMethod(method = "changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")*/
     private Entity observeSameLevelTransition(TeleportTransition transition, Operation<Entity> original) {
         var entity = (Entity) (Object) this;
         if (transition.newLevel() != entity.level()) return original.call(transition);
@@ -33,11 +36,21 @@ abstract class EntityTeleportMixin {
         });
     }
 
-    @WrapMethod(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z")
+    //? if >=26.3 {
+    @WrapMethod(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FFZ)Z")
+    private boolean observeSameLevel(ServerLevel level, double x, double y, double z,
+                                     Set<Relative> relative, float yaw, float pitch, boolean resetCamera, Operation<Boolean> original) {
+        var entity = (Entity) (Object) this;
+        if (entity.level() != level) return original.call(level, x, y, z, relative, yaw, pitch, resetCamera);
+        return ScriptForcedMoveEvent.observe(entity, () -> original.call(level, x, y, z, relative, yaw, pitch, resetCamera));
+    }
+    //?} else {
+    /*@WrapMethod(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z")
     private boolean observeSameLevel(ServerLevel level, double x, double y, double z,
                                      Set<Relative> relative, float yaw, float pitch, Operation<Boolean> original) {
         var entity = (Entity) (Object) this;
         if (entity.level() != level) return original.call(level, x, y, z, relative, yaw, pitch);
         return ScriptForcedMoveEvent.observe(entity, () -> original.call(level, x, y, z, relative, yaw, pitch));
     }
+    *///?}
 }

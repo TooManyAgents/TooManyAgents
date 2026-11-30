@@ -5,7 +5,6 @@ import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.cef.browser.ScreenBrowser;
 import org.cef.callback.CefQueryCallback;
 
@@ -159,7 +158,8 @@ final class ScreenHearing {
     }
 
     private static void send(UUID screen, boolean on) {
-        if (Minecraft.getInstance().getConnection() != null) PacketDistributor.sendToServer(new ScreenStream.Message(screen, ScreenStream.Op.LISTEN, on));
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection != null) connection.send(new ScreenStream.Message(screen, ScreenStream.Op.LISTEN, on));
     }
 
     /** A meter's numbers as chunks rather than frames. */

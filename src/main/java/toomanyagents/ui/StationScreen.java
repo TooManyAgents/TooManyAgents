@@ -77,7 +77,10 @@ public final class StationScreen extends SettingsFormScreen {
             mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices), null);
         row("Instructions", "Added before its first task.", null);
         if (instructions == null) {
-            instructions = new MultiLineEditBox(font, 0, 0, 100, 64, Component.literal(""), Component.literal("Instructions"));
+            //? if >=1.21.6 {
+            instructions = MultiLineEditBox.builder().setPlaceholder(Component.literal("")).build(font, 100, 64, Component.literal("Instructions"));
+            //?} else
+            /*instructions = new MultiLineEditBox(font, 0, 0, 100, 64, Component.literal(""), Component.literal("Instructions"));*/
             instructions.setCharacterLimit(Station.MAX_INSTRUCTIONS); instructions.setValue(text("instructions"));
             instructions.setValueListener(v -> change("instructions", v));
         }
@@ -148,7 +151,7 @@ public final class StationScreen extends SettingsFormScreen {
                 if (!terminalFolders.containsKey(terminal)) {
                     terminalFolders.put(terminal, "");
                     // Queued even when it has already failed, so the form never rebuilds while it is being built.
-                    access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance().tell(() -> {
+                    access.terminalFolder(terminal).whenComplete((result, error) -> Minecraft.getInstance()./*? if >=26.3 {*/schedule/*?} else {*//*tell*//*?}*/(() -> {
                         terminalFolders.put(terminal, error == null ? AgentModels.text(result, "cwd") : "");
                         if (minecraft != null && minecraft.gui.screen() == this) rebuildForm();
                     }));
@@ -191,7 +194,7 @@ public final class StationScreen extends SettingsFormScreen {
             return access.catalog(provider, "", machine).thenApply(result -> {
                 var copy = result.deepCopy(); copy.addProperty("stationCatalogProvider", provider); copy.addProperty("stationInheritedModel", model); return copy;
             });
-        }).whenComplete((result, error) -> Minecraft.getInstance().tell(() -> {
+        }).whenComplete((result, error) -> Minecraft.getInstance()./*? if >=26.3 {*/schedule/*?} else {*//*tell*//*?}*/(() -> {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
             if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
             else feedback = Errors.couldNot("load models", error);
@@ -222,12 +225,19 @@ public final class StationScreen extends SettingsFormScreen {
         if (closing && !feedback.isBlank()) { discardOnEscape = true; feedback += " Esc again to discard."; }
         closing = false;
     }
-    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+    //? if >=1.21.9 {
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int key = event.key();
+    //?} else
+    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {*/
         if (key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE && discardOnEscape && !busy) { leave(); return true; }
         discardOnEscape = false;
-        return super.keyPressed(key, scan, modifiers);
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/);
     }
-    @Override public boolean mouseClicked(double x, double y, int button) { discardOnEscape = false; return super.mouseClicked(x, y, button); }
+    //? if >=1.21.9 {
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) { discardOnEscape = false; return super.mouseClicked(event, doubleClick); }
+    //?} else
+    /*@Override public boolean mouseClicked(double x, double y, int button) { discardOnEscape = false; return super.mouseClicked(x, y, button); }*/
     @Override public void tick() {
         if (++ticks % 10 != 0 || busy) return;
         String current = live();

@@ -16,7 +16,7 @@ import toomanyagents.AgentRules;
 /** Piglin brutes hunt agents within the same range as players. */
 @Mixin(PiglinBruteAi.class)
 abstract class HuntAgentsPiglinBruteMixin {
-    @WrapOperation(method = "getTargetIfWithinRange", at = @At(value = "INVOKE",
+    @WrapOperation(method = /*? if >=26.3 {*/ "findNearestValidAttackTarget" /*?} else {*/ /*"getTargetIfWithinRange"*//*?}*/, at = @At(value = "INVOKE",
         target = "Lnet/minecraft/world/entity/ai/Brain;getMemory(Lnet/minecraft/world/entity/ai/memory/MemoryModuleType;)Ljava/util/Optional;"))
     private static Optional<? extends LivingEntity> huntAgents(Brain<?> brain, MemoryModuleType<?> type,
             Operation<Optional<? extends LivingEntity>> original, @Local(argsOnly = true) AbstractPiglin mob) {

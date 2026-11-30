@@ -20,6 +20,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.server.network.TextFilter;
 import net.minecraft.tags.TagKey;
@@ -66,6 +67,16 @@ import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.BedBlock;
+//? if >=26.3 {
+import net.minecraft.world.attribute.BedRule;
+import net.minecraft.world.level.block.AbstractBedBlock;
+import net.minecraft.world.level.block.entity.SignTextSlot;
+//?}
+//? if >=1.21.6 {
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+//?}
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -144,10 +155,16 @@ public final class AgentHands extends FakePlayer {
         if (!(event.getEntity() instanceof net.minecraft.world.entity.monster.zombie.ZombieVillager zombie)
             || !(event.getOutcome() instanceof net.minecraft.world.entity.npc.villager.Villager villager)
             || !(villager.level() instanceof ServerLevel level)) return;
-        var saved = new CompoundTag();
+        //? if >=1.21.6 {
+        var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+        zombie.saveWithoutId(output);
+        var saved = output.buildResult();
+        //?} else {
+        /*var saved = new CompoundTag();
         zombie.addAdditionalSaveData(saved);
-        if (!saved.hasUUID("ConversionPlayer")) return;
-        var curer = saved.getUUID("ConversionPlayer");
+        *///?}
+        var curer = Nbt.uuid(saved, "ConversionPlayer");
+        if (curer == null) return;
         for (var hands : open.values()) if (hands.getUUID().equals(curer))
             level.onReputationEvent(net.minecraft.world.entity.ai.village.ReputationEventType.ZOMBIE_VILLAGER_CURED, hands, villager);
     }
@@ -156,13 +173,13 @@ public final class AgentHands extends FakePlayer {
     public static AgentHands of(Entity body) { return open.get(body); }
 
     Mob visibleBody() { return body; }
-    String agentId() { return body.getPersistentData().getString("too_many_agents_agent"); }
+    String agentId() { return Nbt.string(body.getPersistentData(), "too_many_agents_agent"); }
     /** The player whose agent this is, or null for no one (see Stations.owner). */
     public UUID owner() { return owner(body); }
 
     /** Whose agent a body is, from its owner tag (Stations.owner). */
     static UUID owner(net.minecraft.world.entity.Entity body) {
-        return toomanyagents.stations.Stations.owner(body.getPersistentData().getString("too_many_agents_owner"));
+        return toomanyagents.stations.Stations.owner(Nbt.string(body.getPersistentData(), "too_many_agents_owner"));
     }
     /** The agent's game mode, from its record. */
     BodySettings.Mode mode() { return mode.get(); }
@@ -180,7 +197,7 @@ public final class AgentHands extends FakePlayer {
     public static Player tamer(Player tamer) {
         if (!(tamer instanceof AgentHands hands)) return tamer;
         var id = hands.owner();
-        var player = id == null ? null : hands.server.getPlayerList().getPlayer(id);
+        var player = id == null ? null : hands.getServer().getPlayerList().getPlayer(id);
         return player != null ? player : tamer;
     }
 
@@ -249,7 +266,7 @@ public final class AgentHands extends FakePlayer {
             return;
         }
         if (packet instanceof net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket value) {
-            displayClientMessage(value.text(), true);
+            sendSystemMessage(value.text(), true);
             return;
         }
         if (presentationSink == null) return;
@@ -274,20 +291,24 @@ public final class AgentHands extends FakePlayer {
             level().registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), component).getOrThrow();
     }
 
-    @Override public void displayClientMessage(Component message, boolean actionBar) {
+    //? if <26.1 {
+    /*@Override public void displayClientMessage(Component message, boolean actionBar) {
         if (messageSink != null) messageSink.accept(message, actionBar);
     }
+    *///?}
 
     @Override public void sendSystemMessage(Component message, boolean overlay) {
         if (messageSink != null) messageSink.accept(message, overlay);
     }
 
-    @Override public MinecraftServer getServer() { return serverLevel().getServer(); }
+    public MinecraftServer getServer() { return serverLevel().getServer(); }
+
+    public ServerLevel serverLevel() { return (ServerLevel) level(); }
 
     // A worn-out item: the action that wore it out names it.
-    @Override public void onEquippedItemBroken(net.minecraft.world.item.Item item, EquipmentSlot slot) {
+    @Override public void onEquippedItemBroken(/*? if >=26.3 {*/ ItemStack /*?} else {*/ /*net.minecraft.world.item.Item*//*?}*/ item, EquipmentSlot slot) {
         super.onEquippedItemBroken(item, slot);
-        if (breakSink != null) breakSink.accept(item);
+        if (breakSink != null) breakSink.accept(/*? if >=26.3 {*/ item.getItem() /*?} else {*/ /*item*//*?}*/);
     }
 
     // Dominant arm belongs to the visible body, not the Player-shaped proxy.
@@ -352,13 +373,23 @@ public final class AgentHands extends FakePlayer {
         super.resetFallDistance();
         if (body != null) body.resetFallDistance();
     }
-    @Override public Entity changeDimension(net.minecraft.world.level.portal.TeleportTransition to) {
+    //? if >=1.21.2 {
+    @Override public ServerPlayer teleport(net.minecraft.world.level.portal.TeleportTransition to) {
+        if (to.newLevel() == body.level()) {
+            body.stopRiding();
+            body.teleportTo(to.position().x, to.position().y, to.position().z);
+        }
+        return this;
+    }
+    //?} else {
+    /*@Override public Entity changeDimension(net.minecraft.world.level.portal.TeleportTransition to) {
         if (to.newLevel() == body.level()) {
             body.stopRiding();
             body.teleportTo(to.pos().x, to.pos().y, to.pos().z);
         }
         return this;
     }
+    *///?}
 
     private float spinDamage;
     /** A Riptide launch spins the body, which hits the first creature it touches (AgentSpinAttackMixin). */
@@ -371,10 +402,9 @@ public final class AgentHands extends FakePlayer {
     /** The spinning body's hit, as Player.attack makes a spinning player's. */
     public void spinHit(LivingEntity target) {
         if (!CommonHooks.onPlayerAttackTarget(this, target)) return;
-        target.setLastHurtByPlayer(this);
-        target.lastHurtByPlayerTime = 100;
+        Compat.hurtBy(target, this, 100);
         var source = body.damageSources().mobAttack(body);
-        if (target.hurt(source, getEnchantedDamage(target, spinDamage, source))) EnchantmentHelper.doPostAttackEffects(serverLevel(), target, source);
+        if (hurt(target, source, getEnchantedDamage(target, spinDamage, source))) EnchantmentHelper.doPostAttackEffects(serverLevel(), target, source);
     }
 
     @Override public boolean isEyeInFluid(TagKey<Fluid> fluid) {
@@ -404,7 +434,18 @@ public final class AgentHands extends FakePlayer {
     // Vanilla's hunger runs on these hands for the body: food heals it and starving hurts it.
     @Override public void heal(float amount) { body.heal(amount); }
     @Override public boolean isHurt() { return body.getHealth() > 0 && body.getHealth() < body.getMaxHealth(); }
-    @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurt(source, amount); }
+    //? if >=1.21.2 {
+    @Override public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurtServer(level, source, amount); }
+    //?} else
+    /*@Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurt(source, amount); }*/
+
+    /** Hurts an entity on the server, as Entity.hurt did: whether it took the damage. */
+    private boolean hurt(Entity target, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        //? if >=1.21.2 {
+        return target.hurtServer(serverLevel(), source, amount);
+        //?} else
+        /*return target.hurt(source, amount);*/
+    }
     // Invulnerable bodies don't tire; food they had stays.
     @Override public void causeFoodExhaustion(float exhaustion) { if (mortal.getAsBoolean()) super.causeFoodExhaustion(exhaustion); }
 
@@ -453,7 +494,7 @@ public final class AgentHands extends FakePlayer {
         var food = getFoodData();
         food.tick(this);
         if (level().getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL
-            || !level().getGameRules().getBoolean(net.minecraft.world.level.gamerules.GameRules.RULE_NATURAL_REGENERATION)) return;
+            || !AgentRules.NATURAL_REGENERATION.on(getServer())) return;
         if (isHurt() && tickCount % 20 == 0) heal(1.0F);
         if (food.getSaturationLevel() < 20.0F && tickCount % 20 == 0) food.setSaturation(food.getSaturationLevel() + 1.0F);
         if (food.needsFood() && tickCount % 10 == 0) food.setFoodLevel(food.getFoodLevel() + 1);
@@ -504,7 +545,7 @@ public final class AgentHands extends FakePlayer {
             // The hit itself can change the block, as it lights redstone ore: that is the block being mined.
             miningState = serverLevel().getBlockState(pos);
         }
-        body.swing(InteractionHand.MAIN_HAND);
+        Compat.swing(body, InteractionHand.MAIN_HAND);
         if (isCreative()) return finishMine();
         return advanceMine();
     }
@@ -538,7 +579,7 @@ public final class AgentHands extends FakePlayer {
             int tick = getServer().getTickCount();
             if (tick == lastMiningTick) return miningResult("mining");
             lastMiningTick = tick;
-            body.swing(InteractionHand.MAIN_HAND);
+            Compat.swing(body, InteractionHand.MAIN_HAND);
             // The swing is observed, and a script that can't take the observation is released, ending this dig.
             if (miningPos == null) throw error("no_active_mining");
             return advanceMine();
@@ -699,7 +740,7 @@ public final class AgentHands extends FakePlayer {
             if (containerMenu == oldMenu) { menuOrigin = oldOrigin; menuEntity = oldEntity; }
             save();
         }
-        if (showHand && result.shouldSwing()) body.swing(swingHand);
+        if (showHand && Compat.swings(result)) Compat.swing(body, swingHand);
         var response = interaction(result);
         if (result == InteractionResult.FAIL && placement != null) response.addProperty("reason", placementFailure(placement));
         response.add("menu", menuSnapshot());
@@ -715,7 +756,10 @@ public final class AgentHands extends FakePlayer {
             if (body.getClass().getMethod("travel", Vec3.class).getDeclaringClass() != LivingEntity.class)
                 throw error("elytra_not_supported_by_mob");
         } catch (NoSuchMethodException unavailable) { throw error("elytra_not_supported_by_mob"); }
-        if (!body.getItemBySlot(EquipmentSlot.CHEST).canElytraFly(body)) throw error("usable_elytra_required");
+        //? if >=1.21.2 {
+        if (!LivingEntity.canGlideUsing(body.getItemBySlot(EquipmentSlot.CHEST), EquipmentSlot.CHEST)) throw error("usable_elytra_required");
+        //?} else
+        /*if (!body.getItemBySlot(EquipmentSlot.CHEST).canElytraFly(body)) throw error("usable_elytra_required");*/
         body.setSharedFlag(7, true);
         return status("elytra_started");
     }
@@ -726,14 +770,14 @@ public final class AgentHands extends FakePlayer {
         var held = getItemInHand(hand);
         if (held.isEmpty()) throw error("hand_is_empty");
         if (!held.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
-        if (getCooldowns().isOnCooldown(held.getItem())) throw error("item_on_cooldown: your " + name(held) + " can't be used again yet"
+        if (getCooldowns().isOnCooldown(/*? if >=1.21.2 {*/ held /*?} else {*/ /*held.getItem()*//*?}*/)) throw error("item_on_cooldown: your " + name(held) + " can't be used again yet"
             + (held.getItem() instanceof net.minecraft.world.item.ShieldItem ? ": an axe's hit disables a shield for 5 seconds" : "") + "; wait and use it again");
         var animation = held.getUseAnimation();
         InteractionResult result;
         // Splash and lingering potions keep a drinkable potion's animation but are thrown.
         boolean thrown = held.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem;
         if (!thrown && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK || animation == ItemUseAnimation.BLOCK)) {
-            var food = held.getFoodProperties(this);
+            var food = held.get(DataComponents.FOOD);
             if (food != null && mortal.getAsBoolean() && !canEat(food.canAlwaysEat())) throw error("not_hungry: only always-edible food can be eaten at full hunger");
             var denied = CommonHooks.onItemRightClick(this, hand);
             if (denied != null) return interaction(denied);
@@ -747,7 +791,7 @@ public final class AgentHands extends FakePlayer {
         else if (held.is(Items.FISHING_ROD) && fishing == null) result = castFishingRod(held, hand);
         else result = held.getItem() instanceof BoatItem boat ? useBoat(boat, hand, null)
             : gameMode.useItem(this, level(), held, hand);
-        if (result.shouldSwing()) body.swing(hand);
+        if (Compat.swings(result)) Compat.swing(body, hand);
         save();
         var response = interaction(result);
         // A bucket or bottle that filled or poured nothing says why, from what the look meets.
@@ -812,14 +856,25 @@ public final class AgentHands extends FakePlayer {
     }
 
     @Override
-    public Either<BedSleepingProblem, Unit> startSleepInBed(BlockPos pos) {
+    //? if >=26.3 {
+    public Either<BedSleepingProblem, Unit> startSleepInBed(AbstractBedBlock bed, BlockState state, BedRule rule, BlockPos pos) {
+    //?} else
+    /*public Either<BedSleepingProblem, Unit> startSleepInBed(BlockPos pos) {*/
         syncBody();
         requireIdleHands();
-        var state = level().getBlockState(pos);
+        //? if <26.3
+        /*var state = level().getBlockState(pos);*/
         var problem = sleepProblem(pos, state);
         // As for a player, a bed in reach sets the spawn point even when it's too early or unsafe to sleep.
-        if (problem == null || problem == BedSleepingProblem.NOT_POSSIBLE_NOW || problem == BedSleepingProblem.NOT_SAFE)
+        //? if >=26.3 {
+        boolean reached = problem == null || problem == BedSleepingProblem.NOT_SAFE;
+        if (reached && rule.canSetSpawn(level())) setRespawnPosition(new RespawnConfig(
+            net.minecraft.world.level.storage.LevelData.RespawnData.of(level().dimension(), pos, getYRot(), getXRot()), false), true);
+        if (reached && !rule.canSleep(level())) problem = rule.asProblem();
+        //?} else {
+        /*if (problem == null || problem == BedSleepingProblem.NOT_POSSIBLE_NOW || problem == BedSleepingProblem.NOT_SAFE)
             setRespawnPosition(level().dimension(), pos, getYRot(), false, true);
+        *///?}
         var result = problem == null
             ? Either.<BedSleepingProblem, Unit>right(Unit.INSTANCE)
             : Either.<BedSleepingProblem, Unit>left(problem);
@@ -832,9 +887,13 @@ public final class AgentHands extends FakePlayer {
     }
 
     private BedSleepingProblem sleepProblem(BlockPos pos, BlockState state) {
-        if (body.isSleeping() || !body.isAlive() || !state.isBed(level(), pos, body)) return BedSleepingProblem.OTHER_PROBLEM;
-        if (!level().dimensionType().natural()) return BedSleepingProblem.NOT_POSSIBLE_HERE;
+        if (body.isSleeping() || !body.isAlive() || !isBed(state, pos)) return BedSleepingProblem.OTHER_PROBLEM;
+        //? if >=26.3 {
+        var direction = state.getValue(AbstractBedBlock.FACING);
+        //?} else {
+        /*if (!level().dimensionType().natural()) return BedSleepingProblem.NOT_POSSIBLE_HERE;
         var direction = state.getBedDirection(level(), pos);
+        *///?}
         var foot = pos.relative(direction.getOpposite());
         boolean inRange = false;
         for (var part : List.of(pos, foot)) {
@@ -843,12 +902,20 @@ public final class AgentHands extends FakePlayer {
         }
         if (!inRange) return BedSleepingProblem.TOO_FAR_AWAY;
         if (!freeAt(pos.above()) || !freeAt(foot.above())) return BedSleepingProblem.OBSTRUCTED;
-        if (level().isBrightOutside()) return BedSleepingProblem.NOT_POSSIBLE_NOW;
+        //? if <26.3
+        /*if (level().isBrightOutside()) return BedSleepingProblem.NOT_POSSIBLE_NOW;*/
         if (!isCreative() && !level().getEntitiesOfClass(Monster.class,
                 new AABB(Vec3.atBottomCenterOf(pos), Vec3.atBottomCenterOf(pos)).inflate(8, 5, 8),
-                monster -> monster != body && monster.isPreventingPlayerRest(this)).isEmpty())
+                monster -> monster != body && monster.isPreventingPlayerRest(/*? if >=1.21.2 {*/ serverLevel(), /*?}*/ this)).isEmpty())
             return BedSleepingProblem.NOT_SAFE;
         return null;
+    }
+
+    private boolean isBed(BlockState state, BlockPos pos) {
+        //? if >=26.3 {
+        return state.getBlock() instanceof AbstractBedBlock;
+        //?} else
+        /*return state.isBed(level(), pos, body);*/
     }
 
     private void requireSleepBounds(Vec3 position) {
@@ -862,9 +929,10 @@ public final class AgentHands extends FakePlayer {
         if (!body.isSleeping()) throw error("already_awake");
         var pos = body.getSleepingPos().orElseThrow();
         var state = level().getBlockState(pos);
-        if (state.isBed(level(), pos, body)) {
+        if (isBed(state, pos)) {
             var stand = BedBlock.findStandUpPosition(body.getType(), level(), pos,
-                state.getBedDirection(level(), pos), body.getYRot()).orElse(Vec3.atBottomCenterOf(pos.above()).add(0, 0.1, 0));
+                /*? if >=26.3 {*/ state.getValue(AbstractBedBlock.FACING) /*?} else {*/ /*state.getBedDirection(level(), pos)*//*?}*/,
+                body.getYRot()).orElse(Vec3.atBottomCenterOf(pos.above()).add(0, 0.1, 0));
             requireSleepBounds(stand);
         }
         body.stopSleeping();
@@ -917,7 +985,7 @@ public final class AgentHands extends FakePlayer {
         requireThread();
         if (nativeUseHand != event.getHand()) return;
         var original = event.getItem();
-        var food = original.getFoodProperties(this);
+        var food = original.get(DataComponents.FOOD);
         if (food != null && mortal.getAsBoolean()) getFoodData().eat(food);
         // Vanilla applies these effects to mobs but reserves consumption/remainders
         // for players. Use its inventory helper after the body received the effects.
@@ -957,7 +1025,7 @@ public final class AgentHands extends FakePlayer {
 
     JsonObject swingBody(InteractionHand hand) {
         syncBody();
-        body.swing(hand);
+        Compat.swing(body, hand);
         return status("swung");
     }
 
@@ -977,7 +1045,7 @@ public final class AgentHands extends FakePlayer {
             // An armor stand counts only a player's own hits, and breaks to two within a quarter second, which a
             // player can click whatever the weapon's recharge.
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
-                damaged = target.hurt(damageSources().playerAttack(this), 1);
+                damaged = hurt(target, damageSources().playerAttack(this), 1);
                 outcome = damaged ? "hit" : "no_damage";
             } else outcome = "denied";
         } else if (inReach && now >= nextMeleeAttackTick) {
@@ -986,18 +1054,15 @@ public final class AgentHands extends FakePlayer {
             if (CommonHooks.onPlayerAttackTarget(this, target)) {
                 // Credited as a player's hit, as Minecraft does for 100 ticks: only a player's kill drops blaze rods,
                 // other player-only loot and experience. Set first, since this hit may be the kill.
-                if (target instanceof LivingEntity living) {
-                    living.setLastHurtByPlayer(this);
-                    living.lastHurtByPlayerTime = 100;
-                }
+                if (target instanceof LivingEntity living) Compat.hurtBy(living, this, 100);
                 // A creeper's own melee does nothing, so its body lands the hit every other mob does.
-                try { damaged = body instanceof net.minecraft.world.entity.monster.Creeper ? plainHit(target) : body.doHurtTarget(target); }
+                try { damaged = body instanceof net.minecraft.world.entity.monster.Creeper ? plainHit(target) : body.doHurtTarget(/*? if >=1.21.2 {*/ serverLevel(), /*?}*/ target); }
                 finally { save(); }
                 if (damaged) { causeFoodExhaustion(0.1F); sweep(target); } // As a player's attack does.
                 outcome = damaged ? "hit" : "no_damage";
             } else outcome = "denied";
         }
-        if (swing) body.swing(InteractionHand.MAIN_HAND);
+        if (swing) Compat.swing(body, InteractionHand.MAIN_HAND);
         var result = status(outcome);
         result.addProperty("damaged", damaged);
         result.addProperty("target", target.getStringUUID());
@@ -1011,7 +1076,10 @@ public final class AgentHands extends FakePlayer {
      * around the target, with Sweeping Edge adding to the damage.
      */
     private void sweep(Entity target) {
-        boolean still = body.walkDist - body.walkDistO < getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        //? if >=1.21.11 {
+        boolean still = body.getKnownMovement().horizontalDistanceSqr() < net.minecraft.util.Mth.square(getSpeed() * 2.5);
+        //?} else
+        /*boolean still = body.walkDist - body.walkDistO < getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);*/
         var weapon = getMainHandItem();
         boolean sweeps = body.onGround() && !body.isSprinting() && still && weapon.canPerformAction(net.neoforged.neoforge.common.ItemAbilities.SWORD_SWEEP);
         if (!CommonHooks.fireSweepAttack(this, target, sweeps).isSweeping()) return;
@@ -1023,20 +1091,27 @@ public final class AgentHands extends FakePlayer {
         for (var living : level().getEntitiesOfClass(LivingEntity.class, weapon.getSweepHitBox(this, target))) {
             if (living == body || living == this || living == target || body.isAlliedTo(living) || body.distanceToSqr(living) >= reach
                 || living instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.isMarker()) continue;
-            living.setLastHurtByPlayer(this);
-            living.lastHurtByPlayerTime = 100;
-            living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw));
-            if (living.hurt(source, getEnchantedDamage(living, damage, source))) EnchantmentHelper.doPostAttackEffects(serverLevel(), living, source);
+            Compat.hurtBy(living, this, 100);
+            float dealt = getEnchantedDamage(living, damage, source);
+            //? if >=1.21.2 {
+            living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw), source, dealt);
+            //?} else
+            /*living.knockback(0.4F, net.minecraft.util.Mth.sin(yaw), -net.minecraft.util.Mth.cos(yaw));*/
+            if (hurt(living, source, dealt)) EnchantmentHelper.doPostAttackEffects(serverLevel(), living, source);
         }
         level().playSound(null, body.getX(), body.getY(), body.getZ(), net.minecraft.sounds.SoundEvents.PLAYER_ATTACK_SWEEP, body.getSoundSource(), 1, 1);
-        sweepAttack();
+        //? if >=1.21.11 {
+        double dx = -net.minecraft.util.Mth.sin(getYRot() * (float) (Math.PI / 180)), dz = net.minecraft.util.Mth.cos(getYRot() * (float) (Math.PI / 180));
+        serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.SWEEP_ATTACK, getX() + dx, getY(0.5), getZ() + dz, 0, dx, 0.0, dz, 0.0);
+        //?} else
+        /*sweepAttack();*/
     }
 
     private boolean plainHit(Entity target) {
         var source = body.damageSources().mobAttack(body);
         float damage = EnchantmentHelper.modifyDamage(serverLevel(), body.getWeaponItem(), target, source,
             (float) body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
-        if (!target.hurt(source, damage)) return false;
+        if (!hurt(target, source, damage)) return false;
         EnchantmentHelper.doPostAttackEffects(serverLevel(), target, source);
         body.setLastHurtMob(target);
         return true;
@@ -1079,7 +1154,7 @@ public final class AgentHands extends FakePlayer {
                 + " first" + (level().getFluidState(pos).isSource() ? "" : "; an egg goes into a source block, not flowing water or lava"));
             try {
                 var used = gameMode.useItem(this, level(), getItemInHand(hand), hand);
-                if (used.shouldSwing()) body.swing(swingHand);
+                if (Compat.swings(used)) Compat.swing(body, swingHand);
                 result = interaction(used);
             } finally { save(); }
         } else result = useBlock(pos, face, true, cursor, hand, null, swingHand, showHand);
@@ -1096,7 +1171,7 @@ public final class AgentHands extends FakePlayer {
     private InteractionResult useBoat(BoatItem item, InteractionHand hand, BlockPos expected) {
         var stack = getItemInHand(hand);
         if (!stack.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
-        if (getCooldowns().isOnCooldown(item)) return missed(expected, "item_on_cooldown");
+        if (getCooldowns().isOnCooldown(/*? if >=1.21.2 {*/ stack /*?} else {*/ /*item*//*?}*/)) return missed(expected, "item_on_cooldown");
         var denied = CommonHooks.onItemRightClick(this, hand);
         if (denied != null) return denied;
         var eye = getEyePosition();
@@ -1113,7 +1188,10 @@ public final class AgentHands extends FakePlayer {
                 return missed(expected, "entity_in_the_way: " + entity.getName().getString() + " is in front of your eyes");
         }
         var boat = item.getBoat(level(), hit, stack, this);
-        boat.setVariant(item.type);
+        //? if >=1.21.2 {
+        if (boat == null) return InteractionResult.FAIL;
+        //?} else
+        /*boat.setVariant(item.type);*/
         boat.setYRot(getYRot());
         if (!level().noCollision(boat, boat.getBoundingBox())) {
             var blocker = level().getEntities(boat, boat.getBoundingBox(), boat::canCollideWith).stream().findFirst();
@@ -1192,8 +1270,8 @@ public final class AgentHands extends FakePlayer {
         menuEntity = target;
         InteractionResult result;
         try {
-            // As a player's click: first at a point on the creature (all an armor stand answers to), by default where the
-            // line from the eyes to its middle meets it; then, with no point chosen, the creature as a whole.
+            // As a player's click, at a point on the creature (which an armor stand answers to): by default where the
+            // line from the eyes to its middle meets it.
             var box = target.getBoundingBox();
             Vec3 at;
             if (localHit == null) at = box.clip(getEyePosition(), box.getCenter()).orElse(box.getCenter()).subtract(target.position());
@@ -1204,31 +1282,36 @@ public final class AgentHands extends FakePlayer {
                 if (!box.inflate(0.001).contains(hit) || !clearLine(hit)) throw error("entity_hit_outside_target_or_obstructed");
                 at = localHit;
             }
-            result = CommonHooks.onInteractEntityAt(this, target, at, InteractionHand.MAIN_HAND);
+            //? if >=26.1 {
+            result = interactOn(target, InteractionHand.MAIN_HAND, at);
+            //?} else {
+            /*result = CommonHooks.onInteractEntityAt(this, target, at, InteractionHand.MAIN_HAND);
             if (result == null) result = target.interactAt(this, at, InteractionHand.MAIN_HAND);
+            // Then, with no point chosen, the creature as a whole.
             if (localHit == null && !result.consumesAction()) result = interactOn(target, InteractionHand.MAIN_HAND);
+            *///?}
         }
         finally {
             if (containerMenu == oldMenu) { menuOrigin = oldOrigin; menuEntity = oldEntity; }
             save();
         }
-        if (result.shouldSwing()) body.swing(InteractionHand.MAIN_HAND);
+        if (Compat.swings(result)) Compat.swing(body, InteractionHand.MAIN_HAND);
         var response = interaction(result);
         response.add("menu", menuSnapshot());
         return response;
     }
 
     @Override
-    public boolean startRiding(Entity vehicle, boolean force) {
+    public boolean startRiding(Entity vehicle, boolean force /*? if >=1.21.9 {*/, boolean sendEventAndTriggers /*?}*/) {
         // FakePlayer refuses riding; the native interaction mounts our visible body. At once after it got off or was
         // thrown, as a player can: other mobs wait three seconds.
         if (body == null) return false;
         body.boardingCooldown = 0;
-        return body.startRiding(vehicle, force);
+        return body.startRiding(vehicle, force /*? if >=1.21.9 {*/, sendEventAndTriggers /*?}*/);
     }
 
     @Override
-    public void openTextEdit(net.minecraft.world.level.block.entity.SignBlockEntity sign, boolean front) {
+    public void openTextEdit(net.minecraft.world.level.block.entity.SignBlockEntity sign, /*? if >=26.3 {*/ SignTextSlot side /*?} else {*/ /*boolean front*//*?}*/) {
         // Sign ticks cannot find an unlisted FakePlayer; retain the native grant locally.
         editedSign = sign;
         signEditorSequence++;
@@ -1249,9 +1332,14 @@ public final class AgentHands extends FakePlayer {
         if (getTextFilter() != net.minecraft.server.network.TextFilter.DUMMY) throw error("sign_text_filter_unavailable");
         sign.setAllowedPlayerEditor(getUUID());
         editedSign = null;
-        sign.updateSignText(this, front, lines.stream().map(net.minecraft.server.network.FilteredText::passThrough).toList());
+        //? if >=26.3 {
+        var side = front ? SignTextSlot.FRONT : SignTextSlot.BACK;
+        //?} else
+        /*boolean side = front;*/
+        sign.updateSignText(this, side, lines.stream().map(net.minecraft.server.network.FilteredText::passThrough).toList());
         for (int i = 0; i < 4; i++)
-            if (!sign.getText(front).getMessage(i, false).getString().equals(lines.get(i))) throw error("sign_update_failed");
+            if (!sign.getText(side)./*? if >=26.3 {*/ getMessages(false).get(i) /*?} else {*/ /*getMessage(i, false)*//*?}*/
+                .getString().equals(lines.get(i))) throw error("sign_update_failed");
         return status("sign_updated");
     }
 
@@ -1265,8 +1353,8 @@ public final class AgentHands extends FakePlayer {
     void selectHotbar(int slot) {
         syncBody();
         if (slot < 0 || slot > 8) throw error("invalid_hotbar_slot");
-        if (getInventory().selected != slot && (getUsedItemHand() == InteractionHand.MAIN_HAND || nativeUseHand == InteractionHand.MAIN_HAND)) cancelUse();
-        getInventory().selected = slot;
+        if (Compat.selectedSlot(getInventory()) != slot && (getUsedItemHand() == InteractionHand.MAIN_HAND || nativeUseHand == InteractionHand.MAIN_HAND)) cancelUse();
+        Compat.select(getInventory(), slot);
         save();
     }
 
@@ -1277,7 +1365,7 @@ public final class AgentHands extends FakePlayer {
         if (containerMenu != inventoryMenu) throw error("close_container_before_equipping");
         if (!inventoryMenu.getCarried().isEmpty()) throw error("put_down_menu_cursor_before_equipping");
         int target = switch (equipmentSlot) {
-            case "mainhand" -> getInventory().selected;
+            case "mainhand" -> Compat.selectedSlot(getInventory());
             case "offhand" -> 40;
             case "feet" -> 36;
             case "legs" -> 37;
@@ -1315,7 +1403,8 @@ public final class AgentHands extends FakePlayer {
         if (!stack.isEmpty()) {
             if (!stack.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
             if (stack.getCount() < 1 || stack.getCount() > stack.getMaxStackSize()) throw error("invalid_item_count");
-            // Match native creative block-entity copying in loaded chunks.
+            //? if <26.3 {
+            /*// Match native creative block-entity copying in loaded chunks.
             var data = stack.getOrDefault(DataComponents.BLOCK_ENTITY_DATA, net.minecraft.world.item.component.CustomData.EMPTY);
             if (data.contains("x") && data.contains("y") && data.contains("z")) {
                 var pos = net.minecraft.world.level.block.entity.BlockEntity.getPosFromTag(data.getUnsafe());
@@ -1324,6 +1413,7 @@ public final class AgentHands extends FakePlayer {
                     if (entity != null) entity.saveToItem(stack, registryAccess());
                 }
             }
+            *///?}
             if (ItemStack.CODEC.encodeStart(registryAccess().createSerializationContext(NbtOps.INSTANCE), stack).error().isPresent())
                 throw error("invalid_creative_item_components");
             // Validates final native serialization before touching the slot. A double chest of items this size still fits
@@ -1345,7 +1435,7 @@ public final class AgentHands extends FakePlayer {
         if (!isCreative()) throw error("creative_mode_required");
         var id = Identifier.tryParse(item);
         if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) throw error("unknown_item");
-        var stack = new ItemStack(BuiltInRegistries.ITEM.get(id), count);
+        var stack = new ItemStack(BuiltInRegistries.ITEM.getOptional(id).orElseThrow(), count);
         if (count < 1 || count > stack.getMaxStackSize() || stack.isEmpty()) throw error("invalid_item_count");
         if (!stack.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
         if (!getMainHandItem().isEmpty()) {
@@ -1479,7 +1569,7 @@ public final class AgentHands extends FakePlayer {
         menuProperties = new int[0];
         // Only menus belonging to this FakePlayer reach here. Initial data includes zeros.
         containerMenu.setSynchronizer(new ContainerSynchronizer() {
-            @Override public void sendInitialData(AbstractContainerMenu menu, NonNullList<ItemStack> slots,
+            @Override public void sendInitialData(AbstractContainerMenu menu, /*? if >=1.21.5 {*/ List<ItemStack> /*?} else {*/ /*NonNullList<ItemStack>*//*?}*/ slots,
                                                   ItemStack carried, int[] data) {
                 requireThread();
                 if (menu == observedMenu) menuProperties = data.clone();
@@ -1490,6 +1580,10 @@ public final class AgentHands extends FakePlayer {
                 requireThread();
                 if (menu == observedMenu) menuProperties[index] = value;
             }
+            //? if >=1.21.5 {
+            // Nothing is sent, so nothing needs comparing with what was.
+            @Override public net.minecraft.world.inventory.RemoteSlot createSlot() { return net.minecraft.world.inventory.RemoteSlot.PLACEHOLDER; }
+            //?}
         });
     }
 
@@ -1551,7 +1645,8 @@ public final class AgentHands extends FakePlayer {
 
     JsonObject menuButton(int expectedMenuId, long expectedGeneration, int button) {
         checkMenuAction(expectedMenuId, expectedGeneration);
-        if (button < 0 || containerMenu instanceof StonecutterMenu stonecutter && button >= stonecutter.getNumRecipes())
+        if (button < 0 || containerMenu instanceof StonecutterMenu stonecutter
+            && button >= /*? if >=1.21.2 {*/ stonecutter.getNumberOfVisibleRecipes() /*?} else {*/ /*stonecutter.getNumRecipes()*//*?}*/)
             throw error("invalid_menu_button");
         boolean accepted = containerMenu.clickMenuButton(this, button);
         containerMenu.broadcastChanges();
@@ -1592,7 +1687,7 @@ public final class AgentHands extends FakePlayer {
         requireIdleHands();
         if (!mode().commands
             || !isCreative() || !operatorPermission) throw error("command_block_edit_not_permitted");
-        if (!getServer().isCommandBlockEnabled()) throw error("command_blocks_disabled");
+        if (!/*? if >=1.21.11 {*/ serverLevel() /*?} else {*/ /*getServer()*//*?}*/.isCommandBlockEnabled()) throw error("command_blocks_disabled");
         if (command == null || command.length() > 32767 || mode < 0 || mode > 2) throw error("invalid_command_block_options");
         checkedHit(pos, null);
         requireUnwarded(pos);
@@ -1622,7 +1717,7 @@ public final class AgentHands extends FakePlayer {
         if (!trackOutput) executor.setLastOutput(null);
         entity.setAutomatic(automatic);
         if (oldMode != entity.getMode()) entity.onModeSwitch();
-        executor.onUpdated();
+        executor.onUpdated(/*? if >=1.21.11 {*/ serverLevel() /*?}*/);
         return status("updated");
     }
 
@@ -1632,7 +1727,7 @@ public final class AgentHands extends FakePlayer {
         checkMenuAction(expectedMenuId, expectedGeneration);
         if ((inventorySlot < 0 || inventorySlot > 8) && inventorySlot != 40)
             throw error("invalid_book_slot");
-        if (inventorySlot != 40 && getInventory().selected != inventorySlot)
+        if (inventorySlot != 40 && Compat.selectedSlot(getInventory()) != inventorySlot)
             throw error("book_slot_not_selected");
         if (expectedItemKey == null || !expectedItemKey.matches("[0-9a-f]{64}"))
             throw error("invalid_book_item_key");
@@ -1713,8 +1808,14 @@ public final class AgentHands extends FakePlayer {
         result.add("properties", properties);
         // What each button of a menu whose buttons are choices makes: a stonecutter's cuts, a loom's patterns.
         var buttons = new JsonArray();
-        if (containerMenu instanceof StonecutterMenu cutter) for (var recipe : cutter.getRecipes()) {
+        //? if >=1.21.2 {
+        var context = net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(level());
+        if (containerMenu instanceof StonecutterMenu cutter) for (var recipe : cutter.getVisibleRecipes().entries()) {
+            var made = recipe.recipe().optionDisplay().resolveForFirstStack(context);
+        //?} else {
+        /*if (containerMenu instanceof StonecutterMenu cutter) for (var recipe : cutter.getRecipes()) {
             var made = recipe.value().getResultItem(registryAccess());
+        *///?}
             buttons.add(JsonState.object("name", BuiltInRegistries.ITEM.getKey(made.getItem()).getPath(), "count", made.getCount()));
         } else if (containerMenu instanceof net.minecraft.world.inventory.LoomMenu loom) for (var pattern : loom.getSelectablePatterns())
             buttons.add(JsonState.object("name", pattern.unwrapKey().map(key -> key.identifier().getPath()).orElse("")));
@@ -1767,7 +1868,7 @@ public final class AgentHands extends FakePlayer {
         result.addProperty("mode", mode().id);
         result.addProperty("food", getFoodData().getFoodLevel());
         result.addProperty("foodSaturation", getFoodData().getSaturationLevel());
-        result.addProperty("selected", getInventory().selected);
+        result.addProperty("selected", Compat.selectedSlot(getInventory()));
         result.addProperty("usingItem", isUsingItem() || body.isUsingItem());
         var experience = new JsonObject();
         experience.addProperty("level", experienceLevel);
@@ -1873,18 +1974,41 @@ public final class AgentHands extends FakePlayer {
         requireThread();
         syncEquipment();
         var saved = new CompoundTag();
-        saved.put("inventory", getInventory().save(new ListTag()));
+        //? if >=1.21.5 {
+        saved.put("inventory", slotted(getInventory(), net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND + 1));
+        saved.put("enderItems", slotted(getEnderChestInventory(), getEnderChestInventory().getContainerSize()));
+        //?} else {
+        /*saved.put("inventory", getInventory().save(new ListTag()));
         saved.put("enderItems", getEnderChestInventory().createTag(registryAccess()));
-        saved.putInt("selected", getInventory().selected);
+        *///?}
+        saved.putInt("selected", Compat.selectedSlot(getInventory()));
         saved.putLong("menuGeneration", menuGeneration);
         saved.putFloat("XpP", experienceProgress);
         saved.putInt("XpLevel", experienceLevel);
         saved.putInt("XpTotal", totalExperience);
         saved.putInt("XpSeed", getEnchantmentSeed());
-        var food = new CompoundTag();
+        //? if >=1.21.6 {
+        var food = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registryAccess());
+        getFoodData().addAdditionalSaveData(food);
+        saved.put("food", food.buildResult());
+        //?} else {
+        /*var food = new CompoundTag();
         getFoodData().addAdditionalSaveData(food);
         saved.put("food", food);
-        if (getRespawnPosition() != null) {
+        *///?}
+        //? if >=1.21.9 {
+        var config = getRespawnConfig();
+        if (config != null) {
+            var spawn = new CompoundTag();
+            spawn.put("pos", Nbt.pos(config.respawnData().pos()));
+            spawn.putString("dimension", config.respawnData().dimension().identifier().toString());
+            spawn.putFloat("angle", config.respawnData().yaw());
+            spawn.putFloat("pitch", config.respawnData().pitch());
+            spawn.putBoolean("forced", config.forced());
+            saved.put("respawn", spawn);
+        }
+        //?} else {
+        /*if (getRespawnPosition() != null) {
             var respawn = net.minecraft.nbt.NbtUtils.writeBlockPos(getRespawnPosition());
             var spawn = new CompoundTag();
             spawn.put("pos", respawn);
@@ -1893,14 +2017,15 @@ public final class AgentHands extends FakePlayer {
             spawn.putBoolean("forced", isRespawnForced());
             saved.put("respawn", spawn);
         }
-        if (!containerMenu.getCarried().isEmpty()) saved.put("cursor", containerMenu.getCarried().save(registryAccess()));
+        *///?}
+        if (!containerMenu.getCarried().isEmpty()) saved.put("cursor", Nbt.item(registryAccess(), containerMenu.getCarried()));
         var crafting = new ListTag();
         for (int slot = 1; slot <= 4; slot++) {
             var stack = inventoryMenu.getSlot(slot).getItem();
             if (stack.isEmpty()) continue;
             var entry = new CompoundTag();
             entry.putInt("slot", slot);
-            entry.put("item", stack.save(registryAccess()));
+            entry.put("item", Nbt.item(registryAccess(), stack));
             crafting.add(entry);
         }
         saved.put("crafting", crafting);
@@ -1908,12 +2033,12 @@ public final class AgentHands extends FakePlayer {
             var recovery = new ListTag();
             for (int slot = 1; slot <= 9; slot++) {
                 var stack = containerMenu.getSlot(slot).getItem();
-                if (!stack.isEmpty()) recovery.add(stack.save(registryAccess()));
+                if (!stack.isEmpty()) recovery.add(Nbt.item(registryAccess(), stack));
             }
             saved.put("externalCrafting", recovery);
         }
-        // Minecraft upgrades only the item data it knows about, so this lets a later port upgrade these stacks itself.
-        saved.putInt("DataVersion", net.minecraft.SharedConstants.getCurrentVersion().getDataVersion().getVersion());
+        // Minecraft upgrades only the item data it knows about, so restore() upgrades these stacks itself.
+        saved.putInt("DataVersion", net.minecraft.SharedConstants.WORLD_VERSION);
         body.getPersistentData().put("too_many_agents_hands", saved);
     }
 
@@ -1968,35 +2093,85 @@ public final class AgentHands extends FakePlayer {
     static void stopped() { open.clear(); }
 
     private void restore() {
-        var saved = body.getPersistentData().getCompound("too_many_agents_hands");
-        getInventory().load(saved.getList("inventory", 10));
+        var saved = Nbt.compound(body.getPersistentData(), "too_many_agents_hands");
+        // Hands saved before their saves carried a version were saved by Minecraft 1.21.1.
+        int version = Nbt.integer(saved, "DataVersion", 3955);
+        //? if >=1.21.5 {
+        unslot(getInventory(), Nbt.list(saved, "inventory"), version);
+        unslot(getEnderChestInventory(), Nbt.list(saved, "enderItems"), version);
+        //?} else {
+        /*getInventory().load(saved.getList("inventory", 10));
         getEnderChestInventory().fromTag(saved.getList("enderItems", 10), registryAccess());
-        getInventory().selected = Math.clamp(saved.getInt("selected"), 0, 8);
+        *///?}
+        Compat.select(getInventory(), Math.clamp(Nbt.integer(saved, "selected", 0), 0, 8));
         // Scripts take generations up to 2^53; anything else came from an edited or broken save.
-        long generation = saved.getLong("menuGeneration");
+        long generation = Nbt.longValue(saved, "menuGeneration", 0);
         menuGeneration = generation >= 0 && generation < 1L << 53 ? generation : 0;
-        experienceProgress = saved.getFloat("XpP");
-        experienceLevel = saved.getInt("XpLevel");
-        totalExperience = saved.getInt("XpTotal");
-        enchantmentSeed = saved.contains("XpSeed", 3) ? saved.getInt("XpSeed") : getRandom().nextInt();
-        getFoodData().readAdditionalSaveData(saved.getCompound("food"));
-        var spawn = saved.getCompound("respawn");
-        var dimension = net.minecraft.resources.Identifier.tryParse(spawn.getString("dimension"));
-        var respawn = net.minecraft.nbt.NbtUtils.readBlockPos(spawn, "pos");
-        if (dimension != null && respawn.isPresent())
-            setRespawnPosition(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension),
-                respawn.get(), spawn.getFloat("angle"), spawn.getBoolean("forced"), false);
-        if (saved.contains("cursor", 10)) inventoryMenu.setCarried(ItemStack.parseOptional(registryAccess(), saved.getCompound("cursor")));
-        for (var tag : saved.getList("crafting", 10)) {
-            var entry = (CompoundTag) tag;
-            int slot = entry.getInt("slot");
-            if (slot >= 1 && slot <= 4) inventoryMenu.getSlot(slot).set(ItemStack.parseOptional(registryAccess(), entry.getCompound("item")));
+        experienceProgress = Nbt.floatValue(saved, "XpP", 0);
+        experienceLevel = Nbt.integer(saved, "XpLevel", 0);
+        totalExperience = Nbt.integer(saved, "XpTotal", 0);
+        enchantmentSeed = saved.get("XpSeed") instanceof net.minecraft.nbt.IntTag ? Nbt.integer(saved, "XpSeed", 0) : getRandom().nextInt();
+        //? if >=1.21.6 {
+        getFoodData().readAdditionalSaveData(TagValueInput.create(ProblemReporter.DISCARDING, registryAccess(), Nbt.compound(saved, "food")));
+        //?} else
+        /*getFoodData().readAdditionalSaveData(saved.getCompound("food"));*/
+        var spawn = Nbt.compound(saved, "respawn");
+        var dimension = net.minecraft.resources.Identifier.tryParse(Nbt.string(spawn, "dimension"));
+        var respawn = Nbt.pos(spawn, "pos");
+        if (dimension != null && respawn.isPresent()) {
+            var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension);
+            //? if >=1.21.9 {
+            setRespawnPosition(new RespawnConfig(net.minecraft.world.level.storage.LevelData.RespawnData.of(key, respawn.get(),
+                Nbt.floatValue(spawn, "angle", 0), Nbt.floatValue(spawn, "pitch", 0)), Nbt.flag(spawn, "forced", false)), false);
+            //?} else
+            /*setRespawnPosition(key, respawn.get(), spawn.getFloat("angle"), spawn.getBoolean("forced"), false);*/
         }
-        for (var tag : saved.getList("externalCrafting", 10)) {
-            var stack = ItemStack.parseOptional(registryAccess(), (CompoundTag) tag);
-            getInventory().placeItemBackInInventory(stack);
+        if (saved.get("cursor") instanceof CompoundTag cursor) inventoryMenu.setCarried(savedItem(cursor, version));
+        Nbt.compounds(saved, "crafting").forEach(entry -> {
+            int slot = Nbt.integer(entry, "slot", 0);
+            if (slot >= 1 && slot <= 4) inventoryMenu.getSlot(slot).set(savedItem(Nbt.compound(entry, "item"), version));
+        });
+        Nbt.compounds(saved, "externalCrafting").forEach(tag -> getInventory().placeItemBackInInventory(savedItem(tag, version)
+            /*? if >=26.3 {*/, net.minecraft.util.Prediction.SERVER_ONLY /*?}*/));
+    }
+
+    /** A stack these hands saved, upgraded from the game version that saved it. */
+    private ItemStack savedItem(net.minecraft.nbt.Tag tag, int version) {
+        if (version < net.minecraft.SharedConstants.WORLD_VERSION) tag = net.minecraft.util.datafix.DataFixers.getDataFixer().update(
+            net.minecraft.util.datafix.fixes.References.ITEM_STACK, new com.mojang.serialization.Dynamic<>(NbtOps.INSTANCE, tag),
+            version, net.minecraft.SharedConstants.WORLD_VERSION).getValue();
+        return Nbt.item(registryAccess(), tag);
+    }
+
+    //? if >=1.21.5 {
+    /**
+     * A container's first slots as a list of stacks, each with its Slot. The inventory's armor is saved in slots 100 to
+     * 103 and its offhand in 150, where these saves have always had them.
+     */
+    private ListTag slotted(Container container, int size) {
+        var list = new ListTag();
+        for (int slot = 0; slot < size; slot++) {
+            var stack = container.getItem(slot);
+            if (stack.isEmpty()) continue;
+            var entry = (CompoundTag) Nbt.item(registryAccess(), stack);
+            boolean equipment = container == getInventory() && slot >= net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE;
+            entry.putByte("Slot", (byte) (!equipment ? slot : slot == net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND ? 150 : slot + 64));
+            list.add(entry);
+        }
+        return list;
+    }
+
+    /** Puts back the stacks slotted() saved. */
+    private void unslot(Container container, ListTag list, int version) {
+        for (var tag : list) {
+            if (!(tag instanceof CompoundTag entry)) continue;
+            int slot = entry.getByteOr("Slot", (byte) 0) & 255;
+            if (container == getInventory() && slot >= net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE)
+                slot = slot >= 100 && slot < 104 ? slot - 64 : slot == 150 ? net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND : -1;
+            if (slot >= 0 && slot < container.getContainerSize()) container.setItem(slot, savedItem(entry, version));
         }
     }
+    //?}
 
     /** Shows the stack in the body's hand without touching the inventory; null shows the selected item again. */
     void show(ItemStack stack) {
@@ -2128,7 +2303,7 @@ public final class AgentHands extends FakePlayer {
     }
 
     private void checkBlockAccess(BlockPos pos) {
-        if (pos.getY() < level().getMinY() || pos.getY() >= level().getMaxBuildHeight()) throw error("outside_build_height");
+        if (pos.getY() < level().getMinY() || pos.getY() >= level().getMinY() + level().getHeight()) throw error("outside_build_height");
         if (!serverLevel().hasChunkAt(pos)) throw error("target_chunk_unloaded");
         if (!level().getWorldBorder().isWithinBounds(pos)) throw error("target_outside_world_border");
         if (!serverLevel().mayInteract(this, pos)) throw error("world_interaction_denied");
@@ -2221,7 +2396,11 @@ public final class AgentHands extends FakePlayer {
 
     private static JsonObject interaction(InteractionResult outcome) {
         var result = status(outcome.consumesAction() ? "consumed" : outcome == InteractionResult.FAIL ? "failed" : "passed");
-        result.addProperty("interaction", outcome.name().toLowerCase(java.util.Locale.ROOT));
+        //? if >=1.21.2 {
+        result.addProperty("interaction", outcome instanceof InteractionResult.Success success ? success.shouldSwing() ? "success" : "consume"
+            : outcome instanceof InteractionResult.Fail ? "fail" : "pass");
+        //?} else
+        /*result.addProperty("interaction", outcome.name().toLowerCase(java.util.Locale.ROOT));*/
         return result;
     }
 

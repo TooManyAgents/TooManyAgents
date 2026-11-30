@@ -15,7 +15,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.BodySettings;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -59,7 +58,7 @@ final class Composer {
 
         Control(String letter, int key, String title) { this.letter = letter; this.key = key; this.title = title; }
         /** A control with no key: clicked only, with no badge. */
-        Control(String title) { this("", GLFW.GLFW_KEY_UNKNOWN, title); }
+        Control(String title) { this("", InputConstants.UNKNOWN.getValue(), title); }
         boolean keyed() { return !letter.isEmpty(); }
         Control label(Supplier<String> value) { label = value; return this; }
         Control tip(Supplier<String> value) { tip = value; return this; }
@@ -465,14 +464,15 @@ final class Composer {
     }
 
     private static boolean modifier(int key) {
-        return key >= InputConstants.KEY_LSHIFT && key <= GLFW.GLFW_KEY_RIGHT_SUPER || key == InputConstants.KEY_CAPSLOCK;
+        return key == InputConstants.KEY_LSHIFT || key == InputConstants.KEY_RSHIFT || key == InputConstants.KEY_LCONTROL || key == InputConstants.KEY_RCONTROL
+            || key == InputConstants.KEY_LALT || key == InputConstants.KEY_RALT || key == Keys.KEY_LSUPER || key == Keys.KEY_RSUPER || key == InputConstants.KEY_CAPSLOCK;
     }
 
     /** A key for the message: Enter sends, Shift+Enter adds a line, and Esc is the host's. */
     private boolean type(int key, int scanCode, int modifiers, Runnable submit) {
         boolean enter = key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER;
         if (key == InputConstants.KEY_ESCAPE) return false;
-        if (enter && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) input.insertText("\n");
+        if (enter && (modifiers & Keys.MOD_SHIFT) != 0) input.insertText("\n");
         else if (enter) submit.run();
         else { skipChar = false; input.keyPressed(key, scanCode, modifiers); }
         return true;
@@ -509,7 +509,7 @@ final class Composer {
 
     /** Clicks land on the composer's own parts; anything else closes an open list and returns false. */
     boolean mouseClicked(double x, double y, int button) {
-        if (button != 0) return false;
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false;
         for (int i = hits.size() - 1; i >= 0; i--) {
             var hit = hits.get(i);
             if (hit.contains(x, y)) { hit.action().run(); return true; }
@@ -564,7 +564,7 @@ final class Composer {
             var chat = input.font();
             graphics.text(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }
-        if (focused() || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
+        if (focused() || !input.getValue().isEmpty()) input./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partial);
         hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::close, null));
         if (!send.isEmpty()) {
             if (sendReady) {
@@ -622,11 +622,13 @@ final class Composer {
             if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
                 .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
             hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.get().isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
-                .ifPresent(hit -> graphics.renderTooltip(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
+                .ifPresent(hit -> graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
             return;
         }
-        // Anything the host draws later can't fall through the open panel.
+        //? if <1.21.6 {
+        /*// Anything the host draws later can't fall through the open panel.
         graphics.flush();
+        *///?}
     }
 
     /** A control's name in its tooltip, left out where the chip already says it. */
@@ -886,7 +888,7 @@ final class Composer {
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0, 200);
+        Draw.lift(graphics, 200);
         // A list covers text, the transcript's or the details', so it needs a solid ground to read.
         graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
@@ -951,7 +953,7 @@ final class Composer {
             graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
         graphics.pose().popMatrix();
-        if (reason != null && !reason.isEmpty()) graphics.renderTooltip(font, Component.literal(reason), mouseX, mouseY);
+        if (reason != null && !reason.isEmpty()) graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, Component.literal(reason), mouseX, mouseY);
     }
 
     private void behaviorPanel(GuiGraphicsExtractor graphics, int widest, int mouseX, int mouseY) {
@@ -974,7 +976,7 @@ final class Composer {
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0, 200);
+        Draw.lift(graphics, 200);
         if (!inline) graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         for (int c = 0; c < columns; c++) {

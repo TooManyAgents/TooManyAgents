@@ -1,6 +1,6 @@
 {
   "parent": "too_many_agents:item/summoning_bow_drawn",
-  "loader": "neoforge:item_layers",
+  "loader": {"id": "neoforge:item_layers", "optional": true},
   "textures": {
     "layer21": "too_many_agents:item/summoning_bow/drawn_shaft_6_dark",
     "layer22": "too_many_agents:item/summoning_bow/charge_6"

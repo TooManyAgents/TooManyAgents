@@ -17,6 +17,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
+//? if >=1.21.9
+import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.common.Tags;
 
@@ -98,13 +100,24 @@ final class GroundSight {
      * server thread from copies. bottom is the section's lowest y, known its known cells or null, and surface each
      * column's lowest height that shows from above.
      */
+    //? if >=1.21.9
+    private static final Strategy<BlockState> SECTION_STATES = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
+
+    /** A section of block states, all this one. */
+    private static PalettedContainer<BlockState> states(BlockState fill) {
+        //? if >=1.21.9 {
+        return new PalettedContainer<>(fill, SECTION_STATES);
+        //?} else
+        /*return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES);*/
+    }
+
     static PalettedContainer<BlockState> unseen(PalettedContainer<BlockState> states, int bottom, BitSet known, BlockState ground, int[] surface) {
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
         for (int height : surface) { lowest = Math.min(lowest, height); highest = Math.max(highest, height); }
         // All above ground: only ore can be hidden.
         if (bottom >= highest && !states.maybeHas(GroundSight::ore)) return states;
         // All below ground and none of it reached: solid rock.
-        if (known == null && bottom + 15 < lowest) return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, ground, PalettedContainer.Strategy.SECTION_STATES);
+        if (known == null && bottom + 15 < lowest) return states(ground);
         var hidden = new IntArrayList();
         BlockState last = null;
         boolean ore = false;
@@ -122,7 +135,7 @@ final class GroundSight {
         PalettedContainer<BlockState> shown;
         if (states.maybeHas(state -> state == ground)) shown = states.copy();
         else {
-            shown = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
+            shown = states(Blocks.AIR.defaultBlockState());
             for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) shown.getAndSetUnchecked(x, y, z, states.get(x, y, z));
         }
         for (int i = 0; i < hidden.size(); i++) {
@@ -177,19 +190,19 @@ final class GroundSight {
                 pos.set(from.getX() + x + side[0], from.getY() + y + side[1], from.getZ() + z + side[2]);
                 if (level.isOutsideBuildHeight(pos)) continue;
                 // getChunkNow never starts a load; what isn't loaded is as good as rock.
-                if (chunk == null || chunk.getPos().x != pos.getX() >> 4 || chunk.getPos().z != pos.getZ() >> 4)
+                if (chunk == null || chunk.getPos().getMinBlockX() != (pos.getX() & ~15) || chunk.getPos().getMinBlockZ() != (pos.getZ() & ~15))
                     chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
                 if (chunk == null) continue;
                 var state = chunk.getBlockState(pos);
                 learn(chunk, pos, state, found);
-                if (state.isSolidRender(level, pos) || sky(level, pos.getX(), pos.getY(), pos.getZ())) continue;
+                if (state.isSolidRender(/*? if <1.21.2 {*/ /*level, pos*//*?}*/) || sky(level, pos.getX(), pos.getY(), pos.getZ())) continue;
                 if (step < STEPS && tail < CELLS) { queue[tail] = next; steps[tail++] = (byte) (step + 1); }
                 // Where the following stops, the drop below is still looked down: open space the body knows never
                 // has a floor it only supposes.
                 else if (pos.getY() < surfaceNow(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinY()) {
                     var below = chunk.getBlockState(pos.move(0, -1, 0));
                     learn(chunk, pos, below, found);
-                    if (below.isSolidRender(level, pos)) break;
+                    if (below.isSolidRender(/*? if <1.21.2 {*/ /*level, pos*//*?}*/)) break;
                 }
             }
         }

@@ -12,6 +12,8 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.animal.equine.Llama;
 import net.minecraft.world.entity.monster.Strider;
+//? if >=26.3
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
@@ -66,7 +68,7 @@ public final class ScriptVehicleControls {
         } else if (vehicle instanceof Strider strider) {
             if (!strider.isSaddled()) throw error("vehicle_requires_saddle");
             if (!hands.isHolding(Items.WARPED_FUNGUS_ON_A_STICK)) throw error("vehicle_requires_warped_fungus_on_a_stick");
-        } else if (!(vehicle instanceof AbstractMinecart cart && cart.canBeRidden())) {
+        } else if (!(vehicle instanceof AbstractMinecart cart && cart./*? if >=1.21.2 {*/ isRideable() /*?} else {*/ /*canBeRidden()*//*?}*/)) {
             throw error("vehicle_controls_not_implemented_for_mob");
         }
     }
@@ -114,6 +116,13 @@ public final class ScriptVehicleControls {
 
     // Cancel this rejected call only. Once ownership is removed, later native
     // movement is unguarded; a replacement rider must never inherit our fence.
+    //? if >=26.3 {
+    /** Whether an agent drives this mount. A driven mount travels even with NoAI. */
+    public static boolean owned(Entity vehicle) {
+        return !vehicle.level().isClientSide() && OWNED.containsKey(vehicle);
+    }
+    //?}
+
     private static boolean sameRider(Entity vehicle, ScriptVehicleControls previous) {
         return previous != null && previous.body.level() == vehicle.level()
             && previous.body.getVehicle() == vehicle && vehicle.getFirstPassenger() == previous.body
@@ -178,7 +187,13 @@ public final class ScriptVehicleControls {
         if (controls == null) return passenger;
         try {
             controls.prepareRider();
-            Mob body = controls.body;
+            //? if >=26.3 {
+            // A player's cart takes only which way they press, turned by where they face.
+            var input = controls.hands;
+            input.setLastClientInput(new Input(controls.forward > 0, controls.forward < 0, controls.left > 0, controls.left < 0, false, false, false));
+            return input;
+            //?} else {
+            /*Mob body = controls.body;
             AgentHands input = controls.hands;
             BlockPos support = body.getBlockPosBelowThatAffectsMyMovement();
             if (!body.level().hasChunkAt(support)) throw error("vehicle_execution_boundary");
@@ -198,6 +213,7 @@ public final class ScriptVehicleControls {
             float drag = body.onGround() ? friction * 0.91F : 0.91F;
             if (!body.shouldDiscardFriction()) input.setDeltaMovement(input.getDeltaMovement().scale(drag));
             return input;
+            *///?}
         } catch (RuntimeException failure) { controls.fail(failure); return passenger; }
     }
 
@@ -216,7 +232,10 @@ public final class ScriptVehicleControls {
         try {
             // Native moveAlongTrack aligns within a rail cell and its adjacent
             // slope before/after Entity.move. Survey those adjustments too.
-            double reach = Math.max(cart.getMaxSpeedWithRail(), cart.getDeltaMovement().horizontalDistance()) + 1;
+            //? if >=1.21.2 {
+            double reach = Math.max(cart.getBehavior().getMaxSpeed((ServerLevel) cart.level()), cart.getDeltaMovement().horizontalDistance()) + 1;
+            //?} else
+            /*double reach = Math.max(cart.getMaxSpeedWithRail(), cart.getDeltaMovement().horizontalDistance()) + 1;*/
             if (!Double.isFinite(reach) || reach > 8) throw error("vehicle_rail_sweep_limit");
             AABB sweep = cart.getBoundingBox().inflate(reach, 2, reach);
             for (int x : new int[]{-1, 1}) for (int z : new int[]{-1, 1}) for (int y : new int[]{-1, 1})
@@ -228,7 +247,7 @@ public final class ScriptVehicleControls {
     private void checkBounds(Vec3 delta, AABB sweep) {
         ServerLevel level = (ServerLevel) vehicle.level();
         if (!Double.isFinite(delta.x) || !Double.isFinite(delta.y) || !Double.isFinite(delta.z)
-            || sweep.getSize() > 32 || sweep.minY < level.getMinY() || sweep.maxY > level.getMaxBuildHeight()
+            || sweep.getSize() > 32 || sweep.minY < level.getMinY() || sweep.maxY > level.getMinY() + level.getHeight()
             || !level.hasChunksAt(BlockPos.containing(sweep.minX, sweep.minY, sweep.minZ),
                 BlockPos.containing(sweep.maxX, sweep.maxY, sweep.maxZ))
             || !level.getWorldBorder().isWithinBounds(sweep))

@@ -3,7 +3,8 @@ package toomanyagents.ui;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.blaze3d.systems.RenderSystem;
+//? if <26.3
+/*import com.mojang.blaze3d.systems.RenderSystem;*/
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -112,14 +113,14 @@ public final class BowPicker {
 
     /** So do the left and right arrow keys, for players without a scroll wheel. */
     private void arrow(ScreenEvent.KeyPressed.Pre event) {
-        int key = event.getKeyCode();
+        int key = event./*? if >=26.3 {*/getKey()/*?} else {*//*getKeyCode()*//*?}*/;
         if ((key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT) && step(event.getScreen(), key == InputConstants.KEY_RIGHT ? 1 : -1)) event.setCanceled(true);
     }
 
     /** Moves the provider of the bow under the mouse by one, if there is one there to change. */
     private boolean step(net.minecraft.client.gui.screens.Screen open, int by) {
         if (!(open instanceof AbstractContainerScreen<?> screen)) return false;
-        var slot = screen.getSlotUnderMouse();
+        var slot = screen./*? if >=26.3 {*/hoveredSlot/*?} else {*//*getSlotUnderMouse()*//*?}*/;
         var client = Minecraft.getInstance();
         if (slot == null || !(slot.container instanceof Inventory) || !(slot.getItem().getItem() instanceof SummoningBow)
             || !screen.getMenu().getCarried().isEmpty() || !toomanyagents.TooManyAgentsClient.inWorld() || client.player == null) return false;
@@ -161,21 +162,29 @@ public final class BowPicker {
             choices = choices(bow.providerId());
         }
 
-        @Override public int getHeight() { return choices.isEmpty() ? 0 : CELL + 3; }
+        //? if >=26.3 {
+        @Override public int getHeight(Font font) { return choices.isEmpty() ? 0 : CELL + 3; }
+        //?} else
+        /*@Override public int getHeight() { return choices.isEmpty() ? 0 : CELL + 3; }*/
         @Override public int getWidth(Font font) { return Math.max(0, choices.size() * (CELL + GAP) - GAP); }
 
-        @Override public void renderImage(Font font, int x, int y, GuiGraphicsExtractor graphics) {
+        //? if >=26.3 {
+        @Override public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
+        //?} else {
+        /*@Override public void renderImage(Font font, int x, int y, GuiGraphicsExtractor graphics) {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
+        *///?}
             for (int i = 0; i < choices.size(); i++) {
                 int left = x + i * (CELL + GAP);
                 boolean selected = choices.get(i).equals(bow.providerId());
                 graphics.fill(left, y, left + CELL, y + CELL, selected ? 0x50FFFFFF : 0x24FFFFFF);
                 if (selected) graphics.outline(left, y, CELL, CELL, 0xFFFFFFFF);
                 var icon = ProviderIcon.textureFor(choices.get(i));
-                if (icon != null) graphics.blit(icon, left + (CELL - ICON) / 2, y + (CELL - ICON) / 2, 0, 0, ICON, ICON, ICON, ICON);
+                if (icon != null) Draw.blit(graphics, icon, left + (CELL - ICON) / 2, y + (CELL - ICON) / 2, ICON, ICON, 0, 0, ICON, ICON, ICON, ICON, -1);
             }
-            RenderSystem.disableBlend();
+            //? if <26.3
+            /*RenderSystem.disableBlend();*/
         }
     }
 }

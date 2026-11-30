@@ -47,12 +47,12 @@ final class ScriptColumns {
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
         if (event.block != null && sight != null) sight.changed();
-        if (event.block != null && sent.contains(ChunkPos.asLong(event.block))) {
+        if (event.block != null && sent.contains(/*? if >=26.1 {*/ ChunkPos.pack(event.block) /*?} else {*/ /*ChunkPos.asLong(event.block)*//*?}*/)) {
             // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
             if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
-            else sent.remove(ChunkPos.asLong(event.block));
+            else sent.remove(/*? if >=26.1 {*/ ChunkPos.pack(event.block) /*?} else {*/ /*ChunkPos.asLong(event.block)*//*?}*/);
         }
-        if (event.light != null && sent.contains(event.light.chunk().toLong())) light.add(event.light);
+        if (event.light != null && sent.contains(/*? if >=26.1 {*/ event.light.chunk().pack() /*?} else {*/ /*event.light.chunk().toLong()*//*?}*/)) light.add(event.light);
     }
 
     /** sight is what the body knows of the ground around it, or null for a body that sees all of it. */
@@ -71,7 +71,7 @@ final class ScriptColumns {
         int z0 = Math.floorDiv(center.getZ() - radius, 16), z1 = Math.floorDiv(center.getZ() + radius, 16);
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) wanted.add(new ChunkPos(x, z));
         var middle = body.chunkPosition();
-        wanted.sort(java.util.Comparator.comparingInt(pos -> Math.max(Math.abs(pos.x - middle.x), Math.abs(pos.z - middle.z))));
+        wanted.sort(java.util.Comparator.comparingInt(pos -> pos.getChessboardDistance(middle)));
 
         var removed = new JsonArray();
         var keep = new HashSet<Long>();
@@ -80,12 +80,17 @@ final class ScriptColumns {
         more = false;
         for (var pos : wanted) {
             // getChunkNow never starts a load/generation operation.
-            var chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
+            //? if >=26.1 {
+            int x = pos.x(), z = pos.z();
+            //?} else
+            /*int x = pos.x, z = pos.z;*/
+            var chunk = level.getChunkSource().getChunkNow(x, z);
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
-            if (sent.contains(pos.toLong())) { keep.add(pos.toLong()); continue; }
+            long key = /*? if >=26.1 {*/ pos.pack() /*?} else {*/ /*pos.toLong()*//*?}*/;
+            if (sent.contains(key)) { keep.add(key); continue; }
             if (columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
-            columns.add(pos.x + "," + pos.z, column(level, chunk, nbtBudget, sight));
-            keep.add(pos.toLong());
+            columns.add(x + "," + z, column(level, chunk, nbtBudget, sight));
+            keep.add(key);
         }
         for (long key : sent) if (!keep.contains(key)) removed.add(ChunkPos.getX(key) + "," + ChunkPos.getZ(key));
 
@@ -93,7 +98,7 @@ final class ScriptColumns {
         var changes = new JsonArray();
         var entities = new JsonArray();
         for (var pos : blocks) {
-            long key = ChunkPos.asLong(pos);
+            long key = /*? if >=26.1 {*/ ChunkPos.pack(pos) /*?} else {*/ /*ChunkPos.asLong(pos)*//*?}*/;
             if (!sent.contains(key) || !keep.contains(key)) continue;
             var state = level.getBlockState(pos);
             var shown = sight == null ? state : sight.shown(level.getChunkAt(pos), pos, state);
@@ -105,9 +110,9 @@ final class ScriptColumns {
         }
         var lights = new JsonArray();
         for (var section : light) {
-            long key = section.chunk().toLong();
+            long key = /*? if >=26.1 {*/ section.chunk().pack() /*?} else {*/ /*section.chunk().toLong()*//*?}*/;
             if (!sent.contains(key) || !keep.contains(key)) continue;
-            if (section.y() < level.getMinSectionY() - 1 || section.y() > level.getMaxSection()) continue;
+            if (section.y() < level.getMinSectionY() - 1 || section.y() > maxSection(level)) continue;
             lights.add(JsonState.object("x", section.x(), "y", section.y(), "z", section.z(),
                 "sky", light(level, section.chunk(), section.y(), LightLayer.SKY),
                 "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK)));
@@ -135,10 +140,13 @@ final class ScriptColumns {
             wire = new byte[buffer.readableBytes()]; buffer.readBytes(wire);
         } finally { buffer.release(); }
         var pos = chunk.getPos();
-        var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinY(),
+        //? if >=26.1 {
+        var row = JsonState.object("x", pos.x(), "z", pos.z(), "minY", level.getMinY(),
+        //?} else
+        /*var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinY(),*/
             "worldHeight", level.getHeight(), "data", Base64.getEncoder().encodeToString(wire));
         var sky = new JsonArray(); var block = new JsonArray();
-        for (int y = level.getMinSectionY() - 1; y <= level.getMaxSection(); y++) {
+        for (int y = level.getMinSectionY() - 1; y <= maxSection(level); y++) {
             sky.add(light(level, pos, y, LightLayer.SKY));
             block.add(light(level, pos, y, LightLayer.BLOCK));
         }
@@ -164,9 +172,16 @@ final class ScriptColumns {
     /** The section as the body knows it: a copy with what it doesn't know turned to rock, or the section itself when it knows all of it. */
     private static LevelChunkSection unseen(ServerLevel level, LevelChunkSection section, ChunkPos chunk, int sectionY, GroundSight sight, int[] surface) {
         int bottom = sectionY << 4;
-        var states = GroundSight.unseen(section.getStates(), bottom, sight.known(chunk.x, sectionY, chunk.z), GroundSight.ground(level, bottom), surface);
+        //? if >=26.1 {
+        var known = sight.known(chunk.x(), sectionY, chunk.z());
+        //?} else
+        /*var known = sight.known(chunk.x, sectionY, chunk.z);*/
+        var states = GroundSight.unseen(section.getStates(), bottom, known, GroundSight.ground(level, bottom), surface);
         return states == section.getStates() ? section : rock(section, states);
     }
+
+    /** The section above the highest, as 1.21.1's exclusive getMaxSection() named it, where light still reaches. */
+    private static int maxSection(ServerLevel level) { return level.getMinSectionY() + level.getSectionsCount(); }
 
     private static LevelChunkSection rock(LevelChunkSection section, PalettedContainer<BlockState> states) {
         var copy = new LevelChunkSection(states, section.getBiomes());
@@ -177,7 +192,7 @@ final class ScriptColumns {
     private static JsonElement light(ServerLevel level, ChunkPos chunk, int sectionY, LightLayer kind) {
         if (kind == LightLayer.SKY && !level.dimensionType().hasSkyLight()) return new JsonPrimitive(0);
         var listener = level.getLightEngine().getLayerListener(kind);
-        var layer = listener.getDataLayerData(SectionPos.of(chunk.x, sectionY, chunk.z));
+        var layer = listener.getDataLayerData(SectionPos.of(chunk, sectionY));
         if (layer != null && layer.isDefinitelyHomogenous()) return new JsonPrimitive(layer.get(0, 0, 0));
         byte[] bytes;
         if (layer != null) bytes = layer.getData();

@@ -20,11 +20,22 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.gui.screens.Screen;
+//? if >=1.21.6
+import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
+//? if >=1.21.9 {
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
+//? if >=1.21.6
+import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Vector2i;
 
@@ -76,7 +87,7 @@ public abstract class SettingsFormScreen extends Screen {
     private record Widget(AbstractWidget widget, int offset) {}
 
     private static final int MARGIN = 8, FOOTER = 45, ROW = 24, MAX_HEIGHT = 280,
-        TEXT = 0xFFFFFF, MUTED = 0xD0D0D0, NOTE = 0xE0E0E0, SHADE = 0x12FFFFFF;
+        TEXT = 0xFFFFFFFF, MUTED = 0xFFD0D0D0, NOTE = 0xFFE0E0E0, SHADE = 0x12FFFFFF;
 
     private final Runnable back;
     // Set while closing on the way to something else, which runs instead of back.
@@ -380,7 +391,7 @@ public abstract class SettingsFormScreen extends Screen {
                 active = false;
                 if (font.width(value) > width) setTooltip(Tooltip.create(Component.literal(value)));
             }
-            @Override protected void renderWidget(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+            @Override protected void /*? if >=26.1 {*/extractWidgetRenderState/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
                 String shown = font.width(value) <= getWidth() ? value : "…" + font.plainSubstrByWidth(value, getWidth() - font.width("…"), true);
                 g.text(font, shown, getRight() - font.width(shown), getY() + 6, NOTE);
             }
@@ -402,9 +413,15 @@ public abstract class SettingsFormScreen extends Screen {
             private int current() { return min + (int) Math.round(this.value * steps) * step; }
             @Override protected void updateMessage() { setMessage(Component.literal(shown.apply(current()))); }
             @Override protected void applyValue() { if (!dragging) set.accept(current()); }
-            @Override public void onClick(double mouseX, double mouseY) { dragging = true; super.onClick(mouseX, mouseY); }
+            //? if >=1.21.9 {
+            @Override public void onClick(MouseButtonEvent event, boolean doubleClick) { dragging = true; super.onClick(event, doubleClick); }
+            @Override public void onRelease(MouseButtonEvent event) {
+                super.onRelease(event);
+            //?} else {
+            /*@Override public void onClick(double mouseX, double mouseY) { dragging = true; super.onClick(mouseX, mouseY); }
             @Override public void onRelease(double mouseX, double mouseY) {
                 super.onRelease(mouseX, mouseY);
+            *///?}
                 if (dragging) { dragging = false; set.accept(current()); }
             }
         }, y);
@@ -433,7 +450,13 @@ public abstract class SettingsFormScreen extends Screen {
                 closeDropdown();
                 mobPicker = new MobPicker(all, selected, v -> { mobPicker = null; change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
             }, n -> n.get()) {
-                @Override public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
+                //? if >=26.1 {
+                @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+                    extractDefaultSprite(g);
+                    renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
+                }
+                //?}
+                /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
                     String text = font.plainSubstrByWidth(label, getWidth() - 40) + " ▾";
                     int at = getX() + (getWidth() - 14 - 4 - font.width(text)) / 2;
                     MobPicker.icon(g, selected, at, getY() + (getHeight() - 14) / 2, 14);
@@ -457,7 +480,13 @@ public abstract class SettingsFormScreen extends Screen {
                 closeDropdown();
                 mobPicker = new MobPicker(all, current, v -> { current.clear(); current.addAll(v); change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
             }, n -> n.get()) {
-                @Override public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
+                //? if >=26.1 {
+                @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+                    extractDefaultSprite(g);
+                    renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
+                }
+                //?}
+                /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
                     // Up to three portraits, overlapping, then the names when they fit or else a count.
                     int icons = Math.min(3, current.size()), iconsWidth = icons == 0 ? 0 : 14 + (icons - 1) * 8 + 4;
                     String names = current.isEmpty() ? "Random" : String.join(", ", current.stream().map(Composer::mobLabel).toList());
@@ -490,14 +519,19 @@ public abstract class SettingsFormScreen extends Screen {
             if (!enabled) setAlpha(0.45F);
         }
 
-        @Override public void onPress() { checked = !checked; change.accept(checked); }
+        @Override public void onPress(/*? if >=1.21.9 {*/InputWithModifiers input/*?}*/) { checked = !checked; change.accept(checked); }
 
-        @Override protected void renderWidget(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-            g.setColor(1, 1, 1, alpha);
+        @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
             boolean lit = isHoveredOrFocused() && active;
-            g.blitSprite(checked ? (lit ? TICKED_HIGHLIGHTED : TICKED) : (lit ? BOX_HIGHLIGHTED : BOX), getX(), getY(), 20, 20);
+            var sprite = checked ? (lit ? TICKED_HIGHLIGHTED : TICKED) : (lit ? BOX_HIGHLIGHTED : BOX);
+            //? if >=1.21.6 {
+            Draw.sprite(g, sprite, getX(), getY(), 20, 20, ARGB.white(alpha));
+            //?} else {
+            /*com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+            g.setColor(1, 1, 1, alpha);
+            g.blitSprite(sprite, getX(), getY(), 20, 20);
             g.setColor(1, 1, 1, 1);
+            *///?}
         }
 
         @Override protected void updateWidgetNarration(NarrationElementOutput output) {
@@ -520,9 +554,9 @@ public abstract class SettingsFormScreen extends Screen {
         }
 
         // A value can change without a rebuild, as while typing in a stepper.
-        @Override protected void renderWidget(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
             active = enabled && !reset.atDefault().getAsBoolean();
-            g.blitSprite(SPRITES.get(active, isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight());
+            Draw.sprite(g, SPRITES.get(active, isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight(), -1);
             int color = active ? 0xFFFFFFFF : 0xFF707070;
             Draw.pattern(g, ARROW, getX() + 6, getY() + 6, 1, color);
         }
@@ -533,7 +567,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         // In a world the game dims behind the panel, as behind a container; the title screen keeps its panorama.
         if (minecraft.level == null) super.extractBackground(g, mouseX, mouseY, delta);
-        else renderTransparentBackground(g);
+        else /*? if >=26.1 {*/extractTransparentBackground/*?} else {*//*renderTransparentBackground*//*?}*/(g);
         var tabs = sections.stream().map(Section::tab).toList();
         Panel.frame(g, tabs, tab, panelX, panelY, panelWidth, panelHeight);
         String title = searching() ? "Search" : sections.size() > 1 ? tabHeading(sections.get(tab).tab().title()) : heading();
@@ -541,15 +575,15 @@ public abstract class SettingsFormScreen extends Screen {
         String shown = font.plainSubstrByWidth(title, titleWidth), note = searching() ? "" : titleNote(title);
         g.text(font, shown, panelX + 8, panelY + 6, Panel.INK, false);
         if (!note.isEmpty() && shown.equals(title))
-            g.text(font, font.plainSubstrByWidth(note, titleWidth - font.width(title) - 4), panelX + 8 + font.width(title) + 4, panelY + 6, 0x808080, false);
+            g.text(font, font.plainSubstrByWidth(note, titleWidth - font.width(title) - 4), panelX + 8 + font.width(title) + 4, panelY + 6, 0xFF808080, false);
         if (search != null) Panel.field(g, search.getX() - 2, panelY + 4, search.getX() + search.getWidth() + 2, panelY + 15);
         Panel.recess(g, listX0, listY0, listX1, listY1);
         if (track) Panel.scrollbar(g, listX1 + 3, listY0, listY1, scrollerTop(), scrollerLength(), maxScroll() > 0);
     }
 
-    @Override public void render(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         layout();
-        super.render(g, mouseX, mouseY, delta);
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g, mouseX, mouseY, delta);
         boolean popup = anchor != null || mobPicker != null;
         int x0 = listX0 + 1, y0 = listY0 + 1, x1 = listX1 - 1, y1 = listY1 - 1;
         Placed hovered = null;
@@ -609,20 +643,31 @@ public abstract class SettingsFormScreen extends Screen {
                 }
             }
         }
-        for (var w : widgets) if (w.widget().visible) w.widget().render(g, mouseX, mouseY, delta);
+        for (var w : widgets) if (w.widget().visible) w.widget()./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g, mouseX, mouseY, delta);
         g.disableScissor();
-        if (hovered != null) setTooltipForNextRenderPass(explanation(hovered), below(tipX, tipTop, tipBottom), true);
+        //? if >=1.21.6 {
+        if (hovered != null) g.setTooltipForNextFrame(font, explanation(hovered), below(tipX, tipTop, tipBottom), mouseX, mouseY, true);
+        //?} else
+        /*if (hovered != null) setTooltipForNextRenderPass(explanation(hovered), below(tipX, tipTop, tipBottom), true);*/
         if (!feedback.isBlank()) {
             String shown = font.plainSubstrByWidth(feedback, width - 16);
             g.centeredText(font, shown, width / 2, height - 40, 0xFFE0E0E0);
-            if (!shown.equals(feedback) && mouseY >= height - 42 && mouseY < height - 30) setTooltipForNextRenderPass(Component.literal(feedback));
+            if (!shown.equals(feedback) && mouseY >= height - 42 && mouseY < height - 30) tooltip(g, Component.literal(feedback), mouseX, mouseY);
         }
         if (!popup && sections.size() > 1) {
             int over = Panel.tabAt(sections.stream().map(Section::tab).toList(), panelX, panelY, mouseX, mouseY);
-            if (over >= 0) setTooltipForNextRenderPass(Component.literal(sections.get(over).tab().title()));
+            if (over >= 0) tooltip(g, Component.literal(sections.get(over).tab().title()), mouseX, mouseY);
         }
         if (anchor != null) renderDropdown(g, mouseX, mouseY, delta);
         if (mobPicker != null) mobPicker.render(g, mouseX, mouseY);
+    }
+
+    /** Shows text wrapped as a tooltip by the pointer, over any other this frame. */
+    private void tooltip(GuiGraphicsExtractor g, Component text, int mouseX, int mouseY) {
+        //? if >=1.21.6 {
+        g.setTooltipForNextFrame(font, Tooltip.splitTooltip(minecraft, text), DefaultTooltipPositioner.INSTANCE, mouseX, mouseY, true);
+        //?} else
+        /*setTooltipForNextRenderPass(text);*/
     }
 
     /** Centers a tooltip under what it explains, or above it when there's no room below. */
@@ -662,9 +707,9 @@ public abstract class SettingsFormScreen extends Screen {
         for (int i = 0; i < popupRows; i++) {
             int index = choiceOffset + i; var option = choices.get(index);
             var button = addWidget(new Button(popupX + 2, popupY + 2 + i * 22, popupWidth - 4, 22, Component.literal(option.label()), b -> selectChoice(index), n -> n.get()) {
-                @Override protected void renderWidget(GuiGraphicsExtractor g, int x, int y, float delta) {
+                @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g, int x, int y, float delta) {
                     if (index == choiceIndex || option.enabled() && isHoveredOrFocused()) g.fill(getX(), getY(), getX() + getWidth(), getY() + 22, 0xFF505050);
-                    g.text(font, font.plainSubstrByWidth(option.label(), getWidth() - 12), getX() + 6, getY() + 7, option.enabled() ? 0xFFFFFF : 0x777777);
+                    g.text(font, font.plainSubstrByWidth(option.label(), getWidth() - 12), getX() + 6, getY() + 7, option.enabled() ? 0xFFFFFFFF : 0xFF777777);
                 }
             });
             popupButtons.add(button);
@@ -672,17 +717,17 @@ public abstract class SettingsFormScreen extends Screen {
     }
 
     private void renderDropdown(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        g.pose().pushMatrix(); g.pose().translate(0, 0, 300);
+        g.pose().pushMatrix(); Draw.lift(g, 300);
         g.fill(popupX - 1, popupY - 1, popupX + popupWidth + 1, popupY + popupRows * 22 + 5, 0xFFAAAAAA);
         g.fill(popupX, popupY, popupX + popupWidth, popupY + popupRows * 22 + 4, 0xFF252525);
-        for (var button : popupButtons) button.render(g, mouseX, mouseY, delta);
+        for (var button : popupButtons) button./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g, mouseX, mouseY, delta);
         if (choices.size() > popupRows) g.fill(popupX + popupWidth - 3, popupY + 2 + choiceOffset * popupRows * 22 / choices.size(),
             popupX + popupWidth - 1, popupY + 2 + (choiceOffset + popupRows) * popupRows * 22 / choices.size(), 0xFFB0B0B0);
         g.pose().popMatrix();
         for (int i = 0; i < popupButtons.size(); i++) {
             var option = choices.get(choiceOffset + i);
             if (!option.enabled() && !option.reason().isEmpty() && popupButtons.get(i).isMouseOver(mouseX, mouseY))
-                g.renderTooltip(font, Component.literal(option.reason()), mouseX, mouseY);
+                g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, Component.literal(option.reason()), mouseX, mouseY);
         }
     }
 
@@ -709,19 +754,24 @@ public abstract class SettingsFormScreen extends Screen {
         layout();
     }
 
-    @Override public boolean mouseClicked(double x, double y, int button) {
+    //? if >=1.21.9 {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double x = event.x(), y = event.y();
+        int button = event.button();
+    //?} else
+    /*@Override public boolean mouseClicked(double x, double y, int button) {*/
         if (mobPicker != null) { if (!mobPicker.mouseClicked(x, y)) mobPicker = null; return true; }
         if (anchor != null) {
-            for (var item : List.copyOf(popupButtons)) if (item.mouseClicked(x, y, button)) return true;
+            for (var item : List.copyOf(popupButtons)) if (item.mouseClicked(/*? if >=1.21.9 {*/event, doubleClick/*?} else {*//*x, y, button*//*?}*/)) return true;
             closeDropdown(); return true;
         }
-        int clickedTab = button == 0 ? Panel.tabAt(sections.stream().map(Section::tab).toList(), panelX, panelY, x, y) : -1;
+        int clickedTab = button == InputConstants.MOUSE_BUTTON_LEFT ? Panel.tabAt(sections.stream().map(Section::tab).toList(), panelX, panelY, x, y) : -1;
         if (clickedTab >= 0) {
             if (clickedTab != tab) { minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1)); selectTab(clickedTab); }
             return true;
         }
-        if (button == 0 && onScrollbar(x, y)) { grabScroller(y); return true; }
-        if (button == 0 && x >= listX0 && x < listX1 && y >= listY0 && y < listY1)
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && onScrollbar(x, y)) { grabScroller(y); return true; }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && x >= listX0 && x < listX1 && y >= listY0 && y < listY1)
             for (var line : placed) {
                 int top = listY0 + 1 + line.offset() - scroll;
                 if (line.line() instanceof Item it && y >= top && y < top + line.height()) {
@@ -731,17 +781,24 @@ public abstract class SettingsFormScreen extends Screen {
                 }
             }
         if (y < listY0 || y >= listY1) for (var w : widgets) w.widget().visible = false;
-        try { return super.mouseClicked(x, y, button); } finally { layout(); }
+        try { return super.mouseClicked(/*? if >=1.21.9 {*/event, doubleClick/*?} else {*//*x, y, button*//*?}*/); } finally { layout(); }
     }
 
-    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+    //? if >=1.21.9 {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        double y = event.y();
+    //?} else
+    /*@Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {*/
         if (draggingScroll) { dragScroll(y); return true; }
-        return anchor != null || mobPicker != null || super.mouseDragged(x, y, button, dx, dy);
+        return anchor != null || mobPicker != null || super.mouseDragged(/*? if >=1.21.9 {*/event/*?} else {*//*x, y, button*//*?}*/, dx, dy);
     }
 
-    @Override public boolean mouseReleased(double x, double y, int button) {
+    //? if >=1.21.9 {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+    //?} else
+    /*@Override public boolean mouseReleased(double x, double y, int button) {*/
         draggingScroll = false;
-        return super.mouseReleased(x, y, button);
+        return super.mouseReleased(/*? if >=1.21.9 {*/event/*?} else {*//*x, y, button*//*?}*/);
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
@@ -751,7 +808,11 @@ public abstract class SettingsFormScreen extends Screen {
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
 
-    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+    //? if >=1.21.9 {
+    @Override public boolean keyPressed(KeyEvent event) {
+        int key = event.key();
+    //?} else
+    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {*/
         if (mobPicker != null) { if (!mobPicker.keyPressed(key)) mobPicker = null; return true; }
         if (anchor != null) {
             if (key == InputConstants.KEY_ESCAPE) { closeDropdown(); return true; }
@@ -766,16 +827,20 @@ public abstract class SettingsFormScreen extends Screen {
         }
         boolean typing = getFocused() instanceof EditBox || getFocused() instanceof MultiLineEditBox;
         // The inventory key closes, as it does a container.
-        if (!typing && minecraft.options.keyInventory.matches(key, scan)) { onClose(); return true; }
+        if (!typing && minecraft.options.keyInventory.matches(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan*//*?}*/)) { onClose(); return true; }
         if (key == InputConstants.KEY_PAGEDOWN || key == InputConstants.KEY_PAGEUP) { scroll += (key == InputConstants.KEY_PAGEDOWN ? 1 : -1) * viewHeight(); layout(); return true; }
-        return super.keyPressed(key, scan, modifiers);
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/);
     }
 
-    @Override public boolean charTyped(char character, int modifiers) {
+    //? if >=1.21.9 {
+    @Override public boolean charTyped(CharacterEvent event) {
+        int character = event.codepoint();
+    //?} else
+    /*@Override public boolean charTyped(char character, int modifiers) {*/
         if (mobPicker != null) { mobPicker.charTyped(character); return true; }
         if (anchor != null) return true;
         // Typing with nothing focused searches, as in the creative inventory.
-        if (search != null && getFocused() == null && !Character.isWhitespace(character)) { setFocused(search); return search.charTyped(character, modifiers); }
-        return super.charTyped(character, modifiers);
+        if (search != null && getFocused() == null && !Character.isWhitespace(character)) { setFocused(search); return search.charTyped(/*? if >=1.21.9 {*/event/*?} else {*//*character, modifiers*//*?}*/); }
+        return super.charTyped(/*? if >=1.21.9 {*/event/*?} else {*//*character, modifiers*//*?}*/);
     }
 }

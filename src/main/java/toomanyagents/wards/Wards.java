@@ -6,26 +6,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
-import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import toomanyagents.Nbt;
+import toomanyagents.SavedTag;
 
 /**
  * Areas the user keeps world agents from changing, each around a guardian ward. Inside an active ward, agents can look,
@@ -34,18 +32,20 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  * Every placed ward, including unloaded ones, so an area stays protected while its ward's chunk is unloaded.
  * A ward applies to every agent and belongs to no one: any player places, breaks, turns on or off and resizes it.
  */
-public final class Wards extends SavedData {
+public final class Wards extends SavedTag {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("too_many_agents");
-    public static final DeferredBlock<GuardianWardBlock> GUARDIAN_WARD = BLOCKS.register("guardian_ward", () -> new GuardianWardBlock(BlockBehaviour.Properties.of()
+    public static final DeferredBlock<GuardianWardBlock> GUARDIAN_WARD = BLOCKS.registerBlock("guardian_ward", GuardianWardBlock::new,
+        /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(GuardianWardBlock.ACTIVE) ? 7 : 0)
-        .mapColor(MapColor.QUARTZ).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.CHAIN).pushReaction(PushReaction.BLOCK)));
-    public static final DeferredItem<BlockItem> GUARDIAN_WARD_ITEM = ITEMS.registerSimpleBlockItem(GUARDIAN_WARD, new Item.Properties());
+        .mapColor(MapColor.QUARTZ).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.CHAIN)
+        .pushReaction(/*? if >=26.3 {*/ PushReaction.IMMOVEABLE /*?} else {*/ /*PushReaction.BLOCK*//*?}*/));
+    public static final DeferredItem<BlockItem> GUARDIAN_WARD_ITEM = ITEMS.registerSimpleBlockItem(GUARDIAN_WARD);
 
     public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;
     /** A new ward's area: its width across, and how far it reaches up and down. */
     private static final int DEFAULT_SIZE = 33, DEFAULT_REACH = 16;
-    private static final String FILE = "too_many_agents_wards";
+    private static final String FILE = "wards";
 
     /** A ward and its area: size blocks across centered on the block, and up and down blocks from its layer. */
     public record Ward(String dimension, BlockPos pos, int size, int up, int down, boolean active) {
@@ -104,7 +104,7 @@ public final class Wards extends SavedData {
     public static void stopped() { published = null; }
 
     private static Wards saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(Wards::new, Wards::load), FILE);
+        return SavedTag.get(server, FILE, Wards::new, Wards::load);
     }
 
     /** Any thread: the wards of this integrated server, as last changed. Clients read them from the published world info. */
@@ -170,20 +170,19 @@ public final class Wards extends SavedData {
     // Set when a newer version saved this, which is then written back unchanged.
     private CompoundTag newer;
 
-    private static Wards load(CompoundTag tag, HolderLookup.Provider registries) {
+    private static Wards load(CompoundTag tag) {
         var result = new Wards();
         if (toomanyagents.TooManyAgents.newer(tag)) result.newer = tag.copy();
-        for (var item : tag.getList("wards", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) item;
-            var pos = BlockPos.of(row.getLong("pos"));
-            var ward = new Ward(row.getString("dimension"), pos, odd(row.getInt("size")), reach(row.getInt("up")), reach(row.getInt("down")),
-                !row.contains("active") || row.getBoolean("active"));
+        Nbt.compounds(tag, "wards").forEach(row -> {
+            var pos = BlockPos.of(Nbt.longValue(row, "pos", 0));
+            var ward = new Ward(Nbt.string(row, "dimension"), pos, odd(Nbt.integer(row, "size", 0)), reach(Nbt.integer(row, "up", 0)),
+                reach(Nbt.integer(row, "down", 0)), Nbt.flag(row, "active", true));
             result.wards.put(ward.dimension() + " " + pos.asLong(), ward);
-        }
+        });
         return result;
     }
 
-    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    @Override protected CompoundTag write(CompoundTag tag) {
         if (newer != null) return newer.copy();
         var list = new ListTag();
         for (var ward : wards.values()) {

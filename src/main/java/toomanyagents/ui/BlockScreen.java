@@ -11,9 +11,16 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+//? if >=1.21.9 {
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+//? if >=26.3
+import net.minecraft.util.StringUtil;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import toomanyagents.ProjectColor;
@@ -72,14 +79,14 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             if (owner == null) continue;
             // As the host says it.
             String name = AgentModels.text(row, "name");
-            client.player.displayClientMessage(Component.literal(Players.ownerless(row)
+            toomanyagents.Compat.tell(client.player, Component.literal(Players.ownerless(row)
                 ? name + " has no owner. Break it and place your own." : name + " is " + owner + "'s station."), true);
             return;
         }
         action(block, "items", null).whenComplete((result, error) -> client.execute(() -> {
             if (error == null) return;
             if (!(client.gui.screen() instanceof BlockScreen)) client.gui.setScreen(null);
-            if (client.player != null) client.player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
+            if (client.player != null) toomanyagents.Compat.tell(client.player, Component.literal(Errors.sentence(error)), true);
         }));
     }
     private static java.util.concurrent.CompletableFuture<JsonObject> action(Block block, String operation, JsonObject fields) {
@@ -90,11 +97,15 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
 
     public BlockScreen(AgentUiAccess access, StationItemMenu menu, Inventory inventory, Component title) {
-        super(menu, inventory, title);
+        //? if >=26.1 {
+        super(menu, inventory, title, station(access, menu) ? StationItemMenu.STATION_WIDTH : 176, station(access, menu) ? 228 : 182);
+        //?} else
+        /*super(menu, inventory, title);*/
         // The block is the one the server opened, not the last one asked for: a later request may have been refused.
         block = access == null ? null : new Block(access, menu.pos(), inventory.player.level().dimension().identifier().toString(), menu.stationId());
         readProject();
-        imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;
+        //? if <26.1
+        /*imageWidth = station() ? StationItemMenu.STATION_WIDTH : 176; imageHeight = station() ? 228 : 182;*/
         titleLabelX = 8; titleLabelY = 6; inventoryLabelY = imageHeight - 94;
         // Over the inventory's first slot, which a station centres.
         inventoryLabelX = menu.getSlot(2).x;
@@ -123,6 +134,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
 
     private boolean station() { return block != null && block.station(); }
+    //? if >=26.1
+    private static boolean station(AgentUiAccess access, StationItemMenu menu) { return access != null && !menu.stationId().isBlank(); }
     private String stationName() {
         return Minecraft.getInstance().level.getBlockEntity(block.pos()) instanceof StationBlockEntity station ? station.station().name() : "";
     }
@@ -151,7 +164,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             if (error == null) return;
             com.mojang.logging.LogUtils.getLogger().warn("Could not save a station's area", error);
             var player = Minecraft.getInstance().player;
-            if (player != null) player.displayClientMessage(Component.literal("Could not save the area."), true);
+            if (player != null) toomanyagents.Compat.tell(player, Component.literal("Could not save the area."), true);
         }));
     }
     /** Whether this screen's block is still in the world. One broken or replaced while open has nothing left to save. */
@@ -162,7 +175,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     /** Shows text under a control for a few seconds, or above the hotbar once this screen has closed. */
     private void say(String text, int x, int y) {
         if (minecraft.gui.screen() != this) {
-            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(text), true);
+            if (minecraft.player != null) toomanyagents.Compat.tell(minecraft.player, Component.literal(text), true);
             return;
         }
         problem = text; problemX = x; problemY = y;
@@ -174,9 +187,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         saveArea();
         super.removed();
     }
-    @Override protected void renderLabels(GuiGraphicsExtractor g, int x, int y) {
-        if (!station()) { super.renderLabels(g, x, y); return; }
-        g.text(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0x404040, false);
+    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor g, int x, int y) {
+        if (!station()) { super./*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(g, x, y); return; }
+        g.text(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0xFF404040, false);
     }
     private void readMachines() {
         if (!station() || projectId.equals(machinesProject)) return;
@@ -281,9 +294,16 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (station()) {
             // Rebuilding keeps what you've typed.
             var typed = name;
-            name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")));
+            //? if >=26.3 {
+            name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")) {
+                // Text with an unprintable character is refused whole.
+                @Override public void insertText(String text) { if (StringUtil.filterText(text).codePoints().noneMatch(Station::unprintable)) super.insertText(text); }
+            });
+            //?} else
+            /*name = addRenderableWidget(new EditBox(font, leftPos + 7, topPos + 7, half, 20, Component.literal("Name")));*/
             name.setMaxLength(32);
-            name.setFilter(text -> text.codePoints().noneMatch(Station::unprintable));
+            //? if <26.3
+            /*name.setFilter(text -> text.codePoints().noneMatch(Station::unprintable));*/
             name.setValue(typed != null ? typed.getValue() : stationName());
             name.setFocused(typed != null && typed.isFocused());
             name.setEditable(block != null);
@@ -299,7 +319,13 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             } else addRenderableWidget(occupantButton(agent, right, topPos + 7, half)).active = ready;
         }
         var project = addRenderableWidget(new Button(leftPos + 7, projectY(), station() ? half : inner(), 20, Component.literal("Project"), b -> toggleDropdown(false), n -> n.get()) {
-            @Override public void renderString(GuiGraphicsExtractor g, Font font, int color) {
+            //? if >=26.1 {
+            @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+                extractDefaultSprite(g);
+                renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
+            }
+            //?}
+            /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, Font font, int color) {
                 var choice = current();
                 int x = getX() + 6, y = getY() + (getHeight() - 8) / 2;
                 if (!choice.color().isBlank()) { g.fill(x, y, x + 8, y + 8, 0xFF000000 | ProjectColor.rgb(choice.color())); x += 12; }
@@ -314,7 +340,13 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         if (station()) {
             // Where the station's agents run: a machine, and its checkout or a worktree.
             var where = addRenderableWidget(new Button(right, projectY(), half, 20, Component.literal("Where"), b -> toggleDropdown(true), n -> n.get()) {
-                @Override public void renderString(GuiGraphicsExtractor g, Font font, int color) {
+                //? if >=26.1 {
+            @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+                extractDefaultSprite(g);
+                renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
+            }
+            //?}
+            /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, Font font, int color) {
                     int x = getX() + 6, ty = getY() + (getHeight() - 8) / 2;
                     g.text(font, font.plainSubstrByWidth(whereLabel(), getX() + getWidth() - 16 - x), x, ty, machineOffline() ? 0xFFFF9A9A : color);
                     if (active) chevron(g, getX() + getWidth() - 12, ty + 2, color);
@@ -350,11 +382,17 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         String name = AgentModels.text(snapshot, "name").isBlank() ? agent : AgentModels.text(snapshot, "name");
         boolean working = AgentOrder.working(snapshot);
         return new Button(x, y, width, 20, Component.literal(name), b -> { InventoryAgents.leaveContainer(); minecraft.gui.setScreen(new AgentWorkspaceScreen(agent)); }, n -> n.get()) {
-            @Override public void renderString(GuiGraphicsExtractor g, Font font, int color) {
+            //? if >=26.1 {
+            @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+                extractDefaultSprite(g);
+                renderString(g, font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
+            }
+            //?}
+            /*? if <26.1 {*//*@Override*//*?}*/ public void renderString(GuiGraphicsExtractor g, Font font, int color) {
                 String state = working ? "working" : "idle";
                 int ty = getY() + (getHeight() - 8) / 2, right = getX() + getWidth() - 6 - font.width(state);
                 g.text(font, font.plainSubstrByWidth(name, right - getX() - 12), getX() + 6, ty, color);
-                g.text(font, state, right, ty, working ? 0xFFD860 : 0xA0A0A0);
+                g.text(font, state, right, ty, working ? 0xFFFFD860 : 0xFFA0A0A0);
             }
         };
     }
@@ -397,7 +435,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             var player = Minecraft.getInstance().player;
             // Reopening would hide the reason under the screen.
             if (error == null) then.run();
-            else if (player != null) player.displayClientMessage(Component.literal(Errors.sentence(error)), true);
+            else if (player != null) toomanyagents.Compat.tell(player, Component.literal(Errors.sentence(error)), true);
         }));
     }
     private void toggleDropdown(boolean machine) {
@@ -406,7 +444,14 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
     private void chooseWhere(String value) {
         choosing = false;
-        if (value.equals("setup")) { net.minecraft.util.Util.getPlatform().openUri(projectUrl()); return; }
+        if (value.equals("setup")) {
+            //? if >=26.3 {
+            try { com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(projectUrl())); }
+            catch (java.net.URISyntaxException failure) { com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'", projectUrl(), failure); }
+            //?} else
+            /*net.minecraft.util.Util.getPlatform().openUri(projectUrl());*/
+            return;
+        }
         int split = value.lastIndexOf(':');
         String machine = value.substring(0, split);
         boolean worktree = value.endsWith(":worktree");
@@ -442,36 +487,47 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         }));
     }
 
-    @Override protected void renderBg(GuiGraphicsExtractor g, float delta, int x, int y) {
+    //? if >=26.1 {
+    @Override public void extractBackground(GuiGraphicsExtractor g, int x, int y, float delta) {
+        super.extractBackground(g, x, y, delta);
+    //?} else
+    /*@Override protected void renderBg(GuiGraphicsExtractor g, float delta, int x, int y) {*/
         Panel.frame(g, leftPos, topPos, imageWidth, imageHeight);
         for (var slot : menu.slots) Panel.slot(g, leftPos + slot.x, topPos + slot.y);
         var input = menu.getSlot(0);
         // A faint station item shows what the empty slot takes, like a recipe ghost.
         if (!input.hasItem()) {
             g.fakeItem(new ItemStack(Stations.STATION_ITEM.get()), leftPos + input.x, topPos + input.y);
-            g.fill(net.minecraft.client.renderer.RenderType.guiGhostRecipeOverlay(), leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);
+            //? if >=1.21.6 {
+            g.fill(leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);
+            //?} else
+            /*g.fill(net.minecraft.client.renderer.RenderType.guiGhostRecipeOverlay(), leftPos + input.x, topPos + input.y, leftPos + input.x + 16, topPos + input.y + 16, 0x808B8B8B);*/
         }
         if (areaRow != null) areaRow.render(g, font);
         int arrowX = leftPos + input.x + 23, arrowY = topPos + input.y + 1;
-        g.blit(ANVIL, arrowX, arrowY, 102, 48, 22, 15);
-        if (input.hasItem() && !menu.getSlot(1).hasItem()) g.blitSprite(ERROR, arrowX - 3, arrowY - 3, 28, 21);
+        Draw.blit(g, ANVIL, arrowX, arrowY, 22, 15, 102, 48, 22, 15, 256, 256, -1);
+        if (input.hasItem() && !menu.getSlot(1).hasItem()) Draw.sprite(g, ERROR, arrowX - 3, arrowY - 3, 28, 21, -1);
     }
-    @Override public void render(GuiGraphicsExtractor g, int x, int y, float delta) {
-        super.render(g, x, y, delta);
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g, int x, int y, float delta) {
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g, x, y, delta);
         if (choosing) dropdown(g, x, y);
         else {
-            if (net.minecraft.util.Util.getMillis() < problemUntil) g.renderTooltip(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
-            renderTooltip(g, x, y);
+            if (net.minecraft.util.Util.getMillis() < problemUntil) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
+            // The container draws its own tooltips last.
+            //? if <26.1
+            /*renderTooltip(g, x, y);*/
         }
     }
-    @Override protected void renderTooltip(GuiGraphicsExtractor g, int x, int y) {
+    @Override protected void /*? if >=26.1 {*/extractTooltip/*?} else {*//*renderTooltip*//*?}*/(GuiGraphicsExtractor g, int x, int y) {
+        //? if >=26.1
+        if (choosing) return;
         var input = menu.getSlot(0);
         if (menu.getCarried().isEmpty() && !input.hasItem() && isHovering(input.x, input.y, 16, 16, x, y))
-            g.renderTooltip(font, font.split(Component.literal(station()
+            g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(station()
                 ? "Put a station item here, then take a copy carrying this station's settings. No agent comes with it."
                 : projectId.isBlank() ? "Choose a project, then put a station item here to assign it."
                 : "Put a station item here, then take it back assigned to " + current().name() + ". Its other settings are kept."), 160), x, y);
-        else super.renderTooltip(g, x, y);
+        else super./*? if >=26.1 {*/extractTooltip/*?} else {*//*renderTooltip*//*?}*/(g, x, y);
     }
 
     private int dropdownX() { return leftPos + 7; }
@@ -487,7 +543,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     private void dropdown(GuiGraphicsExtractor g, int mx, int my) {
         var rows = rows();
         int x = dropdownX(), y = dropdownY(), shown = visibleRows(), hovered = rowAt(mx, my);
-        g.pose().pushMatrix(); g.pose().translate(0, 0, 400);
+        g.pose().pushMatrix(); Draw.lift(g, 400);
         g.fill(x, y, x + inner(), y + shown * ROW + 2, 0xFFA0A0A0);
         g.fill(x + 1, y + 1, x + inner() - 1, y + shown * ROW + 1, 0xF0101010);
         for (int i = 0; i < shown && scroll + i < rows.size(); i++) {
@@ -499,18 +555,24 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
                 // A machine's dot is filled while it is connected and hollow while offline.
                 if (row.swatch() != 0) g.fill(tx, ty + 2, tx + 4, ty + 6, row.swatch()); else g.outline(tx, ty + 2, 4, 4, 0xFF808080);
                 int note = row.note().isEmpty() ? 0 : font.width(row.note()) + 6;
-                g.text(font, font.plainSubstrByWidth(row.label(), inner() - 20 - note), tx + 8, ty, 0xA0A0A0);
-                if (note > 0) g.text(font, row.note(), x + inner() - 6 - font.width(row.note()), ty, 0x707070);
+                g.text(font, font.plainSubstrByWidth(row.label(), inner() - 20 - note), tx + 8, ty, 0xFFA0A0A0);
+                if (note > 0) g.text(font, row.note(), x + inner() - 6 - font.width(row.note()), ty, 0xFF707070);
                 continue;
             }
             if (row.swatch() != 0) g.fill(tx, ty, tx + 8, ty + 8, row.swatch());
-            int color = !row.enabled() || row.id() == null ? 0xA0A0A0 : row.current() ? 0xFFFFA0 : 0xFFFFFF;
+            int color = !row.enabled() || row.id() == null ? 0xFFA0A0A0 : row.current() ? 0xFFFFFFA0 : 0xFFFFFFFF;
             g.text(font, font.plainSubstrByWidth(row.label(), inner() - 22), tx + 12, ty, color);
         }
         g.pose().popMatrix();
     }
-    @Override public boolean mouseClicked(double x, double y, int button) {
+    //? if >=1.21.9 {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double x = event.x(), y = event.y();
+        if (!choosing) return super.mouseClicked(event, doubleClick);
+    //?} else {
+    /*@Override public boolean mouseClicked(double x, double y, int button) {
         if (!choosing) return super.mouseClicked(x, y, button);
+    *///?}
         int index = rowAt(x, y);
         var rows = rows();
         if (index >= 0 && index < rows.size() && !rows.get(index).enabled()) return true;
@@ -527,14 +589,18 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         scroll = Math.clamp(scroll - (int) Math.signum(vertical), 0, Math.max(0, rows().size() - visibleRows()));
         return true;
     }
-    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+    //? if >=1.21.9 {
+    @Override public boolean keyPressed(KeyEvent event) {
+        int key = event.key();
+    //?} else
+    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {*/
         if (choosing && key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) { choosing = false; return true; }
         // Typing a name or a number takes every key but Escape, so the inventory key doesn't close the screen.
         if (getFocused() instanceof EditBox box && box.isFocused() && key != com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
             if (key == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN || key == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER) { if (box == name) rename(); box.setFocused(false); setFocused(null); return true; }
-            return box.keyPressed(key, scan, modifiers) || box.canConsumeInput();
+            return box.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/) || box.canConsumeInput();
         }
-        return super.keyPressed(key, scan, modifiers);
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/);
     }
     public JsonObject diagnostics() {
         var result = new JsonObject(); var slots = new JsonArray();

@@ -4,22 +4,25 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.saveddata.SavedData;
+//? if >=26.1 {
+import com.mojang.serialization.Dynamic;
+import net.minecraft.SharedConstants;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.util.datafix.fixes.References;
+//?}
 
 /**
  * This world's record of agent bodies: where each last was and whose, which are lost, away with their owner, archived or
  * gone, and the bodies kept whole while they are out of the world. Last known chunks let a dormant body wake without
  * scanning terrain or creating a replacement. Server thread only.
  */
-final class AgentLocations extends SavedData {
+final class AgentLocations extends SavedTag {
     /** owner: the player whose body it is, as its tag says (Stations.owner), or null for no one's. */
     record Location(String agent, String world, String dimension, ChunkPos chunk, UUID owner) {
         BlockPos center() { return chunk.getMiddleBlockPosition(0); }
@@ -48,14 +51,14 @@ final class AgentLocations extends SavedData {
     private MinecraftServer server;
 
     static AgentLocations get(MinecraftServer server) {
-        var locations = server.overworld().getDataStorage().computeIfAbsent(new Factory<>(AgentLocations::new, (tag, registries) -> load(tag)), "too_many_agents_locations");
+        var locations = SavedTag.get(server, "locations", AgentLocations::new, AgentLocations::load);
         locations.server = server;
         return locations;
     }
 
     void observe(Mob mob) {
         var data = mob.getPersistentData();
-        var location = new Location(data.getString("too_many_agents_agent"), data.getString("too_many_agents_world"),
+        var location = new Location(Nbt.string(data, "too_many_agents_agent"), Nbt.string(data, "too_many_agents_world"),
             mob.level().dimension().identifier().toString(), mob.chunkPosition(), AgentHands.owner(mob));
         if (!location.equals(entries.put(mob.getUUID(), location))) setDirty();
     }
@@ -148,16 +151,16 @@ final class AgentLocations extends SavedData {
         return body;
     }
 
-    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    @Override protected CompoundTag write(CompoundTag tag) {
         if (newer != null) return newer.copy();
         var rows = new ListTag();
         entries.forEach((id, location) -> {
             var row = new CompoundTag();
-            row.putUUID("id", id);
+            Nbt.putUuid(row, "id", id);
             row.putString("agent", location.agent);
             row.putString("world", location.world);
             row.putString("dimension", location.dimension);
-            row.putLong("chunk", location.chunk.toLong());
+            row.putLong("chunk", /*? if >=26.1 {*/ location.chunk.pack() /*?} else {*/ /*location.chunk.toLong()*//*?}*/);
             if (location.owner != null) row.putString("owner", location.owner.toString());
             rows.add(row);
         });
@@ -174,25 +177,44 @@ final class AgentLocations extends SavedData {
     private static AgentLocations load(CompoundTag tag) {
         var result = new AgentLocations();
         if (TooManyAgents.newer(tag)) result.newer = tag.copy();
-        for (var value : tag.getList("bodies", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) value;
-            if (row.hasUUID("id")) result.entries.put(row.getUUID("id"), new Location(row.getString("agent"),
-                row.getString("world"), row.getString("dimension"), new ChunkPos(row.getLong("chunk")), toomanyagents.stations.Stations.owner(row.getString("owner"))));
-        }
-        result.key = tag.getByteArray("key");
+        Nbt.compounds(tag, "bodies").forEach(row -> {
+            var id = Nbt.uuid(row, "id");
+            //? if >=26.1 {
+            var chunk = ChunkPos.unpack(Nbt.longValue(row, "chunk", 0));
+            //?} else
+            /*var chunk = new ChunkPos(Nbt.longValue(row, "chunk", 0));*/
+            if (id != null) result.entries.put(id, new Location(Nbt.string(row, "agent"),
+                Nbt.string(row, "world"), Nbt.string(row, "dimension"), chunk, toomanyagents.stations.Stations.owner(Nbt.string(row, "owner"))));
+        });
+        result.key = tag.get("key") instanceof net.minecraft.nbt.ByteArrayTag bytes ? bytes.getAsByteArray() : new byte[0];
         // A malformed id is skipped: a throw here would replace the whole record with an empty one.
-        for (var value : tag.getList("lost", Tag.TAG_INT_ARRAY)) if (((IntArrayTag) value).size() == 4) result.lost.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
-        loadBodies(tag.getList("away", Tag.TAG_COMPOUND), result.away);
-        loadBodies(tag.getList("archived", Tag.TAG_COMPOUND), result.archived);
-        for (var value : tag.getList("gone", Tag.TAG_INT_ARRAY)) if (((IntArrayTag) value).size() == 4) result.gone.add(net.minecraft.nbt.NbtUtils.loadUUID(value));
+        for (var value : Nbt.list(tag, "lost")) if (Nbt.uuid(value) instanceof UUID id) result.lost.add(id);
+        loadBodies(Nbt.list(tag, "away"), result.away);
+        loadBodies(Nbt.list(tag, "archived"), result.archived);
+        for (var value : Nbt.list(tag, "gone")) if (Nbt.uuid(value) instanceof UUID id) result.gone.add(id);
+        //? if >=26.1 {
+        // A record 1.21.1 saved (SavedTag) carries its DataVersion: its bodies are upgraded, as the world's own entities were.
+        if (tag.contains("DataVersion")) {
+            int version = Nbt.integer(tag, "DataVersion", 0);
+            result.away.replaceAll((id, body) -> upgraded(body, version));
+            result.archived.replaceAll((id, body) -> upgraded(body, version));
+        }
+        //?}
         return result;
     }
+
+    //? if >=26.1 {
+    private static CompoundTag upgraded(CompoundTag body, int version) {
+        int current = SharedConstants.getCurrentVersion().dataVersion().version();
+        return (CompoundTag) DataFixers.getDataFixer().update(References.ENTITY_TREE, new Dynamic<>(NbtOps.INSTANCE, body), version, current).getValue();
+    }
+    //?}
 
     private static ListTag bodies(Map<UUID, CompoundTag> bodies) {
         var rows = new ListTag();
         bodies.forEach((id, body) -> {
             var row = new CompoundTag();
-            row.putUUID("id", id);
+            Nbt.putUuid(row, "id", id);
             row.put("body", body);
             rows.add(row);
         });
@@ -201,14 +223,13 @@ final class AgentLocations extends SavedData {
 
     private static void loadBodies(ListTag rows, Map<UUID, CompoundTag> bodies) {
         for (var value : rows) {
-            var row = (CompoundTag) value;
-            if (row.hasUUID("id")) bodies.put(row.getUUID("id"), row.getCompound("body"));
+            if (value instanceof CompoundTag row && Nbt.uuid(row, "id") instanceof UUID id) bodies.put(id, Nbt.compound(row, "body"));
         }
     }
 
     private static ListTag ids(java.util.Set<UUID> ids) {
         var list = new ListTag();
-        for (var id : ids) list.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        for (var id : ids) list.add(Nbt.uuid(id));
         return list;
     }
 }

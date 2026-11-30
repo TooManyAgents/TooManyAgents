@@ -78,10 +78,10 @@ final class Schematic {
         } catch (IOException | RuntimeException unreadable) {
             throw new IllegalStateException("schematic_unreadable: not an NBT file (.schem, .litematic or .nbt)");
         }
-        if (root.contains("Regions", Tag.TAG_COMPOUND)) return litematic(root, blocks, fixer);
-        if (root.contains("Schematic", Tag.TAG_COMPOUND)) return sponge(root.getCompound("Schematic"), blocks, fixer);
-        if (root.contains("Palette", Tag.TAG_COMPOUND)) return sponge(root, blocks, fixer);
-        if (root.contains("size", Tag.TAG_LIST) && root.contains("blocks", Tag.TAG_LIST)) return structure(root, blocks, fixer);
+        if (root.get("Regions") instanceof CompoundTag) return litematic(root, blocks, fixer);
+        if (root.get("Schematic") instanceof CompoundTag schematic) return sponge(schematic, blocks, fixer);
+        if (root.get("Palette") instanceof CompoundTag) return sponge(root, blocks, fixer);
+        if (root.get("size") instanceof ListTag && root.get("blocks") instanceof ListTag) return structure(root, blocks, fixer);
         if (root.contains("Materials")) throw new IllegalStateException(
             "schematic_legacy: this is an old MCEdit .schematic from before 1.13, which isn't supported; look for a .schem or .litematic version");
         throw new IllegalStateException("schematic_unknown_format: expected a .schem, .litematic or vanilla structure .nbt");
@@ -90,49 +90,49 @@ final class Schematic {
     // Vanilla structure files, upgraded the way the game loads them.
     private static Schematic structure(CompoundTag root, HolderLookup<Block> blocks, DataFixer fixer) {
         var tag = DataFixTypes.STRUCTURE.updateToCurrentVersion(fixer, root, NbtUtils.getDataVersion(root, 500));
-        var size = tag.getList("size", Tag.TAG_INT);
-        var box = new Builder(size.getInt(0), size.getInt(1), size.getInt(2));
-        var states = tag.contains("palettes", Tag.TAG_LIST) ? tag.getList("palettes", Tag.TAG_LIST).getList(0) : tag.getList("palette", Tag.TAG_COMPOUND);
+        var size = list(tag, "size", Tag.TAG_INT);
+        var box = new Builder(at(size, 0), at(size, 1), at(size, 2));
+        var states = tag.get("palettes") instanceof ListTag ? list(tag, "palettes", Tag.TAG_LIST)./*? if >=1.21.5 {*/getListOrEmpty(0)/*?} else {*//*getList(0)*//*?}*/ : list(tag, "palette", Tag.TAG_COMPOUND);
         var palette = box.palette(states, blocks);
-        for (var entry : tag.getList("blocks", Tag.TAG_COMPOUND)) {
+        for (var entry : list(tag, "blocks", Tag.TAG_COMPOUND)) {
             var block = (CompoundTag) entry;
-            var pos = block.getList("pos", Tag.TAG_INT);
-            int index = box.index(pos.getInt(0), pos.getInt(1), pos.getInt(2)), state = block.getInt("state");
+            var pos = list(block, "pos", Tag.TAG_INT);
+            int index = box.index(at(pos, 0), at(pos, 1), at(pos, 2)), state = Nbt.integer(block, "state", 0);
             box.cells[index] = state >= 0 && state < palette.length ? palette[state] : UNKNOWN;
-            if (block.contains("nbt", Tag.TAG_COMPOUND)) box.blockEntities.put(index, block.getCompound("nbt"));
+            if (block.get("nbt") instanceof CompoundTag nbt) box.blockEntities.put(index, nbt);
         }
         return box.build();
     }
 
     // Sponge .schem: v1 and v2 at the root, v3 nested with its blocks under "Blocks".
     private static Schematic sponge(CompoundTag tag, HolderLookup<Block> blocks, DataFixer fixer) {
-        var box = new Builder(tag.getShort("Width") & 0xffff, tag.getShort("Height") & 0xffff, tag.getShort("Length") & 0xffff);
-        var data = tag.contains("Blocks", Tag.TAG_COMPOUND) ? tag.getCompound("Blocks") : tag;
-        var names = data.getCompound("Palette");
+        var box = new Builder(Nbt.integer(tag, "Width", 0) & 0xffff, Nbt.integer(tag, "Height", 0) & 0xffff, Nbt.integer(tag, "Length", 0) & 0xffff);
+        var data = tag.get("Blocks") instanceof CompoundTag nested ? nested : tag;
+        var names = Nbt.compound(data, "Palette");
         var states = new ListTag();
         var ids = new int[names.size()];
         int n = 0;
-        for (var name : names.getAllKeys()) {
-            int id = names.getInt(name);
+        for (var name : Nbt.keys(names)) {
+            int id = Nbt.integer(names, name, 0);
             // The ids size an array below; a real palette numbers its entries from 0.
             if (id < 0 || id >= MAX_CELLS) throw new IllegalStateException("schematic_unreadable: its palette gives " + name + " the id " + id + ", far past its blocks");
             states.add(stateTag(name));
             ids[n++] = id;
         }
         var entities = new ListTag();
-        for (var entry : data.getList(data.contains("BlockEntities") ? "BlockEntities" : "TileEntities", Tag.TAG_COMPOUND)) {
+        for (var entry : list(data, data.contains("BlockEntities") ? "BlockEntities" : "TileEntities", Tag.TAG_COMPOUND)) {
             var source = (CompoundTag) entry;
-            var pos = source.getIntArray("Pos");
-            var nbt = source.contains("Data", Tag.TAG_COMPOUND) ? source.getCompound("Data").copy() : source.copy();
+            var pos = Nbt.ints(source, "Pos");
+            var nbt = source.get("Data") instanceof CompoundTag inner ? inner.copy() : source.copy();
             nbt.remove("Pos"); nbt.remove("Id");
-            nbt.putString("id", source.getString("Id"));
+            nbt.putString("id", Nbt.string(source, "Id"));
             entities.add(blockEntity(pos[0], pos[1], pos[2], nbt));
         }
-        var upgraded = upgrade(states, entities, tag.contains("DataVersion") ? tag.getInt("DataVersion") : -1, fixer);
-        var byOrder = box.palette(upgraded.getList("palette", Tag.TAG_COMPOUND), blocks);
+        var upgraded = upgrade(states, entities, tag.contains("DataVersion") ? Nbt.integer(tag, "DataVersion", 0) : -1, fixer);
+        var byOrder = box.palette(list(upgraded, "palette", Tag.TAG_COMPOUND), blocks);
         var palette = new int[Arrays.stream(ids).max().orElse(-1) + 1];
         for (int i = 0; i < ids.length; i++) palette[ids[i]] = byOrder[i];
-        var bytes = data.getByteArray(data.contains("Data") ? "Data" : "BlockData");
+        var bytes = Nbt.bytes(data, data.contains("Data") ? "Data" : "BlockData");
         int at = 0;
         // Cells are varints in x, then z, then y order, the same order as ours.
         for (int index = 0; index < box.cells.length; index++) {
@@ -152,11 +152,11 @@ final class Schematic {
 
     // Litematica: one or more regions, each with a palette and a bit-packed state array.
     private static Schematic litematic(CompoundTag root, HolderLookup<Block> blocks, DataFixer fixer) {
-        var regions = root.getCompound("Regions");
+        var regions = Nbt.compound(root, "Regions");
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (var name : regions.getAllKeys()) {
-            var region = regions.getCompound(name);
+        for (var name : Nbt.keys(regions)) {
+            var region = Nbt.compound(regions, name);
             var min = regionMin(region);
             var size = regionSize(region);
             minX = Math.min(minX, min.getX()); minY = Math.min(minY, min.getY()); minZ = Math.min(minZ, min.getZ());
@@ -164,22 +164,22 @@ final class Schematic {
         }
         if (minX == Integer.MAX_VALUE) throw new IllegalStateException("schematic_empty: the litematic has no regions");
         var box = new Builder(maxX - minX, maxY - minY, maxZ - minZ);
-        int version = root.contains("MinecraftDataVersion") ? root.getInt("MinecraftDataVersion") : -1;
-        for (var name : regions.getAllKeys()) {
-            var region = regions.getCompound(name);
+        int version = root.contains("MinecraftDataVersion") ? Nbt.integer(root, "MinecraftDataVersion", 0) : -1;
+        for (var name : Nbt.keys(regions)) {
+            var region = Nbt.compound(regions, name);
             var min = regionMin(region);
             var size = regionSize(region);
             int dx = min.getX() - minX, dy = min.getY() - minY, dz = min.getZ() - minZ;
             var entities = new ListTag();
-            for (var entry : region.getList("TileEntities", Tag.TAG_COMPOUND)) {
+            for (var entry : list(region, "TileEntities", Tag.TAG_COMPOUND)) {
                 var nbt = ((CompoundTag) entry).copy();
-                int x = nbt.getInt("x") + dx, y = nbt.getInt("y") + dy, z = nbt.getInt("z") + dz;
+                int x = Nbt.integer(nbt, "x", 0) + dx, y = Nbt.integer(nbt, "y", 0) + dy, z = Nbt.integer(nbt, "z", 0) + dz;
                 nbt.remove("x"); nbt.remove("y"); nbt.remove("z");
                 entities.add(blockEntity(x, y, z, nbt));
             }
-            var upgraded = upgrade(region.getList("BlockStatePalette", Tag.TAG_COMPOUND), entities, version, fixer);
-            var palette = box.palette(upgraded.getList("palette", Tag.TAG_COMPOUND), blocks);
-            var longs = region.getLongArray("BlockStates");
+            var upgraded = upgrade(list(region, "BlockStatePalette", Tag.TAG_COMPOUND), entities, version, fixer);
+            var palette = box.palette(list(upgraded, "palette", Tag.TAG_COMPOUND), blocks);
+            var longs = Nbt.longs(region, "BlockStates");
             int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.length - 1));
             long mask = (1L << bits) - 1;
             for (int y = 0; y < size.getY(); y++) for (int z = 0; z < size.getZ(); z++) for (int x = 0; x < size.getX(); x++) {
@@ -198,20 +198,20 @@ final class Schematic {
 
     // A litematic region's position is one corner and its size may be negative; this is the min corner.
     private static BlockPos regionMin(CompoundTag region) {
-        var pos = region.getCompound("Position");
-        var size = region.getCompound("Size");
+        var pos = Nbt.compound(region, "Position");
+        var size = Nbt.compound(region, "Size");
         return new BlockPos(number(pos, "x") + Math.min(0, number(size, "x") + 1),
             number(pos, "y") + Math.min(0, number(size, "y") + 1), number(pos, "z") + Math.min(0, number(size, "z") + 1));
     }
 
     private static BlockPos regionSize(CompoundTag region) {
-        var size = region.getCompound("Size");
+        var size = Nbt.compound(region, "Size");
         return new BlockPos(Math.abs(number(size, "x")), Math.abs(number(size, "y")), Math.abs(number(size, "z")));
     }
 
     // A region's position or size, within the world's width so the sums of them can't overflow.
     private static int number(CompoundTag tag, String key) {
-        int value = tag.getInt(key);
+        int value = Nbt.integer(tag, key, 0);
         if (Math.abs((long) value) > 30_000_000) throw new IllegalStateException("schematic_too_large: a litematic region's " + key + " is " + value + ", wider than the world");
         return value;
     }
@@ -223,8 +223,22 @@ final class Schematic {
         tag.put("blocks", entities);
         tag.put("size", ints(1, 1, 1));
         tag.put("entities", new ListTag());
-        int current = SharedConstants.getCurrentVersion().getDataVersion().getVersion();
+        int current = SharedConstants.WORLD_VERSION;
         return DataFixTypes.STRUCTURE.update(fixer, tag, version < 0 ? current : version, current);
+    }
+
+    // The list at key when its elements are all of type, else an empty one.
+    private static ListTag list(CompoundTag tag, String key, int type) {
+        var list = Nbt.list(tag, key);
+        return list.stream().allMatch(element -> element.getId() == type) ? list : new ListTag();
+    }
+
+    // The int at i of a list of ints, or 0.
+    private static int at(ListTag ints, int i) {
+        //? if >=1.21.5 {
+        return ints.getIntOr(i, 0);
+        //?} else
+        /*return ints.getInt(i);*/
     }
 
     private static CompoundTag blockEntity(int x, int y, int z, CompoundTag nbt) {
@@ -427,21 +441,21 @@ final class Schematic {
         int[] palette(ListTag states, HolderLookup<Block> blocks) {
             var result = new int[states.size()];
             for (int i = 0; i < states.size(); i++) {
-                var tag = states.getCompound(i);
-                var name = Identifier.tryParse(tag.getString("Name"));
+                var tag = states.get(i) instanceof CompoundTag state ? state : new CompoundTag();
+                var name = Identifier.tryParse(Nbt.string(tag, "Name"));
                 if (name == null || !BuiltInRegistries.BLOCK.containsKey(name)) {
                     result[i] = UNKNOWN;
-                    unknown.add(tag.getString("Name"));
+                    unknown.add(Nbt.string(tag, "Name"));
                 } else result[i] = add(NbtUtils.readBlockState(blocks, tag));
             }
             return result;
         }
 
         void addBlockEntities(CompoundTag upgraded) {
-            for (var entry : upgraded.getList("blocks", Tag.TAG_COMPOUND)) {
+            for (var entry : list(upgraded, "blocks", Tag.TAG_COMPOUND)) {
                 var block = (CompoundTag) entry;
-                var pos = block.getList("pos", Tag.TAG_INT);
-                blockEntities.put(index(pos.getInt(0), pos.getInt(1), pos.getInt(2)), block.getCompound("nbt"));
+                var pos = list(block, "pos", Tag.TAG_INT);
+                blockEntities.put(index(at(pos, 0), at(pos, 1), at(pos, 2)), Nbt.compound(block, "nbt"));
             }
         }
 

@@ -17,7 +17,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.network.PacketDistributor;
+//? if >=26.3 {
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+//?} else
+/*import net.neoforged.neoforge.network.PacketDistributor;*/
 import org.slf4j.Logger;
 
 /** A guest's end of Link, on its client: its requests and events to the world it joined, and what the host sends it. */
@@ -100,7 +103,10 @@ public final class GuestLink {
         byte[] bytes = Link.bytes(message);
         if (bytes.length > Link.MAX_TO_SERVER) throw new Link.Failure("too_large", "the message is %.1f MiB, more than the %d MiB the host takes"
             .formatted(bytes.length / (double) (1 << 20), Link.MAX_TO_SERVER >> 20));
-        Link.split(bytes, Link.TO_SERVER_PART, PacketDistributor::sendToServer);
+        //? if >=26.3 {
+        Link.split(bytes, Link.TO_SERVER_PART, part -> ClientPacketDistributor.sendToServer(part));
+        //?} else
+        /*Link.split(bytes, Link.TO_SERVER_PART, PacketDistributor::sendToServer);*/
     }
 
     private static void receive(Link.Part part) {

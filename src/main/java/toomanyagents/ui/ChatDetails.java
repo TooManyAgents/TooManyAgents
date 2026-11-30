@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
 import static toomanyagents.ui.AgentModels.number;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -182,8 +183,8 @@ final class ChatDetails {
     /** A bar a whole number of GUI pixels wide, to the right of x or, for negative pixels, its left, matching the sidebar's lines. */
     static void guiBar(GuiGraphicsExtractor g, int x, int y0, int y1, int pixels, int color) {
         g.pose().pushMatrix();
-        g.pose().translate(x, 0, 0);
-        g.pose().scale(1 / g.pose().last().pose().m00(), 1, 1);
+        Draw.translate(g, x, 0);
+        g.pose().scale(1 / Draw.poseScale(g), 1/*? if <1.21.6 {*//*, 1*//*?}*/);
         g.fill(Math.min(0, pixels), y0, Math.max(0, pixels), y1, color);
         g.pose().popMatrix();
     }
@@ -193,7 +194,7 @@ final class ChatDetails {
     void render(GuiGraphicsExtractor g, int screenWidth, int bottom, int mouseX, int mouseY) {
         // Over the chat, the column sits above the chat's own text.
         g.pose().pushMatrix();
-        g.pose().translate(0, 0, 150);
+        Draw.lift(g, 150);
         try { draw(g, screenWidth, bottom, mouseX, mouseY); } finally { g.pose().popMatrix(); }
     }
 
@@ -215,9 +216,9 @@ final class ChatDetails {
         // A full-height column's edge runs from the screen's top to its bottom, past the chat's margins.
         int top = 0, base = bottom;
         if (fullHeight.getAsBoolean()) {
-            var pose = g.pose().last().pose();
-            top = (int) Math.floor(-pose.m31() / pose.m11());
-            base = (int) Math.ceil((Minecraft.getInstance().getWindow().getGuiScaledHeight() - pose.m31()) / pose.m11());
+            float y = Draw.poseY(g), scale = Draw.poseScale(g);
+            top = (int) Math.floor(-y / scale);
+            base = (int) Math.ceil((Minecraft.getInstance().getWindow().getGuiScaledHeight() - y) / scale);
         }
         boolean edge = resizing || onEdge(mouseX);
         if (edge) InventoryAgents.wantResize();
@@ -275,8 +276,8 @@ final class ChatDetails {
             y = end;
         }
         g.disableScissor();
-        if (!hovered.isEmpty()) g.renderTooltip(font, hovered, hoverX, hoverY);
-        if (!tip.isEmpty()) g.renderTooltip(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
+        if (!hovered.isEmpty()) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, hovered, hoverX, hoverY);
+        if (!tip.isEmpty()) g./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
         int height = y + scroll - TOP;
         maxScroll = Math.max(0, height + 8 - (bottom - TOP));
         scroll = Math.clamp(scroll, 0, maxScroll);
@@ -292,17 +293,16 @@ final class ChatDetails {
      * far from the pane's top right corner as the sidebar's is from the screen's top left.
      */
     private void toggleButton(GuiGraphicsExtractor g, int x1, float e, int mouseX, int mouseY) {
-        var m = g.pose().last().pose();
-        float s = m.m00(), tx = m.m30(), ty = m.m31(), f = InventoryAgents.faceScale();
+        float s = Draw.poseScale(g), tx = Draw.poseX(g), ty = Draw.poseY(g), f = InventoryAgents.faceScale();
         int right = Math.round(tx + x1 * s), top = Math.round(ty);
         float fx = (tx + mouseX * s - right) / f, fy = (ty + mouseY * s - top) / f;
         boolean over = fx >= -18 && fx < -2 && fy >= 2 && fy < 17;
         int ink = over ? WHITE : TEXT;
         g.pose().pushMatrix();
-        g.pose().translate(-tx / s, -ty / s, 0);
-        g.pose().scale(1 / s, 1 / s, 1);
-        g.pose().translate(right, top, 0);
-        g.pose().scale(f, f, 1);
+        Draw.translate(g, -tx / s, -ty / s);
+        Draw.scale(g, 1 / s);
+        Draw.translate(g, right, top);
+        Draw.scale(g, f);
         g.outline(-16, 6, 12, 9, ink);
         int bar = Math.round(3 + 2 * e);
         g.fill(-4 - bar, 6, -4, 15, ink);
@@ -403,8 +403,8 @@ final class ChatDetails {
             if (stack.isEmpty()) continue;
             float scale = (cell - 1) / 17F;
             g.pose().pushMatrix();
-            g.pose().translate(cx, cy, 0);
-            g.pose().scale(scale, scale, 1);
+            Draw.translate(g, cx, cy);
+            Draw.scale(g, scale);
             g.item(stack, 0, 0);
             g.itemDecorations(font, stack, 0, 0);
             g.pose().popMatrix();
@@ -575,9 +575,9 @@ final class ChatDetails {
     // --- input
 
     boolean mouseClicked(double x, double y, int button) {
-        if (button == 0 && onEdge(x)) { resizing = true; return true; }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && onEdge(x)) { resizing = true; return true; }
         if (!contains(x, y)) { peek = false; return false; }
-        if (button == 0) for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) { hits.get(i).action().run(); return true; }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT) for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) { hits.get(i).action().run(); return true; }
         return true;
     }
 

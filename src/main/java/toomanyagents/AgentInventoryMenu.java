@@ -1,6 +1,7 @@
 package toomanyagents;
 
-import com.mojang.datafixers.util.Pair;
+//? if <1.21.4
+/*import com.mojang.datafixers.util.Pair;*/
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -84,15 +85,23 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
                     owner.onEquipItem(armor, previous, stack);
                     super.setByPlayer(stack, previous);
                 }
-                @Override public Pair<Identifier, Identifier> getNoItemIcon() {
+                //? if >=1.21.4 {
+                @Override public Identifier getNoItemIcon() { return icon; }
+                //?} else {
+                /*@Override public Pair<Identifier, Identifier> getNoItemIcon() {
                     return Pair.of(InventoryMenu.BLOCK_ATLAS, icon);
                 }
+                *///?}
             });
         }
         addSlot(new Slot(inventory, 40, 80, 90) {
-            @Override public Pair<Identifier, Identifier> getNoItemIcon() {
+            //? if >=1.21.4 {
+            @Override public Identifier getNoItemIcon() { return InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD; }
+            //?} else {
+            /*@Override public Pair<Identifier, Identifier> getNoItemIcon() {
                 return Pair.of(InventoryMenu.BLOCK_ATLAS, InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD);
             }
+            *///?}
         });
     }
 

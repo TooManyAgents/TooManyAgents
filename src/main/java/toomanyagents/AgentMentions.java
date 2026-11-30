@@ -17,18 +17,16 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.locale.Language;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.StringUtil;
-import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.neoforged.neoforge.client.event.ClientChatEvent;
 import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.ui.AgentNameTags.Other;
+import toomanyagents.ui.Keys;
 
 /**
  * Mentions: "@Hazel come here" typed in vanilla chat, or spoken. The line is ordinary chat, seen by everyone, and the
@@ -111,7 +109,7 @@ final class AgentMentions {
 
     private static List<Candidate> build(AgentService service) {
         var player = Minecraft.getInstance().player;
-        String me = player == null ? "" : player.getGameProfile().getName();
+        String me = player == null ? "" : player.getScoreboardName();
         List<Candidate> all = new ArrayList<>();
         for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null));
         // Other players' agents, by body; their owners decide whether they answer you.
@@ -185,7 +183,7 @@ final class AgentMentions {
         var edit = input(event.getScreen());
         if (edit == null) return;
         refresh(edit);
-        int key = event.getKeyCode();
+        int key = event./*? if >=26.3 {*/getKey/*?} else {*//*getKeyCode*//*?}*/();
         if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
             // A message that can't go stays in the box, with the reason above it.
             String problem = resolve(edit.getValue().trim()).problem;
@@ -202,7 +200,7 @@ final class AgentMentions {
             return;
         }
         if (key == InputConstants.KEY_TAB) {
-            if (completedValue != null) selected = Math.floorMod(selected + ((event.getModifiers() & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1), matches.size());
+            if (completedValue != null) selected = Math.floorMod(selected + ((event.getModifiers() & Keys.MOD_SHIFT) != 0 ? -1 : 1), matches.size());
             complete(edit);
         } else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
             selected = Math.floorMod(selected + (key == InputConstants.KEY_UP ? -1 : 1), matches.size());
@@ -225,7 +223,7 @@ final class AgentMentions {
         completedValue = edit.getValue();
         completedCursor = edit.getCursorPosition();
         replaceEnd = token.length();
-        Minecraft.getInstance().getNarrator().sayNow(Component.literal(token));
+        Minecraft.getInstance().getNarrator()./*? if >=1.21.6 {*/saySystemNow/*?} else {*//*sayNow*//*?}*/(Component.literal(token));
     }
 
     private int firstRow() { return Math.max(0, selected - 7); }
@@ -261,7 +259,7 @@ final class AgentMentions {
         int width = popupWidth();
         int y = popupY();
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0, 300);
+        toomanyagents.ui.Draw.lift(graphics, 300);
         graphics.fill(3, y, 3 + width, y + rows() * 12, 0xE0202020);
         for (int row = 0; row < rows(); row++) {
             int index = firstRow() + row;
@@ -273,7 +271,7 @@ final class AgentMentions {
     }
 
     private void click(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (!active(event.getScreen()) || event.getButton() != 0) return;
+        if (!active(event.getScreen()) || event.getButton() != InputConstants.MOUSE_BUTTON_LEFT) return;
         var edit = input(event.getScreen());
         if (edit == null) return;
         refresh(edit);
@@ -344,7 +342,7 @@ final class AgentMentions {
         var named = candidates(current).stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
         // A plain name is the speaker's own agent before anyone else's.
         var meant = named.stream().filter(c -> address.qualifier.isEmpty()
-            ? c.owner.equalsIgnoreCase(sender.getProfile().getName()) : c.token.equalsIgnoreCase(mention)).findFirst()
+            ? c.owner.equalsIgnoreCase(sender.getProfile()./*? if >=1.21.9 {*/name/*?} else {*//*getName*//*?}*/()) : c.token.equalsIgnoreCase(mention)).findFirst()
             .orElse(named.size() == 1 ? named.getFirst() : null);
         if (meant != null) event.setMessage(event.getBoundChatType().decorate(
             // Side by side, since text appended to the mention would take its colour too.
@@ -357,7 +355,7 @@ final class AgentMentions {
         var address = address(message);
         return address != null && address.qualifier.isEmpty() && connection != null
             && candidates().stream().noneMatch(c -> c.name.equalsIgnoreCase(address.name))
-            && connection.getOnlinePlayers().stream().anyMatch(p -> p.getProfile().getName().equalsIgnoreCase(address.name));
+            && connection.getOnlinePlayers().stream().anyMatch(p -> p.getProfile()./*? if >=1.21.9 {*/name/*?} else {*//*getName*//*?}*/().equalsIgnoreCase(address.name));
     }
 
     /** Where a typed message goes, or why it can't. */
@@ -439,13 +437,13 @@ final class AgentMentions {
         var client = Minecraft.getInstance();
         // The answer can come after this player left the world.
         if (client.player == null) return;
-        client.gui.hud.getChat().addMessage(Component.translatable("chat.type.text",
+        client.gui.hud.getChat()./*? if >=26.1 {*/addClientSystemMessage/*?} else {*//*addMessage*//*?}*/(Component.translatable("chat.type.text",
             client.player.getDisplayName(), ProjectColor.tint(token, projectColor).append(" " + body)));
     }
 
     static void error(String message) {
         var player = Minecraft.getInstance().player;
-        if (player != null) player.displayClientMessage(Component.literal(message), false);
+        if (player != null) Compat.tell(player, Component.literal(message), false);
     }
 
     /** A message that didn't go, then what was said: clicking it puts it back in the chat box. */
@@ -454,9 +452,9 @@ final class AgentMentions {
         if (player == null) return;
         MutableComponent line = Component.literal(message + " You said: ");
         line.append(Component.literal(said).withStyle(style -> style.withColor(ChatFormatting.GRAY).withUnderlined(true)
-            .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, said))
-            .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Put it back in the chat box")))));
-        player.displayClientMessage(line, false);
+            .withClickEvent(Compat.suggest(said))
+            .withHoverEvent(Compat.showText(Component.literal("Put it back in the chat box")))));
+        Compat.tell(player, line, false);
     }
 
     /** How to address the agent in this body in chat, or null when it isn't one you can see. */

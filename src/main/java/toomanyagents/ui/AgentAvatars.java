@@ -58,7 +58,7 @@ public final class AgentAvatars {
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerBelow(VanillaGuiLayers.CHAT,
-            Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing agent faces", () -> render(graphics))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing agent faces", () -> render(graphics))));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
@@ -99,8 +99,8 @@ public final class AgentAvatars {
     void drawFace(GuiGraphicsExtractor graphics, JsonObject agent, float x, float y) {
         float scale = InventoryAgents.faceScale();
         graphics.pose().pushMatrix();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(scale, scale, 1);
+        Draw.translate(graphics, x, y);
+        Draw.scale(graphics, scale);
         face(graphics, AgentModels.text(agent, "mob"), activity(agent),
             0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
         graphics.pose().popMatrix();
@@ -117,7 +117,7 @@ public final class AgentAvatars {
     private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         numberedIds = List.of();
-        if (faces.isEmpty() || client.options.hideGui || client.player == null || !visibleOver(client.gui.screen())
+        if (faces.isEmpty() || /*? if >=26.3 {*/client.gui.hud.isHidden()/*?} else {*//*client.options.hideGui*//*?}*/ || client.player == null || !visibleOver(client.gui.screen())
             || focus == null && !numbered && !TooManyAgentsClientSettings.get().agentFaces()) return;
         float scale = InventoryAgents.faceScale();
         int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
@@ -146,7 +146,7 @@ public final class AgentAvatars {
         }
         if (visible.isEmpty() && available < CELL) return;
         graphics.pose().pushMatrix();
-        graphics.pose().scale(scale, scale, 1);
+        Draw.scale(graphics, scale);
         if (above > 0) { more(graphics, y, above); y += ROW; }
         long now = System.currentTimeMillis();
         Face previous = null;
@@ -275,24 +275,33 @@ public final class AgentAvatars {
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
     static void face(GuiGraphicsExtractor graphics, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
-        // The border pixel by pixel, drawn together rather than a draw each.
-        graphics.drawManaged(() -> {
-            if (activity.equals("working")) {
-                int head = (int) (now / 40 % PERIMETER);
-                for (int i = 0; i < PERIMETER; i++) {
-                    int behind = Math.floorMod(head - i, PERIMETER);
-                    int alpha = behind < 10 ? 255 - behind * 20 : 64;
-                    int[] point = perimeter(i, CELL - 1);
-                    graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
-                }
-            } else if (activity.equals("scripted")) {
-                outline(graphics, x, y, breath(now) << 24 | rgb);
-            } else {
-                outline(graphics, x, y, 0xFF000000 | rgb);
-            }
-        });
+        //? if >=26.3 {
+        border(graphics, activity, rgb, x, y, now);
+        AgentPortraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
+        vitals(graphics, vitals, x, y);
+        //?} else {
+        /*// The border pixel by pixel, drawn together rather than a draw each.
+        graphics.drawManaged(() -> border(graphics, activity, rgb, x, y, now));
         AgentPortraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
         graphics.drawManaged(() -> vitals(graphics, vitals, x, y));
+        *///?}
+    }
+
+    /** A face's border in the project's color: circling while it works, breathing while a script runs. */
+    private static void border(GuiGraphicsExtractor graphics, String activity, int rgb, int x, int y, long now) {
+        if (activity.equals("working")) {
+            int head = (int) (now / 40 % PERIMETER);
+            for (int i = 0; i < PERIMETER; i++) {
+                int behind = Math.floorMod(head - i, PERIMETER);
+                int alpha = behind < 10 ? 255 - behind * 20 : 64;
+                int[] point = perimeter(i, CELL - 1);
+                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
+            }
+        } else if (activity.equals("scripted")) {
+            outline(graphics, x, y, breath(now) << 24 | rgb);
+        } else {
+            outline(graphics, x, y, 0xFF000000 | rgb);
+        }
     }
 
     /** A mortal body's food as the face's bottom edge, with its health just above. */

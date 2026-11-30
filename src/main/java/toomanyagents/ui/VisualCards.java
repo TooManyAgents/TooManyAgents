@@ -96,7 +96,7 @@ final class VisualCards {
         if (y + height > bottom) y = Math.max(top, menu.y0 - 1 - height);
         int x1 = x + MENU_WIDTH;
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0, 400);
+        Draw.lift(graphics, 400);
         graphics.fill(x, y, x1, y + height, 0xFF101010);
         Composer.panel(graphics, x, y, x1, y + height, Composer.EDGE);
         graphics.text(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);

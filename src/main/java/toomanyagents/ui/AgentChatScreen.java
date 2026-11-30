@@ -1,7 +1,7 @@
 package toomanyagents.ui;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import static toomanyagents.ui.AgentModels.number;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
 import java.util.ArrayList;
@@ -17,9 +17,14 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+//? if >=1.21.9 {
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+//?}
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.BodySettings;
 
 /** Chat stays live while the integrated server and agent work. */
@@ -353,7 +358,7 @@ public final class AgentChatScreen extends Screen {
         String[] labels={"Reply","Side chat"};
         // Above the transcript's text, which is drawn later than these fills would be.
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0,0,200);
+        Draw.lift(graphics, 200);
         for(int i=0;i<2;i++) {
             var b=buttons[i];
             if(b[2]==b[0])continue;
@@ -401,7 +406,7 @@ public final class AgentChatScreen extends Screen {
             if(sideChat!=null)sideChat.removed();
             var fork=new SideChatAccess(access,agentId,AgentModels.text(created,"threadId"));
             sideChat=new AgentChatScreen(fork,agentId,anchor,this,this::closeSideChat);
-            sideChat.init(minecraft,width,height);
+            sideChat.init(/*? if <1.21.11 {*//*minecraft,*//*?}*/width,height);
             details.cover(this::renderSide);
             details.reveal();
             sideFocused=true;
@@ -440,7 +445,7 @@ public final class AgentChatScreen extends Screen {
         if(x0==spanX0 && x1==spanX1 && top==headerTop)return;
         spanX0=x0;spanX1=x1;headerTop=top;
         // The message box wraps at the width it is made with, so it is made again at the new one.
-        init(minecraft,width,height);
+        init(/*? if <1.21.11 {*//*minecraft,*//*?}*/width,height);
     }
 
     /** A side chat's ×, at the right of its header. */
@@ -564,7 +569,14 @@ public final class AgentChatScreen extends Screen {
     }
 
     private void selectEnvironment(String value) {
-        if (value.startsWith("setup:")) { net.minecraft.util.Util.getPlatform().openUri(projectUrl()); return; }
+        if (value.startsWith("setup:")) {
+            //? if >=26.3 {
+            try { com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(projectUrl())); }
+            catch (java.net.URISyntaxException failure) { LOG.error("Couldn't open link: {}", projectUrl(), failure); }
+            //?} else
+            /*net.minecraft.util.Util.getPlatform().openUri(projectUrl());*/
+            return;
+        }
         int split = value.lastIndexOf(':');
         boolean moved = !value.substring(0, split).equals(AgentModels.text(creationSettings, "machine"));
         creationSettings.addProperty("machine", value.substring(0, split));
@@ -882,7 +894,7 @@ public final class AgentChatScreen extends Screen {
         rebuildTranscript();
         requestTranscript();
         if (!models.available()) requestModels(() -> {});
-        if (sideChat != null) sideChat.init(minecraft, width, height);
+        if (sideChat != null) sideChat.init(/*? if <1.21.11 {*//*minecraft, *//*?}*/width, height);
     }
 
     /** Brings back a lost body once per stretch of the agent being active, while its chat is open in the world. */
@@ -927,7 +939,7 @@ public final class AgentChatScreen extends Screen {
             .shown(() -> showStop() || stopping).locked(() -> !canStop()).action(this::interrupt);
         // A side chat's composer is only its message, with no settings; its host's S moves typing to it and back.
         if (side != null) {
-            var none = new Composer.Control("", GLFW.GLFW_KEY_UNKNOWN, "").shown(() -> false);
+            var none = new Composer.Control("", InputConstants.UNKNOWN.getValue(), "").shown(() -> false);
             var result = new Composer(composer, List.of(), List.of(), none, this::agentName, name -> {}, this::behaviors, () -> {});
             result.focus(this::composerFocused);
             // Nothing shows who the agent is here, so its keys stay out of reach.
@@ -1018,7 +1030,7 @@ public final class AgentChatScreen extends Screen {
     /** Opens the composer's chat in full, by the key that opens it from the world when that is a key. */
     private Composer.Control openChat() {
         var key = InventoryAgents.workspaceKey();
-        var control = key == null || key.isUnbound() || key.getKey().getType() != com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM
+        var control = key == null || key.isUnbound() || key.getKey().getType() != InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/
             ? new Composer.Control("Open chat")
             : new Composer.Control(key.getTranslatedKeyMessage().getString(), key.getKey().getValue(), "Open chat");
         return control.label(() -> "Open chat").color(Composer.SOFT).shown(this::composerOnly).action(this::expand);
@@ -1555,7 +1567,7 @@ public final class AgentChatScreen extends Screen {
             if (failure != null) fail(Errors.couldNot("undo", failure));
             else if (minecraft != null && minecraft.player != null) {
                 int left = result.get("left").getAsInt(), waiting = result.has("waiting") ? result.get("waiting").getAsInt() : 0;
-                minecraft.player.displayClientMessage(Component.literal("Put back " + blocks(result.get("undone").getAsInt())
+                toomanyagents.Compat.tell(minecraft.player, Component.literal("Put back " + blocks(result.get("undone").getAsInt())
                     + (left > 0 ? ", leaving " + blocks(left) + " changed since" : "") + "."
                     + (waiting > 0 ? " " + blocks(waiting) + " too far away to change. Undo again from nearer." : "")), true);
             }
@@ -1706,8 +1718,11 @@ public final class AgentChatScreen extends Screen {
         // Keep native keyboard and narration support, with text-only rendering.
         var button=addWidget(new Button(left+8+inset,0,labelWidth,LINE_HEIGHT,
             Component.literal(label),b->action.run(),narration->narration.get()) {
-            @Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
-                int color=isHoveredOrFocused()?0xEEEEEE:0x999999;
+            //? if >=26.1 {
+            @Override protected void extractContents(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
+            //?} else
+            /*@Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {*/
+                int color=isHoveredOrFocused()?0xFFEEEEEE:0xFF999999;
                 graphics.text(font,font.plainSubstrByWidth(getMessage().getString(),getWidth()),getX(),getY(),color, ChatFont.shadow(font));
             }
         });
@@ -1731,7 +1746,7 @@ public final class AgentChatScreen extends Screen {
             index++;
             offset=next;
         }
-        graphics.text(font,shimmer,x,y,0x999999, ChatFont.shadow(font));
+        graphics.text(font,shimmer,x,y,0xFF999999, ChatFont.shadow(font));
     }
 
     private void paragraph(String text,int color,long replyVersion,int inset) {
@@ -1770,8 +1785,7 @@ public final class AgentChatScreen extends Screen {
         for(String source:sources) appendMarkdown(ChatMarkdown.image(font,source,"Attached image",width,chatImages,maxImageHeight()),0xEEEEEE,0,inset);
         for(var value:AgentModels.array(attachments,"localFilePaths")) {
             String path=value.getAsString();
-            var component=Component.literal("↗ "+path).withStyle(style->style.withColor(0x96C9DB).withUnderlined(true)
-                .withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.OPEN_URL,path)));
+            var component=Component.literal("↗ "+path).withStyle(style->ChatMarkdown.link(style.withColor(0x96C9DB).withUnderlined(true),path));
             for(var line:font.split(component,width))lines.add(new Line(line,0x96C9DB,0,inset));
         }
         if(sources.isEmpty() && attachmentCount(row)>0 && AgentModels.array(attachments,"localFilePaths").isEmpty())
@@ -2154,14 +2168,17 @@ public final class AgentChatScreen extends Screen {
         var fitted = fit(title, room);
         var button = addWidget(new Button(left + 8 + inset, 0, Math.max(1, font.width(fitted.plain()) + font.width(" ▾")), LINE_HEIGHT,
             Component.literal(title.plain()), b -> toggle.run(), narration -> narration.get()) {
-            @Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            //? if >=26.1 {
+            @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            //?} else
+            /*@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {*/
                 boolean hot = isHoveredOrFocused();
                 int tint = hot ? TIMELINE_HOVER : color;
                 var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
-                if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.text(font, text, getX(), getY(), tint, ChatFont.shadow(font)); return; }
+                if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.text(font, text, getX(), getY(), Draw.ink(tint), ChatFont.shadow(font)); return; }
                 drawShimmer(graphics, fitted.verb(), getX(), getY(), hot);
                 var rest = titleText(fitted, tint, false).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
-                graphics.text(font, rest, getX() + font.width(fitted.verb()), getY(), tint, ChatFont.shadow(font));
+                graphics.text(font, rest, getX() + font.width(fitted.verb()), getY(), Draw.ink(tint), ChatFont.shadow(font));
             }
         });
         disclosures.add(new Disclosure(button, line));
@@ -2373,11 +2390,20 @@ public final class AgentChatScreen extends Screen {
                 return mouseX >= getX()+getWidth()-14 && mouseX < getX()+getWidth() && mouseY >= getY() && mouseY < getY()+14;
             }
 
-            @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            //? if >=1.21.9 {
+            @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+                return overRemove(event.x(), event.y()) && super.mouseClicked(event, doubleClick);
+            }
+            //?} else {
+            /*@Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
                 return overRemove(mouseX, mouseY) && super.mouseClicked(mouseX, mouseY, button);
             }
+            *///?}
 
-            @Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            //? if >=26.1 {
+            @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            //?} else
+            /*@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {*/
                 int x0 = getX(), y0 = getY(), x1 = x0 + getWidth(), y1 = y0 + getHeight();
                 graphics.fill(x0, y0, x1, y1, 0x556D98D4);
                 var image = chatImages.get("draft", path);
@@ -2397,7 +2423,7 @@ public final class AgentChatScreen extends Screen {
         requests().render(graphics,left+4,left+contentWidth-4,transcriptBottom+4+queueHeight+(queueHeight>0?4:0),mouseX,mouseY);
         for(var button:attachmentControls) {
             button.active=!sending && activeAgent() && backendAvailable();
-            button.render(graphics,mouseX,mouseY,partialTick);
+            button./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics,mouseX,mouseY,partialTick);
         }
     }
 
@@ -2411,15 +2437,16 @@ public final class AgentChatScreen extends Screen {
 
     private void renderTooltip(GuiGraphicsExtractor graphics, List<FormattedCharSequence> text, int mouseX, int mouseY) {
         if (!docked()) {
-            graphics.renderTooltip(font, text, mouseX, mouseY);
+            graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, text, mouseX, mouseY);
             return;
         }
-        graphics.renderTooltip(font, text, (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) ->
+        graphics./*? if >=1.21.6 {*/setTooltipForNextFrame/*?} else {*//*renderTooltip*//*?}*/(font, text, (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) ->
             new org.joml.Vector2i(Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
-                Math.max(4, Math.min(y + 10, height - tooltipHeight - 4))), mouseX, mouseY);
+                Math.max(4, Math.min(y + 10, height - tooltipHeight - 4))), mouseX, mouseY/*? if >=1.21.6 {*/, false/*?}*/);
     }
 
-    private record WidgetTooltip(AbstractWidget widget, Tooltip tooltip) {}
+    //? if <26.1
+    /*private record WidgetTooltip(AbstractWidget widget, Tooltip tooltip) {}*/
 
     private String linkAt(double mouseX, double mouseY) {
         if(mouseY<transcriptTop+4 || mouseY>=transcriptBottom-4
@@ -2431,9 +2458,8 @@ public final class AgentChatScreen extends Screen {
             || mouseX>=left+8+line.inset()+line.rich().panel().width))return null;
         int x=(int)mouseX-lineX(line);
         if(x<0) return null;
-        var style=line.rich()==null?font.getSplitter().componentStyleAtWidth(line.text(),x):line.rich().styleAt(font,x);
-        var click=style==null?null:style.getClickEvent();
-        return click==null?null:click.getValue();
+        var style=line.rich()==null?ChatMarkdown.styleAtWidth(font,line.text(),x):line.rich().styleAt(font,x);
+        return ChatMarkdown.link(style);
     }
 
     private void openLink(String target) {
@@ -2442,7 +2468,7 @@ public final class AgentChatScreen extends Screen {
                 var uri=net.minecraft.util.Util.parseAndValidateUntrustedUri(target);
                 if(uri.getHost()==null)throw new java.net.URISyntaxException(target,"Missing host");
                 if(!minecraft.options.chatLinks().get()){fail("Web links are off in Chat Settings.");return;}
-                net.minecraft.util.Util.getPlatform().openUri(uri);
+                /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D/*?} else {*//*net.minecraft.util.Util.getPlatform()*//*?}*/.openUri(uri);
             } else if(!target.matches("(?i)^[a-z][\\w+.-]*:.*") || target.matches("(?i)^[a-z]:[\\\\/].*") || target.startsWith("@thread:") || target.matches(".*:\\d+(?::\\d+)?$")) {
                 if(preview!=null){note("Would open in BB: "+target);return;}
                 note("Opening in BB…");
@@ -2526,12 +2552,18 @@ public final class AgentChatScreen extends Screen {
                 String status=image.loading?"Loading "+(media.kind().equals("mermaid")?"diagram":"image")+"…":image.error;
                 var wrapped=font.split(Component.literal(status),Math.max(24,media.width()));
                 for(int i=0;i<Math.min(wrapped.size(),height/LINE_HEIGHT);i++)
-                    graphics.text(font,wrapped.get(i),x,y+i*LINE_HEIGHT,0xBDB5A6, ChatFont.shadow(font));
+                    graphics.text(font,wrapped.get(i),x,y+i*LINE_HEIGHT,0xFFBDB5A6, ChatFont.shadow(font));
             }
         }
     }
 
-    @Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    //? if >=26.1 {
+    // Widgets set their tooltips on the graphics they draw with, so a chat docked in a panel keeps them in its own coordinates.
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        renderChat(graphics, mouseX, mouseY, partialTick);
+    }
+    //?} else {
+    /*@Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         if (!docked()) {
             renderChat(graphics, mouseX, mouseY, partialTick);
             return;
@@ -2558,14 +2590,15 @@ public final class AgentChatScreen extends Screen {
                 Math.max(4, Math.min(x + 10, width - tooltipWidth - 4)),
                 Math.max(4, Math.min(y + 10, height - tooltipHeight - 4))), true);
     }
+    *///?}
 
     private void renderChat(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         if (composerOnly()) {
-            super.render(graphics, mouseX, mouseY, partialTick);
+            super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partialTick);
             // Backed as dark as vanilla chat, so the identity and settings read over a bright world.
             float scale = InventoryAgents.panelScale();
             graphics.pose().pushMatrix();
-            graphics.pose().scale(1 / scale, 1 / scale, 1);
+            Draw.scale(graphics, 1 / scale);
             int x0 = Math.round((left - 4) * scale), y0 = Math.round((composerTop() - 4) * scale);
             int x1 = Math.round((left + contentWidth + 4) * scale), y1 = (int) (height * scale) - 1;
             graphics.fill(x0, y0, x1, y1, minecraft.options.getBackgroundColor(0.5F));
@@ -2576,7 +2609,7 @@ public final class AgentChatScreen extends Screen {
             return;
         }
         positionDisclosures();
-        super.render(graphics, mouseX, mouseY, partialTick);
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partialTick);
         renderHeader(graphics, mouseX, mouseY);
         graphics.enableScissor(left + 4, transcriptTop + 4, left + contentWidth - 8, transcriptBottom - 4);
         for(var bubble:messageBubbles) {
@@ -2592,7 +2625,7 @@ public final class AgentChatScreen extends Screen {
         renderRichPanels(graphics, mouseX, mouseY);
         renderRichMedia(graphics);
         if (lines.isEmpty()) {
-            graphics.textWithWordWrap(font, Component.literal(transcriptLoading && transcript.isEmpty() ? "Loading conversation…" : draft() || side != null || !historyError.isBlank() && transcript.isEmpty() ? "" : "Your agent is ready. Ask about its project, or give it something to build."), left + 8, transcriptTop + 10, contentWidth - 24, 0xAAAAAA);
+            graphics.textWithWordWrap(font, Component.literal(transcriptLoading && transcript.isEmpty() ? "Loading conversation…" : draft() || side != null || !historyError.isBlank() && transcript.isEmpty() ? "" : "Your agent is ready. Ask about its project, or give it something to build."), left + 8, transcriptTop + 10, contentWidth - 24, 0xFFAAAAAA);
         } else {
             int first=Math.max(0,scroll/LINE_HEIGHT-1);
             int last=Math.min(lines.size(),(scroll+transcriptBottom-transcriptTop)/LINE_HEIGHT+1);
@@ -2608,16 +2641,16 @@ public final class AgentChatScreen extends Screen {
                     var shimmer=shimmerLines.get(i);
                     if(shimmer!=null && working()) {
                         drawShimmer(graphics,shimmer.verb(),lineX(line),y,false);
-                        graphics.text(font,shimmer.rest(),lineX(line)+font.width(shimmer.verb()),y,line.color(), ChatFont.shadow(font));
+                        graphics.text(font,shimmer.rest(),lineX(line)+font.width(shimmer.verb()),y,Draw.ink(line.color()), ChatFont.shadow(font));
                     }
-                    else if(line.rich()!=null) line.rich().draw(graphics,font,lineX(line),y,line.color());
-                    else graphics.text(font, line.text(), lineX(line), y, line.color(), ChatFont.shadow(font));
+                    else if(line.rich()!=null) line.rich().draw(graphics,font,lineX(line),y,Draw.ink(line.color()));
+                    else graphics.text(font, line.text(), lineX(line), y, Draw.ink(line.color()), ChatFont.shadow(font));
                     if (panel != null) graphics.disableScissor();
                 }
                 if (y >= transcriptTop + 4 && y + font.lineHeight <= transcriptBottom - 4) seenReply = Math.max(seenReply, lines.get(i).replyVersion());
             }
         }
-        for(var entry:disclosures)if(entry.button().visible)entry.button().render(graphics,mouseX,mouseY,partialTick);
+        for(var entry:disclosures)if(entry.button().visible)entry.button()./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics,mouseX,mouseY,partialTick);
         String actionTooltip=renderMessageActions(graphics,mouseX,mouseY);
         graphics.disableScissor();
         if(!actionTooltip.isEmpty())renderTooltip(graphics,List.of(Component.literal(actionTooltip).getVisualOrderText()),mouseX,mouseY);
@@ -2632,10 +2665,11 @@ public final class AgentChatScreen extends Screen {
         }
         renderBar(graphics, mouseX, mouseY, partialTick);
         renderContext(graphics, left + contentWidth - font.lineHeight - 2, height - 3 - Composer.ROW, mouseX, mouseY);
-        renderReply(graphics, mouseX, mouseY);
-        visualCards().renderMenu(graphics, transcriptTop + 4, transcriptBottom - 4, mouseX, mouseY);
+        // In the order they stack: the details over the chat, the reply buttons and popups over them, the screens menu over all.
         if (side == null) details.render(graphics, width, height, mouseX, mouseY);
+        renderReply(graphics, mouseX, mouseY);
         renderPopups(graphics, mouseX, mouseY);
+        visualCards().renderMenu(graphics, transcriptTop + 4, transcriptBottom - 4, mouseX, mouseY);
         String hoverLink = linkAt(mouseX, mouseY);
         if (hoverLink != null && !selectingText && !controls.covers(mouseX, mouseY) && !visualCards().covers(mouseX, mouseY))
             renderTooltip(graphics, font.split(Component.literal(hoverLink), Math.max(80, contentWidth-24)), mouseX, mouseY);
@@ -2710,16 +2744,29 @@ public final class AgentChatScreen extends Screen {
         return count >= 1000 ? Math.round(count / 1000.0) + "k" : Long.toString(count);
     }
 
-    @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
+    //? if >=1.21.9 {
+    // Events go to the numbered methods below.
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { return mouseClicked(event.x(), event.y(), event.button()); }
+    @Override public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) { return mouseDragged(event.x(), event.y(), event.button(), deltaX, deltaY); }
+    @Override public boolean mouseReleased(MouseButtonEvent event) { return mouseReleased(event.x(), event.y(), event.button()); }
+    @Override public boolean keyPressed(KeyEvent event) { return keyPressed(event.key(), event.keycode(), event.modifiers()); }
+    @Override public boolean charTyped(CharacterEvent event) {
+        boolean handled = false;
+        for (char character : Character.toChars(event.codepoint())) handled |= charTyped(character, 0);
+        return handled;
+    }
+    //?}
+
+    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean mouseClicked(double mouseX,double mouseY,int button) {
         if (sideChat != null) {
             sidePressed = sideFocused = details.covering(mouseX, mouseY);
             if (sidePressed) { clearSelection(); return sideChat.mouseClicked(mouseX, mouseY, button); }
         }
-        if (side != null && button == 0) {
+        if (side != null && button == InputConstants.MOUSE_BUTTON_LEFT) {
             var close = closeButton();
             if (Composer.within((int) mouseX, (int) mouseY, close[0], close[1], close[2], close[3])) { side.close().run(); return true; }
         }
-        if (button == 0 && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (composerFocused() && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
         if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         if (!controls.covers(mouseX, mouseY) && queue().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
@@ -2728,14 +2775,14 @@ public final class AgentChatScreen extends Screen {
         // Over the world, the rest of the chat isn't there.
         if (composerOnly()) return true;
         var replying=replyButtons();
-        if (button==0 && replying!=null) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && replying!=null) {
             var r=replying[0];var f=replying[1];
             if (Composer.within((int)mouseX,(int)mouseY,r[0],r[1],r[2],r[3])) { reply(); return true; }
             if (f[2]>f[0] && Composer.within((int)mouseX,(int)mouseY,f[0],f[1],f[2],f[3])) { sideChatFromSelection(); return true; }
         }
         if (side == null && details.mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
-        if(button==0 && visualCards().mouseClicked(mouseX,mouseY)) { clearSelection(); return true; }
-        if(button==0 && mouseX>=left+4 && mouseX<left+contentWidth-8 && mouseY>=transcriptTop+4 && mouseY<transcriptBottom-4 && !lines.isEmpty()) {
+        if(button == InputConstants.MOUSE_BUTTON_LEFT && visualCards().mouseClicked(mouseX,mouseY)) { clearSelection(); return true; }
+        if(button == InputConstants.MOUSE_BUTTON_LEFT && mouseX>=left+4 && mouseX<left+contentWidth-8 && mouseY>=transcriptTop+4 && mouseY<transcriptBottom-4 && !lines.isEmpty()) {
             pressedMedia=mediaAt(mouseX,mouseY);
             if(pressedMedia!=null){clearSelection();return true;}
             for(var entry:List.copyOf(disclosures))if(entry.button().isMouseOver(mouseX,mouseY)) {
@@ -2743,7 +2790,7 @@ public final class AgentChatScreen extends Screen {
                 // A choice can rebuild the card; don't refocus its removed button afterwards.
                 if (entry.button().active) {
                     setFocused(entry.button());
-                    entry.button().mouseClicked(mouseX,mouseY,button);
+                    entry.button().mouseClicked(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0)), false/*?} else {*//*mouseX,mouseY,button*//*?}*/);
                     setDragging(true);
                 }
                 return true;
@@ -2772,16 +2819,16 @@ public final class AgentChatScreen extends Screen {
             return true;
         }
         clearSelection();
-        return super.mouseClicked(mouseX,mouseY,button);
+        return super.mouseClicked(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0)), false/*?} else {*//*mouseX,mouseY,button*//*?}*/);
     }
 
-    @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
+    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
         if (sidePressed && sideChat != null) return sideChat.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
         if (side == null && details.mouseDragged(mouseX)) return true;
         if (queue().mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
         if (requests().mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
         pressedMedia=null;
-        if(button==0 && selectingText) {
+        if(button == InputConstants.MOUSE_BUTTON_LEFT && selectingText) {
             pressedLink=null;
             if(mouseY<transcriptTop+4)scroll=Math.max(0,scroll-LINE_HEIGHT);
             else if(mouseY>transcriptBottom-4)scroll=Math.min(maxScroll,scroll+LINE_HEIGHT);
@@ -2796,13 +2843,13 @@ public final class AgentChatScreen extends Screen {
             return true;
         }
         if (composerFocused() && composer.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
-        return super.mouseDragged(mouseX,mouseY,button,deltaX,deltaY);
+        return super.mouseDragged(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0))/*?} else {*//*mouseX,mouseY,button*//*?}*/,deltaX,deltaY);
     }
 
-    @Override public boolean mouseReleased(double mouseX,double mouseY,int button) {
+    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean mouseReleased(double mouseX,double mouseY,int button) {
         if (sidePressed) { sidePressed = false; return sideChat == null || sideChat.mouseReleased(mouseX, mouseY, button); }
         if (side == null && details.mouseReleased()) return true;
-        if(button==0 && pressedMedia!=null) {
+        if(button == InputConstants.MOUSE_BUTTON_LEFT && pressedMedia!=null) {
             var entry=pressedMedia;pressedMedia=null;
             if(entry==mediaAt(mouseX,mouseY)) {
                 var media=entry.media();var image=chatImages.get(media.kind(),media.source());
@@ -2810,7 +2857,7 @@ public final class AgentChatScreen extends Screen {
             }
             return true;
         }
-        if(button==0 && selectingText) {
+        if(button == InputConstants.MOUSE_BUTTON_LEFT && selectingText) {
             selectingText=false;
             if(hasSelection())replyX=(int)mouseX;
             String target=pressedLink;
@@ -2818,7 +2865,7 @@ public final class AgentChatScreen extends Screen {
             if(target!=null && !hasSelection() && target.equals(linkAt(mouseX,mouseY))) openLink(target);
             return true;
         }
-        return super.mouseReleased(mouseX,mouseY,button);
+        return super.mouseReleased(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0))/*?} else {*//*mouseX,mouseY,button*//*?}*/);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
@@ -2834,7 +2881,7 @@ public final class AgentChatScreen extends Screen {
         if (composerOnly()) return true;
         // The margins beside the column scroll it too.
         if (mouseY >= transcriptTop && mouseY <= transcriptBottom) {
-            if(horizontal!=0 || hasShiftDown()) for(var entry:richPanels) {
+            if(horizontal!=0 || /*? if >=1.21.9 {*/minecraft.hasShiftDown()/*?} else {*//*hasShiftDown()*//*?}*/) for(var entry:richPanels) {
                 var panel=entry.panel();
                 int y=transcriptTop+6+(entry.lineOffset()+panel.first)*LINE_HEIGHT-scroll;
                 if(mouseY>=y && mouseY<y+(panel.end-panel.first)*LINE_HEIGHT && panel.maxScroll()>0) {
@@ -2848,7 +2895,7 @@ public final class AgentChatScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
 
-    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean keyPressed(int key, int scanCode, int modifiers) {
         // The agent key and S move typing to the open side chat, whose badge says so, and back.
         if (sideOpen() && Composer.keys() && key == InputConstants.KEY_S && !controls.editingName) { sideFocused = !sideFocused; return true; }
         if (sideTyping()) {
@@ -2864,7 +2911,7 @@ public final class AgentChatScreen extends Screen {
             paste();
             return true;
         }
-        if(isCopy(key) && hasSelection()) {
+        if(/*? if >=1.21.9 {*/new KeyEvent(key, scanCode, modifiers).isCopy()/*?} else {*//*isCopy(key)*//*?}*/ && hasSelection()) {
             minecraft.keyboardHandler.setClipboard(selectedText());
             return true;
         }
@@ -2881,7 +2928,7 @@ public final class AgentChatScreen extends Screen {
         return false;
     }
 
-    @Override public boolean charTyped(char character, int modifiers) {
+    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean charTyped(char character, int modifiers) {
         // Nothing types while the agent key is held.
         if (Composer.keys()) return true;
         if (sideTyping()) return sideChat.charTyped(character, modifiers);

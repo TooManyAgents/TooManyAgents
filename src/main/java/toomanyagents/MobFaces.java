@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.network.chat.Component;
+//? if >=1.21.9
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -17,7 +19,10 @@ import net.minecraft.resources.Identifier;
  * faces, read once from the mod's own assets so the server knows it too.
  */
 public final class MobFaces {
-    private static final Identifier FONT = Identifier.fromNamespaceAndPath("too_many_agents", "faces");
+    //? if >=1.21.9 {
+    private static final FontDescription FONT = new FontDescription.Resource(Identifier.fromNamespaceAndPath("too_many_agents", "faces"));
+    //?} else
+    /*private static final Identifier FONT = Identifier.fromNamespaceAndPath("too_many_agents", "faces");*/
     private static final String PREFIX = "too_many_agents:gui/mob_face/", PAD = "";
     private static final Map<String, String> GLYPHS = load();
 

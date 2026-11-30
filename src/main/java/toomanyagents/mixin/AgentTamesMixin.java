@@ -1,6 +1,8 @@
 package toomanyagents.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+//? if >=26.3
+import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.player.Player;
@@ -19,6 +21,9 @@ abstract class AgentTamesMixin {
     @ModifyReturnValue(method = "isOwnedBy", at = @At("RETURN"))
     private boolean orOwnersAgent(boolean owned, LivingEntity entity) {
         return owned || entity instanceof AgentHands hands && hands.owner() != null
-            && hands.owner().equals(((TamableAnimal) (Object) this).getOwnerUUID());
+            //? if >=26.3 {
+            && ((TamableAnimal) (Object) this).getOwnerReference() instanceof EntityReference<?> owner && hands.owner().equals(owner.getUUID());
+            //?} else
+            /*&& hands.owner().equals(((TamableAnimal) (Object) this).getOwnerUUID());*/
     }
 }

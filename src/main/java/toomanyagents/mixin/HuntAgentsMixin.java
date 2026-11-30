@@ -31,7 +31,7 @@ abstract class HuntAgentsMixin extends TargetGoal {
     @Inject(method = "findTarget", at = @At("TAIL"))
     private void huntAgents(CallbackInfo callback) {
         if (targetType != Player.class && targetType != ServerPlayer.class) return;
-        if (!(mob.level() instanceof ServerLevel level) || !level.getGameRules().getBoolean(AgentRules.HOSTILES_HUNT)
+        if (!(mob.level() instanceof ServerLevel level) || !AgentRules.HOSTILES_HUNT.on(level.getServer())
             || !AgentHands.anyBodyIn(level)) return;
         // Bodies that can't be hurt are vanilla-invulnerable, which also keeps them out of the conditions.
         var agent = level.getNearestEntity(level.getEntitiesOfClass(Mob.class, getTargetSearchArea(getFollowDistance()),

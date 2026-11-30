@@ -1,15 +1,12 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
-import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
@@ -24,8 +21,20 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
+//? if >=26.3 {
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
+//?} else {
+/*import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderType;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+*///?}
 import toomanyagents.ProjectColor;
 import toomanyagents.SpawnSpot;
 import toomanyagents.StarterAgents;
@@ -62,7 +71,13 @@ public final class SpawnGhost {
     private SpawnGhost() {}
 
     public static void register() {
-        toomanyagents.Contained.listen(RenderLevelStageEvent.class, SpawnGhost::render);
+        //? if >=26.3 {
+        toomanyagents.Contained.listen(SubmitCustomGeometryEvent.class, event -> {
+            var camera = event.getLevelRenderState().cameraRenderState;
+            render(new SurveyMode.Overlay(event.getPoseStack(), event.getSubmitNodeCollector()), camera.pos, camera);
+        });
+        //?} else
+        /*toomanyagents.Contained.listen(RenderLevelStageEvent.class, SpawnGhost::render);*/
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, SpawnGhost::tick);
         toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, SpawnGhost::click);
     }
@@ -209,7 +224,7 @@ public final class SpawnGhost {
     private static BlockPos lookedAt(double range) {
         var client = Minecraft.getInstance();
         if (client.player == null) return null;
-        float partial = client.getTimer().getGameTimeDeltaPartialTick(true);
+        float partial = client./*? if >=26.3 {*/getDeltaTracker/*?} else {*//*getTimer*//*?}*/().getGameTimeDeltaPartialTick(true);
         return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().above() : null;
     }
 
@@ -252,7 +267,7 @@ public final class SpawnGhost {
         // The agent spawns where its ghost stands, however you move meanwhile.
         for (var draft : new JsonObject[]{waiting, InventoryAgents.placedDraft()}) if (draft != null) draft.add("spawnAt", spawnAt(spot));
         var position = Vec3.atBottomCenterOf(spot);
-        entity.moveTo(position.x, position.y, position.z, 0, 0);
+        entity./*? if >=26.3 {*/snapTo/*?} else {*//*moveTo*//*?}*/(position.x, position.y, position.z, 0, 0);
         // Ids the server never hands out.
         entity.setId(Integer.MIN_VALUE + ids++);
         face(entity);
@@ -296,20 +311,33 @@ public final class SpawnGhost {
         }
     }
 
+    //? if >=26.3 {
+    /** Translucent lines, as 1.21.1's line type drew them. */
+    private static final RenderType LINES = RenderTypes.linesTranslucentNoDepthWrite();
+    //?} else {
+    /*private static final RenderType LINES = RenderType.lines();
+
     private static void render(RenderLevelStageEvent event) {
-        var client = Minecraft.getInstance();
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || client.level == null || client.player == null) return;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
         var pose = new PoseStack();
         pose.mulPose(event.getModelViewMatrix());
-        Vec3 camera = event.getCamera().getPosition();
-        var buffers = client.renderBuffers().bufferSource();
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        render(new SurveyMode.Overlay(pose, buffers), event.getCamera().getPosition(), null);
+        buffers.endBatch();
+    }
+    *///?}
+
+    /** The camera is 26.3's, to draw the preview body with; 1.21.1 draws it without one. */
+    private static void render(SurveyMode.Overlay overlay, Vec3 camera, /*? if >=26.3 {*/ CameraRenderState /*?} else {*/ /*Object*//*?}*/ cameraState) {
+        var client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) return;
         var access = AgentKey.spawnAccess();
         if (client.gui.screen() == null && access != null && AgentModels.bbConnected(access) && !aimed()) {
             // No box offers a new agent while the crosshair is on one of yours.
             var spot = BowCasting.hovering() ? null : inReach();
             if (spot == null) return;
-            LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), new AABB(spot).move(-camera.x, -camera.y, -camera.z).deflate(0.02), 1, 1, 1, 0.6F);
-            buffers.endBatch(RenderType.lines());
+            var box = new AABB(spot).move(-camera.x, -camera.y, -camera.z).deflate(0.02);
+            overlay.draw(LINES, (pose, lines) -> SurveyMode.lineBox(pose, lines, box, 1, 1, 1, 0.6F));
             return;
         }
         var shown = InventoryAgents.shownDraft();
@@ -320,10 +348,15 @@ public final class SpawnGhost {
             var spot = ghost == null ? null : spot(shown, ghost);
             if (spot == null) return;
             var at = Vec3.atBottomCenterOf(spot);
-            ghost.moveTo(at.x, at.y, at.z, 0, 0);
+            ghost./*? if >=26.3 {*/snapTo/*?} else {*//*moveTo*//*?}*/(at.x, at.y, at.z, 0, 0);
             face(ghost);
-            client.getEntityRenderDispatcher().render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, pose, buffers,
-                LevelRenderer.getLightColor(client.level, spot));
+            var dispatcher = client.getEntityRenderDispatcher();
+            //? if >=26.3 {
+            var state = dispatcher.extractEntity(ghost, 1);
+            state.lightCoords = LightCoordsUtil.getLightCoords(client.level, spot);
+            dispatcher.submit(state, cameraState, at.x - camera.x, at.y - camera.y, at.z - camera.z, overlay.pose(), overlay.collector());
+            //?} else
+            /*dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, spot));*/
         } else {
             // The placed ghost draws itself; it is outlined until it glows, hearing you, or starts becoming its agent.
             ghost = standing();
@@ -332,9 +365,9 @@ public final class SpawnGhost {
             alpha = (float) Math.clamp((EARSHOT - distance()) / FADE, 0.15, 1);
         }
         int rgb = ProjectColor.rgb(color(shown));
-        LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()), ghost.getBoundingBox().move(-camera.x, -camera.y, -camera.z).inflate(0.02),
-            (rgb >> 16 & 255) / 255F, (rgb >> 8 & 255) / 255F, (rgb & 255) / 255F, alpha);
-        buffers.endBatch();
+        var box = ghost.getBoundingBox().move(-camera.x, -camera.y, -camera.z).inflate(0.02);
+        float a = alpha;
+        overlay.draw(LINES, (pose, lines) -> SurveyMode.lineBox(pose, lines, box, (rgb >> 16 & 255) / 255F, (rgb >> 8 & 255) / 255F, (rgb & 255) / 255F, a));
     }
 
     /** Faces the player, as the spawned body will. */
@@ -402,6 +435,9 @@ public final class SpawnGhost {
     private static Entity newEntity(String mob) {
         var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        return type == null ? null : type.create(Minecraft.getInstance().level);
+        //? if >=26.3 {
+        return type == null ? null : type.create(Minecraft.getInstance().level, EntitySpawnReason.LOAD);
+        //?} else
+        /*return type == null ? null : type.create(Minecraft.getInstance().level);*/
     }
 }

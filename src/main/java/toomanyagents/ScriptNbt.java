@@ -57,22 +57,23 @@ final class ScriptNbt {
             if (tag instanceof CompoundTag compound) {
                 charge(2);
                 boolean first = true;
-                for (var key : compound.getAllKeys()) {
+                for (var key : Nbt.keys(compound)) {
                     charge(first ? 1 : 2); first = false; // Colon, and comma after the first key.
                     string(key);
                     measure(compound.get(key), depth + 1, true);
                 }
             } else if (tag instanceof ListTag list) {
-                charge(22 + TYPES[list.getElementType()].length()); // Typed element list and array brackets.
+                byte type = elementType(list);
+                charge(22 + TYPES[type].length()); // Typed element list and array brackets.
                 boolean first = true;
-                for (var entry : list) {
+                for (var entry : elements(list, type)) {
                     if (!first) charge(1);
                     first = false;
                     measure(entry, depth + 1, false);
                 }
-            } else if (tag instanceof LongTag number) longNumber(number.getAsLong());
-            else if (tag instanceof NumericTag number) charge(number.getAsNumber().toString().length());
-            else if (tag instanceof StringTag text) string(text.getAsString());
+            } else if (tag instanceof LongTag number) longNumber(longOf(number));
+            else if (tag instanceof NumericTag number) charge(numberOf(number).toString().length());
+            else if (tag instanceof StringTag text) string(textOf(text));
             else if (tag instanceof EndTag) charge(4);
             else {
                 charge(2);
@@ -112,20 +113,21 @@ final class ScriptNbt {
     private static JsonElement value(Tag tag) {
         if (tag instanceof CompoundTag compound) {
             var result = new JsonObject();
-            for (var key : compound.getAllKeys()) result.add(key, typed(compound.get(key)));
+            for (var key : Nbt.keys(compound)) result.add(key, typed(compound.get(key)));
             return result;
         }
         if (tag instanceof ListTag list) {
             var result = new JsonObject();
-            result.addProperty("type", TYPES[list.getElementType()]);
+            byte type = elementType(list);
+            result.addProperty("type", TYPES[type]);
             var values = new JsonArray();
-            for (var entry : list) values.add(value(entry));
+            for (var entry : elements(list, type)) values.add(value(entry));
             result.add("value", values);
             return result;
         }
-        if (tag instanceof LongTag number) return longValue(number.getAsLong());
-        if (tag instanceof NumericTag number) return new JsonPrimitive(number.getAsNumber());
-        if (tag instanceof StringTag string) return new JsonPrimitive(string.getAsString());
+        if (tag instanceof LongTag number) return longValue(longOf(number));
+        if (tag instanceof NumericTag number) return new JsonPrimitive(numberOf(number));
+        if (tag instanceof StringTag string) return new JsonPrimitive(textOf(string));
         var values = new JsonArray();
         if (tag instanceof ByteArrayTag array) for (var number : array.getAsByteArray()) values.add(number);
         else if (tag instanceof IntArrayTag array) for (var number : array.getAsIntArray()) values.add(number);
@@ -133,6 +135,54 @@ final class ScriptNbt {
         else if (tag instanceof EndTag) return JsonNull.INSTANCE;
         else throw new IllegalArgumentException("Unsupported NBT tag " + tag.getId());
         return values;
+    }
+
+    /** A list's element type as the game writes it: a list mixing types is written as a list of compounds. */
+    private static byte elementType(ListTag list) {
+        //? if >=1.21.5 {
+        byte type = Tag.TAG_END;
+        for (var entry : list) {
+            if (type == Tag.TAG_END) type = entry.getId();
+            else if (type != entry.getId()) return Tag.TAG_COMPOUND;
+        }
+        return type;
+        //?} else
+        /*return list.getElementType();*/
+    }
+
+    /** A list's elements as the game writes them: in a list of compounds, each element that isn't one goes in one under "". */
+    private static Iterable<Tag> elements(ListTag list, byte type) {
+        //? if >=1.21.5 {
+        if (type != Tag.TAG_COMPOUND) return list;
+        var written = new java.util.ArrayList<Tag>(list.size());
+        for (var entry : list) {
+            if (entry instanceof CompoundTag compound && !(compound.size() == 1 && compound.contains(""))) written.add(compound);
+            else { var wrapper = new CompoundTag(); wrapper.put("", entry); written.add(wrapper); }
+        }
+        return written;
+        //?} else
+        /*return list;*/
+    }
+
+    private static long longOf(LongTag tag) {
+        //? if >=1.21.5 {
+        return tag.longValue();
+        //?} else
+        /*return tag.getAsLong();*/
+    }
+
+    private static Number numberOf(NumericTag tag) {
+        //? if >=1.21.5 {
+        return tag.box();
+        //?} else
+        /*return tag.getAsNumber();*/
+    }
+
+    private static String textOf(StringTag tag) {
+        //? if >=1.21.5 {
+        return tag.value();
+        //?} else
+        /*return tag.getAsString();*/
     }
 
     private static JsonArray longValue(long value) {

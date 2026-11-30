@@ -22,14 +22,25 @@ final class Stepper {
                 super.setFocused(focused);
                 if (!focused) setValue(Integer.toString(current[0]));
             }
+            //? if >=26.3 {
+            // Typing that would leave something other than allowed digits is undone.
+            @Override public void insertText(String text) {
+                String before = getValue();
+                int cursor = getCursorPosition();
+                super.insertText(text);
+                if (!allowed(getValue(), max)) { setValue(before); moveCursorTo(cursor, false); }
+            }
+            //?}
         };
         minus = Button.builder(Component.literal("-"), b -> field.setValue(Integer.toString(Math.max(min, current[0] - step)))).size(20, 20).build();
         plus = Button.builder(Component.literal("+"), b -> field.setValue(Integer.toString(Math.min(max, current[0] + step)))).size(20, 20).build();
-        // Only digits, and never more than the maximum.
-        field.setFilter(text -> text.isEmpty() || text.matches("\\d+") && text.length() <= Integer.toString(max).length() && Integer.parseInt(text) <= max);
+        //? if <26.3
+        /*field.setFilter(text -> allowed(text, max));*/
         field.setValue(Integer.toString(value)); field.setEditable(enabled);
         // Only a new value is set, so leaving the field never sets again a value that has since changed elsewhere.
         field.setResponder(text -> {
+            //? if >=26.3
+            if (!allowed(text, max)) return;
             int next = text.isEmpty() ? current[0] : valid(Integer.parseInt(text), min, max, step);
             if (next != current[0]) set.accept(current[0] = next);
             minus.active = enabled && current[0] > min; plus.active = enabled && current[0] < max;
@@ -43,6 +54,11 @@ final class Stepper {
     }
 
     List<AbstractWidget> widgets() { return List.of(minus, field, plus); }
+
+    /** Only digits, and never more than the maximum. */
+    private static boolean allowed(String text, int max) {
+        return text.isEmpty() || text.matches("\\d+") && text.length() <= Integer.toString(max).length() && Integer.parseInt(text) <= max;
+    }
 
     private static int valid(int value, int min, int max, int step) { return Math.clamp(min + Math.round((value - min) / (float) step) * step, min, max); }
 }

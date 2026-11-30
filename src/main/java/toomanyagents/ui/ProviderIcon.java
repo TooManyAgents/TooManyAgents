@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+//? if <26.3
+/*import com.mojang.blaze3d.systems.RenderSystem;*/
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
@@ -11,16 +12,24 @@ final class ProviderIcon {
     private ProviderIcon() {}
 
     /** Draws the mark for a provider id, a generic one for providers without their own; textY is the top of the text it sits beside. */
-    static void render(GuiGraphicsExtractor g, String providerId, int x, int textY) {
+    static void render(GuiGraphicsExtractor g, String providerId, int x, int textY) { render(g, providerId, x, textY, -1); }
+
+    /** The mark tinted by argb, -1 for none. */
+    static void render(GuiGraphicsExtractor g, String providerId, int x, int textY, int argb) {
         Identifier icon = textureFor(providerId);
-        if (icon != null) draw(g, icon, x, textY - 1);
+        if (icon != null) draw(g, icon, x, textY - 1, argb);
     }
 
-    static void draw(GuiGraphicsExtractor g, Identifier icon, int x, int y) {
-        RenderSystem.enableBlend();
+    static void draw(GuiGraphicsExtractor g, Identifier icon, int x, int y) { draw(g, icon, x, y, -1); }
+
+    private static void draw(GuiGraphicsExtractor g, Identifier icon, int x, int y, int argb) {
+        //? if <26.3 {
+        /*RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        g.blit(icon, x, y, 0, 0, SIZE, SIZE, SIZE, SIZE);
-        RenderSystem.disableBlend();
+        *///?}
+        Draw.blit(g, icon, x, y, SIZE, SIZE, 0, 0, SIZE, SIZE, SIZE, SIZE, argb);
+        //? if <26.3
+        /*RenderSystem.disableBlend();*/
     }
 
     static Identifier textureFor(String providerId) { return texture("provider", providerId); }

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["PCP", "CKC", "PRP"],
+  "key": {
+    "P": "minecraft:prismarine_shard",
+    "C": "minecraft:iron_chain",
+    "K": "minecraft:copper_ingot",
+    "R": "minecraft:redstone"
+  },
+  "result": {"id": "too_many_agents:guardian_ward", "count": 1}
+}

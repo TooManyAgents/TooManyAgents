@@ -21,9 +21,13 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     private int previousHeight;
 
     public AgentInventoryScreen(AgentInventoryMenu menu, Inventory inventory, Component title) {
-        super(menu, inventory, title);
+        //? if >=26.1 {
+        super(menu, inventory, title, 176, AgentInventoryMenu.PLAYER_Y + 96);
+        //?} else {
+        /*super(menu, inventory, title);
         imageWidth = 176;
         imageHeight = AgentInventoryMenu.PLAYER_Y + 96;
+        *///?}
         back = nextBack;
     }
 
@@ -52,29 +56,41 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     private int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
     private int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
 
-    @Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    // Under the carried item, which the screen draws after its contents.
+    //? if >=26.1 {
+    @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractContents(graphics, mouseX, mouseY, partialTick);
+    //?} else {
+    /*@Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
+    *///?}
         renderVitals(graphics);
         if (scrollable()) graphics.centeredText(font, "Scroll to view both inventories", leftPos + imageWidth / 2,
-            height - 9, 0xAEB6B5);
-        renderTooltip(graphics, mouseX, mouseY);
+            height - 9, 0xFFAEB6B5);
+        //? if <26.1
+        /*renderTooltip(graphics, mouseX, mouseY);*/
     }
 
+    //? if >=26.1 {
     @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+    //?} else {
+    /*@Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderBg(graphics, partialTick, mouseX, mouseY);
     }
 
     @Override protected void renderBg(GuiGraphicsExtractor graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.blit(BACKGROUND, leftPos, topPos, 0, 0, imageWidth, AgentInventoryMenu.PLAYER_Y);
-        graphics.blit(BACKGROUND, leftPos, playerInventoryTop(), 0, 126, imageWidth, 96);
+    *///?}
+        Draw.blit(graphics, BACKGROUND, leftPos, topPos, imageWidth, AgentInventoryMenu.PLAYER_Y, 0, 0, imageWidth, AgentInventoryMenu.PLAYER_Y, 256, 256, -1);
+        Draw.blit(graphics, BACKGROUND, leftPos, playerInventoryTop(), imageWidth, 96, 0, 126, imageWidth, 96, 256, 256, -1);
         // The last agent row contains equipment, not four extra storage slots.
         graphics.fill(leftPos + 97, topPos + 89, leftPos + 169, topPos + 107, 0xFFC6C6C6);
     }
 
-    @Override protected void renderLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        graphics.text(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0x404040, false);
-        graphics.text(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0x404040, false);
+    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        graphics.text(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0xFF404040, false);
+        graphics.text(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0xFF404040, false);
     }
 
     private static final Identifier HEART_CONTAINER = Identifier.withDefaultNamespace("hud/heart/container"),
@@ -91,15 +107,15 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         int rowHeight = rows == 1 ? 10 : Math.max(1, Math.min(10 - (rows - 2), bottom / (rows - 1)));
         for (int i = hearts - 1; i >= 0; i--) {
             int x = leftPos + i % 10 * 8, y = bottom - i / 10 * rowHeight;
-            graphics.blitSprite(HEART_CONTAINER, x, y, 9, 9);
-            if (i * 2 + 1 < health) graphics.blitSprite(HEART_FULL, x, y, 9, 9);
-            else if (i * 2 + 1 == health) graphics.blitSprite(HEART_HALF, x, y, 9, 9);
+            Draw.sprite(graphics, HEART_CONTAINER, x, y, 9, 9, -1);
+            if (i * 2 + 1 < health) Draw.sprite(graphics, HEART_FULL, x, y, 9, 9, -1);
+            else if (i * 2 + 1 == health) Draw.sprite(graphics, HEART_HALF, x, y, 9, 9, -1);
         }
         for (int i = 0; i < 10; i++) {
             int x = leftPos + imageWidth - i * 8 - 9;
-            graphics.blitSprite(FOOD_EMPTY, x, bottom, 9, 9);
-            if (i * 2 + 1 < food) graphics.blitSprite(FOOD_FULL, x, bottom, 9, 9);
-            else if (i * 2 + 1 == food) graphics.blitSprite(FOOD_HALF, x, bottom, 9, 9);
+            Draw.sprite(graphics, FOOD_EMPTY, x, bottom, 9, 9, -1);
+            if (i * 2 + 1 < food) Draw.sprite(graphics, FOOD_FULL, x, bottom, 9, 9, -1);
+            else if (i * 2 + 1 == food) Draw.sprite(graphics, FOOD_HALF, x, bottom, 9, 9, -1);
         }
     }
 

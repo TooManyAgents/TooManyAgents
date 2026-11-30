@@ -95,7 +95,7 @@ public final class BowCasting {
         this.agents = agents;
         this.agentOf = agentOf;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            Identifier.fromNamespaceAndPath("too_many_agents", "bow_charge"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing the bow's charge", () -> renderCharge(graphics, tick))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "bow_charge"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing the bow's charge", () -> renderCharge(graphics, tick))));
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Stations.SUMMONING_ORB.get(), SummoningOrbRenderer::new));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         toomanyagents.Contained.listen(LivingEntityUseItemEvent.Stop.class, this::release);
@@ -299,12 +299,12 @@ public final class BowCasting {
         long now = player.level().getGameTime();
         if (AgentModels.text(agent, "activity").equals("working")) {
             armed = null;
-            player.displayClientMessage(Component.literal("Stop " + name + " before archiving it."), true);
+            toomanyagents.Compat.tell(player, Component.literal("Stop " + name + " before archiving it."), true);
             client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS.value(), 0.6F, 0.6F));
         } else if (!armed(body)) {
             armed = body;
             armedUntil = now + ARMED;
-            player.displayClientMessage(Component.literal("Hit again to archive " + name), true);
+            toomanyagents.Compat.tell(player, Component.literal("Hit again to archive " + name), true);
             player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_BLOCK_HIT, SoundSource.PLAYERS, 1.0F, 1.2F, false);
         } else {
             armed = null;
@@ -312,11 +312,11 @@ public final class BowCasting {
                 player.level().addParticle(ParticleTypes.END_ROD, body.getRandomX(0.6), body.getRandomY(), body.getRandomZ(0.6), 0, 0.04, 0);
             player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.ILLUSIONER_MIRROR_MOVE, SoundSource.PLAYERS, 0.8F, 1.2F, false);
             player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.8F, 0.8F, false);
-            player.displayClientMessage(Component.literal("Archived " + name), true);
+            toomanyagents.Compat.tell(player, Component.literal("Archived " + name), true);
             agents.get().archiveConversation(id, true).whenComplete((unused, error) -> {
                 if (error == null) return;
                 LOG.warn("Could not archive {}", id, error);
-                client.execute(() -> player.displayClientMessage(Component.literal("Could not archive " + name + "."), true));
+                client.execute(() -> toomanyagents.Compat.tell(player, Component.literal("Could not archive " + name + "."), true));
             });
         }
     }
@@ -347,7 +347,7 @@ public final class BowCasting {
         if (armed == null) return;
         armed = null;
         var player = Minecraft.getInstance().player;
-        if (player != null) player.displayClientMessage(Component.empty(), true);
+        if (player != null) toomanyagents.Compat.tell(player, Component.empty(), true);
     }
 
     /** Places the new agent's ghost where the cast landed, waiting for its first message. */
@@ -364,7 +364,7 @@ public final class BowCasting {
     private void renderCharge(GuiGraphicsExtractor graphics, DeltaTracker delta) {
         var client = Minecraft.getInstance();
         var player = client.player;
-        if (player == null || client.options.hideGui) return;
+        if (player == null || /*? if >=26.3 {*/client.gui.hud.isHidden()/*?} else {*//*client.options.hideGui*//*?}*/) return;
         float partial = delta.getGameTimeDeltaPartialTick(false);
         var stack = charging(player);
         boolean charging = !stack.isEmpty();
@@ -410,8 +410,9 @@ public final class BowCasting {
             if (bright < 0.05F) continue;
             var slot = slots.get(i);
             int y = top + i * row;
-            int end = graphics.text(font, slot.modelLabel() + " ", x, y, alpha(0xFFFFFFFF, bright));
-            graphics.text(font, slot.effort(), end - 1, y, alpha(0xFF000000 | (i == at ? mix(rgb, 0xFFFFFF, flash) : 0xFFFFFF), bright));
+            String model = slot.modelLabel() + " ";
+            graphics.text(font, model, x, y, alpha(0xFFFFFFFF, bright));
+            graphics.text(font, slot.effort(), x + font.width(model), y, alpha(0xFF000000 | (i == at ? mix(rgb, 0xFFFFFF, flash) : 0xFFFFFF), bright));
         }
         if (none && shown > 0.1F) {
             String hint = "Choose presets in mod settings";
@@ -419,11 +420,8 @@ public final class BowCasting {
         }
         // The provider's icon marks the slot, shadowed like the text beside it so it reads over a bright world.
         int iconX = x - ProviderIcon.SIZE - 4, iconY = top + at * row;
-        graphics.setColor(0.25F, 0.25F, 0.25F, shown);
-        ProviderIcon.render(graphics, plan.provider, iconX + 1, iconY + 1);
-        graphics.setColor(1, 1, 1, shown);
-        ProviderIcon.render(graphics, plan.provider, iconX, iconY);
-        graphics.setColor(1, 1, 1, 1);
+        ProviderIcon.render(graphics, plan.provider, iconX + 1, iconY + 1, alpha(0xFF404040, shown));
+        ProviderIcon.render(graphics, plan.provider, iconX, iconY, alpha(0xFFFFFFFF, shown));
     }
 
     private static int mix(int rgb, int with, float amount) {

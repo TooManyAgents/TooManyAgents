@@ -1,6 +1,10 @@
 package toomanyagents.mobs;
 
 import net.minecraft.core.registries.Registries;
+//? if >=1.21.2 {
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+//?}
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -21,19 +25,29 @@ public final class Mobs {
 
     public static final DeferredHolder<EntityType<?>, EntityType<Clawd>> CLAWD = TYPES.register("clawd",
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
-            .build("too_many_agents:clawd"));
+            .build(id("clawd")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
         // Its spark reaches about half a block over its head, so its nametag sits above that, as Small Claude's sits over its own.
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F)
-            .build("too_many_agents:claude"));
+            .build(id("claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> SMALL_CLAUDE = TYPES.register("small_claude",
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
-            .build("too_many_agents:small_claude"));
+            .build(id("small_claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
         () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)
-            .build("too_many_agents:codex"));
+            .build(id("codex")));
 
     private Mobs() {}
+
+    //? if >=1.21.2 {
+    private static ResourceKey<EntityType<?>> id(String name) {
+        return ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("too_many_agents", name));
+    }
+    //?} else {
+    /*private static String id(String name) {
+        return "too_many_agents:" + name;
+    }
+    *///?}
 
     public static void register(IEventBus modBus) {
         TYPES.register(modBus);

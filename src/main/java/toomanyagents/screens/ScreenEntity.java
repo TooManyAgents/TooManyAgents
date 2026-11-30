@@ -21,10 +21,16 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.Level;
+//? if >=26.3 {
+import com.mojang.serialization.MapCodec;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+//?}
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import toomanyagents.AgentRules;
+import toomanyagents.Nbt;
 import toomanyagents.stations.StationIndex;
 
 /**
@@ -69,6 +75,9 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        //? if >=26.3 {
+        super.defineSynchedData(builder);
+        //?}
         builder.define(UP, Direction.UP).define(ID, "").define(NAME, "").define(OWNER, "").define(WIDTH, 1).define(HEIGHT, 1).define(HOLDER, "").define(COLOR, "");
     }
 
@@ -103,17 +112,24 @@ public final class ScreenEntity extends HangingEntity {
             entityData.set(COLOR, linked == null ? "" : stations.color(linked));
         });
     }
-    public Direction facing() { return direction; }
+    public Direction facing() { return getDirection(); }
     public Direction up() { return entityData.get(UP); }
     /** Page-right is page-up crossed with the outward normal. */
     static Direction right(Direction facing, Direction up) {
-        return Direction.fromDelta(up.getStepY() * facing.getStepZ() - up.getStepZ() * facing.getStepY(),
-            up.getStepZ() * facing.getStepX() - up.getStepX() * facing.getStepZ(),
-            up.getStepX() * facing.getStepY() - up.getStepY() * facing.getStepX());
+        int x = up.getStepY() * facing.getStepZ() - up.getStepZ() * facing.getStepY(),
+            y = up.getStepZ() * facing.getStepX() - up.getStepX() * facing.getStepZ(),
+            z = up.getStepX() * facing.getStepY() - up.getStepY() * facing.getStepX();
+        //? if >=26.3 {
+        return Direction.getNearest(x, y, z, null);
+        //?} else
+        /*return Direction.fromDelta(x, y, z);*/
     }
 
     @Override protected void setDirection(Direction facing) {
-        direction = facing;
+        //? if >=26.3 {
+        setDirectionRaw(facing);
+        //?} else
+        /*direction = facing;*/
         setYRot(facing.getAxis().isHorizontal() ? facing.get2DDataValue() * 90 : 0);
         yRotO = getYRot();
         recalculateBoundingBox();
@@ -197,63 +213,117 @@ public final class ScreenEntity extends HangingEntity {
     }
 
     /** Nor does anything a player shoots or throws. */
-    @Override public boolean hurt(DamageSource source, float amount) {
+    //? if >=26.3 {
+    @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        return !(source.getEntity() instanceof Player) && super.hurtServer(level, source, amount);
+    }
+    @Override public boolean hurtClient(DamageSource source) {
+        return !(source.getEntity() instanceof Player) && super.hurtClient(source);
+    }
+    //?} else {
+    /*@Override public boolean hurt(DamageSource source, float amount) {
         return !(source.getEntity() instanceof Player) && super.hurt(source, amount);
     }
+    *///?}
 
     /** Server: mined like deepslate, so it drops only for a pickaxe. Removing it closes its page, fails waiting calls and ends its lease. */
     void mined(Player player) {
-        if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(player);
+        //? if >=26.3 {
+        var level = (ServerLevel) level();
+        if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(level, player);
+        else playSound(SoundEvents.COPPER_BREAK, 1, 1);
+        kill(level);
+        //?} else {
+        /*if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(player);
         else playSound(SoundEvents.COPPER_BREAK, 1, 1);
         kill();
+        *///?}
     }
 
-    @Override public void dropItem(@Nullable Entity breaker) {
-        if (!level().getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS)) return;
+    //? if >=26.3 {
+    @Override public void dropItem(ServerLevel level, @Nullable Entity breaker) {
+    //?} else
+    /*@Override public void dropItem(@Nullable Entity breaker) {*/
+        if (!AgentRules.ENTITY_DROPS.on(level().getServer())) return;
         playSound(SoundEvents.COPPER_BREAK, 1, 1);
         if (breaker instanceof Player player && player.hasInfiniteMaterials()) return;
         // A ceiling drop must start below the remaining support blocks.
-        spawnAtLocation(new ItemStack(Screens.ITEM.get()), direction == Direction.DOWN ? -0.3F : 0);
+        var item = new ItemStack(Screens.ITEM.get());
+        float drop = getDirection() == Direction.DOWN ? -0.3F : 0;
+        //? if >=26.3 {
+        spawnAtLocation(level, item, drop);
+        //?} else
+        /*spawnAtLocation(item, drop);*/
     }
 
     @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
 
-    @Override public void addAdditionalSaveData(CompoundTag tag) {
+    //? if >=26.3 {
+    /** The saved fields as one tag, as 1.21.1 saved them. */
+    private static final MapCodec<CompoundTag> TAG = MapCodec.assumeMapUnsafe(CompoundTag.CODEC);
+
+    @Override protected void addAdditionalSaveData(ValueOutput out) {
+        if (newer != null) { out.store(TAG, newer); return; }
+        var tag = new CompoundTag();
+        write(tag);
+        out.store(TAG, tag);
+        super.addAdditionalSaveData(out);
+    }
+
+    @Override protected void readAdditionalSaveData(ValueInput in) { read(in.read(TAG).orElseGet(CompoundTag::new)); }
+    //?} else {
+    /*@Override public void addAdditionalSaveData(CompoundTag tag) {
         if (newer != null) { tag.merge(newer); return; }
-        Screen.CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
-        tag.putString("face", direction.getName());
-        tag.putString("up", up().getName());
-        tag.putInt("width", width());
-        tag.putInt("height", height());
-        if (owner() != null) tag.putUUID("owner", owner());
-        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
+        write(tag);
         super.addAdditionalSaveData(tag);
     }
 
-    @Override public void readAdditionalSaveData(CompoundTag tag) {
+    @Override public void readAdditionalSaveData(CompoundTag tag) { read(tag); }
+    *///?}
+
+    private void write(CompoundTag tag) {
+        Screen.CODEC.encodeStart(NbtOps.INSTANCE, record()).ifSuccess(value -> tag.put("screen", value));
+        tag.putString("face", getDirection().getName());
+        tag.putString("up", up().getName());
+        tag.putInt("width", width());
+        tag.putInt("height", height());
+        if (owner() != null) Nbt.putUuid(tag, "owner", owner());
+        tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
+    }
+
+    private void read(CompoundTag tag) {
         newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
         Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
-        setOwner(tag.hasUUID("owner") ? tag.getUUID("owner") : null);
+        setOwner(Nbt.uuid(tag, "owner"));
         // Vanilla rejects an anchor more than 16 blocks from the entity's center, which a large screen's corner can be.
-        pos = new BlockPos(tag.getInt("TileX"), tag.getInt("TileY"), tag.getInt("TileZ"));
-        entityData.set(WIDTH, Math.clamp(tag.getInt("width"), 1, MAX_SIZE));
-        entityData.set(HEIGHT, Math.clamp(tag.getInt("height"), 1, MAX_SIZE));
-        direction = Direction.byName(tag.getString("face"));
-        if (direction == null) direction = Direction.NORTH;
-        var up = Direction.byName(tag.getString("up"));
-        if (up == null || up.getAxis() == direction.getAxis()) up = direction.getAxis().isHorizontal() ? Direction.UP : Direction.NORTH;
+        var tile = new BlockPos(Nbt.integer(tag, "TileX", 0), Nbt.integer(tag, "TileY", 0), Nbt.integer(tag, "TileZ", 0));
+        //? if >=26.3 {
+        // A screen saved by 1.21.1 has only the tile coordinates.
+        pos = Nbt.pos(tag, "block_pos").orElse(tile);
+        //?} else
+        /*pos = tile;*/
+        entityData.set(WIDTH, Math.clamp(Nbt.integer(tag, "width", 0), 1, MAX_SIZE));
+        entityData.set(HEIGHT, Math.clamp(Nbt.integer(tag, "height", 0), 1, MAX_SIZE));
+        var face = Direction.byName(Nbt.string(tag, "face"));
+        if (face == null) face = Direction.NORTH;
+        var up = Direction.byName(Nbt.string(tag, "up"));
+        if (up == null || up.getAxis() == face.getAxis()) up = face.getAxis().isHorizontal() ? Direction.UP : Direction.NORTH;
         entityData.set(UP, up);
-        setDirection(direction);
+        setDirection(face);
     }
 
     // Like a painting, a screen never moves once placed.
-    @Override public void moveTo(double x, double y, double z, float yRot, float xRot) { setPos(x, y, z); }
+    //? if >=26.3 {
+    @Override public void snapTo(double x, double y, double z, float yRot, float xRot) { setPos(x, y, z); }
+    //?} else {
+    /*@Override public void moveTo(double x, double y, double z, float yRot, float xRot) { setPos(x, y, z); }
     @Override public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) { setPos(x, y, z); }
+    *///?}
     @Override public Vec3 trackingPosition() { return Vec3.atLowerCornerOf(pos); }
 
     @Override public Packet<ClientGamePacketListener> getAddEntityPacket(ServerEntity entity) {
         // Carry both axes so the first rendered frame already has its orientation.
-        return new ClientboundAddEntityPacket(this, direction.get3DDataValue() + 6 * up().get3DDataValue(), getPos());
+        return new ClientboundAddEntityPacket(this, getDirection().get3DDataValue() + 6 * up().get3DDataValue(), getPos());
     }
 
     @Override public void recreateFromPacket(ClientboundAddEntityPacket packet) {

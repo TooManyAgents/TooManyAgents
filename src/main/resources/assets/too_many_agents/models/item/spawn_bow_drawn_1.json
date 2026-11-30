@@ -1,6 +1,6 @@
 {
   "parent": "too_many_agents:item/summoning_bow_drawn_1",
-  "loader": "neoforge:item_layers",
+  "loader": {"id": "neoforge:item_layers", "optional": true},
   "textures": {
     "layer0": "too_many_agents:item/spawn_bow/drawn"
   }

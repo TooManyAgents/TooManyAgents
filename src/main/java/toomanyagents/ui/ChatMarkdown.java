@@ -2,10 +2,18 @@ package toomanyagents.ui;
 
 import java.util.ArrayList;
 import java.util.List;
+//? if >=1.21.6
+import java.util.Optional;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+//? if >=1.21.6 {
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+//?}
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+//? if >=1.21.9
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
@@ -23,7 +31,12 @@ import org.commonmark.parser.Parser;
 final class ChatMarkdown {
     static final int LINE_HEIGHT = 12;
     private static final int QUOTE_BAR = 0xFF5C5C5C;
-    private static final Style CODE = Style.EMPTY.withFont(Identifier.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);
+    //? if >=1.21.9 {
+    private static final Style CODE = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("too_many_agents", "code"))).withColor(0xEEEEEE);
+    //?} else
+    /*private static final Style CODE = Style.EMPTY.withFont(Identifier.fromNamespaceAndPath("too_many_agents", "code")).withColor(0xEEEEEE);*/
+    //? if >=1.21.6
+    private static final Identifier LINK = Identifier.fromNamespaceAndPath("too_many_agents", "link");
     private static final Parser PARSER = Parser.builder().extensions(List.of(
         TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
 
@@ -64,7 +77,7 @@ final class ChatMarkdown {
             var font = font(chat);
             x = (int) (x / scale);
             for (var run : runs) if (x >= run.x() && x < run.x() + font.width(run.text()))
-                return font.getSplitter().componentStyleAtWidth(run.text(), x - run.x());
+                return styleAtWidth(font, run.text(), x - run.x());
             return null;
         }
 
@@ -77,8 +90,8 @@ final class ChatMarkdown {
         void draw(GuiGraphicsExtractor graphics, Font chat, int x, int y, int color) {
             var font = font(chat);
             graphics.pose().pushMatrix();
-            graphics.pose().translate(x, y, 0);
-            graphics.pose().scale(scale, scale, 1);
+            Draw.translate(graphics, x, y);
+            Draw.scale(graphics, scale);
             for (var run : runs) graphics.text(font, run.text(), run.x(), 0, color, ChatFont.shadow(font));
             graphics.pose().popMatrix();
         }
@@ -440,10 +453,40 @@ final class ChatMarkdown {
         if (destination.startsWith(ComposerMentions.SCHEME)) {
             String target = destination.substring(ComposerMentions.SCHEME.length());
             style = style.withColor(ComposerMentions.INK & 0xFFFFFF);
-            return target.isEmpty() ? style : style.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, target));
+            return target.isEmpty() ? style : link(style, target);
         }
-        // Only OPEN_URL is emitted. The screen routes workspace paths separately.
-        return style.withColor(0x96C9DB).withUnderlined(true).withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, destination));
+        // Only links are emitted. The screen routes workspace paths separately.
+        return link(style.withColor(0x96C9DB).withUnderlined(true), destination);
+    }
+
+    /** The style of the character that reaches past width, measured as StringSplitter measures it, or null. */
+    static Style styleAtWidth(Font font, FormattedCharSequence text, int width) {
+        float[] left = {width};
+        Style[] found = {null};
+        text.accept((index, style, codepoint) -> {
+            left[0] -= font.getSplitter().stringWidth(FormattedCharSequence.codepoint(codepoint, style));
+            if (left[0] >= 0) return true;
+            found[0] = style;
+            return false;
+        });
+        return found[0];
+    }
+
+    /** A link the chat screen opens itself: a web address, or a path or reference BB can show. */
+    static Style link(Style style, String target) {
+        //? if >=1.21.6 {
+        return style.withClickEvent(new ClickEvent.Custom(LINK, Optional.of(StringTag.valueOf(target))));
+        //?} else
+        /*return style.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, target));*/
+    }
+
+    /** The target of the link style carries, or null. */
+    static String link(Style style) {
+        var click = style == null ? null : style.getClickEvent();
+        //? if >=1.21.6 {
+        return click instanceof ClickEvent.Custom custom && custom.id().equals(LINK) ? custom.payload().flatMap(Tag::asString).orElse(null) : null;
+        //?} else
+        /*return click == null ? null : click.getValue();*/
     }
 
     static String plain(FormattedCharSequence sequence) {

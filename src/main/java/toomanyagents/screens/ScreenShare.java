@@ -17,7 +17,6 @@ import java.util.concurrent.Executors;
 import java.util.zip.Deflater;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.cef.browser.ScreenBrowser;
 import org.lwjgl.system.MemoryUtil;
 import toomanyagents.Jpeg;
@@ -191,7 +190,7 @@ final class ScreenShare {
 
     private static void tell(String line) {
         var player = Minecraft.getInstance().player;
-        if (player != null) player.displayClientMessage(Component.literal(line), true);
+        if (player != null) toomanyagents.Compat.tell(player, Component.literal(line), true);
     }
 
     /** Whether someone is watching, so the page should keep drawing at full rate. */
@@ -590,7 +589,8 @@ final class ScreenShare {
     }
 
     private static void send(UUID screen, ScreenStream.Op op, byte[] data) {
-        if (Minecraft.getInstance().getConnection() != null) PacketDistributor.sendToServer(new ScreenStream.Message(screen, op, data));
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection != null) connection.send(new ScreenStream.Message(screen, op, data));
     }
 
     static JsonObject json(ScreenView view) {

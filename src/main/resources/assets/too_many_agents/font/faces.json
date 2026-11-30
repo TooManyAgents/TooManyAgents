@@ -75,6 +75,12 @@
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_horse.png", "ascent": 7, "height": 8, "chars": ["\uE047"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_villager.png", "ascent": 7, "height": 8, "chars": ["\uE048"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombified_piglin.png", "ascent": 7, "height": 8, "chars": ["\uE049"]},
-    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/unknown.png", "ascent": 7, "height": 8, "chars": ["\uE04A"]}
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/unknown.png", "ascent": 7, "height": 8, "chars": ["\uE04A"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/camel_husk.png", "ascent": 7, "height": 8, "chars": ["\uE04B"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/copper_golem.png", "ascent": 7, "height": 8, "chars": ["\uE04C"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/creaking.png", "ascent": 7, "height": 8, "chars": ["\uE04D"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/nautilus.png", "ascent": 7, "height": 8, "chars": ["\uE04E"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/parched.png", "ascent": 7, "height": 8, "chars": ["\uE04F"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_nautilus.png", "ascent": 7, "height": 8, "chars": ["\uE050"]}
   ]
 }

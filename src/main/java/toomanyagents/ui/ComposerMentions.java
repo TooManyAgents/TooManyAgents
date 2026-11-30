@@ -378,7 +378,7 @@ final class ComposerMentions {
         int y0 = bottom - height, y1 = bottom;
         bounds = new int[] {x0, y0, x0 + width, y1};
         graphics.pose().pushMatrix();
-        graphics.pose().translate(0, 0, 300);
+        Draw.lift(graphics, 300);
         graphics.fill(x0, y0, x0 + width, y1, 0xFF101010);
         Composer.panel(graphics, x0, y0, x0 + width, y1, Composer.EDGE);
         int y = y0 + 3;

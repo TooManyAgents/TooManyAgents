@@ -1,6 +1,8 @@
 package toomanyagents.mixin;
 
 import net.minecraft.core.particles.ParticleOptions;
+//? if >=26.3
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -35,17 +37,34 @@ abstract class ServerLevelMixin {
         if (ScriptChunkChangeEvent.watched) NeoForge.EVENT_BUS.post(new ScriptEntitySignalEvent(entity, code, false));
     }
 
-    @Inject(method = "sendParticles(Lnet/minecraft/core/particles/ParticleOptions;DDDIDDDD)I", at = @At("RETURN"))
+    //? if >=26.3 {
+    @Inject(method = "sendParticles(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDIDDDDDDLnet/minecraft/network/protocol/game/ClientboundLevelParticlesPacket$RandomizationType;)I", at = @At("RETURN"))
+    private void observeBroadcast(ParticleOptions options, boolean longDistance, boolean alwaysShow, double x, double y, double z,
+                                  int count, double dx, double dy, double dz, double speed, double ySpeed, double zSpeed,
+                                  ClientboundLevelParticlesPacket.RandomizationType randomization, CallbackInfoReturnable<Integer> result) {
+        if (ScriptChunkChangeEvent.watched) NeoForge.EVENT_BUS.post(new ScriptParticleEvent((ServerLevel) (Object) this, null, options,
+            longDistance, x, y, z, count, dx, dy, dz, speed));
+    }
+    //?} else {
+    /*@Inject(method = "sendParticles(Lnet/minecraft/core/particles/ParticleOptions;DDDIDDDD)I", at = @At("RETURN"))
     private void observeBroadcast(ParticleOptions options, double x, double y, double z, int count,
                                   double dx, double dy, double dz, double speed, CallbackInfoReturnable<Integer> result) {
         if (ScriptChunkChangeEvent.watched) NeoForge.EVENT_BUS.post(new ScriptParticleEvent((ServerLevel) (Object) this, null, options,
             false, x, y, z, count, dx, dy, dz, speed));
     }
+    *///?}
 
-    @Inject(method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/particles/ParticleOptions;ZDDDIDDDD)Z", at = @At("RETURN"))
+    //? if >=26.3 {
+    @Inject(method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/particles/ParticleOptions;ZZDDDIDDDD)Z", at = @At("RETURN"))
+    private void observeTargeted(ServerPlayer recipient, ParticleOptions options, boolean longDistance, boolean alwaysShow,
+                                 double x, double y, double z, int count, double dx, double dy, double dz,
+                                 double speed, CallbackInfoReturnable<Boolean> result) {
+    //?} else {
+    /*@Inject(method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/particles/ParticleOptions;ZDDDIDDDD)Z", at = @At("RETURN"))
     private void observeTargeted(ServerPlayer recipient, ParticleOptions options, boolean longDistance,
                                  double x, double y, double z, int count, double dx, double dy, double dz,
                                  double speed, CallbackInfoReturnable<Boolean> result) {
+    *///?}
         if (ScriptChunkChangeEvent.watched && result.getReturnValue()) NeoForge.EVENT_BUS.post(new ScriptParticleEvent((ServerLevel) (Object) this,
             recipient, options, longDistance, x, y, z, count, dx, dy, dz, speed));
     }

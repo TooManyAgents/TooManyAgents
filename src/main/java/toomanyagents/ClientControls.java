@@ -42,7 +42,17 @@ import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import org.lwjgl.glfw.GLFW;
+import toomanyagents.ui.Keys;
+//? if >=26.3 {
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.client.multiplayer.ClientLevel;
+import org.lwjgl.sdl.SDLMouse;
+import org.lwjgl.sdl.SDLVideo;
+//?} else
+/*import org.lwjgl.glfw.GLFW;*/
 
 /** Native client entry points. All screen and framebuffer access runs on the client thread. */
 public final class ClientControls {
@@ -51,7 +61,7 @@ public final class ClientControls {
     private final toomanyagents.ui.InventoryAgents inventoryAgents;
     private final toomanyagents.ui.SurveyMode survey;
     private final KeyMapping chatKey = new KeyMapping("Open chat interface", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, InputConstants.KEY_G, "Too Many Agents");
+        InputConstants.Type./*? if >=26.3 {*/KEYBOARD/*?} else {*//*KEYSYM*//*?}*/, InputConstants.KEY_G, Keys.CATEGORY);
     private boolean openInventoryOnTick;
     private String openChatOnTick, answerOnTick;
     private String selectedAgent;
@@ -63,7 +73,13 @@ public final class ClientControls {
         this.service = service;
         mentions = new AgentMentions(service);
         modBus.addListener(this::registerKeys);
-        modBus.addListener((net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) -> event.enqueueWork(() ->
+        //? if >=1.21.4 {
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterConditionalItemModelPropertyEvent event) ->
+            event.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "linked"), LinkedStation.CODEC));
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.ItemTintSources event) ->
+            event.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "project"), projectTint));
+        //?} else {
+        /*modBus.addListener((net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) -> event.enqueueWork(() ->
             net.minecraft.client.renderer.item.ItemProperties.register(toomanyagents.stations.Stations.STATION_ITEM.get(),
                 net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "linked"),
                 (stack, level, entity, seed) -> {
@@ -75,9 +91,11 @@ public final class ClientControls {
                 var project = tint == 0 ? stationProject(stack) : null;
                 return project == null ? 0xFFFFFFFF : 0xFF000000 | ProjectColor.worldRgb(project.color());
             }, toomanyagents.stations.Stations.STATION_ITEM.get()));
+        *///?}
         Contained.listen(RegisterClientCommandsEvent.class, this::registerCommands);
         Contained.listen(ClientTickEvent.Post.class, this::tick);
-        Contained.listen(PlayerInteractEvent.EntityInteractSpecific.class, this::interactSpecific);
+        //? if <26.3
+        /*Contained.listen(PlayerInteractEvent.EntityInteractSpecific.class, this::interactSpecific);*/
         Contained.listen(PlayerInteractEvent.EntityInteract.class, this::interact);
         Contained.listen(net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class, event -> otherAgent(event.getEntity(), event.getTarget(), true));
         Contained.listen(PlayerInteractEvent.RightClickBlock.class, this::interactBlock);
@@ -87,7 +105,8 @@ public final class ClientControls {
         inventoryAgents = new toomanyagents.ui.InventoryAgents(() -> service.get(), id -> selectedAgent = id, chatKey);
         toomanyagents.ui.HudHint.register();
         survey = new toomanyagents.ui.SurveyMode(() -> service.get());
-        toomanyagents.ui.LateOverlays.register();
+        //? if <26.3
+        /*toomanyagents.ui.LateOverlays.register();*/
         toomanyagents.ui.ContainedDraw.register();
         var nameTags = new toomanyagents.ui.AgentNameTags(() -> {
             var agents = service.get();
@@ -113,6 +132,35 @@ public final class ClientControls {
         new toomanyagents.ui.UnownedBodiesPrompt(service);
     }
 
+    //? if >=1.21.4 {
+    /** Whether a station item is linked to a project, which picks its item model. */
+    private record LinkedStation() implements net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperty {
+        static final com.mojang.serialization.MapCodec<LinkedStation> CODEC = com.mojang.serialization.MapCodec.unit(new LinkedStation());
+
+        @Override public boolean get(net.minecraft.world.item.ItemStack stack, ClientLevel level,
+                                     net.minecraft.world.entity.LivingEntity owner, int seed,
+                                     net.minecraft.world.item.ItemDisplayContext context) {
+            var station = stack.get(toomanyagents.stations.Stations.STATION_DATA.get());
+            return station != null && !station.projectId().isEmpty();
+        }
+
+        @Override public com.mojang.serialization.MapCodec<LinkedStation> type() { return CODEC; }
+    }
+
+    /** A station item's tint: its project's color. */
+    private final class ProjectTint implements net.minecraft.client.color.item.ItemTintSource {
+        @Override public int calculate(net.minecraft.world.item.ItemStack stack, ClientLevel level,
+                                       net.minecraft.world.entity.LivingEntity owner) {
+            var project = stationProject(stack);
+            return project == null ? 0xFFFFFFFF : 0xFF000000 | ProjectColor.worldRgb(project.color());
+        }
+
+        @Override public com.mojang.serialization.MapCodec<ProjectTint> type() { return projectTint; }
+    }
+
+    private final com.mojang.serialization.MapCodec<ProjectTint> projectTint = com.mojang.serialization.MapCodec.unit(ProjectTint::new);
+    //?}
+
     /** A station item stores its project id; show that project's current name and color. */
     private void stationTooltip(net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) {
         var station = event.getItemStack().get(toomanyagents.stations.Stations.STATION_DATA.get());
@@ -136,6 +184,8 @@ public final class ClientControls {
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
+        //? if >=1.21.9
+        event.registerCategory(Keys.CATEGORY);
         event.register(chatKey);
     }
 
@@ -218,7 +268,7 @@ public final class ClientControls {
             var agents = service.get();
             if (agents == null || client.level == null) continue;
             String waiting = unavailable();
-            if (waiting != null) { client.player.displayClientMessage(Component.literal(waiting), true); continue; }
+            if (waiting != null) { Compat.tell(client.player, Component.literal(waiting), true); continue; }
             var selected = selectedAgent == null ? new JsonObject() : agents.snapshot(selectedAgent);
             boolean hidden = JsonState.text(selected, "bodyState").equals("removed")
                 || JsonState.text(selected, "conversation").equals("archived");
@@ -234,7 +284,7 @@ public final class ClientControls {
                 openInventory();
             } else if (client.player != null) {
                 String waiting = unavailable();
-                client.player.displayClientMessage(Component.literal(waiting != null ? waiting : "Agents aren't ready yet."), false);
+                Compat.tell(client.player, Component.literal(waiting != null ? waiting : "Agents aren't ready yet."), false);
             }
         }
     }
@@ -252,7 +302,7 @@ public final class ClientControls {
         var client=Minecraft.getInstance();
         if(event.getHand()!=InteractionHand.MAIN_HAND || event.getEntity()!=client.player) return;
         String waiting=unavailable();
-        if(waiting!=null) client.player.displayClientMessage(Component.literal(waiting), true);
+        if(waiting!=null) Compat.tell(client.player, Component.literal(waiting), true);
         else if(service.get()!=null) openBlock(event.getPos());
     }
 
@@ -275,13 +325,15 @@ public final class ClientControls {
 
     // Clicking your own agent's body opens its chat; sneaking, its inventory, or just the composer for an agent without one.
     // The server refuses what the click would do to a mob (AgentRules.register).
-    private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+    //? if <26.3 {
+    /*private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         String agent = event.getLevel().isClientSide() ? managed(event.getTarget()) : null;
         if (agent == null) return;
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
         openChat(event, agent);
     }
+    *///?}
 
     private void interact(PlayerInteractEvent.EntityInteract event) {
         if (!event.getLevel().isClientSide()) return;
@@ -323,7 +375,7 @@ public final class ClientControls {
             String mention = mentions.mention(body);
             if (mention != null) line += " Type " + mention + " in chat to talk to it.";
         }
-        client.player.displayClientMessage(Component.literal(line), true);
+        Compat.tell(client.player, Component.literal(line), true);
     }
 
     private void openChat(PlayerInteractEvent event, String agent) {
@@ -403,8 +455,13 @@ public final class ClientControls {
                 if ("dev_disconnect".equals(action)) {
                     if (!DevelopmentWorld.ENABLED || client.level == null || client.hasSingleplayerServer())
                         throw new IllegalStateException("Not in a joined test world");
-                    client.level.disconnect();
+                    //? if >=26.3 {
+                    client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+                    client.disconnectWithProgressScreen();
+                    //?} else {
+                    /*client.level.disconnect();
                     client.disconnect();
+                    *///?}
                     client.gui.setScreen(new TitleScreen());
                     result.complete(new JsonObject());
                     return;
@@ -460,8 +517,13 @@ public final class ClientControls {
                         if (!DevelopmentWorld.ENABLED || (!current.equals(DevelopmentWorld.NAME) && !current.equals(DevelopmentWorld.OTHER_NAME)))
                             throw new IllegalStateException("World switching requires one of the two development worlds");
                         String next = current.equals(DevelopmentWorld.NAME) ? DevelopmentWorld.OTHER_NAME : DevelopmentWorld.NAME;
-                        client.level.disconnect();
+                        //? if >=26.3 {
+                        client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+                        client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")), false);
+                        //?} else {
+                        /*client.level.disconnect();
                         client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
+                        *///?}
                         client.gui.setScreen(new TitleScreen());
                         DevelopmentClient.open(next, null, false);
                     }
@@ -473,13 +535,16 @@ public final class ClientControls {
                             throw new IllegalStateException("Opening to LAN requires a development world");
                         // Test clients have no Minecraft account for the host to verify.
                         server.setUsesAuthentication(false);
-                        if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))
+                        //? if >=26.3 {
+                        if (!server.isPublished() && !server.publishServer(net.minecraft.server.MinecraftServer.MultiplayerScope.LAN, request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))
+                        //?} else
+                        /*if (!server.isPublished() && !server.publishServer(client.gameMode.getPlayerMode(), request.has("cheats") && request.get("cheats").getAsBoolean(), request.get("port").getAsInt()))*/
                             throw new IllegalStateException("Could not open the world to LAN");
                     }
                     case "screens" -> { result.complete(toomanyagents.screens.ScreenDiagnostics.status()); return; }
                     case "agent_key" -> { result.complete(toomanyagents.ui.AgentKey.diagnostics()); return; }
                     case "locator" -> { result.complete(toomanyagents.ui.AgentLocator.diagnostics()); return; }
-                    case "vanilla_chat" -> client.gui.setScreen(new ChatScreen(""));
+                    case "vanilla_chat" -> client.gui.setScreen(new ChatScreen(""/*? if >=1.21.9 {*/, false/*?}*/));
                     case "mod_settings" -> client.gui.setScreen(TooManyAgentsSettingsScreen.open(null));
                     case "archive_view" -> client.gui.setScreen(new toomanyagents.ui.ArchiveScreen(agents, toomanyagents.ui.SettingsFormScreen.backTo(null)));
                     case "inventory" -> {
@@ -517,9 +582,16 @@ public final class ClientControls {
                             double endX=request.get("endX").getAsDouble(), endY=request.get("endY").getAsDouble();
                             if(!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(endX) || !Double.isFinite(endY))
                                 throw new IllegalArgumentException("Invalid drag");
-                            screen.mouseClicked(x,y,0);
+                            //? if >=26.3 {
+                            var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
+                            screen.mouseClicked(new MouseButtonEvent(x, y, left), false);
+                            screen.mouseDragged(new MouseButtonEvent(endX, endY, left), endX-x, endY-y);
+                            screen.mouseReleased(new MouseButtonEvent(endX, endY, left));
+                            //?} else {
+                            /*screen.mouseClicked(x,y,0);
                             screen.mouseDragged(endX,endY,0,endX-x,endY-y);
                             screen.mouseReleased(endX,endY,0);
+                            *///?}
                         }
                         else if (action.equals("dev_drop")) {
                             if (!(client.gui.screen() instanceof toomanyagents.ui.AgentWorkspaceScreen || client.gui.screen() instanceof AgentChatScreen))
@@ -539,15 +611,28 @@ public final class ClientControls {
                             client.gui.screen().onFilesDrop(paths);
                         }
                         else if (action.equals("dev_input_state")) {
-                            long window = client.getWindow().handle();
                             var input = new JsonObject();
+                            //? if >=26.3 {
+                            input.addProperty("leftCommand", InputConstants.isKeyDown(Keys.KEY_LSUPER));
+                            input.addProperty("rightCommand", InputConstants.isKeyDown(Keys.KEY_RSUPER));
+                            //?} else {
+                            /*long window = client.getWindow().handle();
                             input.addProperty("leftCommand", GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_SUPER) == InputConstants.PRESS);
                             input.addProperty("rightCommand", GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_SUPER) == InputConstants.PRESS);
+                            *///?}
                             input.addProperty("narrator", client.options.narrator().get().toString());
                             input.addProperty("inKeyDispatch", KeyboardModifiers.CURRENT.get() != null);
-                            double[] cursorX = new double[1], cursorY = new double[1];
+                            //? if >=26.3 {
+                            try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+                                var cursorX = stack.mallocFloat(1); var cursorY = stack.mallocFloat(1);
+                                SDLMouse.SDL_GetMouseState(cursorX, cursorY);
+                                input.addProperty("cursorX", (double) cursorX.get(0)); input.addProperty("cursorY", (double) cursorY.get(0));
+                            }
+                            //?} else {
+                            /*double[] cursorX = new double[1], cursorY = new double[1];
                             GLFW.glfwGetCursorPos(window, cursorX, cursorY);
                             input.addProperty("cursorX", cursorX[0]); input.addProperty("cursorY", cursorY[0]);
+                            *///?}
                             input.addProperty("mouseGrabbed", client.mouseHandler.isMouseGrabbed());
                             input.addProperty("handlerX", client.mouseHandler.xpos()); input.addProperty("handlerY", client.mouseHandler.ypos());
                             result.complete(input);
@@ -556,9 +641,17 @@ public final class ClientControls {
                         else if (action.equals("dev_focus")) {
                             if (request.has("active")) {
                                 // Exercise the native focus callback without taking over the user's desktop.
-                                client.setWindowActive(request.get("active").getAsBoolean());
+                                //? if >=26.3 {
+                                client.getWindow().onFocus(request.get("active").getAsBoolean());
+                                //?} else
+                                /*client.setWindowActive(request.get("active").getAsBoolean());*/
                                 if (client.isWindowActive()) client.mouseHandler.grabMouse();
-                            } else GLFW.glfwFocusWindow(client.getWindow().handle());
+                            } else {
+                                //? if >=26.3 {
+                                SDLVideo.SDL_RaiseWindow(client.getWindow().handle());
+                                //?} else
+                                /*GLFW.glfwFocusWindow(client.getWindow().handle());*/
+                            }
                         }
                         else if (action.equals("dev_window_size")) {
                             int width = request.get("width").getAsInt(), height = request.get("height").getAsInt();
@@ -577,20 +670,37 @@ public final class ClientControls {
                             int slot = request.get("slot").getAsInt();
                             if (slot != -999 && (slot < 0 || slot >= menu.slots.size())) throw new IllegalArgumentException("Invalid slot");
                             var click = net.minecraft.world.inventory.ContainerInput.valueOf(request.get("click").getAsString());
-                            client.gameMode.handleInventoryMouseClick(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);
+                            //? if >=26.3 {
+                            client.gameMode.handleContainerInput(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);
+                            //?} else
+                            /*client.gameMode.handleInventoryMouseClick(menu.containerId, slot, request.get("button").getAsInt(), click, client.player);*/
                         }
                         else if (action.equals("dev_key")) {
-                            int key = request.get("key").getAsInt();
-                            if (key < InputConstants.KEY_SPACE || key > GLFW.GLFW_KEY_LAST) throw new IllegalArgumentException("Invalid key");
+                            // The tools send GLFW key codes and modifiers on every version.
+                            int key = Keys.glfwKey(request.get("key").getAsInt());
+                            //? if >=26.3 {
+                            if (key < 0) throw new IllegalArgumentException("Invalid key");
+                            //?} else
+                            /*if (key < InputConstants.KEY_SPACE || key > GLFW.GLFW_KEY_LAST) throw new IllegalArgumentException("Invalid key");*/
                             long window = client.getWindow().handle();
-                            int modifiers = request.has("modifiers") ? request.get("modifiers").getAsInt() : 0;
+                            int modifiers = Keys.glfwModifiers(request.has("modifiers") ? request.get("modifiers").getAsInt() : 0);
                             String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
+                            //? if >=26.3 {
+                            var event = new KeyEvent(key, Keys.keycode(key, modifiers), modifiers);
                             // "repeat" is what a held key sends while it stays down.
+                            if (phase.equals("repeat")) client.keyboardHandler.keyPress(window, InputConstants.REPEAT, event);
+                            else {
+                                if (!phase.equals("release")) client.keyboardHandler.keyPress(window, InputConstants.PRESS, event);
+                                if (!phase.equals("press")) client.keyboardHandler.keyPress(window, InputConstants.RELEASE, event);
+                            }
+                            //?} else {
+                            /*// "repeat" is what a held key sends while it stays down.
                             if (phase.equals("repeat")) client.keyboardHandler.keyPress(window, key, 0, InputConstants.REPEAT, modifiers);
                             else {
                                 if (!phase.equals("release")) client.keyboardHandler.keyPress(window, key, 0, InputConstants.PRESS, modifiers);
                                 if (!phase.equals("press")) client.keyboardHandler.keyPress(window, key, 0, InputConstants.RELEASE, modifiers);
                             }
+                            *///?}
                         }
                         else if (action.equals("dev_command") || action.equals("dev_aim") || action.equals("dev_mouse") || action.equals("dev_mouse_move") || action.equals("dev_scroll") || action.equals("dev_char")) {
                             result.complete(toomanyagents.screens.ScreenDiagnostics.develop(action, request));
@@ -614,17 +724,28 @@ public final class ClientControls {
                             int maximum = client.getWindow().calculateScale(0, client.isEnforceUnicode());
                             if (scale < 0 || scale > maximum) throw new IllegalArgumentException("GUI scale must be 0 (Auto) or 1-" + maximum);
                             client.options.guiScale().set(scale);
-                            client.resizeDisplay();
+                            //? if >=26.3 {
+                            client.resizeGui();
+                            //?} else
+                            /*client.resizeDisplay();*/
                         }
                         else if (action.equals("dev_pause")) client.gui.setScreen(new PauseScreen(true));
                         // F1, for clean recordings.
-                        else if (action.equals("dev_hide_gui")) client.options.hideGui = request.get("hidden").getAsBoolean();
+                        //? if >=26.3 {
+                        else if (action.equals("dev_hide_gui")) { if (client.gui.hud.isHidden() != request.get("hidden").getAsBoolean()) client.gui.hud.toggle(); }
+                        //?} else
+                        /*else if (action.equals("dev_hide_gui")) client.options.hideGui = request.get("hidden").getAsBoolean();*/
                         // Quit Game and Cmd+Q both end here; the game disconnects and saves on its way out.
                         else if (action.equals("dev_quit")) client.stop();
                         else if (action.equals("dev_leave")) {
                             // Follow the singleplayer PauseScreen disconnect lifecycle, including saving.
-                            client.level.disconnect();
+                            //? if >=26.3 {
+                            client.level.disconnect(ClientLevel.DEFAULT_QUIT_MESSAGE);
+                            client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")), false);
+                            //?} else {
+                            /*client.level.disconnect();
                             client.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
+                            *///?}
                             client.gui.setScreen(new TitleScreen());
                         }
                         else {
@@ -667,22 +788,47 @@ public final class ClientControls {
                     case "click" -> {
                         double x = request.get("x").getAsDouble();
                         double y = request.get("y").getAsDouble();
-                        int button = request.has("button") ? request.get("button").getAsInt() : 0;
+                        // The tools send GLFW button numbers on every version.
+                        int button = Keys.glfwButton(request.has("button") ? request.get("button").getAsInt() : 0);
                         if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
                             throw new IllegalArgumentException("Click coordinates must be inside the GUI-scaled screen bounds");
                         }
-                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x, y, button);
+                        //? if >=26.3 {
+                        var event = new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0));
+                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, event, false);
+                        NeoForge.EVENT_BUS.post(before);
+                        if (!before.isCanceled()) screen.mouseClicked(event, false);
+                        var released = new ScreenEvent.MouseButtonReleased.Pre(screen, event);
+                        NeoForge.EVENT_BUS.post(released);
+                        if (!released.isCanceled()) screen.mouseReleased(event);
+                        //?} else {
+                        /*var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x, y, button);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.mouseClicked(x, y, button);
                         var released = new ScreenEvent.MouseButtonReleased.Pre(screen, x, y, button);
                         NeoForge.EVENT_BUS.post(released);
                         if (!released.isCanceled()) screen.mouseReleased(x, y, button);
+                        *///?}
                     }
                     case "drag" -> {
                         double x = request.get("x").getAsDouble(), y = request.get("y").getAsDouble();
                         double endX = request.get("endX").getAsDouble(), endY = request.get("endY").getAsDouble();
                         for (double value : new double[] {x, y, endX, endY}) if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid drag");
-                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x, y, 0);
+                        //? if >=26.3 {
+                        var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
+                        var pressed = new MouseButtonEvent(x, y, left);
+                        var before = new ScreenEvent.MouseButtonPressed.Pre(screen, pressed, false);
+                        NeoForge.EVENT_BUS.post(before);
+                        if (!before.isCanceled()) screen.mouseClicked(pressed, false);
+                        var end = new MouseButtonEvent(endX, endY, left);
+                        var dragged = new ScreenEvent.MouseDragged.Pre(screen, end, endX - x, endY - y);
+                        NeoForge.EVENT_BUS.post(dragged);
+                        if (!dragged.isCanceled()) screen.mouseDragged(end, endX - x, endY - y);
+                        var released = new ScreenEvent.MouseButtonReleased.Pre(screen, end);
+                        NeoForge.EVENT_BUS.post(released);
+                        if (!released.isCanceled()) screen.mouseReleased(end);
+                        //?} else {
+                        /*var before = new ScreenEvent.MouseButtonPressed.Pre(screen, x, y, 0);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.mouseClicked(x, y, 0);
                         var dragged = new ScreenEvent.MouseDragged.Pre(screen, endX, endY, 0, endX - x, endY - y);
@@ -691,6 +837,7 @@ public final class ClientControls {
                         var released = new ScreenEvent.MouseButtonReleased.Pre(screen, endX, endY, 0);
                         NeoForge.EVENT_BUS.post(released);
                         if (!released.isCanceled()) screen.mouseReleased(endX, endY, 0);
+                        *///?}
                     }
                     case "hover" -> {
                         double x = request.get("x").getAsDouble(), y = request.get("y").getAsDouble();
@@ -713,7 +860,10 @@ public final class ClientControls {
                         }
                         if ((inputScreen instanceof toomanyagents.ui.AgentChatScreen || inputScreen instanceof toomanyagents.ui.SettingsFormScreen) && !(inputScreen.getFocused() instanceof EditBox)) {
                             // The chat's composer and a settings form's body search take typed characters through the screen, not as a focused child.
-                            value.chars().forEach(c -> inputScreen.charTyped((char) c, 0));
+                            //? if >=26.3 {
+                            value.chars().forEach(c -> inputScreen.charTyped(new CharacterEvent(c)));
+                            //?} else
+                            /*value.chars().forEach(c -> inputScreen.charTyped((char) c, 0));*/
                             break;
                         }
                         if (!(inputScreen.getFocused() instanceof EditBox edit)) {
@@ -727,12 +877,22 @@ public final class ClientControls {
                         edit.insertText(value);
                     }
                     case "key" -> {
-                        int key = request.get("key").getAsInt();
-                        int modifiers = request.has("modifiers") ? request.get("modifiers").getAsInt() : 0;
-                        var before = new ScreenEvent.KeyPressed.Pre(screen, key, 0, modifiers);
+                        // The tools send GLFW key codes and modifiers on every version.
+                        int key = Keys.glfwKey(request.get("key").getAsInt());
+                        int modifiers = Keys.glfwModifiers(request.has("modifiers") ? request.get("modifiers").getAsInt() : 0);
+                        //? if >=26.3 {
+                        if (key < 0) throw new IllegalArgumentException("Invalid key");
+                        var event = new KeyEvent(key, Keys.keycode(key, modifiers), modifiers);
+                        var before = new ScreenEvent.KeyPressed.Pre(screen, event);
+                        NeoForge.EVENT_BUS.post(before);
+                        if (!before.isCanceled()) screen.keyPressed(event);
+                        screen.keyReleased(event);
+                        //?} else {
+                        /*var before = new ScreenEvent.KeyPressed.Pre(screen, key, 0, modifiers);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.keyPressed(key, 0, modifiers);
                         screen.keyReleased(key, 0, modifiers);
+                        *///?}
                     }
                     case "close" -> screen.onClose();
                     case "scroll" -> {
@@ -827,21 +987,25 @@ public final class ClientControls {
         if (result.isDone()) return;
         var client = Minecraft.getInstance();
         var reply = new JsonObject();
-        com.mojang.blaze3d.platform.NativeImage image;
-        try {
-            image = Screenshot.takeScreenshot(client.getMainRenderTarget());
-        } catch (Exception failure) {
-            result.completeExceptionally(failure);
-            return;
-        }
         var path = FMLPaths.GAMEDIR.get().resolve("too-many-agents/screen.png").toAbsolutePath();
         reply.addProperty("path", path.toString());
-        reply.addProperty("width", image.getWidth());
-        reply.addProperty("height", image.getHeight());
         reply.addProperty("guiWidth", client.getWindow().getGuiScaledWidth());
         reply.addProperty("guiHeight", client.getWindow().getGuiScaledHeight());
         reply.addProperty("capturedAtMs", System.currentTimeMillis());
         reply.addProperty("screen", client.gui.screen() == null ? "game" : client.gui.screen().getClass().getSimpleName());
+        try {
+            //? if >=1.21.5 {
+            Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> save(image, path, reply, result));
+            //?} else
+            /*save(Screenshot.takeScreenshot(client.getMainRenderTarget()), path, reply, result);*/
+        } catch (Exception failure) {
+            result.completeExceptionally(failure);
+        }
+    }
+
+    private static void save(com.mojang.blaze3d.platform.NativeImage image, java.nio.file.Path path, JsonObject reply, CompletableFuture<JsonObject> result) {
+        reply.addProperty("width", image.getWidth());
+        reply.addProperty("height", image.getHeight());
         // Encoding a full-size PNG takes a tenth of a second, so it's written off the render thread, as vanilla's screenshots are.
         net.minecraft.util.Util.ioPool().execute(() -> {
             try (image) {

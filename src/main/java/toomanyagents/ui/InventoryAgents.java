@@ -19,10 +19,16 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+//? if >=26.3 {
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
+//? if <26.3
+/*import org.lwjgl.glfw.GLFW;*/
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
@@ -49,10 +55,13 @@ public final class InventoryAgents {
     private boolean hostOpen;
     private long newAgentRequest;
     // A panel edge under the pointer asks for the resize cursor while drawing; the next frame shows it.
-    private static boolean resizeWanted, resizeShown;
+    private static boolean resizeWanted;
+    //? if <26.3
+    /*private static boolean resizeShown;*/
     // The chat's widest, enough to keep the composer's settings on one row.
     private static final int CHAT_WIDTH = 540;
-    private static long resizeCursor;
+    //? if <26.3
+    /*private static long resizeCursor;*/
 
     /** Where the chat's details sit outside it, in screen coordinates, or null. */
     private int[] details;
@@ -87,11 +96,13 @@ public final class InventoryAgents {
     static void wantResize() { resizeWanted = true; }
 
     private static void showCursor() {
-        if (resizeWanted != resizeShown) {
+        //? if <26.3 {
+        /*if (resizeWanted != resizeShown) {
             if (resizeCursor == 0) resizeCursor = GLFW.glfwCreateStandardCursor(GLFW.GLFW_HRESIZE_CURSOR);
             GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().handle(), resizeWanted ? resizeCursor : 0);
             resizeShown = resizeWanted;
         }
+        *///?}
         resizeWanted = false;
     }
 
@@ -243,8 +254,11 @@ public final class InventoryAgents {
         } else {
             var inventory = (AbstractContainerScreen<?>) screen;
             leftEdge = inventory.getLeftPos();
-            if (screen instanceof InventoryScreen survival && survival.getRecipeBookComponent().isVisible()) leftEdge -= 154;
-            rightEdge = inventory.getLeftPos() + inventory.getXSize();
+            //? if >=26.3 {
+            if (screen instanceof InventoryScreen survival && survival.children().stream().anyMatch(child -> child instanceof RecipeBookComponent<?> book && book.isVisible())) leftEdge -= 154;
+            //?} else
+            /*if (screen instanceof InventoryScreen survival && survival.getRecipeBookComponent().isVisible()) leftEdge -= 154;*/
+            rightEdge = inventory.getLeftPos() + inventory./*? if >=26.1 {*/getImageWidth/*?} else {*//*getXSize*//*?}*/();
             // Keep vanilla effect icons and their tooltips reachable beside the inventory.
             if (!client.player.getActiveEffects().isEmpty()) rightEdge += 36;
         }
@@ -338,7 +352,7 @@ public final class InventoryAgents {
         AgentInventoryScreen.open(access.get(), id, null).whenComplete((unused, failure) -> {
             if (failure != null) Minecraft.getInstance().execute(() -> {
                 var player = Minecraft.getInstance().player;
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(Errors.reasonOr(failure, "Could not open the inventory.")), true);
+                if (player != null) toomanyagents.Compat.tell(player, net.minecraft.network.chat.Component.literal(Errors.reasonOr(failure, "Could not open the inventory.")), true);
             });
         });
     }
@@ -496,7 +510,7 @@ public final class InventoryAgents {
             if (request != newAgentRequest || client.level != requestWorld || client.gui.screen() != requestScreen
                     || world != requestWorld || parent != requestScreen || access.get() != requestAccess) return;
             if (failure != null) {
-                net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client.getToasts(),
+                net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
                     net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                     net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(Errors.sentence(failure)));
                 if (overlay()) parent.onClose();
@@ -564,7 +578,7 @@ public final class InventoryAgents {
         if (width < 12) return null;
         Pane next = new Pane(screen, x, y, width, height, scale);
         if (old == null || old.screen != screen || old.width != width || old.height != height || old.scale != scale) {
-            screen.init(Minecraft.getInstance(), Math.max(1, (int)(width / scale)), Math.max(1, (int)(height / scale)));
+            screen.init(/*? if <1.21.11 {*//*Minecraft.getInstance(), *//*?}*/Math.max(1, (int)(width / scale)), Math.max(1, (int)(height / scale)));
         }
         if (focus == old && old != null) focus = next;
         if (pressed == old && old != null) pressed = next;
@@ -642,6 +656,8 @@ public final class InventoryAgents {
     }
 
     private void render(ScreenEvent.Render.Post event) {
+        //? if >=26.3
+        if (resizeWanted) event.getGuiGraphics().requestCursor(CursorTypes.RESIZE_EW);
         showCursor();
         if (!prepare(event.getScreen())) return;
         draw(event.getGuiGraphics(), right, event.getMouseX(), event.getMouseY(), event.getPartialTick());
@@ -691,8 +707,12 @@ public final class InventoryAgents {
 
     private void draw(GuiGraphicsExtractor graphics, Pane pane, int mouseX, int mouseY, float partialTick) {
         if (pane == null) return;
-        graphics.flush();
-        var local = new PanelGraphics(graphics, pane);
+        //? if <1.21.6
+        /*graphics.flush();*/
+        //? if >=26.3 {
+        var local = new PanelGraphics(graphics, pane, (int) pane.localX(mouseX), (int) pane.localY(mouseY));
+        //?} else
+        /*var local = new PanelGraphics(graphics, pane);*/
         // The sidebar's face tags and slid-out rows reach far past its own width.
         int width = pane == left ? Minecraft.getInstance().getWindow().getGuiScaledWidth() : pane.screen.width;
         // Docked beside the sidebar, the chat's edges run the screen's full height like the sidebar's.
@@ -700,8 +720,9 @@ public final class InventoryAgents {
         if (pane == right && details != null) local.enableScissor((int) Math.floor(pane.localX(details[0])), 0, width, pane.screen.height);
         else if (pane == right && standalone()) local.enableScissor(0, (int) Math.floor(-pane.y / pane.scale), width, (int) Math.ceil((screenHeight - pane.y) / pane.scale));
         else local.enableScissor(0, 0, width, pane.screen.height);
-        pane.screen.renderWithTooltip(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
-        local.flush();
+        pane.screen./*? if >=26.1 {*/extractRenderStateWithTooltipAndSubtitles/*?} else {*//*renderWithTooltip*//*?}*/(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
+        //? if <1.21.6
+        /*local.flush();*/
         local.disableScissor();
     }
 
@@ -732,13 +753,19 @@ public final class InventoryAgents {
         if (pane == left && right != null) {
             focus = right;
             parent.setFocused(null);
-            pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+            //? if >=26.3 {
+            pane.screen.mouseClicked(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()), event.isDoubleClick());
+            //?} else
+            /*pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());*/
             return;
         }
         if (focus != null && focus.screen != pane.screen) focus.screen.setFocused(null);
         focus = pane;
         parent.setFocused(null);
-        pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+        //? if >=26.3 {
+        pane.screen.mouseClicked(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()), event.isDoubleClick());
+        //?} else
+        /*pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());*/
     }
 
     private void release(ScreenEvent.MouseButtonReleased.Pre event) {
@@ -747,15 +774,23 @@ public final class InventoryAgents {
         pressed = null;
         if (pane != null) {
             event.setCanceled(true);
-            pane.screen.mouseReleased(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+            //? if >=26.3 {
+            pane.screen.mouseReleased(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()));
+            //?} else
+            /*pane.screen.mouseReleased(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());*/
         }
     }
 
     private void drag(ScreenEvent.MouseDragged.Pre event) {
         if (!prepare(event.getScreen()) || pressed == null) return;
         event.setCanceled(true);
-        pressed.screen.mouseDragged(pressed.localX(event.getMouseX()), pressed.localY(event.getMouseY()),
+        //? if >=26.3 {
+        pressed.screen.mouseDragged(new MouseButtonEvent(pressed.localX(event.getMouseX()), pressed.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()),
+            event.getDragX() / pressed.scale, event.getDragY() / pressed.scale);
+        //?} else {
+        /*pressed.screen.mouseDragged(pressed.localX(event.getMouseX()), pressed.localY(event.getMouseY()),
             event.getMouseButton(), event.getDragX() / pressed.scale, event.getDragY() / pressed.scale);
+        *///?}
     }
 
     private void scroll(ScreenEvent.MouseScrolled.Pre event) {
@@ -768,7 +803,7 @@ public final class InventoryAgents {
 
     private void key(ScreenEvent.KeyPressed.Pre event) {
         if (!prepare(event.getScreen())) return;
-        int key = event.getKeyCode();
+        int key = event./*? if >=26.3 {*/getKey/*?} else {*//*getKeyCode*//*?}*/();
         // The digit isn't typed: the agent key is still held when its character comes.
         if (keysShown() && !chatClaimsNumbers() && sidebar.shortcut(key)) { event.setCanceled(true); return; }
         // The sidebar types nothing: after a click on it, only Escape is its key, and the rest stay the inventory's.
@@ -779,25 +814,41 @@ public final class InventoryAgents {
         boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null;
         // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is
         // being typed; with the agent key held it leaves from the chat too.
-        boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
+        //? if >=26.3 {
+        boolean leave = Minecraft.getInstance().options.keyInventory.matches(event.getKeyEvent()) || standalone() && workspaceKey.matches(event.getKeyEvent());
+        //?} else
+        /*boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());*/
         if ((!text || Composer.keys()) && leave) parent.onClose();
         // Escape dismisses a popup, then anything the chat has open, then leaves the whole screen.
-        else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
+        //? if >=26.3 {
+        else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(event.getKeyEvent());
+        else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(event.getKeyEvent());
+        else if (key == InputConstants.KEY_ESCAPE) parent.onClose();
+        else focus.screen.keyPressed(event.getKeyEvent());
+        //?} else {
+        /*else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
         else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(key, event.getScanCode(), event.getModifiers());
         else if (key == InputConstants.KEY_ESCAPE) parent.onClose();
         else focus.screen.keyPressed(key, event.getScanCode(), event.getModifiers());
+        *///?}
     }
 
     private void keyReleased(ScreenEvent.KeyReleased.Pre event) {
         if (!prepare(event.getScreen()) || focus == null || focus == left) return;
         event.setCanceled(true);
-        focus.screen.keyReleased(event.getKeyCode(), event.getScanCode(), event.getModifiers());
+        //? if >=26.3 {
+        focus.screen.keyReleased(event.getKeyEvent());
+        //?} else
+        /*focus.screen.keyReleased(event.getKeyCode(), event.getScanCode(), event.getModifiers());*/
     }
 
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         if (!prepare(event.getScreen()) || focus == null || focus == left) return;
         event.setCanceled(true);
-        focus.screen.charTyped(event.getCodePoint(), event.getModifiers());
+        //? if >=26.3 {
+        focus.screen.charTyped(event.getCharacterEvent());
+        //?} else
+        /*focus.screen.charTyped(event.getCodePoint(), event.getModifiers());*/
     }
 
     private void effects(ScreenEvent.RenderInventoryMobEffects event) {
@@ -827,7 +878,7 @@ public final class InventoryAgents {
             if (parent instanceof AbstractContainerScreen<?> inventory) {
                 var bounds = new JsonObject();
                 bounds.addProperty("x", inventory.getLeftPos()); bounds.addProperty("y", inventory.getTopPos());
-                bounds.addProperty("width", inventory.getXSize()); bounds.addProperty("height", inventory.getYSize());
+                bounds.addProperty("width", inventory./*? if >=26.1 {*/getImageWidth/*?} else {*//*getXSize*//*?}*/()); bounds.addProperty("height", inventory./*? if >=26.1 {*/getImageHeight/*?} else {*//*getYSize*//*?}*/());
                 var carried = inventory.getMenu().getCarried();
                 bounds.addProperty("carriedCount", carried.getCount());
                 var slots = new JsonArray();
@@ -867,6 +918,8 @@ public final class InventoryAgents {
                 row.addProperty("active", widget.active); row.addProperty("visible", widget.visible); row.addProperty("focused", widget.isFocused());
                 if (widget instanceof EditBox edit) row.addProperty("text", edit.getValue());
                 if (widget instanceof MultiLineEditBox edit) row.addProperty("text", edit.getValue());
+                //? if >=26.3
+                if (widget instanceof TextArea edit) row.addProperty("text", edit.getValue());
                 widgets.add(row);
             }
             if (child instanceof ContainerEventHandler nested) describeWidgets(nested, pane, name, widgets);
@@ -875,7 +928,19 @@ public final class InventoryAgents {
 
     private static final class PanelGraphics extends GuiGraphicsExtractor {
         private final Pane pane;
-        PanelGraphics(GuiGraphicsExtractor parent, Pane pane) {
+        //? if >=26.3 {
+        PanelGraphics(GuiGraphicsExtractor parent, Pane pane, int mouseX, int mouseY) {
+            super(Minecraft.getInstance(), Minecraft.getInstance().gameRenderer.gameRenderState().guiRenderState, mouseX, mouseY);
+            this.pane = pane;
+            pose().set(parent.pose());
+            pose().translate(pane.x, pane.y);
+            pose().scale(pane.scale, pane.scale);
+        }
+        // The super constructor sizes its scissor stack, in screen coordinates, before the pane is known.
+        @Override public int guiWidth() { return pane == null ? super.guiWidth() : pane.screen.width; }
+        @Override public int guiHeight() { return pane == null ? super.guiHeight() : pane.screen.height; }
+        //?} else {
+        /*PanelGraphics(GuiGraphicsExtractor parent, Pane pane) {
             super(Minecraft.getInstance(), Minecraft.getInstance().renderBuffers().bufferSource());
             this.pane = pane;
             pose().last().pose().set(parent.pose().last().pose());
@@ -888,6 +953,7 @@ public final class InventoryAgents {
             super.enableScissor((int)Math.floor(pane.x + x * pane.scale), (int)Math.floor(pane.y + y * pane.scale),
                 (int)Math.ceil(pane.x + right * pane.scale), (int)Math.ceil(pane.y + bottom * pane.scale));
         }
+        *///?}
         @Override public boolean containsPointInScissor(int x, int y) {
             return super.containsPointInScissor((int)(pane.x + x * pane.scale), (int)(pane.y + y * pane.scale));
         }

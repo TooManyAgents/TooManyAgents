@@ -154,7 +154,7 @@ final class AgentActions {
     /** Ambient behavior resumes from where the turn left the body. */
     void releaseBehavior() { if (holds.remove(agentId()) != null) ambient.restart(); }
     boolean behaviorHeld() { return holds.containsKey(agentId()); }
-    private String agentId() { return mob.getPersistentData().getString("too_many_agents_agent"); }
+    private String agentId() { return Nbt.string(mob.getPersistentData(), "too_many_agents_agent"); }
 
     boolean busy() { return action != null && "running".equals(action.get("status").getAsString()); }
     boolean scripted() { return scriptId != null; }
@@ -257,7 +257,7 @@ final class AgentActions {
      * a busy place would wake every script in it on every tick. A queue half full brings one too, before it overflows.
      */
     private boolean frameDue() {
-        long now = mob.getServer().getTickCount();
+        long now = mob.level().getServer().getTickCount();
         boolean due = wakeTick == 0 || wakeTick > 0 && now >= wakeTick || now - lastFrameTick >= 100
             || completedActionSequence != lastFrameSequence || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight
             || mob.getHealth() != lastFrameHealth || hands.getFoodData().getFoodLevel() != lastFrameFood
@@ -291,7 +291,7 @@ final class AgentActions {
     private long releasedTick = -1;
 
     void releaseScript() {
-        releasedTick = mob.getServer().getTickCount();
+        releasedTick = mob.level().getServer().getTickCount();
         scriptId = null;
         idleScript = pinned = false;
         schematics.clear();
@@ -437,7 +437,7 @@ final class AgentActions {
                                           Vec3 position, float volume, float pitch) {
         if (!Float.isFinite(volume) || !Float.isFinite(pitch) || !Double.isFinite(position.x)
             || !Double.isFinite(position.y) || !Double.isFinite(position.z)) throw error("script_invalid_sound_event");
-        var location = sound.value().getLocation();
+        var location = sound.value()./*? if >=1.21.2 {*/ location() /*?} else {*/ /*getLocation()*//*?}*/;
         String name = sound.unwrapKey().isPresent() && location.getNamespace().equals("minecraft")
             ? location.getPath() : location.toString();
         return JsonState.object("name", name, "position", JsonState.object("x", position.x, "y", position.y, "z", position.z),
@@ -519,7 +519,7 @@ final class AgentActions {
             var pos = BlockPos.containing(position(args));
             if (List.of("mine", "place", "interact", "place_entity", "update_sign", "set_command_block").contains(type)) {
                 var level = (ServerLevel) mob.level();
-                if (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxBuildHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
+                if (pos.getY() < level.getMinY() || pos.getY() >= level.getMinY() + level.getHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
                 if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw ScriptRequestRejection.beforeStart("target_unloaded_or_outside_world");
                 // Ground the body doesn't know is rock to its script, and is still the block it means.
                 var there = level.getBlockState(pos);
@@ -728,7 +728,7 @@ final class AgentActions {
                 }
                 case "set_command_block" -> finish("completed", "command_block_updated", hands.setCommandBlock(
                     checkedBlockTarget(), integer(args, "expectedStateId", -1), text(args, "command"), integer(args, "mode", 2), booleanOption(args, "trackOutput"),
-                    booleanOption(args, "conditional"), booleanOption(args, "alwaysActive"), player.get().hasPermissions(2)));
+                    booleanOption(args, "conditional"), booleanOption(args, "alwaysActive"), Compat.gamemaster(player.get())));
                 case "elytra_fly" -> {
                     if (creativeFlying) throw error("stop_creative_flight_before_gliding");
                     var result = hands.beginElytraFlight();
@@ -869,7 +869,7 @@ final class AgentActions {
             // A body that just died ends its action with the death once it is gone (closeAfterDeath), not with what failed.
             if (!mob.isAlive()) return;
             if (busy()) finish("failed", failure.getMessage(), null);
-            else if (releasedTick != mob.getServer().getTickCount()) throw failure;
+            else if (releasedTick != mob.level().getServer().getTickCount()) throw failure;
         } finally {
             if (drivesBody() && !travelled) {
                 if (creativeFlying) {
@@ -1303,7 +1303,7 @@ final class AgentActions {
             if (state.getCollisionShape(level, cell).move(cell.getX(), cell.getY(), cell.getZ()).toAabbs().stream().anyMatch(box::intersects))
                 return text + ": " + Building.name(state.getBlock()) + " at " + at(cell) + " is in the way";
         }
-        for (var entity : level.getEntities(mob, box, entity -> entity.isAlive() && (entity.canBeCollidedWith() || entity.isPushable())))
+        for (var entity : level.getEntities(mob, box, entity -> entity.isAlive() && (entity.canBeCollidedWith(/*? if >=1.21.6 {*/ mob /*?}*/) || entity.isPushable())))
             return text + ": " + entity.getName().getString() + " is in the way";
         return text;
     }
@@ -1323,7 +1323,7 @@ final class AgentActions {
             if (!(state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door) || mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) > 2.25) continue;
             if (!door.isOpen(state)) {
                 if (!net.minecraft.world.level.block.DoorBlock.isWoodenDoor(state) || !level.mayInteract(hands, cell)) return;
-                mob.swing(InteractionHand.MAIN_HAND);
+                Compat.swing(mob, InteractionHand.MAIN_HAND);
                 door.setOpen(mob, level, state, cell, true);
                 if (openedDoor == null) openedDoor = cell.immutable();
                 state = level.getBlockState(cell);
@@ -1346,8 +1346,8 @@ final class AgentActions {
      * blocks and operator-only block data. In singleplayer that is with cheats on.
      */
     private boolean operator() {
-        var owner = hands.owner() == null ? null : mob.getServer().getPlayerList().getPlayer(hands.owner());
-        return owner != null && owner.hasPermissions(2);
+        var owner = hands.owner() == null ? null : mob.level().getServer().getPlayerList().getPlayer(hands.owner());
+        return owner != null && Compat.gamemaster(owner);
     }
 
     /** A plan from a schematic file's bytes, a capture or a block list. GameAccess reads a queued call's file off the server thread. */
@@ -1583,7 +1583,7 @@ final class AgentActions {
         var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && settled() ? buildJob.inReach(mob.getEyePosition(), range, place, !tower.isEmpty()) : null;
         if (ready != null) {
             face(Vec3.atCenterOf(ready));
-            if (place) mob.swing(InteractionHand.MAIN_HAND);
+            if (place) Compat.swing(mob, InteractionHand.MAIN_HAND);
             buildTarget = null;
             resetMovement();
             if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", buildJob.result(null));
@@ -1623,7 +1623,7 @@ final class AgentActions {
         var level = (ServerLevel) mob.level();
         BlockState filler = null;
         float fastest = 0;
-        for (var stack : hands.getInventory().items) {
+        for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
             if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) continue;
             var state = item.getBlock().defaultBlockState();
             // A full, solid block the plan can spare, which the body can dig back up and keep.
@@ -1703,7 +1703,7 @@ final class AgentActions {
                 lift = -1;
                 throw error("game_master_block: only a creative agent whose player is an operator places it");
             }
-            mob.swing(InteractionHand.MAIN_HAND);
+            Compat.swing(mob, InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);
             placed = true;
         }

@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:condition",
+    "property": "too_many_agents:linked",
+    "on_false": {
+      "type": "minecraft:model",
+      "model": "too_many_agents:item/station",
+      "tints": [{"type": "too_many_agents:project"}]
+    },
+    "on_true": {
+      "type": "minecraft:model",
+      "model": "too_many_agents:item/station_linked",
+      "tints": [{"type": "too_many_agents:project"}]
+    }
+  }
+}

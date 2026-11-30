@@ -42,7 +42,7 @@ final class AboutPopup {
         if (px < x || px >= x + width || py < y || py >= y + height) return false;
         int row = (int) Math.floor((py - linksTop()) / ROW);
         if (py >= linksTop() && row < LINKS.size()) {
-            net.minecraft.util.Util.getPlatform().openUri(TooManyAgents.github(LINKS.get(row).page()));
+            /*? if >=26.3 {*/com.mojang.blaze3d.Blaze3D.openUri/*?} else {*//*net.minecraft.util.Util.getPlatform().openUri*//*?}*/(TooManyAgents.github(LINKS.get(row).page()));
             open = false;
         }
         return true;
@@ -60,8 +60,8 @@ final class AboutPopup {
         int x1 = x + width, left = x + 6, right = x1 - 6;
         double px = mouseX / scale, py = mouseY / scale;
         g.pose().pushMatrix();
-        g.pose().translate(0, 0, 500);
-        g.pose().scale(scale, scale, 1);
+        Draw.lift(g, 500);
+        Draw.scale(g, scale);
         g.fill(x, y, x1, y + height, 0xFF101010);
         Composer.panel(g, x, y, x1, y + height, Composer.EDGE);
         g.text(font, "Too Many Agents", left, y + 5, WHITE, false);

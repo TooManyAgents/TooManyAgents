@@ -2,14 +2,19 @@ package toomanyagents.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import net.minecraft.world.entity.EquipmentSlot;
+//? if <26.3
+/*import net.minecraft.world.entity.EquipmentSlot;*/
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.item.ItemStack;
+//? if <26.3 {
+/*import net.minecraft.world.item.ItemStack;
+*///?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
+//? if <26.3 {
+/*import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import toomanyagents.AgentHands;
+*///?}
 import toomanyagents.AgentRules;
 
 /**
@@ -24,7 +29,8 @@ abstract class MobLootMixin {
         return original.call(mob) && !AgentRules.isAgent(mob);
     }
 
-    @Inject(method = "canTakeItem", at = @At("HEAD"), cancellable = true)
+    //? if <26.3 {
+    /*@Inject(method = "canTakeItem", at = @At("HEAD"), cancellable = true)
     private void dressedByHands(ItemStack armour, CallbackInfoReturnable<Boolean> callback) {
         var mob = (Mob) (Object) this;
         if (!AgentRules.isAgent(mob)) return;
@@ -33,4 +39,5 @@ abstract class MobLootMixin {
         // Not what its species wears on its body, as a wolf its armour: hands have no such slot.
         callback.setReturnValue(hands != null && slot != EquipmentSlot.BODY && hands.getItemBySlot(slot).isEmpty());
     }
+    *///?}
 }

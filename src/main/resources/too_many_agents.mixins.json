@@ -38,6 +38,7 @@
     "AgentWearsDispensedMixin",
     "HuntAgentsGuardianMixin",
     "SunBurnMixin",
+    "AgentCopperStatueMixin",
     "AgentFreezesMixin",
     "AgentBumpsMixin",
     "AgentDropsMixin",

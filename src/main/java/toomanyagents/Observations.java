@@ -78,13 +78,13 @@ final class Observations {
         var saved = entity.getPersistentData();
         if (entity instanceof LivingEntity living && AgentRules.isAgent(living)) {
             var agent = new JsonObject();
-            agent.addProperty("id", saved.getString("too_many_agents_agent"));
+            agent.addProperty("id", Nbt.string(saved, "too_many_agents_agent"));
             if (entity.getCustomName() != null) agent.addProperty("name", entity.getCustomName().getString());
             if (entity instanceof Mob mob) {
                 agent.addProperty("navigationDone", mob.getNavigation().isDone());
             }
-            var owner = entity.getServer() == null ? null : AgentHands.owner(entity);
-            if (owner != null) agent.addProperty("owner", toomanyagents.stations.Stations.ownerName(entity.getServer(), owner));
+            var owner = entity.level().getServer() == null ? null : AgentHands.owner(entity);
+            if (owner != null) agent.addProperty("owner", toomanyagents.stations.Stations.ownerName(entity.level().getServer(), owner));
             result.add("agent", agent);
         }
         return result;
