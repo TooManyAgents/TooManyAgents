@@ -59,6 +59,15 @@ public final class DevelopmentClient {
 
     public static boolean enabled() { return !CLIENT.isBlank(); }
 
+    //? if >=26.3 {
+    /**
+     * A test client is driven by tools while someone else may be using the desktop, and tools/dev opens its window
+     * without focus. 26.3 would move and hide the real pointer all the same, so the game leaves it alone until its
+     * window really has the focus. 1.21.1's window library already does.
+     */
+    public static boolean leavesMouse() { return DevelopmentWorld.ENABLED && !DevelopmentWindow.focused(); }
+    //?}
+
     static void pauseMenu(ScreenEvent.Init.Post event) {
         if (!enabled() || !(event.getScreen() instanceof PauseScreen pause) || !pause.showsPauseMenu()) return;
         Button quit = null;

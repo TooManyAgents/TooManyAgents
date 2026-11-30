@@ -54,9 +54,6 @@ final class DevelopmentWindow {
         var window = Minecraft.getInstance().getWindow();
         //? if >=26.3 {
         long handle = window.handle();
-        // tools/dev opens a test client's window without the desktop's focus. No focus event says so, and Minecraft
-        // assumes it has it, so it would take the mouse on entering a world.
-        window.onFocus((SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_INPUT_FOCUS) != 0);
         if ((SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_FULLSCREEN) != 0 || !Files.isRegularFile(FILE)) return;
         //?} else
         //if (window.isFullscreen() || !Files.isRegularFile(FILE)) return;
@@ -80,6 +77,13 @@ final class DevelopmentWindow {
             *///?}
         } catch (Exception failure) { LogUtils.getLogger().warn("Could not restore the development window", failure); }
     }
+
+    //? if >=26.3 {
+    /** Whether the window has the desktop's focus, whatever the game believes. */
+    static boolean focused() {
+        return (SDLVideo.SDL_GetWindowFlags(Minecraft.getInstance().getWindow().handle()) & SDLVideo.SDL_WINDOW_INPUT_FOCUS) != 0;
+    }
+    //?}
 
     /** Whether a reasonable part of the window lands within some monitor's work area. */
     private static boolean visible(int x, int y, int width, int height) {

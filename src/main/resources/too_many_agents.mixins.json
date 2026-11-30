@@ -80,7 +80,8 @@
     "GameRendererScreenFailureMixin",
     "LevelRendererPoseMixin",
     "WorldOpenFlowsMixin",
-    "KubeJSLaunchMixin"
+    "KubeJSLaunchMixin",
+    "DevelopmentMouseMixin"
   ],
   "injectors": {
     "defaultRequire": 1
