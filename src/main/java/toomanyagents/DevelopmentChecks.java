@@ -166,7 +166,7 @@ final class DevelopmentChecks {
         //? if >=26.2 {
         body = EntityTypes.VILLAGER.create(level, EntitySpawnReason.COMMAND);
         //?} else
-        //body = EntityType.VILLAGER.create(level);
+        //body = EntityTypes.VILLAGER.create(level);
         require(body != null, "fixture_body_creation_failed");
         body.setNoAi(true);
         body.setCanPickUpLoot(false);

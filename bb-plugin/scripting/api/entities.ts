@@ -83,7 +83,7 @@ export interface Entity {
   airSupply?: number;
   /** ticks */
   maxAirSupply?: number;
-  /** [mainHand, offHand, feet, legs, chest, head] */
+  /** [mainHand, offHand, feet, legs, chest, head]; on 26.3 also body (a horse's or wolf's armour) and saddle */
   equipment: (Item | null)[];
   /** by effect id; name as in 'speed'; duration in ticks, amplifier 0 is level I */
   effects: Record<number, { id: number; name: string; amplifier: number; duration: number }>;

@@ -91,6 +91,7 @@ final class Schematic {
 
     // Vanilla structure files, upgraded the way the game loads them.
     private static Schematic structure(CompoundTag root, HolderLookup<Block> blocks, DataFixer fixer) {
+        nameBlockEntities(root);
         var tag = DataFixTypes.STRUCTURE.updateToCurrentVersion(fixer, root, NbtUtils.getDataVersion(root, 500));
         var size = list(tag, "size", Tag.TAG_INT);
         var box = new Builder(at(size, 0), at(size, 1), at(size, 2));
@@ -104,6 +105,26 @@ final class Schematic {
             if (block.get("nbt") instanceof CompoundTag nbt) box.blockEntities.put(index, nbt);
         }
         return box.build();
+    }
+
+    // The upgrader upgrades what a block entity holds only by its id, which our captures left out before 26.3:
+    // without it a chest's items stay as their version had them. A block entity missing one takes its block's.
+    private static void nameBlockEntities(CompoundTag root) {
+        var states = root.get("palettes") instanceof ListTag palettes && !palettes.isEmpty() && palettes.get(0) instanceof ListTag first
+            ? first : list(root, "palette", Tag.TAG_COMPOUND);
+        for (var entry : list(root, "blocks", Tag.TAG_COMPOUND)) {
+            var block = (CompoundTag) entry;
+            int state = Nbt.integer(block, "state", -1);
+            if (!(block.get("nbt") instanceof CompoundTag nbt) || nbt.contains("id") || state < 0 || state >= states.size()
+                || !(states.get(state) instanceof CompoundTag palette)) continue;
+            // A block state is {Name, Properties} before data version 5006 and {id, properties} from it.
+            var name = Identifier.tryParse(Nbt.string(palette, palette.contains("Name") ? "Name" : "id"));
+            var found = name == null ? Optional.<Block>empty() : BuiltInRegistries.BLOCK.getOptional(name);
+            if (found.isEmpty()) continue;
+            var blockState = found.get().defaultBlockState();
+            BuiltInRegistries.BLOCK_ENTITY_TYPE.stream().filter(type -> type.isValid(blockState)).findFirst()
+                .ifPresent(type -> nbt.putString("id", BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type).toString()));
+        }
     }
 
     // Sponge .schem: v1 and v2 at the root, v3 nested with its blocks under "Blocks".
@@ -365,7 +386,12 @@ final class Schematic {
             int index = box.index(pos.getX() - min.getX(), pos.getY() - min.getY(), pos.getZ() - min.getZ());
             box.cells[index] = box.add(level.getBlockState(pos));
             var entity = level.getBlockEntity(pos);
-            if (entity != null) box.blockEntities.put(index, entity.saveWithoutMetadata(level.registryAccess()));
+            if (entity != null) {
+                // With its id, as a structure block saves it, so another version's upgrader can upgrade what it holds.
+                var data = entity.saveWithoutMetadata(level.registryAccess());
+                data.putString("id", BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(entity.getType()).toString());
+                box.blockEntities.put(index, data);
+            }
         }
         return box.build();
     }

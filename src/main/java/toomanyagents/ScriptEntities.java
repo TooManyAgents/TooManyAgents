@@ -19,9 +19,10 @@ import net.minecraft.world.item.ItemStack;
 
 /** Adds native values to an already bounded observation; never discovers entities. */
 final class ScriptEntities {
+    // mineflayer's equipment, by the protocol's slot numbers. From 1.21.5 it also has a mount's body armour and saddle.
     private static final EquipmentSlot[] EQUIPMENT = {
         EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET,
-        EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD
+        EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD/*? if >=1.21.5 {*/, EquipmentSlot.BODY, EquipmentSlot.SADDLE/*?}*/
     };
 
     private ScriptEntities() {}

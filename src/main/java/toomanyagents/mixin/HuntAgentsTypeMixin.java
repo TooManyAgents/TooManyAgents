@@ -32,7 +32,7 @@ abstract class HuntAgentsTypeMixin {
         target = "Lnet/minecraft/world/entity/LivingEntity;canAttackType(Lnet/minecraft/world/entity/EntityType;)Z"))
     private boolean asPlayer(LivingEntity attacker, EntityType<?> type, Operation<Boolean> original,
                              @Local(argsOnly = true, ordinal = 1) LivingEntity target) {
-        return original.call(attacker, AgentRules.isAgent(target) ? EntityType.PLAYER : type);
+        return original.call(attacker, AgentRules.isAgent(target) ? EntityTypes.PLAYER : type);
     }
     *///?}
 }

@@ -1328,15 +1328,9 @@ final class GameAccess {
     private volatile MobTypes mobTypes;
 
     // Mobs that can't be sent anywhere, pass through walls, can't move, or tear up the world.
-    //? if >=26.2 {
-    private static final Set<EntityType<?>> NEVER_BODIES = Set.of(EntityTypes.GHAST, EntityTypes.HAPPY_GHAST, EntityTypes.PHANTOM, EntityTypes.BAT,
-        EntityTypes.SLIME, EntityTypes.MAGMA_CUBE, EntityTypes.SULFUR_CUBE, EntityTypes.ENDER_DRAGON, EntityTypes.GIANT, EntityTypes.VEX,
-        EntityTypes.SHULKER, EntityTypes.WITHER, EntityTypes.SQUID, EntityTypes.GLOW_SQUID);
-    //?} else {
-    /*private static final Set<EntityType<?>> NEVER_BODIES = Set.of(EntityType.GHAST, EntityType.PHANTOM, EntityType.BAT, EntityType.SLIME,
-        EntityType.MAGMA_CUBE, EntityType.ENDER_DRAGON, EntityType.GIANT, EntityType.VEX, EntityType.SHULKER, EntityType.WITHER,
-        EntityType.SQUID, EntityType.GLOW_SQUID);
-    *///?}
+    private static final Set<EntityType<?>> NEVER_BODIES = Set.of(EntityTypes.GHAST, EntityTypes.PHANTOM, EntityTypes.BAT, EntityTypes.SLIME,
+        EntityTypes.MAGMA_CUBE, EntityTypes.ENDER_DRAGON, EntityTypes.GIANT, EntityTypes.VEX, EntityTypes.SHULKER, EntityTypes.WITHER,
+        EntityTypes.SQUID, EntityTypes.GLOW_SQUID/*? if >=26.2 {*/, EntityTypes.HAPPY_GHAST, EntityTypes.SULFUR_CUBE/*?}*/);
 
     private static boolean bodyType(EntityType<?> type, net.minecraft.world.flag.FeatureFlagSet features) {
         return type.canSummon() && type.canSerialize() && type.isEnabled(features) && !NEVER_BODIES.contains(type);

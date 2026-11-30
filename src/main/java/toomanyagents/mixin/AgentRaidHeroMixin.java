@@ -26,7 +26,7 @@ abstract class AgentRaidHeroMixin {
     //?} else {
     /*@WrapOperation(method = "die", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getType()Lnet/minecraft/world/entity/EntityType;"))
     private EntityType<?> asPlayer(Entity killer, Operation<EntityType<?>> original) {
-        return killer instanceof LivingEntity living && AgentRules.isAgent(living) ? EntityType.PLAYER : original.call(killer);
+        return killer instanceof LivingEntity living && AgentRules.isAgent(living) ? EntityTypes.PLAYER : original.call(killer);
     }
     *///?}
 

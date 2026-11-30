@@ -39,7 +39,7 @@ interface Entity {
   elytraFlying?: boolean;   // gliding with an elytra
   airSupply?: number;   // ticks
   maxAirSupply?: number;   // ticks
-  equipment: (Item | null)[];   // [mainHand, offHand, feet, legs, chest, head]
+  equipment: (Item | null)[];   // [mainHand, offHand, feet, legs, chest, head]; on 26.3 also body (a horse's or wolf's armour) and saddle
   effects: Record<number, { id: number; name: string; amplifier: number; duration: number }>;   // by effect id; name as in 'speed'; duration in ticks, amplifier 0 is level I
   getCustomName(): ChatMessage | null;
   getDroppedItem(): Item | null;   // for dropped item entities

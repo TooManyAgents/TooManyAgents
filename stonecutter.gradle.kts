@@ -108,6 +108,8 @@ stonecutter parameters {
         swap("26.2", "\\.gui\\.getChat\\(\\)", ".gui.getChat()", "\\.gui\\.hud\\.getChat\\(\\)", ".gui.hud.getChat()")
         swap("26.2", "$minecraft\\.getOverlay\\(\\)", "$1.getOverlay()", "$minecraft\\.gui\\.overlay\\(\\)", "$1.gui.overlay()")
         moved("26.2", "net.minecraft.world.entity.monster.Slime", "net.minecraft.world.entity.monster.cubemob.Slime")
+        // The entity type constants; EntityType.Builder stays.
+        swap("26.2", "\\bEntityType\\.([A-Z][A-Z_]+)\\b", "EntityType.$1", "\\bEntityTypes\\.([A-Z][A-Z_]+)\\b", "EntityTypes.$1")
         // Reads only: 26.2 hides the GUI with a toggle, not by setting the field.
         swap("26.2", "$minecraft\\.options\\.hideGui\\b(?!\\s*=[^=])", "$1.options.hideGui", "$minecraft\\.gui\\.hud\\.isHidden\\(\\)", "$1.gui.hud.isHidden()")
         renamed("26.3", "EnderMan", "Enderman")
