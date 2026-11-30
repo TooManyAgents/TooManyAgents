@@ -54,7 +54,9 @@ test('time follows the daylight clock', ['bot.time', 'Time.timeOfDay', 'Time.isD
     await until(() => String(bot.time.bigTime) === String(daytime));
     const { timeOfDay, isDay, day, moonPhase, doDaylightCycle } = bot.time;
     // The game's own clock agrees.
-    if (timeOfDay !== await value('time query daytime') || day !== await value('time query day'))
+    // 26.3 asks the day timeline: where it is in the day, and how many days have passed.
+    const [timeQuery, dayQuery] = bot.version === '1.21.1' ? ['time query daytime', 'time query day'] : ['time query day', 'time query day repetition'];
+    if (timeOfDay !== await value(timeQuery) || day !== await value(dayQuery))
       throw new Error(`time ${timeOfDay} day ${day} disagrees with /time query`);
     return { timeOfDay, isDay, day, moonPhase, doDaylightCycle, bigTime: String(bot.time.bigTime) };
   };
@@ -76,7 +78,8 @@ test('weather follows /weather', ['bot.isRaining', 'bot.rainState', 'bot.thunder
   const clear = await until(() => !bot.isRaining && bot.rainState === 0, 200);
   await bot.command('weather thunder');
   const raining = await until(() => bot.isRaining && bot.rainState === 1 && bot.thunderState === 1, 200);
-  const predicate = await passes('execute if predicate {condition:"minecraft:weather_check",raining:true,thundering:true}');
+  // An inline predicate names its kind by condition on 1.21.1 and by type on 26.3.
+  const predicate = await passes(`execute if predicate {${bot.version === '1.21.1' ? 'condition' : 'type'}:"minecraft:weather_check",raining:true,thundering:true}`);
   const states = { isRaining: bot.isRaining, rainState: bot.rainState, thunderState: bot.thunderState };
   await bot.command(wasRaining ? 'weather rain' : 'weather clear');
   return { clear, raining, predicate, states };

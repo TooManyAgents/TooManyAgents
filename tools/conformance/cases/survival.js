@@ -59,7 +59,9 @@ test('a fall hurts', ['bot.health', 'Entity.onGround'], { setup: [...fresh, 'tp 
   return { landed: bot.entity.onGround, hurt: bot.health < 20, at: rel(bot.entity.position) };
 });
 
-test('fire burns', ['bot.event:entityHurt', 'Entity.health'], { setup: [...fresh, 'data merge entity {agent} {Fire:200s}'] }, async t => {
+// Under a roof, since rain puts a fire out. (fresh clears it again.)
+test('fire burns', ['bot.event:entityHurt', 'Entity.health'], { setup: [...fresh, 'fill ~-1 ~3 ~-1 ~1 ~3 ~1 minecraft:stone',
+  'data merge entity {agent} {Fire:200s}'] }, async t => {
   // Healing can outpace a burn between two looks, so the hurt itself is what's seen.
   const [victim] = await nextEvent('entityHurt', { where: victim => victim === bot.entity });
   const health = victim.health;

@@ -12,14 +12,21 @@ const old = bot.version === '1.21.1';
 const forms = old
   ? { nameTag: `name_tag[custom_name='"Rex"']`,
       boat: ['summon minecraft:boat ~6 ~ ~6 {Tags:["conf"]}', 'data merge entity @e[type=minecraft:boat,tag=conf,limit=1] {Type:"spruce"}'],
-      speed: 'minecraft:generic.movement_speed' }
+      speed: 'minecraft:generic.movement_speed', carried: name => `{Name:"minecraft:${name}"}` }
   : { nameTag: 'name_tag[custom_name="Rex"]',
-      boat: ['summon minecraft:spruce_boat ~6 ~ ~6 {Tags:["conf"]}'], speed: 'minecraft:movement_speed' };
+      boat: ['summon minecraft:spruce_boat ~6 ~ ~6 {Tags:["conf"]}'], speed: 'minecraft:movement_speed', carried: name => `"minecraft:${name}"` };
+// A synchronized value by its name: keys differ between versions (26.3 adds age_locked after baby, for one).
+const meta = (entity, name) => {
+  const key = bot.registry.entitiesByName[entity.name].metadataKeys.indexOf(name);
+  if (key < 0) throw new Error(`${entity.name} has no synchronized ${name}`);
+  return entity.metadata[key];
+};
 const boatWood = boat => old ? ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'cherry', 'dark_oak', 'mangrove', 'bamboo'][boat.metadata[11] ?? 0]
   : boat.name.replace(/_(chest_)?(boat|raft)$/, '');
 
-// Peaceful again after a case that needed monsters: they stay until its oracles have run.
-const clear = ['difficulty peaceful', 'kill @e[tag=conf]', 'kill @e[type=minecraft:item,distance=..40]', 'kill @e[type=minecraft:experience_orb,distance=..40]',
+// Peaceful again after a case that needed monsters: they stay until its oracles have run. The agent back at the
+// origin, where a chase may have left it elsewhere.
+const clear = ['difficulty peaceful', 'tp {agent} ~ ~ ~', 'kill @e[tag=conf]', 'kill @e[type=minecraft:item,distance=..40]', 'kill @e[type=minecraft:experience_orb,distance=..40]',
   'kill @e[type=minecraft:arrow,distance=..60]', 'fill ~-8 ~ ~-8 ~8 ~5 ~8 minecraft:air', 'fill ~-8 ~-1 ~-8 ~8 ~-1 ~8 minecraft:grass_block'];
 // A still creature at (dx, 0, dz), then its own data.
 const summon = (kind, dx, dz, data, dy = 0) => [`summon minecraft:${kind} ~${dx} ~${dy} ~${dz} {Tags:["conf"],NoAI:1b}`,
@@ -68,12 +75,12 @@ test('metadata of farm animals and a villager', ['Entity.metadata', 'Entity.main
   async t => {
     const sheep = near('sheep', -6, -4), wolf = near('wolf', -3, -4), cat = near('cat', 0, -4), horse = near('horse', 3, -4);
     const villager = near('villager', 6, -4);
-    const data = villager.metadata[18];
+    const data = meta(villager, 'villager_data');
     const facts = {
-      sheepColor: sheep.metadata[17] & 15, sheared: !!(sheep.metadata[17] & 16),
-      wolfCollar: wolf.metadata[20], wolfTame: !!(wolf.metadata[17] & 4), wolfOwner: wolf.metadata[18],
-      cat: native('cat_variant', cat.metadata[19]),
-      horseVariant: horse.metadata[18], horseTame: !!(horse.metadata[17] & 2),
+      sheepColor: meta(sheep, 'wool') & 15, sheared: !!(meta(sheep, 'wool') & 16),
+      wolfCollar: meta(wolf, 'collar_color'), wolfTame: !!(meta(wolf, 'flags') & 4), wolfOwner: meta(wolf, 'owneruuid'),
+      cat: native('cat_variant', meta(cat, 'variant')),
+      horseVariant: meta(horse, 'type_variant'), horseTame: !!(meta(horse, 'flags') & 2),
       profession: native('villager_profession', data.villagerProfession), villagerType: native('villager_type', data.villagerType),
       villagerLevel: data.level, villagerHand: villager.mainHand,
     };
@@ -94,14 +101,14 @@ test('metadata of monsters', ['Entity.metadata'],
   { setup: [...clear, 'difficulty easy',
     ...summon('creeper', -4, -4, '{powered:1b}'),
     // Under a roof, or daylight sends the enderman away.
-    'fill ~-1 ~3 ~-5 ~1 ~3 ~-3 minecraft:stone', ...summon('enderman', 0, -4, '{carriedBlockState:{Name:"minecraft:melon"}}'),
+    'fill ~-1 ~3 ~-5 ~1 ~3 ~-3 minecraft:stone', ...summon('enderman', 0, -4, `{carriedBlockState:${forms.carried('melon')}}`),
     ...summon('slime', 4, -4, '{Size:2}')] },
   async t => {
     const creeper = near('creeper', -4, -4), enderman = near('enderman', 0, -4), slime = near('slime', 4, -4);
-    const facts = { powered: creeper.metadata[17], carried: stateName(enderman.metadata[16]),
-      slimeSize: slime.metadata[16], types: [creeper.type, enderman.type, slime.type] };
+    const facts = { powered: meta(creeper, 'is_powered'), carried: stateName(meta(enderman, 'carry_state')),
+      slimeSize: meta(slime, 'size'), types: [creeper.type, enderman.type, slime.type] };
     t.oracle(`data get entity ${creeper.uuid} powered`, facts.powered ? 1 : 0);
-    t.oracle(`execute if data entity ${enderman.uuid} {carriedBlockState:{Name:"minecraft:${facts.carried}"}}`);
+    t.oracle(`execute if data entity ${enderman.uuid} {carriedBlockState:${forms.carried(facts.carried)}}`);
     // The saved Size counts from 0.
     t.oracle(`data get entity ${slime.uuid} Size`, facts.slimeSize - 1);
     return facts;
@@ -119,9 +126,9 @@ test('metadata of other creatures', ['Entity.metadata'],
     const fox = near('fox', -6, -4), panda = near('panda', -3, -4), bee = near('bee', 0, -4), axolotl = near('axolotl', 3, -4);
     const frog = near('frog', 6, -4), fish = near('tropical_fish', 0, 4);
     const genes = ['normal', 'lazy', 'worried', 'playful', 'brown', 'weak', 'aggressive'];
-    const facts = { fox: ['red', 'snow'][fox.metadata[17]], pandaGenes: [genes[panda.metadata[20]], genes[panda.metadata[21]]],
-      beeNectar: !!(bee.metadata[17] & 8), axolotl: axolotl.metadata[17], frog: native('frog_variant', frog.metadata[17]),
-      fish: fish.metadata[17] };
+    const facts = { fox: ['red', 'snow'][meta(fox, 'type')], pandaGenes: [genes[meta(panda, 'main_gene')], genes[meta(panda, 'hidden_gene')]],
+      beeNectar: !!(meta(bee, 'flags') & 8), axolotl: meta(axolotl, 'variant'), frog: native('frog_variant', meta(frog, 'variant')),
+      fish: meta(fish, 'type_variant') };
     t.oracle(`execute if data entity ${fox.uuid} {Type:"${facts.fox}"}`);
     t.oracle(`execute if data entity ${panda.uuid} {MainGene:"${facts.pandaGenes[0]}",HiddenGene:"${facts.pandaGenes[1]}"}`);
     t.oracle(`data get entity ${bee.uuid} HasNectar`, facts.beeNectar ? 1 : 0);
@@ -144,11 +151,11 @@ test('metadata of objects', ['Entity.metadata', 'Entity.getDroppedItem', 'Entity
     const boat = bot.nearestEntity(e => e.position.distanceTo(at(6, 0, 6)) < 1.5);
     const stand = near('armor_stand', -2, 6), item = near('item', -4, 6), frame = near('item_frame', -6, 6);
     const painting = near('painting', -8, 6), orb = bot.nearestEntity(e => e.type === 'orb');
-    const dropped = item.getDroppedItem(), framed = frame.metadata[8];
-    const head = stand.metadata[16];
-    const facts = { boat: boatWood(boat), standSmall: !!(stand.metadata[15] & 1), standArms: !!(stand.metadata[15] & 4),
+    const dropped = item.getDroppedItem(), framed = meta(frame, 'item');
+    const head = meta(stand, 'head_pose');
+    const facts = { boat: boatWood(boat), standSmall: !!(meta(stand, 'client_flags') & 1), standArms: !!(meta(stand, 'client_flags') & 4),
       standHead: [head.pitch, head.yaw, head.roll], dropped: [dropped.name, dropped.count],
-      framed: [bot.registry.items[framed.itemId].name, framed.itemCount], painting: native('painting_variant', painting.metadata[8].variantId),
+      framed: [bot.registry.items[framed.itemId].name, framed.itemCount], painting: native('painting_variant', meta(painting, 'painting_variant').variantId),
       orb: [orb.name, orb.count], noItem: frame.getDroppedItem() };
     t.oracle(`data get entity ${stand.uuid} Small`, facts.standSmall ? 1 : 0);
     t.oracle(`data get entity ${stand.uuid} ShowArms`, facts.standArms ? 1 : 0);
@@ -265,14 +272,15 @@ test('activateEntity shears, feeds and leashes', ['bot.activateEntity'],
       await bot.activateEntity(entity);
     }
     await bot.waitForTicks(2);
-    t.oracle(`data get entity ${sheep.uuid} Sheared`, sheep.metadata[17] & 16 ? 1 : 0);
+    t.oracle(`data get entity ${sheep.uuid} Sheared`, meta(sheep, 'wool') & 16 ? 1 : 0);
     t.oracle(`execute unless data entity ${fed.uuid} {InLove:0}`);
-    t.oracle(`execute as ${leashed.uuid} on leasher if entity @s[name=${bot.username}]`);
+    // The body holds the lead, not the player that stands in for its hands.
+    t.oracle(`execute as ${leashed.uuid} on leasher if entity @s[name=${bot.username},type=!minecraft:player]`);
     // The shorn wool, once it has appeared, lying or picked up: not a lead a cow leashed by an earlier run dropped when it was cleared.
     const wool = () => [...Object.values(bot.entities).filter(e => e.name === 'item').map(e => e.getDroppedItem().name), ...bot.inventory.items().map(item => item.name)]
       .filter(name => name.endsWith('_wool'));
     for (let tick = 0; tick < 20 && !wool().length; tick++) await bot.waitForTicks(1);
-    return { sheared: !!(sheep.metadata[17] & 16), wool: [...new Set(wool())] };
+    return { sheared: !!(meta(sheep, 'wool') & 16), wool: [...new Set(wool())] };
   });
 
 test('a name tag names a sheep', ['bot.activateEntity', 'Entity.getCustomName', 'ChatMessage.toString'],
@@ -300,17 +308,17 @@ test('wolves take bones until one is tamed', ['bot.activateEntity', 'bot.event:e
     await hold('bone', 64);
     const wolves = [near('wolf', 2, 0), near('wolf', -2, 0), near('wolf', 0, 2), near('wolf', 0, -2)];
     for (const wolf of wolves) {
-      for (let bones = 0; bones < 20 && !(wolf.metadata[17] & 4) && seen.size < 2; bones++) {
+      for (let bones = 0; bones < 20 && !(meta(wolf, 'flags') & 4) && seen.size < 2; bones++) {
         await bot.lookAt(wolf.position.offset(0, 0.4, 0));
         await bot.activateEntity(wolf);
         await bot.waitForTicks(2);
       }
       if (seen.size === 2) break;
     }
-    const tame = wolves.find(wolf => wolf.metadata[17] & 4);
+    const tame = wolves.find(wolf => meta(wolf, 'flags') & 4);
     const owner = bot.players[bot.owner].uuid;
-    t.oracle(`execute if data entity ${tame.uuid} {Owner:${intArray(tame.metadata[18])}}`);
-    return { seen: [...seen].sort(), ownedByOwner: tame.metadata[18] === owner };
+    t.oracle(`execute if data entity ${tame.uuid} {Owner:${intArray(meta(tame, 'owneruuid'))}}`);
+    return { seen: [...seen].sort(), ownedByOwner: meta(tame, 'owneruuid') === owner };
   });
 
 test('an armor stand and an item frame take what is held', ['bot.activateEntityAt', 'bot.activateEntity'],
@@ -322,7 +330,7 @@ test('an armor stand and an item frame take what is held', ['bot.activateEntityA
     await hold('compass');
     await bot.activateEntity(frame);
     await bot.waitForTicks(2);
-    const head = stand.equipment[5]?.name, framed = bot.registry.items[frame.metadata[8]?.itemId]?.name;
+    const head = stand.equipment[5]?.name, framed = bot.registry.items[meta(frame, 'item')?.itemId]?.name;
     t.oracle(`execute if items entity ${stand.uuid} armor.head minecraft:${head}`);
     t.oracle(`execute if data entity ${frame.uuid} {Item:{id:"minecraft:${framed}"}}`);
     return { head, framed };
@@ -368,7 +376,7 @@ test('a lamb eats grass', ['bot.event:entityEatingGrass'],
     const [lamb] = await nextEvent('entityEatingGrass', { ms: 60000 });
     await bot.waitForTicks(40);
     t.oracle(`execute positioned ${xyz(lamb.position)} if block ~ ~-1 ~ minecraft:dirt`);
-    return { eater: lamb.name, baby: lamb.metadata[16] };
+    return { eater: lamb.name, baby: meta(lamb, 'baby') };
   });
 
 test('a wet wolf shakes itself dry', ['bot.event:entityShakingOffWater'],

@@ -54,7 +54,8 @@ test('blocks describe themselves as the game sees them', ['Block.displayName', '
 test('light and skyLight read the light at a cell', ['Block.light', 'Block.skyLight'],
   { setup: [...reset, 'fill ~3 ~ ~-1 ~5 ~2 ~1 minecraft:stone', 'setblock ~4 ~1 ~ minecraft:light[level=10]'] }, async t => {
     const inside = bot.blockAt(at(4, 1, 0)), open = bot.blockAt(at(0, 1, 0));
-    t.oracle('execute positioned ~4 ~1 ~ if predicate {condition:"minecraft:location_check",predicate:{light:{light:10}}}');
+    // An inline predicate names its kind by condition on 1.21.1 and by type on 26.3.
+    t.oracle(`execute positioned ~4 ~1 ~ if predicate {${bot.version === '1.21.1' ? 'condition' : 'type'}:"minecraft:location_check",predicate:{light:{light:10}}}`);
     return { inside: [inside.name, inside.light, inside.skyLight], open: [open.light, open.skyLight] };
   });
 

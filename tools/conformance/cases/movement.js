@@ -6,12 +6,12 @@ area({
   setup: ['fill ~-12 ~ ~-12 ~12 ~8 ~12 minecraft:air', 'fill ~-12 ~-1 ~-12 ~12 ~-1 ~12 minecraft:grass_block'],
 });
 
-// The few command forms that changed after 1.21.1: item components became SNBT and the horse's saddle slot was renamed
-// (1.21.5), and each boat wood became its own entity (1.21.2).
+// The few command forms that changed after 1.21.1: item components became SNBT, the horse's saddle slot was renamed and
+// SleepingX, Y and Z became one sleeping_pos (1.21.5), and each boat wood became its own entity (1.21.2).
 const old = bot.version === '1.21.1';
 const forms = old
-  ? { lureRod: 'fishing_rod[enchantments={levels:{"minecraft:lure":3}}]', saddle: 'horse.saddle', boat: 'minecraft:boat' }
-  : { lureRod: 'fishing_rod[enchantments={"minecraft:lure":3}]', saddle: 'saddle', boat: 'minecraft:oak_boat' };
+  ? { lureRod: 'fishing_rod[enchantments={levels:{"minecraft:lure":3}}]', saddle: 'horse.saddle', boat: 'minecraft:boat', sleepingX: 'SleepingX' }
+  : { lureRod: 'fishing_rod[enchantments={"minecraft:lure":3}]', saddle: 'saddle', boat: 'minecraft:oak_boat', sleepingX: 'sleeping_pos[0]' };
 
 const clear = ['ride {agent} dismount', 'kill @e[tag=conf]', 'kill @e[type=minecraft:item,distance=..40]', 'fill ~-12 ~ ~-12 ~12 ~8 ~12 minecraft:air',
   'fill ~-12 ~-1 ~-12 ~12 ~-1 ~12 minecraft:grass_block', 'tp {agent} ~ ~ ~ 180 0'];
@@ -183,7 +183,7 @@ test('a saddled horse carries the agent forward', ['bot.mount', 'bot.moveVehicle
     await bot.waitForTicks(20);
     bot.moveVehicle(0, 0);
     // Still riding: the oracle sees it, and the next case's setup dismounts.
-    return { vehicle: bot.vehicle?.name, saddled: !!(horse.metadata[17] & 4), north: horse.position.z < start.z - 2 };
+    return { vehicle: bot.vehicle?.name, saddled: !!(horse.metadata[bot.registry.entitiesByName.horse.metadataKeys.indexOf('flags')] & 4), north: horse.position.z < start.z - 2 };
   });
 
 test('a minecart takes the agent and lets it off', ['bot.mount', 'bot.dismount', 'bot.vehicle', 'Entity.passengers'],
@@ -219,6 +219,8 @@ test('elytraFly glides from a height and a rocket boosts it', ['bot.elytraFly', 
     let boost = 0;
     for (let tick = 0; tick < 10 && !boost; tick++) { await bot.waitForTicks(1); boost = bot.fireworkRocketDuration; }
     for (let tick = 0; tick < 200 && !bot.entity.onGround; tick += 2) await bot.waitForTicks(2);
+    // The glide ends on the body's next tick on the ground.
+    await bot.waitForTicks(2);
     t.oracle(`data get entity ${bot.entity.uuid} FallFlying`, bot.entity.elytraFlying ? 1 : 0);
     return { worn: bot.entity.equipment[4]?.name, gliding, game, boosted: boost > 0, landed: bot.entity.onGround,
       after: bot.entity.elytraFlying };
@@ -233,13 +235,13 @@ test('sleep in a bed at night, wake, and be refused by day', ['bot.sleep', 'bot.
       await bot.sleep(bed);
       await bot.waitForTicks(2);
       const asleep = bot.entity.isSleeping;
-      const game = (await bot.command('data get entity @s SleepingX')).results[0];
+      const game = (await bot.command(`data get entity @s ${forms.sleepingX}`)).results[0];
       await bot.wake();
       await bot.waitForTicks(2);
       const awake = bot.entity.isSleeping;
       await bot.command('time set 6000');
       const byDay = await failure(bot.sleep(bed));
-      t.oracle(`execute if data entity ${bot.entity.uuid} SleepingX`, false);
+      t.oracle(`execute if data entity ${bot.entity.uuid} ${forms.sleepingX}`, false);
       return { asleep, inBed: game.success && game.result === bed.position.x + 1, awake, byDay };
     } finally { await bot.command('time set 6000'); }
   });

@@ -42,8 +42,9 @@ test('a templated barrel and sign read back', ['Window.containerItems', 'Block.b
 // The rest of the area's cases take what they need from a supply chest two blocks north, starting with an empty
 // inventory, and work a station block three blocks south, set up by each case. An item with data comes from the chest
 // of structures/inventory_items.nbt, five blocks northwest, by its slot there: { from: 0 } is its enchanted diamond sword.
+// 26.3 places its own copy, as the inventory area does.
 const supply = (...items) => ['kill @e[type=item,distance=..16]', 'setblock ~ ~ ~-2 minecraft:air', 'setblock ~ ~ ~-2 minecraft:chest[facing=south]',
-  'setblock ~-5 ~ ~-5 minecraft:air', 'place template conformance:inventory_items ~-5 ~ ~-5',
+  'setblock ~-5 ~ ~-5 minecraft:air', `place template conformance:inventory_items${bot.version === '1.21.1' ? '' : '_26.3'} ~-5 ~ ~-5`,
   ...items.map((item, slot) => `item replace block ~ ~ ~-2 container.${slot} ${item.from === undefined ? `with ${item}` : `from block ~-5 ~ ~-5 container.${item.from}`}`)];
 const mine = (window, name) => window.slots.findIndex((item, slot) => slot >= window.inventoryStart && item?.name === name);
 const station = (...blocks) => ['fill ~-1 ~ ~3 ~1 ~1 ~3 minecraft:air', ...blocks.map(([dx, block]) => `setblock ~${dx} ~ ~3 ${block}`)];

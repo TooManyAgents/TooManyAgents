@@ -54,7 +54,9 @@ class Game:
 
     def install_structures(self):
         """Puts tools/conformance/structures/*.nbt where /place template conformance:NAME finds them without a reload."""
-        into = self.client.game_dir / 'saves/too-many-agents-development/generated/conformance/structures'
+        # The world's own structures folder is "structure" since 1.21.2.
+        folder = 'structures' if self.client.target == '1.21.1' else 'structure'
+        into = self.client.game_dir / f'saves/too-many-agents-development/generated/conformance/{folder}'
         into.mkdir(parents=True, exist_ok=True)
         for path in STRUCTURES.glob('*.nbt'):
             (into / path.name).write_bytes(path.read_bytes())

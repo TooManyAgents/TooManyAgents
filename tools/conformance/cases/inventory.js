@@ -59,12 +59,14 @@ const readers = {
   instrument: data => native('instrument', data.instrumentId),
 };
 
-// structures/inventory_items.nbt: a chest of 27 stacks, each with different item data (see the facts).
+// structures/inventory_items.nbt: a chest of 27 stacks, each with different item data (see the facts). 26.3's data
+// fixer drops or garbles several of its 1.21.1 components (enchantments, dyed colour, block predicates, text as JSON), so
+// 26.3 places the same chest saved there, inventory_items_26.3.nbt.
 test('a chest of rich items decodes', ['bot.openContainer', 'bot.nativeRegistries', 'Window.containerItems', 'Window.close', 'Item.name',
   'Item.count', 'Item.slot', 'Item.type', 'Item.stackSize', 'Item.displayName', 'Item.metadata', 'Item.componentMap', 'Item.components',
   'Item.removedComponents', 'Item.nbt', 'Item.customName', 'Item.customLore', 'Item.enchants', 'Item.durabilityUsed', 'Item.maxDurability',
   'Item.repairCost', 'Item.spawnEggMobName', 'Item.blocksCanDestroy', 'Item.blocksCanPlaceOn', 'Registry.items', 'Registry.items[].name'],
-  { setup: ['setblock ~2 ~ ~2 minecraft:air', 'place template conformance:inventory_items ~2 ~ ~2'] }, async t => {
+  { setup: ['setblock ~2 ~ ~2 minecraft:air', `place template conformance:inventory_items${bot.version === '1.21.1' ? '' : '_26.3'} ~2 ~ ~2`] }, async t => {
     const window = await bot.openContainer(bot.blockAt(at(2, 0, 2)));
     const stacks = window.containerItems();
     await window.close();
@@ -84,9 +86,11 @@ test('a chest of rich items decodes', ['bot.openContainer', 'bot.nativeRegistrie
     check(0, `[damage=${c(0).damage},repair_cost=${c(0).repair_cost},enchantments~${enchanted(c(0).enchantments)}]`);
     check(1, `[damage=${c(1).damage},${items[1].removed.map(type => '!' + type).join(',')}]`);
     check(2, '[custom_name,lore]');
-    check(3, `[potion_contents~"${c(3).potion_contents}"]`);
-    check(4, `[potion_contents~"${c(4).potion_contents}"]`);
-    check(5, `[potion_contents~"${c(5).potion_contents}"]`);
+    // The potion predicate is the potion since 1.21.2, a field of a map.
+    const potion = name => bot.version === '1.21.1' ? `"${name}"` : `{potions:"${name}"}`;
+    check(3, `[potion_contents~${potion(c(3).potion_contents)}]`);
+    check(4, `[potion_contents~${potion(c(4).potion_contents)}]`);
+    check(5, `[potion_contents~${potion(c(5).potion_contents)}]`);
     const book = c(6).written_book_content;
     check(6, `[written_book_content~{title:"${book.title}",author:"${book.author}",generation:${book.generation},pages:{size:${book.pages.length}}}]`);
     check(7, `[writable_book_content~{pages:{size:${c(7).writable_book_content.length}}}]`);

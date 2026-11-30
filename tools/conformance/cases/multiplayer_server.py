@@ -45,9 +45,9 @@ def server(command):
 def check(command, expect=True):
     """The server's answer to an execute if/unless test: True or False expects it to pass or fail, a number is its count."""
     reply = server(command)
-    # An execute whose as or at selects nothing says nothing.
+    # An execute whose as or at selects nothing says nothing. 1.21.1 says "Test passed, count: 3", 26.3 "Test passed. Count: 3".
     assert reply, f'{command!r} selected nothing'
-    got = reply.startswith('Test passed') if isinstance(expect, bool) else int(reply.rsplit(' ', 1)[-1]) if 'count' in reply else 0
+    got = reply.startswith('Test passed') if isinstance(expect, bool) else int(reply.rsplit(' ', 1)[-1]) if 'count' in reply.lower() else 0
     assert got == expect, f'{command!r}: {reply!r}, expected {expect!r}'
     return got
 

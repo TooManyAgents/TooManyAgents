@@ -12,12 +12,14 @@ const DIR = 'conformance/packs';
 // the game doesn't read.
 async function writePack(name) {
   const json = value => JSON.stringify(value);
+  // An ingredient is an object on 1.21.1 and an item id since 1.21.2.
+  const ingredient = item => bot.version === '1.21.1' ? { item } : item;
   await fs.writeFile(`${DIR}/${name}/data/conformance/function/ping.mcfunction`, 'return 1\n');
   await fs.writeFile(`${DIR}/${name}/data/conformance/recipe/gravel.json`, json({ type: 'minecraft:crafting_shapeless',
-    ingredients: [{ item: 'minecraft:dirt' }, { item: 'minecraft:sand' }], result: { id: 'minecraft:gravel', count: 3 } }));
+    ingredients: [ingredient('minecraft:dirt'), ingredient('minecraft:sand')], result: { id: 'minecraft:gravel', count: 3 } }));
   await fs.writeFile(`${DIR}/${name}/data/conformance/damage_type/zap.json`, json({ message_id: 'zap', scaling: 'never', exhaustion: 0 }));
   await fs.writeFile(`${DIR}/${name}/data/conformance/recipes/old.json`, json({ type: 'minecraft:crafting_shapeless',
-    ingredients: [{ item: 'minecraft:dirt' }], result: { id: 'minecraft:stone', count: 1 } }));
+    ingredients: [ingredient('minecraft:dirt')], result: { id: 'minecraft:stone', count: 1 } }));
 }
 const outcome = result => ({ name: result.name, applied: result.applied, live: [...result.live].sort(), reopen: result.reopen,
   restart: result.restart, errors: result.errors.map(e => e.file), warnings: result.warnings.map(w => w.file) });
@@ -81,7 +83,8 @@ test('pack.list, pull, disable and enable', ['bot.pack.list', 'bot.pack.pull', '
 });
 
 // Resource packs describe their format, which each version numbers differently.
-const RESOURCE_PACK_META = { '1.21.1': { pack: { pack_format: 34, description: 'Conformance' } } };
+const RESOURCE_PACK_META = { '1.21.1': { pack: { pack_format: 34, description: 'Conformance' } },
+  '26.3': { pack: { min_format: [97, 1], max_format: [97, 1], description: 'Conformance' } } };
 const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
 const asset = async (id, folder) => { await bot.assets.save(id, folder); return fs.readFile(`${folder}/${id.replace(':', '/')}`); };
 

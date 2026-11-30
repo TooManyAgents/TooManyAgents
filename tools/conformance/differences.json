@@ -1,1 +1,5 @@
-[]
+[
+  {"case": "containers/a stonecutter lists its cuts and makes one", "fact": "cuts", "reason": "26.3's stonecutter also cuts stone into cobblestone and its slab, stairs and wall"},
+  {"case": "movement/a saddled horse carries the agent forward", "fact": "saddled", "reason": "1.21.5 moved the saddle to an equipment slot and dropped the horse's saddled flag"},
+  {"case": "world/game reports the dimension, mode, world limits and difficulty", "fact": "version", "reason": "each game reports its own Minecraft version"}
+]
