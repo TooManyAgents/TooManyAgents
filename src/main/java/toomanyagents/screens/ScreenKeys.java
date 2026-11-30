@@ -16,14 +16,6 @@ final class ScreenKeys {
         InputConstants.KEY_F10, InputConstants.KEY_F11, InputConstants.KEY_F12, InputConstants.KEY_F13, InputConstants.KEY_F14,
         InputConstants.KEY_F15, InputConstants.KEY_F16, InputConstants.KEY_F17, InputConstants.KEY_F18, InputConstants.KEY_F19,
         InputConstants.KEY_F20, InputConstants.KEY_F21, InputConstants.KEY_F22, InputConstants.KEY_F23, InputConstants.KEY_F24};
-    /** Keys InputConstants doesn't name on every version. */
-    //? if >=26.3 {
-    private static final int MENU = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_APPLICATION, KP_DECIMAL = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_PERIOD,
-        KP_DIVIDE = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_DIVIDE, KP_SUBTRACT = org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_KP_MINUS;
-    //?} else {
-    /*private static final int MENU = org.lwjgl.glfw.GLFW.GLFW_KEY_MENU, KP_DECIMAL = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_DECIMAL,
-        KP_DIVIDE = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_DIVIDE, KP_SUBTRACT = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_SUBTRACT;
-    *///?}
 
     private ScreenKeys() {}
 
@@ -66,7 +58,7 @@ final class ScreenKeys {
                 case InputConstants.KEY_SCROLLLOCK -> { code = "ScrollLock"; virtualKey = 145; }
                 case InputConstants.KEY_PAUSE -> { code = "Pause"; virtualKey = 19; }
                 case InputConstants.KEY_PRINTSCREEN -> { code = "PrintScreen"; virtualKey = 44; }
-                case MENU -> { code = "ContextMenu"; virtualKey = 93; }
+                case Keys.KEY_MENU -> { code = "ContextMenu"; virtualKey = 93; }
                 case InputConstants.KEY_SEMICOLON -> { code = "Semicolon"; virtualKey = 186; }
                 case InputConstants.KEY_EQUALS -> { code = "Equal"; virtualKey = 187; }
                 case InputConstants.KEY_COMMA -> { code = "Comma"; virtualKey = 188; }
@@ -78,10 +70,10 @@ final class ScreenKeys {
                 case InputConstants.KEY_BACKSLASH -> { code = "Backslash"; virtualKey = 220; }
                 case InputConstants.KEY_RBRACKET -> { code = "BracketRight"; virtualKey = 221; }
                 case InputConstants.KEY_APOSTROPHE -> { code = "Quote"; virtualKey = 222; }
-                case KP_DECIMAL -> { code = "NumpadDecimal"; virtualKey = 110; }
-                case KP_DIVIDE -> { code = "NumpadDivide"; virtualKey = 111; }
+                case Keys.KEY_KP_DECIMAL -> { code = "NumpadDecimal"; virtualKey = 110; }
+                case Keys.KEY_KP_DIVIDE -> { code = "NumpadDivide"; virtualKey = 111; }
                 case InputConstants.KEY_MULTIPLY -> { code = "NumpadMultiply"; virtualKey = 106; }
-                case KP_SUBTRACT -> { code = "NumpadSubtract"; virtualKey = 109; }
+                case Keys.KEY_KP_SUBTRACT -> { code = "NumpadSubtract"; virtualKey = 109; }
                 case InputConstants.KEY_ADD -> { code = "NumpadAdd"; virtualKey = 107; }
                 case InputConstants.KEY_NUMPADEQUALS -> { code = "NumpadEqual"; virtualKey = 187; }
                 default -> {
@@ -134,10 +126,10 @@ final class ScreenKeys {
     private static String keyName(int key) {
         int numpad = index(NUMPAD, key);
         if (numpad >= 0) return String.valueOf(numpad);
-        if (key == KP_DECIMAL) return ".";
-        if (key == KP_DIVIDE) return "/";
+        if (key == Keys.KEY_KP_DECIMAL) return ".";
+        if (key == Keys.KEY_KP_DIVIDE) return "/";
         if (key == InputConstants.KEY_MULTIPLY) return "*";
-        if (key == KP_SUBTRACT) return "-";
+        if (key == Keys.KEY_KP_SUBTRACT) return "-";
         if (key == InputConstants.KEY_ADD) return "+";
         if (key == InputConstants.KEY_NUMPADEQUALS) return "=";
         int typed = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false);

@@ -924,7 +924,7 @@ public final class ClientControls {
 
     private static boolean ours(Screen screen) {
         return screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
-            || screen instanceof toomanyagents.ui.TrustWarning
+            || screen instanceof toomanyagents.ui.TrustWarning || screen instanceof toomanyagents.screens.ScreenGui
             || screen instanceof AgentInventoryScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
 

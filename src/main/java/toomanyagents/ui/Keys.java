@@ -17,12 +17,16 @@ public final class Keys {
     public static final int MOD_SUPER = InputConstants.MOD_SUPER;
     public static final int KEY_LSUPER = InputConstants.KEY_LGUI;
     public static final int KEY_RSUPER = InputConstants.KEY_RGUI;
+    public static final int KEY_MENU = SDLScancode.SDL_SCANCODE_APPLICATION, KEY_KP_DECIMAL = SDLScancode.SDL_SCANCODE_KP_PERIOD,
+        KEY_KP_DIVIDE = SDLScancode.SDL_SCANCODE_KP_DIVIDE, KEY_KP_SUBTRACT = SDLScancode.SDL_SCANCODE_KP_MINUS;
     //?} else {
     /*public static final int MOD_SHIFT = org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
     public static final int MOD_ALT = org.lwjgl.glfw.GLFW.GLFW_MOD_ALT;
     public static final int MOD_SUPER = org.lwjgl.glfw.GLFW.GLFW_MOD_SUPER;
     public static final int KEY_LSUPER = org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SUPER;
     public static final int KEY_RSUPER = org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SUPER;
+    public static final int KEY_MENU = org.lwjgl.glfw.GLFW.GLFW_KEY_MENU, KEY_KP_DECIMAL = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_DECIMAL,
+        KEY_KP_DIVIDE = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_DIVIDE, KEY_KP_SUBTRACT = org.lwjgl.glfw.GLFW.GLFW_KEY_KP_SUBTRACT;
     *///?}
 
     /** Where the mod's key mappings are listed in the controls screen. */
@@ -138,10 +142,10 @@ public final class Keys {
             case 327 -> InputConstants.KEY_NUMPAD7;
             case 328 -> InputConstants.KEY_NUMPAD8;
             case 329 -> InputConstants.KEY_NUMPAD9;
-            case 330 -> InputConstants.KEY_NUMPADCOMMA;
-            case 331 -> SDLScancode.SDL_SCANCODE_KP_DIVIDE;
+            case 330 -> KEY_KP_DECIMAL;
+            case 331 -> KEY_KP_DIVIDE;
             case 332 -> InputConstants.KEY_MULTIPLY;
-            case 333 -> SDLScancode.SDL_SCANCODE_KP_MINUS;
+            case 333 -> KEY_KP_SUBTRACT;
             case 334 -> InputConstants.KEY_ADD;
             case 335 -> InputConstants.KEY_NUMPADENTER;
             case 336 -> InputConstants.KEY_NUMPADEQUALS;
@@ -153,7 +157,7 @@ public final class Keys {
             case 345 -> InputConstants.KEY_RCONTROL;
             case 346 -> InputConstants.KEY_RALT;
             case 347 -> InputConstants.KEY_RGUI;
-            case 348 -> SDLScancode.SDL_SCANCODE_APPLICATION;
+            case 348 -> KEY_MENU;
             default -> -1;
         };
         //?} else

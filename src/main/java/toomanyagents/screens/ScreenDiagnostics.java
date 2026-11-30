@@ -327,13 +327,8 @@ public final class ScreenDiagnostics {
                 int modifiers = request.has("modifiers") ? request.get("modifiers").getAsInt() : 0;
                 String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
                 //? if >=26.3 {
-                // Requests number the buttons as GLFW does: 0 left, 1 right, 2 middle.
-                var info = new net.minecraft.client.input.MouseButtonInfo(switch (button) {
-                    case 0 -> InputConstants.MOUSE_BUTTON_LEFT;
-                    case 1 -> InputConstants.MOUSE_BUTTON_RIGHT;
-                    case 2 -> InputConstants.MOUSE_BUTTON_MIDDLE;
-                    default -> button;
-                }, modifiers);
+                // Requests number buttons and modifiers as GLFW does, on every version.
+                var info = new net.minecraft.client.input.MouseButtonInfo(toomanyagents.ui.Keys.glfwButton(button), toomanyagents.ui.Keys.glfwModifiers(modifiers));
                 if (!phase.equals("release")) mc.mouseHandler.onButton(window, info, InputConstants.PRESS);
                 if (!phase.equals("press")) mc.mouseHandler.onButton(window, info, InputConstants.RELEASE);
                 //?} else {

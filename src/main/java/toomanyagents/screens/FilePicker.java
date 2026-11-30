@@ -887,7 +887,10 @@ final class FilePicker {
             depth = device.createTexture(() -> target.location + " depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT, format, target.width, target.height, 1, 1);
             depthView = device.createTextureView(depth);
         }
-        device.createCommandEncoder().clearColorAndDepthTextures(target.getTexture(), new Vector4f(0, 0, 0, 0), depth, 0);
+        // Apart, as the texture has mip levels and its depth none.
+        var encoder = device.createCommandEncoder();
+        encoder.clearColorTexture(target.getTexture(), new Vector4f(0, 0, 0, 0));
+        encoder.clearDepthTexture(depth, 0);
         if (projectionBuffer == null) projectionBuffer = new ProjectionMatrixBuffer("Screen file picker");
         PROJECTION.setupOrtho(-1000, 1000, w, h, true);
         RenderSystem.backupProjectionMatrix();

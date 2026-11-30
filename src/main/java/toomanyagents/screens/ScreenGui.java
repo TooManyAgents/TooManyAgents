@@ -29,7 +29,7 @@ import org.lwjgl.glfw.GLFW;
  * A screen opened in front of you, over the dimmed world like a crafting table: the page in the game's own panel, with
  * the game's own buttons and text field for its bar. ScreenInput takes the page's input.
  */
-final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
+public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     /** The panel's margin, the title's row above the page, the gap above the bar, the bar's height and a key's width, in GUI pixels. */
     private static final int PAD = 7, TITLE = 17, GAP = 4, BAR = 20, KEY = 20;
     private static final Identifier BUTTON = Identifier.withDefaultNamespace("widget/button"),
