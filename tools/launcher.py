@@ -653,8 +653,6 @@ def summary(c):
     alive = supervisor_alive(c)
     game = status.get('game')
     phase = status.get('phase', 'never started')
-    if not alive and phase not in ('never started', 'stopped', 'exited', 'failed', 'detached'):
-        phase += ' (supervisor gone)'
     try:
         game_alive = bool(game and same_process(game, f'-Dtoo_many_agents.devPluginId={c.plugin_id}'))
         process_error = ''
@@ -662,6 +660,9 @@ def summary(c):
         # A sandboxed caller can read a successful request but cannot always inspect host processes.
         # Keep that outcome; process-control paths still require their own identity check.
         game_alive, process_error = None, str(failure)
+    if not alive and phase not in ('never started', 'stopped', 'exited', 'failed', 'detached'):
+        # A supervisor that died left its last phase behind. With no game either, nothing is running.
+        phase = 'exited' if game_alive is False else phase + ' (supervisor gone)'
     return {**status, 'client': c.id, 'target': c.target, 'pluginId': c.plugin_id, 'gameDirectory': str(c.game_dir),
             'stateDirectory': str(c.state_dir), 'supervisorAlive': alive, 'phase': phase,
             'gameAlive': game_alive, 'processCheckError': process_error}
