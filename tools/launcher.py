@@ -276,6 +276,17 @@ class Supervisor:
             old.unlink(missing_ok=True)
         return artifact
 
+    def build_plugin(self):
+        """The running game's artifact with the checkout's plugin, for reload --plugin."""
+        if not self.game:
+            raise RuntimeError('reload --plugin needs the game running; reload without it to start it.')
+        log = self.c.state_dir / 'builds' / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.log'
+        if self.status.get('request'):
+            self.request_update(state='building', log=str(log))
+        self.say('Building the plugin only, keeping the game as it is...', phase='building')
+        return artifacts.with_checkout_plugin(artifacts.load(self.status['running']['artifact']), log,
+                                              on_wait=lambda: self.say('Waiting for another build in this checkout...'))
+
     def ensure_plugin(self, artifact):
         """Starts the artifact's BB and makes it run this client's plugin. Skips installing when it already does."""
         runtime = bbcli.extract_runtime(self.c.bb_home, Path(artifact['dir']) / artifact['jar'])
@@ -423,7 +434,8 @@ class Supervisor:
         for path in sorted(requests.glob('*.json'), key=lambda p: p.stat().st_mtime) if requests.is_dir() else []:
             try:
                 data = json.loads(path.read_text())
-                return {'id': data['id'], 'source': 'cli', 'action': data['action'], 'force': data.get('force', False)}
+                return {'id': data['id'], 'source': 'cli', 'action': data['action'], 'force': data.get('force', False),
+                        'plugin': data.get('plugin', False)}
             except (ValueError, KeyError):
                 print(f'Ignoring unreadable request {path.name}', flush=True)
             finally:
@@ -449,15 +461,15 @@ class Supervisor:
                     self.stop_game(request['id'], request.get('force'))
                 self.stopping = True
             else:
-                self.reload()
+                self.reload(request.get('plugin', False))
             self.request_update(state='done', finishedAt=int(time.time() * 1000))
         except Exception as failure:  # noqa: BLE001 - every failure is reported and leaves the game as it was
             phase = 'running' if self.game else 'failed'
             self.request_update(state='failed', error=str(failure), finishedAt=int(time.time() * 1000))
             self.say(f'{"Reload" if request["action"] == "reload" else "Stop"} failed: {failure}', phase=phase)
 
-    def reload(self):
-        artifact = self.build()
+    def reload(self, plugin_only=False):
+        artifact = self.build_plugin() if plugin_only else self.build()
         running = self.status.get('running') if self.game else None
         what = artifacts.change(running, artifact['components'])
         self.request_update(change=what, artifact=artifact['id'], state='applying')
@@ -639,10 +651,10 @@ def wait(c, until, supervisor=None, quiet=False):
         time.sleep(0.5)
 
 
-def send(c, action, force=False):
+def send(c, action, force=False, plugin=False):
     request_id = str(uuid.uuid4())
     write_json(c.state_dir / 'requests' / f'{time.time_ns()}-{request_id}.json',
-               {'id': request_id, 'action': action, 'force': force})
+               {'id': request_id, 'action': action, 'force': force, 'plugin': plugin})
     return request_id
 
 
@@ -685,7 +697,7 @@ def command_request(c, args, action):
         if action == 'stop':
             return stop_without_supervisor(c, args)
         raise RuntimeError(f'Client {c.id} has no supervisor. Start it with tools/dev start {c.id}.')
-    request_id = send(c, action, getattr(args, 'force', False))
+    request_id = send(c, action, getattr(args, 'force', False), getattr(args, 'plugin', False))
     if args.no_wait:
         return result(c, args, True)
     wait(c, finished(c, request_id), quiet=args.json)
@@ -800,6 +812,9 @@ def main(argv):
         sub.add_argument('--json', action='store_true')
         if name in ('start', 'reload', 'stop'):
             sub.add_argument('--no-wait', action='store_true')
+        if name == 'reload':
+            sub.add_argument('--plugin', action='store_true',
+                             help="rebuild and reinstall only the plugin, without compiling Java; the game keeps running as it is")
         if name == 'stop':
             sub.add_argument('--force', action='store_true', help='SIGTERM the verified game process if it will not quit')
     args = parser.parse_args(argv)

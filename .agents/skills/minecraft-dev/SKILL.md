@@ -13,7 +13,7 @@ Test the change you made, the way a player would meet it. Pick the few interacti
 
 - `tools/dev start alpha` creates or reopens a guarded test world in `run/clients/alpha/`. Each named client has its own plugin, browser profile and logs; use a separate client per concurrent driver. A checkout's test clients share one BB in `run/dev/bb/`, whatever their Minecraft version: the first client starts it, it stops after the last, and `tools/bb` is its CLI (`tools/bb thread list`).
 - A client plays one Minecraft version, fixed by its first game: `tools/dev start alpha --target 26.3` makes a 26.3 client, and the default is the primary target (`tools/dev targets`). Asking an existing client for another version is refused, since that version would upgrade its worlds for good; use another client id. Clients on different versions can run at the same time.
-- `tools/dev reload alpha` after edits (or Reload changes in the Escape menu). It builds the client's target first, reloads only the plugin for plugin changes, and saves/restarts Minecraft for Java, resource or `bb-plugin/surface/tools.json` changes.
+- `tools/dev reload alpha` after edits (or Reload changes in the Escape menu). It builds the client's target first, reloads only the plugin for plugin changes, and saves/restarts Minecraft for Java, resource or `bb-plugin/surface/tools.json` changes. `tools/dev reload alpha --plugin` builds and installs only the plugin, without compiling Java, into the running game: for when the Java doesn't build. It is refused if `tools.json` changed.
 - `tools/dev stop alpha` saves and stops. Stop only the dev JVM you identified.
 - `tools/dev` with no arguments is the user's personal game in `run/play/`. Never use it or its worlds for testing.
 

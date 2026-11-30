@@ -29,6 +29,8 @@ LIBS = DEV / 'libs'
 SOURCES = ['src', 'bb-plugin', 'bb-runtime', 'build.gradle.kts', 'stonecutter.gradle.kts', 'stonecutter.properties.toml',
            'settings.gradle.kts', 'gradle.properties', 'gradle', 'tools/build', 'tools/package-plugin', 'tools/bbruntime.py',
            'tools/bbcli.py']
+# What the bundled plugin alone is built from.
+PLUGIN_SOURCES = ['bb-plugin', 'bb-runtime', 'tools/package-plugin', 'tools/bbruntime.py', 'tools/bbcli.py']
 PLUGIN_ENTRY = 'too_many_agents/bb-plugin.zip'
 CONTRACT_ENTRY = 'too_many_agents/surface/tools.json'
 KEEP = 3
@@ -67,8 +69,8 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_fingerprint(name):
-    names = subprocess.run(['git', 'ls-files', '-z', '-c', '-o', '--exclude-standard', '--', *SOURCES],
+def source_fingerprint(name, sources=SOURCES):
+    names = subprocess.run(['git', 'ls-files', '-z', '-c', '-o', '--exclude-standard', '--', *sources],
                            cwd=ROOT, capture_output=True, check=True).stdout.split(b'\0')
     digest = hashlib.sha256(name.encode() + b'\n')
     for entry in sorted(set(filter(None, names))):
@@ -148,6 +150,26 @@ def build(name, log_path, on_wait=None, on_ready=None):
         if on_ready:
             on_ready(artifact)
         return artifact
+
+
+def with_checkout_plugin(artifact, log_path, on_wait=None):
+    """The artifact with this checkout's plugin in place of its own, packaged without compiling Java, so a plugin
+    change can reach a running game while the Java doesn't build. The game reads the tool contract: it must not change."""
+    with build_lock(on_wait):
+        before = source_fingerprint('plugin', PLUGIN_SOURCES)
+        with open(log_path, 'w') as log:
+            done = subprocess.run([str(ROOT / 'tools/build'), ':packageBbRuntime', ':packageBbPlugin', '--console=plain'],
+                                  cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        if done.returncode != 0:
+            raise RuntimeError(f'Plugin build failed: {failure_summary(log_path)}')
+        if source_fingerprint('plugin', PLUGIN_SOURCES) != before:
+            raise RuntimeError('Plugin sources changed during the build; reload again once edits settle.')
+        bundle = (ROOT / 'build/bb-plugin.zip').read_bytes()
+    with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+        contract = archive.read('surface/tools.json')
+    if sha256(contract) != artifact['components']['contract']:
+        raise RuntimeError('The tool contract (bb-plugin/surface/tools.json) changed, and the game reads it: reload without --plugin.')
+    return {**artifact, 'components': {**artifact['components'], 'plugin': sha256(bundle)}, 'pluginBundle': bundle}
 
 
 def failure_summary(log_path):
@@ -256,6 +278,8 @@ def freeze(launch, name, source):
 
 
 def plugin_bundle(artifact):
+    if 'pluginBundle' in artifact:
+        return artifact['pluginBundle']
     with zipfile.ZipFile(Path(artifact['dir']) / artifact['jar']) as archive:
         return archive.read(PLUGIN_ENTRY)
 
