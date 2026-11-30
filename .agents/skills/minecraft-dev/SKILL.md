@@ -11,8 +11,9 @@ Test the change you made, the way a player would meet it. Pick the few interacti
 
 ## Clients
 
-- `tools/dev start alpha` creates or reopens a guarded test world in `run/clients/alpha/`. Each named client has its own plugin, browser profile and logs; use a separate client per concurrent driver. A checkout's test clients share one BB in `run/dev/bb/`: the first client starts it, it stops after the last, and `tools/bb` is its CLI (`tools/bb thread list`).
-- `tools/dev reload alpha` after edits (or Reload changes in the Escape menu). It builds first, reloads only the plugin for plugin changes, and saves/restarts Minecraft for Java, resource or `bb-plugin/surface/tools.json` changes.
+- `tools/dev start alpha` creates or reopens a guarded test world in `run/clients/alpha/`. Each named client has its own plugin, browser profile and logs; use a separate client per concurrent driver. A checkout's test clients share one BB in `run/dev/bb/`, whatever their Minecraft version: the first client starts it, it stops after the last, and `tools/bb` is its CLI (`tools/bb thread list`).
+- A client plays one Minecraft version, fixed by its first game: `tools/dev start alpha --target 26.3` makes a 26.3 client, and the default is the primary target (`tools/dev targets`). Asking an existing client for another version is refused, since that version would upgrade its worlds for good; use another client id. Clients on different versions can run at the same time.
+- `tools/dev reload alpha` after edits (or Reload changes in the Escape menu). It builds the client's target first, reloads only the plugin for plugin changes, and saves/restarts Minecraft for Java, resource or `bb-plugin/surface/tools.json` changes.
 - `tools/dev stop alpha` saves and stops. Stop only the dev JVM you identified.
 - `tools/dev` with no arguments is the user's personal game in `run/play/`. Never use it or its worlds for testing.
 
@@ -44,7 +45,7 @@ Each test client is its own player, named after the client. To put `beta` in `al
 
 ## Dedicated server
 
-`tools/dev server start|stop|reload|status` runs this checkout's packaged JAR on a dedicated NeoForge server in `run/server/`, headless, on `127.0.0.1:25598`. Start returns once the server is ready or has failed; its output is in `run/dev/server/server.log`, crash reports in `run/server/crash-reports/`.
+`tools/dev server start|stop|reload|status` runs this checkout's packaged JAR on a dedicated NeoForge server in `run/server/`, headless, on `127.0.0.1:25598`. Like a client, its first start fixes its Minecraft version (`--target 26.3`); delete `run/server/` to change it. Start returns once the server is ready or has failed; its output is in `run/dev/server/server.log`, crash reports in `run/server/crash-reports/`.
 
 - First start writes an offline, flat test world with command blocks, no spawn protection and RCON on `127.0.0.1:25597`. Its password stays in `run/server/server.properties`; never print it. Later starts keep edits there; delete `run/server/` for a fresh world.
 - `tools/dev server command "op alpha"` runs any Minecraft command over RCON and prints the reply. Use it for `op`, `gamemode`, `tp`, `kill`, `execute if ...`; `tools/game command` only reaches a client's own hosted world.
@@ -67,7 +68,7 @@ Each test client is its own player, named after the client. To put `beta` in `al
 
 ## Packaged builds
 
-Managed clients run frozen packaged JARs. When packaging matters, confirm the artifact and staged JAR hashes match, the mod is listed once, and the classpath has no project classes. To test ordinary (non-managed) setup: stop the managed `test` client, run `tools/build build`, then separately `tools/build runPackagedClient -PpackagedJarRun -PdevWorld`.
+Managed clients run frozen packaged JARs. When packaging matters, confirm the artifact and staged JAR hashes match, the mod is listed once, and the classpath has no project classes. To test ordinary (non-managed) setup: stop the managed `test` client, run `tools/build :1.21.1:build`, then separately `tools/build :1.21.1:runPackagedClient -PpackagedJarRun -PdevWorld`. It plays in `run/`, the `test` client's directory, so it is refused on another version than that client's.
 
 ## Rules
 

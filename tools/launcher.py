@@ -1,4 +1,4 @@
-"""Named development clients: each a frozen packaged build of this checkout, its own plugin
+"""Named development clients: each a frozen packaged build of this checkout for one target, its own plugin
 instance in the mod's BB, and one small supervisor process that builds before touching the running game.
 
 Layout (all under this checkout):
@@ -7,7 +7,10 @@ Layout (all under this checkout):
   run/clients/<id>     other test clients
   run/dev/clients/<id> supervisor lock, logs, build logs and staged plugin packages
   run/dev/artifacts    frozen builds shared by this checkout's clients
-  run/dev/bb           the BB test clients share; 'play' uses your own in ~/.too-many-agents
+  run/dev/bb           the BB test clients share, whatever their target; 'play' uses your own in ~/.too-many-agents
+
+A client's first game fixes its target in <gameDir>/too-many-agents/development-target: its worlds
+belong to that Minecraft version, and another version would upgrade them for good.
 
 <gameDir>/too-many-agents/development.json is the supervisor's status; the game reads it and
 requests reloads through <gameDir>/too-many-agents/reload.request.
@@ -41,13 +44,15 @@ ID = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 HEARTBEAT = 5
 READY_TIMEOUT = 600
 EXIT_TIMEOUT = 90
-QUIET_OPTIONS = ['version:3955', 'onboardAccessibility:false', 'narrator:0', 'soundCategory_master:0.0',
+QUIET_OPTIONS = ['onboardAccessibility:false', 'narrator:0', 'soundCategory_master:0.0',
                  'tutorialStep:none', 'pauseOnLostFocus:false']
+TARGET_RECORD = 'too-many-agents/development-target'
 
 
 @dataclass(frozen=True)
 class Client:
     id: str
+    target: str
     game_dir: Path
     state_dir: Path
     plugin_id: str
@@ -63,13 +68,43 @@ class Client:
         return bbcli.DEV_HOME if self.test else Path.home() / '.too-many-agents'
 
 
-def client(client_id):
-    """Paths and identity for a client id. Pure; creates nothing."""
+def recorded_target(game_dir):
+    """The Minecraft version whose worlds a game directory holds, or None before its first game."""
+    try:
+        return (game_dir / TARGET_RECORD).read_text().strip()
+    except OSError:
+        # Game directories from before targets existed hold 1.21.1 worlds.
+        used = (game_dir / 'saves').exists() or (game_dir / 'server.properties').exists()
+        return artifacts.LEGACY_TARGET if used else None
+
+
+def check_target(game_dir, target, owner):
+    """Refuses a target other than the one a game directory's worlds belong to."""
+    recorded = recorded_target(game_dir)
+    if recorded and recorded != target:
+        raise ValueError(f'{owner} plays Minecraft {recorded}, so Minecraft {target} must not open its worlds.')
+
+
+def claim_target(game_dir, target, owner):
+    """Fixes a game directory's target before its first game."""
+    check_target(game_dir, target, owner)
+    if not (game_dir / TARGET_RECORD).is_file():
+        write_text(game_dir / TARGET_RECORD, target + '\n')
+
+
+def client(client_id, target=None):
+    """Paths and identity for a client id. Pure; creates nothing.
+
+    The target is the one the client's worlds belong to; asking for another is refused.
+    """
     if not ID.fullmatch(client_id or '') or len(client_id) > 16:
         raise ValueError(f'Client ids are 1-16 lowercase letters, digits and single hyphens, not {client_id!r}.')
     game_dir = {'play': ROOT / 'run/play', 'test': ROOT / 'run'}.get(client_id, ROOT / 'run/clients' / client_id)
+    if target:
+        check_target(game_dir, artifacts.target(target), f'Client {client_id}')
     suffix = hashlib.sha256(f'{CHECKOUT}\n{client_id}'.encode()).hexdigest()[:8]
-    return Client(client_id, game_dir, CLIENTS / client_id, f'tma-dev-{client_id}-{suffix}', client_id != 'play')
+    return Client(client_id, artifacts.target(recorded_target(game_dir) or target), game_dir, CLIENTS / client_id,
+                  f'tma-dev-{client_id}-{suffix}', client_id != 'play')
 
 
 def clients():
@@ -84,9 +119,13 @@ def read_status(c):
 
 
 def write_json(path, data):
+    write_text(path, json.dumps(data, indent=2) + '\n')
+
+
+def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
-    temporary.write_text(json.dumps(data, indent=2) + '\n')
+    temporary.write_text(text)
     temporary.replace(path)
 
 
@@ -195,7 +234,7 @@ class Supervisor:
 
     def _publish(self, changes):
         self.status.update(changes)
-        self.status.update(protocol=1, client=self.c.id, pluginId=self.c.plugin_id, checkout=str(CHECKOUT),
+        self.status.update(protocol=1, client=self.c.id, target=self.c.target, pluginId=self.c.plugin_id, checkout=str(CHECKOUT),
                            gameDirectory=str(self.c.game_dir), supervisorPid=os.getpid(),
                            gamePid=self.game.pid if self.game else None,
                            game=self.game.identity() if self.game else None,
@@ -229,8 +268,8 @@ class Supervisor:
         log = builds / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.log'
         if self.status.get('request'):
             self.request_update(state='building', log=str(log))
-        self.say('Building this checkout...', phase='building')
-        artifact = artifacts.build(log,
+        self.say(f'Building this checkout for Minecraft {self.c.target}...', phase='building')
+        artifact = artifacts.build(self.c.target, log,
                                    on_wait=lambda: self.say('Waiting for another build in this checkout...'),
                                    on_ready=lambda built: self.request_update(artifact=built['id']))
         for old in sorted(builds.glob('*.log'))[:-20]:
@@ -290,7 +329,8 @@ class Supervisor:
         shutil.copyfile(Path(artifact['dir']) / artifact['jar'], mods / artifact['jar'])
         options = self.c.game_dir / 'options.txt'
         if self.c.test and not options.exists():
-            options.write_text('\n'.join(QUIET_OPTIONS) + '\n')
+            version = artifacts.properties(self.c.target)['game']['data_version']
+            options.write_text('\n'.join([f'version:{version}', *QUIET_OPTIONS]) + '\n')
         launch = artifact['launch']
         command = [launch['java'], '@' + launch['vmArgsFile'], '-Dfile.encoding=UTF-8',
                    f'-Dtoo_many_agents.devClient={self.c.id}', f'-Dtoo_many_agents.devPluginId={self.c.plugin_id}',
@@ -481,6 +521,12 @@ class Supervisor:
         own = take_lock(self.c.state_dir / 'supervisor.lock', f'Client {self.c.id} already has a supervisor.')
         self.c.game_dir.mkdir(parents=True, exist_ok=True)
         directory = take_lock(self.c.game_dir / 'dev.lock', f'Another development session is using {self.c.game_dir}.', record=True)
+        try:
+            claim_target(self.c.game_dir, self.c.target, f'Client {self.c.id}')
+        except ValueError as refused:
+            directory.close()
+            own.close()
+            raise RuntimeError(str(refused)) from None
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, 'stopping', True))
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         # Requests sent to an earlier supervisor were never accepted.
@@ -561,7 +607,7 @@ def summary(c):
         # A sandboxed caller can read a successful request but cannot always inspect host processes.
         # Keep that outcome; process-control paths still require their own identity check.
         game_alive, process_error = None, str(failure)
-    return {**status, 'client': c.id, 'pluginId': c.plugin_id, 'gameDirectory': str(c.game_dir),
+    return {**status, 'client': c.id, 'target': c.target, 'pluginId': c.plugin_id, 'gameDirectory': str(c.game_dir),
             'stateDirectory': str(c.state_dir), 'supervisorAlive': alive, 'phase': phase,
             'gameAlive': game_alive, 'processCheckError': process_error}
 
@@ -569,7 +615,7 @@ def summary(c):
 def show(row):
     game = f'pid {row["gamePid"]}' if row.get('gameAlive') else '-'
     artifact = (row.get('running') or {}).get('artifact', '-')
-    return f'{row["client"]:<16} {row["phase"]:<20} {game:<12} {artifact:<12} {row["gameDirectory"]}'
+    return f'{row["client"]:<16} {row["target"]:<8} {row["phase"]:<20} {game:<12} {artifact:<12} {row["gameDirectory"]}'
 
 
 def wait(c, until, supervisor=None, quiet=False):
@@ -621,11 +667,11 @@ def command_start(c, args):
         raise RuntimeError(f'Another development session is using {c.game_dir}.')
     c.state_dir.mkdir(parents=True, exist_ok=True)
     log = (c.state_dir / 'supervisor.log').open('a')
-    supervisor = subprocess.Popen([sys.executable, '-u', str(Path(__file__).resolve()), 'supervise', c.id],
+    supervisor = subprocess.Popen([sys.executable, '-u', str(Path(__file__).resolve()), 'supervise', c.id, '--target', c.target],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                   start_new_session=True)
     if not args.json:
-        print(f'[dev] Supervisor for {c.id} started (pid {supervisor.pid}); log {c.state_dir / "supervisor.log"}',
+        print(f'[dev] Supervisor for {c.id} (Minecraft {c.target}) started (pid {supervisor.pid}); log {c.state_dir / "supervisor.log"}',
               file=sys.stderr, flush=True)
     if args.no_wait:
         return 0
@@ -727,7 +773,7 @@ def result(c, args, ok, request=None):
     return 0 if ok else 1
 
 
-COMMANDS = ('start', 'list', 'status', 'reload', 'stop', 'dispose', 'supervise')
+COMMANDS = ('start', 'list', 'status', 'reload', 'stop', 'dispose', 'targets', 'supervise')
 
 
 def main(argv):
@@ -743,24 +789,31 @@ def main(argv):
                         ('reload', 'build and apply changes: none, plugin only, game restart, or both'),
                         ('stop', 'save, quit and stop the supervisor'),
                         ('dispose', "remove a stopped client's BB plugin and staged packages; keeps worlds"),
+                        ('targets', 'list the Minecraft versions this checkout builds'),
                         ('supervise', None)]:
         sub = commands.add_parser(name, **({'help': about} if about else {}))
-        if name != 'list':
+        if name not in ('list', 'targets'):
             sub.add_argument('id', nargs='?', help='client id (default play, or test with --test)')
             sub.add_argument('--test', action='store_true', help='the guarded test client in run/')
+            sub.add_argument('--target', help="Minecraft version of a new client, such as 26.3 (default: the primary "
+                                              "target); a client's first game fixes it")
         sub.add_argument('--json', action='store_true')
         if name in ('start', 'reload', 'stop'):
             sub.add_argument('--no-wait', action='store_true')
         if name == 'stop':
             sub.add_argument('--force', action='store_true', help='SIGTERM the verified game process if it will not quit')
     args = parser.parse_args(argv)
+    if args.command == 'targets':
+        primary = artifacts.primary_target()
+        print('\n'.join(name + (' (primary)' if name == primary else '') for name in artifacts.targets()))
+        return 0
     if args.command == 'list':
         rows = [summary(client(name)) for name in clients()]
         print(json.dumps(rows, indent=2) if args.json else '\n'.join(map(show, rows)) or 'No clients yet. Run tools/dev start.')
         return 0
     if args.test and args.id not in (None, 'test'):
         raise ValueError('--test names the client test; pass either --test or an id.')
-    c = client(args.id or ('test' if args.test else 'play'))
+    c = client(args.id or ('test' if args.test else 'play'), args.target)
     if args.command == 'supervise':
         try:
             return Supervisor(c).run()

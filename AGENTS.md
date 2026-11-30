@@ -1,13 +1,23 @@
+## Targets
+
+One source tree builds the mod for Minecraft 1.21.1 and 26.3, both on NeoForge, under one release number. 1.21.1 is the primary target: `src/` is committed as written for it, and new test clients default to it.
+
+- `settings.gradle.kts` lists the targets. Stonecutter gives each one a project in `versions/<version>`, built by `build.gradle.kts`. `stonecutter.properties.toml` holds each target's NeoForge and Java versions and its Minecraft and NeoForge ranges for `neoforge.mods.toml`.
+- The bundled BB runtime and plugin are the same for every target: the root project (`stonecutter.gradle.kts`) builds them once into `build/` and every target's JAR packs that output. A target's JAR is `versions/<version>/build/libs/too-many-agents-<release>+<version>.jar`; the mod's own version stays the plain release from `bb-plugin/package.json`.
+- Where Minecraft's or NeoForge's API differs, mark only the differing lines with a Stonecutter condition at the version that changed it, such as `//? if >=26.1 {`. The inactive branch stays commented out.
+- Building another target processes its own copy of the sources under `versions/<target>/build/`, so there is no need to switch. To edit as another target, run `tools/build "Set active project to 26.3"`, and `tools/build "Reset active project"` before committing.
+
 ## Development
 
 - Start from the player's experience and one working end-to-end slice. One Gradle module, one mod JAR per platform, ordinary Java; a new interface, layer, library or module needs a concrete simplification to justify it.
-- Build with `tools/build` (Java 21). When a Minecraft API is uncertain, read its locally generated sources.
+- Build with `tools/build` (every target), `tools/build :26.3:build` (one target) or `tools/build :26.3:compileJava` (compile only). Gradle runs on Java 25 and downloads it, and each target's toolchain (21 for 1.21.1, 25 for 26.3), when missing.
+- When a Minecraft API is uncertain, read the generated sources: `versions/<target>/build/moddev/artifacts/*-sources.jar`, after `tools/build :<target>:createMinecraftArtifacts`.
 - Code is the source of truth. Don't write feature inventories, implementation summaries or milestone reports unless asked.
 - Write Minecraft UI hints and errors as plain sentences, such as "Showing areas, press Esc to hide": no " - " separators, semicolons or decorative glyphs. Where a list or label needs a separator, use a single hyphen, never middle dots or bullets.
 
 ## Verifying changes
 
-Compiling proves nothing about runtime. Verify what you changed by doing it in a test client: use the `minecraft-dev` skill. There is no test suite to run, and don't write unit tests after implementing. `tools/eval` is not a test: it measures agents on tasks, and runs only when the user asks for a run. Report what you actually exercised and what you couldn't.
+Compiling proves nothing about runtime. Verify what you changed by doing it in a test client on the target it affects: use the `minecraft-dev` skill. A test client keeps the Minecraft version of its first game, since another version would upgrade its worlds for good. There is no test suite to run, and don't write unit tests after implementing. `tools/eval` is not a test: it measures agents on tasks, and runs only when the user asks for a run. Report what you actually exercised and what you couldn't.
 
 Test game agents run Claude Code on Sonnet 5.5 at medium effort: `spawn --provider claude-code --model claude-sonnet-5-5 --effort medium`.
 

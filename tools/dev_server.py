@@ -1,7 +1,9 @@
 """The development dedicated server: a packaged build of this checkout in run/server.
 
-tools/dev server start|stop|reload|status [--json]
+tools/dev server start|stop|reload|status [--target 26.3] [--json]
 tools/dev server command "MINECRAFT COMMAND"
+
+Its first start fixes its target, like a client's: run/server's world belongs to that Minecraft version.
 
 It listens on 127.0.0.1:25598 only, in offline mode, so test clients join with
 `tools/game --client ID ui dev_join --json '{"port":25598}'`. Commands go over RCON on
@@ -22,7 +24,7 @@ import sys
 import time
 
 import artifacts
-from launcher import ROOT, CHECKOUT, process_info, same_process, take_lock, write_json
+from launcher import ROOT, CHECKOUT, check_target, claim_target, process_info, recorded_target, same_process, take_lock, write_json
 
 GAME_DIR = ROOT / 'run/server'
 STATE_DIR = ROOT / 'run/dev/server'
@@ -163,12 +165,12 @@ def log_tail(lines=5):
         return ''
 
 
-def build():
+def build(target):
     builds = STATE_DIR / 'builds'
     builds.mkdir(parents=True, exist_ok=True)
     log = builds / f'{time.strftime("%Y%m%d-%H%M%S")}.log'
-    say('Building this checkout...')
-    artifact = artifacts.build(log, on_wait=lambda: say('Waiting for another build in this checkout...'))
+    say(f'Building this checkout for Minecraft {target}...')
+    artifact = artifacts.build(target, log, on_wait=lambda: say('Waiting for another build in this checkout...'))
     for old in sorted(builds.glob('*.log'))[:-10]:
         old.unlink(missing_ok=True)
     return artifact
@@ -178,6 +180,7 @@ def launch(artifact):
     for port in (PORT, RCON_PORT):
         if listening(port):
             raise RuntimeError(f'Something already listens on 127.0.0.1:{port}; another checkout\'s server?')
+    claim_target(GAME_DIR, artifact.get('target', artifacts.LEGACY_TARGET), 'The development server')
     prepare()
     mods = GAME_DIR / 'mods'
     mods.mkdir(exist_ok=True)
@@ -251,7 +254,8 @@ def status():
     phase = state.get('phase', 'never started')
     if not alive and phase in ('starting', 'running'):
         phase = 'exited'
-    return {'phase': phase, 'pid': state['game']['pid'] if alive else None, 'artifact': state.get('artifact'),
+    return {'phase': phase, 'target': recorded_target(GAME_DIR), 'pid': state['game']['pid'] if alive else None,
+            'artifact': state.get('artifact'),
             'address': f'127.0.0.1:{PORT}', 'gameDirectory': str(GAME_DIR), 'log': str(LOG)}
 
 
@@ -261,12 +265,19 @@ def main(argv):
     for name, about in [('start', 'build and start the server'), ('stop', 'save and stop the server'),
                         ('reload', 'build, then restart the server if the build changed'),
                         ('status', 'show the server')]:
-        commands.add_parser(name, help=about).add_argument('--json', action='store_true')
+        sub = commands.add_parser(name, help=about)
+        sub.add_argument('--json', action='store_true')
+        if name in ('start', 'reload'):
+            sub.add_argument('--target', help="Minecraft version, such as 26.3 (default: the server's own, else the "
+                                              "primary target)")
     commands.add_parser('command', help='run a Minecraft command over RCON and print the reply').add_argument('text')
     args = parser.parse_args(argv)
     if args.command == 'command':
         print(rcon(args.text))
         return 0
+    if args.command in ('start', 'reload'):
+        target = artifacts.target(args.target or recorded_target(GAME_DIR))
+        check_target(GAME_DIR, target, 'The development server')
     if args.command != 'status':
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = take_lock(STATE_DIR / 'server.lock', 'Another tools/dev server command is running.')
@@ -275,11 +286,11 @@ def main(argv):
             if args.command == 'start':
                 if current:
                     raise RuntimeError(f'The server is already running (pid {current["game"]["pid"]}). Use tools/dev server reload.')
-                launch(build())
+                launch(build(target))
             elif args.command == 'stop':
                 stop()
             else:
-                artifact = build()
+                artifact = build(target)
                 if current and current.get('artifact') == artifact['id']:
                     say(f'Already running artifact {artifact["id"]}; nothing to reload.')
                 else:
@@ -291,6 +302,6 @@ def main(argv):
     if args.json:
         print(json.dumps(row, indent=2))
     else:
-        print(f'server           {row["phase"]:<20} {"pid " + str(row["pid"]) if row["pid"] else "-":<12} '
+        print(f'server           {row["target"] or "-":<8} {row["phase"]:<20} {"pid " + str(row["pid"]) if row["pid"] else "-":<12} '
               f'{row["artifact"] or "-":<12} {row["address"]}')
     return 0 if args.command in ('status', 'stop') or row['phase'] == 'running' else 1
